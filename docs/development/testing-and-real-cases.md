@@ -40,7 +40,7 @@ is not evidence that a newly changed boundary passed on current code.
 | External collection retry | accepted-handle reuse, worker takeover, bounded exhaustion and zero duplicate submissions |
 | Reviewer | malformed verdict, required/optional Gate atomics and immediate terminalization of deterministic contract errors |
 | Catalog readiness / Provider preflight | unhealthy-to-healthy generation, prepare/edit/confirm rejection and zero side effects |
-| Deployment | `test_deployment_isolation.py`, `test_ingress_config.py`, service-kill recovery and browser ingress |
+| Deployment | `test_ali_deployment.py`, `test_module_deployment.py`, `test_ingress_config.py`, service-kill recovery and browser ingress |
 
 ## Iteration and release
 
@@ -62,7 +62,7 @@ Supplemental `AS01` injects deletion of host artifact staging roots after
 Worker startup and validates real Child Harness plus Controlled Operation
 collection without resubmission. Run it whenever `ArtifactGateway`, writable
 directory recovery, Child collection or Controlled collection changes. It does
-not change the frozen 175-case catalog count.
+not change the frozen 200-case catalog count.
 
 Supplemental `MC01` (`tests/run_real_model_character_progress.py`) runs one real
 Codex stream and requires multiple monotonically increasing content-free Redis

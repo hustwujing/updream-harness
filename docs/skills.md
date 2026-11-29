@@ -1,6 +1,6 @@
 # Runtime Skill Bundle
 
-The immutable Runtime bundle contains 32 filesystem Skills. The exact source
+The immutable Runtime bundle contains 34 filesystem Skills. The exact source
 commit, content digest, license, dependency profile, runtime requirements and test
 case for each is recorded in `runtime/skills/manifest.json`; `sources.json`
 owns provenance/dependencies and `metadata.json` owns the concise summary plus
@@ -16,8 +16,9 @@ machine-readable Harness, Capability, network and GPU requirements.
 | `ningzimu/codex-ppt-skill` | `codex-ppt` |
 | `obra/superpowers` | `brainstorming`, `systematic-debugging`, `verification-before-completion`, `writing-plans` |
 | `nimrodfisher/data-analytics-skills` | `programmatic-eda`, `data-quality-audit`, `query-validation` |
-| `anthropics/skills` | 18 retained directories; generic `pptx` is retired |
+| `anthropics/skills` | 19 retained directories, including the active generic `pptx` Skill |
 | `vj-distributed-media-edit-system` | `manim-video` with pinned Manim/LaTeX runtime dependencies |
+| local product guidance | `discernment-nudge` |
 
 Every source is pinned by commit and copied into the repository; builds do not
 fetch Skill text. The upstream `doc-coauthoring` folder is the only directory

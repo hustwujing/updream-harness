@@ -4,9 +4,14 @@
 
 The platform does not plan tasks, create a DAG, review outputs, recover individual media steps or decide whether a result satisfies the user. Those decisions belong to the selected Harness.
 
-## Broker Responsibilities
+## Control Plane Responsibilities
 
-The broker authenticates users, serializes turns per session, restores and saves checkpoints, controls OpenSandbox lifecycle, forwards ordered events and exports output files. Deterministic resource and security checks are infrastructure controls rather than business logic.
+The API owns browser authentication, owner checks and request persistence; it
+does not execute Turns. PlatformWorker runs the Broker, which serializes Turns
+per Thread, restores and saves checkpoints, controls the configured
+`SandboxBackend`, forwards ordered Runtime events and exports output files.
+Deterministic resource and security checks are infrastructure controls rather
+than business logic.
 
 PostgreSQL is authoritative for transcript Items, control events and committed
 Runtime event batches. Redis Streams under the product key prefix carry bounded
@@ -33,7 +38,14 @@ Harness-specific behavior stays behind the adapter interface.
 
 Every nonterminal Turn has a renewable owner lease and a monotonically increasing recovery generation. State writes are fenced by both values, so a delayed worker from an older generation cannot overwrite the current owner. A startup coordinator and periodic scanner claim expired leases.
 
-Sandbox creation is keyed by Turn ID. An unknown create result is reconciled by namespace and Turn metadata before another create is allowed. `RESTORING` and `STARTING` can restart from the last committed checkpoint because the Harness has not started. Once `RUNNING` begins, the broker never blindly resends the user message.
+Every sandbox creation uses a platform-owned allocation identity. Primary Pool
+ownership and exact handles are persisted in `sandbox_ownership` alongside the
+Thread/Turn lifecycle; Child, Reviewer and Operation creation intent and exact
+handles are persisted in `sandbox_allocations`. An unknown create result is
+reconciled by provider, namespace and allocation identity before another create
+is allowed. `RESTORING` and `STARTING` can restart from the last committed
+checkpoint because the Harness has not started. Once `RUNNING` begins, the
+Broker never blindly resends the user message.
 
 The Sandbox Runtime owns the Harness subprocess reader. It continues draining
 stdout when the Browser or Broker HTTP stream disconnects, assigns a sequence to
@@ -59,7 +71,12 @@ Each conversation freezes one Harness. Codex uses app-server `turn/steer`, Claud
 
 The product keeps a bounded pristine warm pool and a separate attached-session set. Used sandboxes are never returned to the warm pool. Total product capacity is bounded; excess Turns wait for a released slot.
 
-Graceful API shutdown preserves only currently executing sandboxes. On startup, stale warm sandboxes and sandboxes whose Turns are terminal are removed. A periodic namespace-scoped reaper removes later orphans without touching another product's OpenSandbox resources.
+API restart has no sandbox ownership effect. PlatformWorker shutdown leaves
+leases, ownership and Runtime execution identity durable; a replacement Worker
+reattaches accepted work instead of relying on shutdown hooks. Startup protects
+every non-RELEASED ownership handle, retires confirmed stale warm/terminal
+resources and runs a provider-neutral namespace reaper without touching another
+product's sandboxes.
 
 ## Transport loss and failed-turn artifacts
 
@@ -91,7 +108,8 @@ a queued Turn for the explicit `turn_not_accepting_input` outcome, never for arb
 Object storage calls run outside the asyncio event loop so slow BOSS transfers do
 not block lease heartbeats. Sandbox deletions retain their capacity reservation and
 retry record until absence is confirmed. Namespace cleanup includes unhealthy
-sandboxes; exact Turn lookup validates metadata returned by OpenSandbox.
+sandboxes; exact lookup validates the durable `SandboxHandle`, provider scope and
+provider-returned ownership identity.
 
 ## Concurrent recovery and event commits
 

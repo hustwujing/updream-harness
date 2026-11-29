@@ -62,12 +62,14 @@ under `.data/service-current/` and run from per-service source digests under
 model/runtime boundary. Accounts, core execution, media and sites use four distinct
 PostgreSQL databases and roles. Cross-domain work uses durable ordered receipts and
 a Core-coordinated lifecycle protocol. The deployed MediaWorker release is
-`5586caff7564d950779d2341cee97e497c5304ec3473b47f915593c0968cfcd3`; its
-cancel fence discards terminal Provider results before publication while still
-calling a real external cancel adapter when a durable Provider job ID exists.
-image-inference resolves the separately hashed external release
-`cec471fd7ba8ba8d7ecbbf369cbbe98321891074a003096fc54459a72ea2fd9a`
-without copying its 29 GiB model files.
+selected by `.data/service-current/media-worker.json`; its cancel fence discards
+terminal Provider results before publication while still calling a real external
+cancel adapter when a durable Provider job ID exists. image-inference resolves
+the separately hashed descriptor selected by
+`.data/service-current/image-inference.json` without copying its 29 GiB model
+files. Evidence reports retain the exact digests tested at their revisions;
+ignored deployment descriptors are the authority for the currently running
+release.
 
 The deployment contains no legacy monolith database or predecessor deployment
 scripts. The four domain databases were recreated after sandbox inventory
@@ -259,11 +261,10 @@ the `sandbox-harness-user` host CLI.
 
 ```text
 QUEUED → RESTORING → STARTING → RUNNING
-                                ├─→ WAITING_USER result
-                                ├─→ CHECKPOINTING → COMPLETED result
-                                ├─→ FAILED result
-                                └─→ CANCELLED result
-result → CLEANING → terminal state
+RUNNING ↔ AWAITING_USER
+RUNNING → DRAINING_INPUTS → RUNNING
+RUNNING → CHECKPOINTING → CLEANING → terminal
+terminal = WAITING_USER | COMPLETED | FAILED | CANCELLED
 ```
 
 Only one Turn may run for a Thread. A used sandbox may stay attached to that
@@ -281,7 +282,7 @@ the deduplication boundary resets for every appended input.
 
 Harnesses can request user decisions with `sandbox-interact`; Codex native user-input and approval requests map to the same durable Interaction protocol. Long commands can be delegated to `sandbox-background`, whose process group, bounded log, cancellation and exit status are supervised by the Runtime and remain part of the Turn result.
 
-Every Turn receives one pinned 32-Skill bundle shared by Codex, Claude and
+Every Turn receives one pinned 34-Skill bundle shared by Codex, Claude and
 DeepSeek. It includes diagram, documentation, editable/image-based PowerPoint,
 four focused Superpowers workflows, three data-quality/SQL workflows and the
 complete pinned `anthropics/skills` collection with declared runtime
@@ -420,7 +421,9 @@ public-character counter visible across tool calls and later response segments.
 Primary, Child and Reviewer model-round details receive content-free live counts
 through Redis and animate between observed totals; the configured five-second
 database batch remains the restart/reconnect baseline and is not increased for UI
-smoothness.
+smoothness. Public transcript text is delivered in ordered, coalesced live
+envelopes and each envelope is rendered atomically; the browser currently
+interpolates the counters, not the message body characters.
 
 The sidebar green dot means a completed Turn has not been viewed. Once the completed transcript is loaded in the focused, visible conversation, the client acknowledges that exact Turn through `POST /api/threads/{thread_id}/read`. The owner-scoped acknowledgement is stored on the Thread, survives reloads, and cannot pre-read a running Turn or acknowledge a newer completion through a stale request. Running Turns retain their spinner.
 

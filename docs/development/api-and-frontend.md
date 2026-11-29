@@ -55,10 +55,13 @@ must not depend on Redis.
   durable refresh may replace their base text but may not duplicate or regress
   higher uncommitted fragments. Overlays bind to the server-provided Item ID so
   text after a tool cannot be appended to an earlier message from the same
-  execution. While a Turn is active, its transcript exposes one stable cumulative
-  character counter across all visible Agent messages. It counts Unicode code
-  points from received public text, remains mounted across tool boundaries and
-  animates only toward an observed value.
+  execution. Runtime text is coalesced at the configured live interval and the
+  browser applies each received envelope atomically in sequence; the current
+  product does not interpolate message-body characters between envelopes. While
+  a Turn is active, its transcript exposes one stable cumulative character
+  counter across all visible Agent messages. It counts Unicode code points from
+  received public text, remains mounted across tool boundaries and animates only
+  toward an observed value.
 - Gateway model-round progress publishes content-free character totals to the
   owner-scoped Redis live stream at the configured live interval. Execution
   Graph polling overlays a matching active request ID on its PostgreSQL baseline;

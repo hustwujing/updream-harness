@@ -53,9 +53,11 @@ UNKNOWN allocations remain owned even when no provider inventory match is found.
 `reconcile_after`, `reconcile_attempts`, `reconcile_token` and
 `reconcile_expires_at` provide durable observation scheduling and fencing,
 independent of the original create owner. The due index covers namespace,
-provider, state and scheduled time. Startup adds these fields without changing
-existing allocation states, requests or handles; fresh and upgraded SQLite and
-PostgreSQL databases use the same contract.
+provider, state and scheduled time. These fields are part of the current exact
+domain schema. Fresh SQLite and PostgreSQL databases create them directly;
+existing databases with an earlier shape require an explicit idempotent
+migration before service startup. Repository initialization never adds them
+implicitly.
 
 New dispatched allocations freeze `recovery_policy_json` and persist `issued_at`
 when the allocator claims a create. PENDING and definitively rejected capacity
@@ -95,9 +97,10 @@ be downgraded; a later successful Turn creates a distinct complete history row.
 Thread. Deletion writes a tombstone version; older versions remain queryable.
 Artifact publication atomically creates the Artifact, its user-visible Item and
 the corresponding artifact ProjectFile under the owning Turn lease.
-Startup adds `artifacts.partial` with a false server default to an existing
-database under the schema initialization lock, preserving and backfilling all
-existing Artifact rows. Repeated and concurrent initialization is idempotent.
+`artifacts.partial` is part of the current exact schema and uses a false server
+default for safe additive migration. An existing database must be upgraded and
+backfilled by an explicit migration before service startup; initialization
+validates the schema digest and fails closed on a mismatched shape.
 
 `turn_project_files` is the immutable per-Turn input manifest. It stores the
 selected ProjectFile ID, path, version, source, SHA-256, size, MIME and object
