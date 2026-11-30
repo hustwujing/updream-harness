@@ -7,6 +7,11 @@ Active transcript output keeps one Turn-scoped cumulative public-character
 counter mounted across tool calls. Harness round details animate content-free
 character totals received from the API's live model-progress projection.
 
+The top bar renders durable environment preparation phases: sandbox allocation,
+Runtime configuration, checkpoint restore, and managed-file verification,
+reuse, update, add and delete with bounded file/byte progress. It does not infer
+these phases from elapsed time.
+
 - Build: `npm --prefix web run build`
 - Artifact: `web/dist` with a configured distribution digest
 - Verification: Vitest, production build and desktop/mobile Playwright checks

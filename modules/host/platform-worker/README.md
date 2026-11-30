@@ -24,3 +24,9 @@ idempotent chunk protocol with configurable bounded concurrency.
 Checkpoint objects publish through the Core-owned version ledger. Structural
 and native-state verification precedes ACTIVE; deterministic pre-input failure
 can reactivate the previous verified version but never replays the failed Turn.
+
+Attached sandboxes expose a content-verified managed-file manifest. PlatformWorker
+diffs it against the frozen Turn ProjectFile snapshot and issues per-path reuse,
+update, add and delete operations. Only fresh or untrusted manifests use full
+reset. Every environment boundary and bounded file/byte count is persisted as a
+lease-fenced state event for API/browser recovery.

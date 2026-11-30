@@ -330,6 +330,10 @@ an exact per-path diff: unchanged files are reused without BOSS reads or Runtime
 uploads, modified paths are atomically replaced, new paths are added and stale
 paths are deleted individually. Full reset is reserved for a fresh sandbox or
 an unsafe/truncated manifest.
+Real PF03 evidence measured a retained unchanged four-file snapshot at 104.3 ms
+with zero object reads/uploads versus 697.6 ms for its initial full materialization;
+one later Turn independently reused two paths, updated one, added one and deleted
+one without reset-all.
 During cold start the browser reports the actual durable preparation boundary:
 sandbox allocation, Runtime configuration, checkpoint restore (with bytes),
 Project File verification/reuse/add/update/delete (completed/total files and

@@ -71,6 +71,15 @@ claims made by documentation.
   exact durable transcript Item; execution identity alone is insufficient.
 - Files leave a sandbox only through validated attachments, managed project
   files, checkpoints or `/workspace/outputs` artifacts.
+- Attached-sandbox managed files are synchronized from one complete Runtime
+  manifest. Equal path/size/SHA-256 identities perform no object read or upload;
+  add, update and delete use independent idempotent operations. Normal snapshot
+  differences must not degrade to reset-all. Full reset is reserved for a fresh
+  sandbox or an unsafe, truncated or unavailable manifest.
+- User-visible environment preparation is projected from lease-fenced durable
+  state events. The browser may format stable phase codes and numeric progress,
+  but must not infer sandbox allocation, checkpoint restore or file transfer
+  from elapsed time.
 
 ## Module Boundaries
 

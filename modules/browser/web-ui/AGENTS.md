@@ -3,5 +3,8 @@
 - Use API public contracts and stable error codes; never infer database state.
 - Poll durable pending lifecycle operations before changing local navigation state.
 - Preserve responsive layout, accessibility labels and inspector workflow ergonomics.
+- Render preparation only from API phase codes and numeric progress. Never infer
+  provider waiting, checkpoint work or Project File synchronization from time or
+  local browser state.
 - Keep generated assets and browser caches under `.data`.
 - Complete with focused Vitest, build and desktop/mobile browser evidence.

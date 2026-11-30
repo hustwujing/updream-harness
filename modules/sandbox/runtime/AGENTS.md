@@ -10,5 +10,8 @@
   completion. Checkpoint transport retries must replay immutable bytes and
   refresh a failed provider endpoint only before Harness execution.
 - Fence initialization, reset, uploads and execution identity across replacement.
+- Manifest every regular managed file by path, size and SHA-256. Keep per-file
+  delete idempotent and path-confined; report unsafe/truncated inventories so
+  the Host cannot mistake an omitted symlink or partial scan for reusable state.
 - Files leave only through declared outputs, checkpoints or validated transfers.
 - Complete with bundle-closure and real sandbox restore/command tests.

@@ -18,3 +18,9 @@ under configured bounded concurrency; overlap is rejected and commit requires
 gap-free coverage, total length and SHA-256 before one extraction. Runtime
 startup removes abandoned staging, and sandboxes receive no object-store
 credential.
+
+Managed `project/assets` and `project/artifacts` expose a complete actual
+path/size/SHA-256 manifest. Runtime supports idempotent per-file upload,
+replacement and deletion so an attached sandbox can be synchronized without a
+directory reset. Manifest truncation and any symlink/path anomaly are explicit;
+the Host then chooses the safe full-reset path.
