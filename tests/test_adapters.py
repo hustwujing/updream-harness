@@ -32,7 +32,8 @@ def test_codex_config_enables_native_compaction_without_overriding_other_harness
     assert 'ignore_default_excludes = false' in text
     assert 'experimental_use_profile = false' in text
     assert ('set = { PATH = "/workspace/state/home/.local/bin:/usr/bin", '
-        'BASH_ENV = "/workspace/state/home/.sandbox-harness-env" }') in text
+        'BASH_ENV = "/workspace/state/home/.sandbox-harness-env", '
+        f'HARNESS_CAPABILITY_TOKEN_FILE = "{token}" }}') in text
     for harness in ('claude','deepseek'):
         selected=command(harness,'model')
         assert 'HARNESS_COMPACT_TOKEN_LIMIT' not in selected.environment
