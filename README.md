@@ -34,6 +34,9 @@ bounded retention on real Ali sandboxes.
 The [Project File materialization report](docs/test-evidence/ali-project-file-materialization-report.md)
 records the serial/two-file streaming comparison, deployed end-to-end digest
 verification and the separate environment-restore stage.
+The [Ali storage-client template report](docs/test-evidence/ali-storage-client-template-update-report.md)
+records enabling the default storage clients on all 22 Shanghai Team templates;
+it does not claim that a JuiceFS filesystem or mount is configured.
 The [live model character progress report](docs/test-evidence/ali-live-model-character-progress-report.md)
 records the Gateway/API/browser progress path. Neither changes the frozen
 200-case catalog count.

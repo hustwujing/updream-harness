@@ -75,3 +75,33 @@ API and PlatformWorker were selected independently and SIGKILLed. PlatformWorker
 recovered immediately. API correctly failed closed until the configured web
 distribution digest was updated to the newly built immutable frontend, then
 returned healthy with the Ali backend and active leader.
+
+## Environment Preparation Detail Addendum
+
+The coarse `environment_restore` stage now projects lease-fenced PostgreSQL
+state events for `allocating_sandbox`, `configuring_runtime`,
+`restoring_checkpoint`, `materializing_project_files`, `materializing_input`
+and `starting_harness`. Checkpoint events expose total bytes. Project File
+events expose completed/total files and bytes, bounded to about 100 progress
+events per Turn. The browser formats these factual fields and performs no
+elapsed-time inference.
+
+- Enhanced ER01 observed all non-checkpoint phases in order through terminal
+  event history and deleted its Thread.
+- CV01-CV05 passed 5/5 after deployment. CV02 forced a fresh Ali sandbox and
+  asserted a durable `restoring_checkpoint` event with a positive exact byte
+  count; CV03 SIGKILL recovery preserved the pointer and history.
+- Focused backend tests: 173 passed.
+- Frontend: 43/43; production build completed.
+- Final Python gate: 1667 passed, 23 skipped, zero failed in 366.88 seconds.
+- Final API release:
+  `e45cf1d28ec29882fc4b1d5189e8415a256fe2cd3a62a5d4fe993cb31e2cb447`.
+- Final PlatformWorker release:
+  `1c430bab8a594f6e155abe27139fcec2d4fcaeab78ab06cc851454ef41a1c259`.
+- Final web distribution:
+  `88a050ba160e0c9fdb889ab16b4a797761b824432954d36a233a2c57c6978df5`.
+
+Evidence:
+
+- `.data/evidence/environment-restore-detail-real-b526ae0.json`
+- `.data/evidence/checkpoint-versions-environment-progress-91e4478.json`
