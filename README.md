@@ -334,6 +334,11 @@ Real PF03 evidence measured a retained unchanged four-file snapshot at 104.3 ms
 with zero object reads/uploads versus 697.6 ms for its initial full materialization;
 one later Turn independently reused two paths, updated one, added one and deleted
 one without reset-all.
+Harnesses declare new file lifetime with `sandbox-file`: temporary intermediates
+are allocated below `/workspace/tmp`, editable sources below `project/work`, and
+deliveries below `/workspace/outputs`. `deliver --cleanup-source` records intent;
+the work source is removed only after Host persists the Artifact/Project File and
+returns matching source/output SHA-256 receipts, before the final checkpoint.
 During cold start the browser reports the actual durable preparation boundary:
 sandbox allocation, Runtime configuration, checkpoint restore (with bytes),
 Project File verification/reuse/add/update/delete (completed/total files and

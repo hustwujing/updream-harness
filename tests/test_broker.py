@@ -708,6 +708,41 @@ async def test_broker_runs_harness_and_persists_transcript_checkpoint_and_artifa
         await pool.close(); await store.close()
 
 
+async def test_delivery_source_cleanup_follows_artifact_commit_and_precedes_checkpoint(tmp_path):
+    class CleanupRuntime(Runtime):
+        order=[]
+        async def artifacts(self,sandbox,expected_batch_id):
+            digest=hashlib.sha256(b'result').hexdigest()
+            return [{'path':'result.txt','mime':'text/plain','size':6,'sha256':digest,
+                'cleanup_source':{'source_path':'/workspace/project/work/result.txt',
+                    'source_sha256':digest,'source_size':6}}]
+        async def cleanup_artifact_source(self,sandbox,**kwargs):
+            assert (await store.artifacts(turn.id))[0].sha256==kwargs['output_sha256']
+            self.order.append('cleanup');return {'cleaned':True,'absent':False}
+        async def checkpoint(self,sandbox,*,maximum):
+            self.order.append('checkpoint');return await super().checkpoint(sandbox,maximum=maximum)
+    settings=Settings(data_root=tmp_path,database_url='sqlite+aiosqlite:///'+str(
+        tmp_path/'cleanup-before-checkpoint.db'),backend='fake',gateway_signing_key='k'*32,
+        gateway_url='http://127.0.0.1:9')
+    store=Store(settings.database_url);await store.initialize();objects=ObjectStore(tmp_path/'objects')
+    backend=FakeSandboxBackend();pool=SandboxPool(backend,{h:'' for h in Harness},{h:0 for h in Harness})
+    runtime=CleanupRuntime();broker=Broker(settings,store,objects,pool,runtime,HarnessCatalog())
+    try:
+        profile=HarnessCatalog().resolve('codex','gpt-5.6','standard')
+        thread=await store.create_thread(ThreadCreate(harness=Harness.CODEX,model=profile.model,
+            title='Cleanup ordering'),profile,'a'*64)
+        turn,_,_=await store.create_turn(thread.id,TurnCreate(message='deliver',
+            idempotency_key='cleanup-ordering'),profile,'a'*64)
+        claim=await store.claim_turn(turn.id,broker.instance_id,30)
+        broker.leases[turn.id]=claim.recovery_generation
+        sandbox=await backend.create(Harness.CODEX,'',{'sandbox-harness.io/turn':turn.id},{})
+        await broker._save_workspace(sandbox,thread.id,turn.id,'native-1')
+        assert runtime.order==['cleanup','checkpoint']
+        assert (await store.get_thread(thread.id)).checkpoint_ref
+    finally:
+        await broker.close();await pool.close();await store.close()
+
+
 async def test_broker_persists_a_user_visible_item_for_terminal_failure(tmp_path):
     settings = Settings(data_root=tmp_path, database_url="sqlite+aiosqlite:///" + str(tmp_path / "failed.db"),
         backend="fake", gateway_signing_key="k" * 32, gateway_url="http://127.0.0.1:9", session_keepalive_seconds=0)

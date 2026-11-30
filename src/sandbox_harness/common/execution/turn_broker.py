@@ -895,33 +895,38 @@ class Broker:
         return {"reused":len(unchanged),"updated":len(updated),"added":len(added),
             "deleted":len(deleted),"reset":False,"reason":"incremental"}
 
+    async def _persist_checkpoint(self,sandbox,thread_id:str,turn_id:str,
+            native_thread_id:str,partial:bool,downloads:list)->str:
+        generation=self.leases.get(turn_id)
+        archive=await self.runtime.checkpoint(sandbox,maximum=self.settings.max_checkpoint_bytes)
+        downloads.append(archive)
+        checkpoint_ref, _ = await asyncio.to_thread(self.objects.put_file, archive.path,
+            digest=archive.sha256, size=archive.size)
+        staged=await self.store.stage_checkpoint_version(thread_id,checkpoint_ref,
+            native_thread_id,size=archive.size,source_turn_id=turn_id,partial=partial,
+            lease_owner=self.instance_id,recovery_generation=generation)
+        try:
+            verification=await asyncio.to_thread(verify_checkpoint_archive,archive.path,
+                expected_size=archive.size,expected_sha256=archive.sha256,
+                harness=sandbox.harness.value,native_thread_id=native_thread_id)
+        except ValueError as exc:
+            await self.store.invalidate_checkpoint_version(staged['id'],str(exc))
+            raise
+        await self.store.verify_checkpoint_version(staged['id'],verification)
+        await self.store.activate_checkpoint_version(staged['id'],
+            lease_owner=self.instance_id,recovery_generation=generation)
+        event("workspace.checkpoint.persisted",bytes=archive.size,partial=partial)
+        return checkpoint_ref
+
     @observed("workspace.save")
     async def _save_workspace(self, sandbox, thread_id: str, turn_id: str,
                               native_thread_id: str, *, partial: bool = False) -> str:
         generation = self.leases.get(turn_id)
-        downloads = []
+        downloads = [];checkpoint_ref="";publication_complete=False
         if partial:
             await self.store.mark_turn_artifacts_partial(turn_id, lease_owner=self.instance_id,
                 recovery_generation=generation)
         try:
-            archive = await self.runtime.checkpoint(sandbox, maximum=self.settings.max_checkpoint_bytes)
-            downloads.append(archive)
-            checkpoint_ref, _ = await asyncio.to_thread(self.objects.put_file, archive.path,
-                digest=archive.sha256, size=archive.size)
-            staged=await self.store.stage_checkpoint_version(thread_id,checkpoint_ref,
-                native_thread_id,size=archive.size,source_turn_id=turn_id,partial=partial,
-                lease_owner=self.instance_id,recovery_generation=generation)
-            try:
-                verification=await asyncio.to_thread(verify_checkpoint_archive,archive.path,
-                    expected_size=archive.size,expected_sha256=archive.sha256,
-                    harness=sandbox.harness.value,native_thread_id=native_thread_id)
-            except ValueError as exc:
-                await self.store.invalidate_checkpoint_version(staged['id'],str(exc))
-                raise
-            await self.store.verify_checkpoint_version(staged['id'],verification)
-            await self.store.activate_checkpoint_version(staged['id'],
-                lease_owner=self.instance_id,recovery_generation=generation)
-            event("workspace.checkpoint.persisted",bytes=archive.size,partial=partial)
             total = 0; runtime_artifacts = await self.runtime.artifacts(sandbox, turn_id)
             site_roots = {PurePosixPath(item["path"]).parent.as_posix()
                 for item in runtime_artifacts if PurePosixPath(item["path"]).name.lower() == "index.html"}
@@ -940,6 +945,25 @@ class Broker:
                     mimetypes.guess_type(path)[0] or "application/octet-stream", object_ref=object_ref,
                     partial=partial, lease_owner=self.instance_id, recovery_generation=generation)
                 event("artifact.persisted",artifact_id=artifact.id,bytes=value.size,partial=partial)
+                cleanup=item.get("cleanup_source")
+                if not partial and isinstance(cleanup,dict):
+                    try:
+                        receipt=await self.runtime.cleanup_artifact_source(sandbox,
+                            output_path=path,output_sha256=digest,
+                            source_path=str(cleanup.get("source_path") or ""),
+                            source_sha256=str(cleanup.get("source_sha256") or ""))
+                        if not isinstance(receipt,dict) or not (
+                                receipt.get("cleaned") or receipt.get("absent")):
+                            raise ValueError("delivery_source_cleanup_receipt_invalid")
+                        event("artifact.source.cleaned",artifact_id=artifact.id,
+                            reason="delivery_cleanup_source")
+                    except Exception as exc:
+                        logger.warning("Delivery source cleanup retained turn=%s error=%s",
+                            turn_id,type(exc).__name__)
+                        await self.store.append_event(turn_id,EventKind.WARNING,{
+                            "code":"delivery_source_cleanup_failed",
+                            "detail":"交付成果已保存，但工作区源副本暂未清理。"},
+                            lease_owner=self.instance_id,recovery_generation=generation)
                 pure = PurePosixPath(path)
                 for root in site_roots:
                     root_path = PurePosixPath(root)
@@ -972,7 +996,18 @@ class Broker:
                     except ValueError as exc:
                         event("site.draft.auto_skipped",level=logging.WARNING,turn_id=turn_id,
                             error_code=str(exc)[:100])
+            publication_complete=True
+            checkpoint_ref=await self._persist_checkpoint(sandbox,thread_id,turn_id,
+                native_thread_id,partial,downloads)
             return checkpoint_ref
+        except BaseException:
+            if not publication_complete:
+                try:checkpoint_ref=await self._persist_checkpoint(sandbox,thread_id,turn_id,
+                    native_thread_id,partial,downloads)
+                except BaseException as exc:
+                    logger.warning("Fallback checkpoint after publication failure unavailable turn=%s error=%s",
+                        turn_id,type(exc).__name__)
+            raise
         finally:
             for value in downloads:
                 value.remove()

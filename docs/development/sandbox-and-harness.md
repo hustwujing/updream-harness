@@ -61,6 +61,13 @@ and artifacts are restored from the host manifest. Outputs reset at a new
 execution. Paths must pass `safe_relative`; symlinks, devices and unsafe archive
 members must not become artifacts or checkpoint entries.
 
+Harness file lifetime is semantic, not a hand-authored absolute-path policy.
+Use `sandbox-file allocate` for temporary, editable or delivery paths. Use
+`sandbox-file deliver --cleanup-source` only when a completed work source is no
+longer needed for editing. Runtime copies atomically to the current output batch
+and defers deletion until Host returns the digest-bound durable publication
+receipt; cleanup precedes the final checkpoint.
+
 ## Native Harness implementations
 
 - Codex uses `codex_runner.py` and app-server control messages. It supports

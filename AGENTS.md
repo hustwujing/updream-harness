@@ -71,6 +71,11 @@ claims made by documentation.
   exact durable transcript Item; execution identity alone is insufficient.
 - Files leave a sandbox only through validated attachments, managed project
   files, checkpoints or `/workspace/outputs` artifacts.
+- Harnesses declare temporary, editable and delivery intent through the Runtime
+  file-lifecycle tool; Runtime owns the concrete path. A cleanup-source intent
+  never deletes immediately. Host must first persist and SHA-256-verify the
+  Artifact and Project File, then return an exact output/source receipt before
+  Runtime removes the unchanged work copy. Cleanup failure retains the source.
 - Attached-sandbox managed files are synchronized from one complete Runtime
   manifest. Equal path/size/SHA-256 identities perform no object read or upload;
   add, update and delete use independent idempotent operations. Normal snapshot

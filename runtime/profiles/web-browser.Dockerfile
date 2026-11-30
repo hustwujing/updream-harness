@@ -33,7 +33,7 @@ COPY runtime/requirements-web.txt /tmp/requirements-profile.txt
 RUN pip install --no-cache-dir --trusted-host mirrors.cloud.aliyuncs.com \
       --index-url http://mirrors.cloud.aliyuncs.com/pypi/simple/ -r /tmp/requirements-profile.txt && \
     rm /tmp/requirements-profile.txt && \
-    for command in sandbox-job sandbox-artifact sandbox-review sandbox-background sandbox-interact; do \
+    for command in sandbox-job sandbox-artifact sandbox-review sandbox-background sandbox-interact sandbox-file; do \
       ln -s /usr/local/bin/sandbox-runtime-cli "/usr/local/bin/$command"; done
 COPY runtime/browser_screenshot.mjs /usr/local/bin/sandbox-browser-screenshot
 COPY runtime/browser_render.mjs /usr/local/bin/sandbox-browser-render

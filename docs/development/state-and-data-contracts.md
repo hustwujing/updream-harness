@@ -134,6 +134,13 @@ paths; deletion is a tombstone. Managed project files are materialized into the
 sandbox and excluded from checkpoint archives to avoid duplicate storage.
 Artifact, transcript Item and artifact ProjectFile publication commit in one
 lease-fenced transaction after the immutable object write.
+`sandbox-file` maps semantic lifetime to controlled Runtime roots. A delivery
+cleanup intent is attached to the exact output batch and source/output digest.
+Host publishes the Artifact and Project File before returning that receipt;
+Runtime deletes only an unchanged regular source under `project/work`, and the
+checkpoint is committed afterward. Missing/mismatched receipts or changed
+sources retain the work copy. Direct `/workspace/outputs` publication remains a
+conservative delivery without automatic source deletion.
 Managed files larger than 4 MiB use `RuntimeClient._put_project_chunks` for both
 byte and streaming sources. `sandbox_runtime.project_uploads.ProjectUploads`
 stages at most four uploads with 2 GiB aggregate declared bytes outside

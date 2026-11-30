@@ -185,6 +185,7 @@ def test_code_bundle_is_signed_content_addressed_and_contains_cli_modules(tmp_pa
     assert (root / "bin/sandbox-job").stat().st_mode & 0o111
     assert (root / "bin/sandbox-artifact").stat().st_mode & 0o111
     assert (root / "bin/sandbox-review").stat().st_mode & 0o111
+    assert (root / "bin/sandbox-file").stat().st_mode & 0o111
     assert (tmp_path / "run/code-releases/current").resolve() == root
     imported=subprocess.run([sys.executable,"-c",
         "from sandbox_harness.common.catalog.media_catalog import MediaCatalog; print(len(MediaCatalog().public()))"],

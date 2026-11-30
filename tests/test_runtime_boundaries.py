@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+from pathlib import Path
 import sys
 
 import pytest
@@ -83,6 +84,55 @@ async def test_overlapping_project_upload_retry_keeps_its_own_temporary_file(tmp
     finally:
         disconnect.set();finish.set()
         await asyncio.gather(*(v for v in (first,second) if v),return_exceptions=True)
+
+
+async def test_workspace_file_roles_defer_source_cleanup_until_artifact_receipt(
+        tmp_path,monkeypatch):
+    app=runtime(tmp_path,monkeypatch,'')
+    allocate=endpoint(app,'/v1/workspace/files/allocate')
+    deliver=endpoint(app,'/v1/workspace/files/deliver')
+    cleanup=endpoint(app,'/v1/artifacts/cleanup-source')
+    editable=await allocate(runtime_app.WorkspaceFileAllocate(
+        role='editable',name='movie/source.bin'))
+    temporary=await allocate(runtime_app.WorkspaceFileAllocate(
+        role='temporary',name='frames/frame.bin'))
+    assert editable['path'].endswith('/project/work/movie/source.bin')
+    assert '/workspace/tmp/turn-files/' in temporary['path']
+    source=Path(editable['path']);source.write_bytes(b'deliverable')
+    receipt=await deliver(runtime_app.WorkspaceFileDeliver(source=str(source),
+        name='final.bin',cleanup_source=True))
+    output=tmp_path/'workspace/outputs/final.bin'
+    assert source.read_bytes()==output.read_bytes()==b'deliverable'
+    artifacts=await endpoint(app,'/v1/artifacts')()
+    item=artifacts['items'][0];intent=item['cleanup_source']
+    value=runtime_app.ArtifactSourceCleanup(output_path=item['path'],
+        output_sha256=item['sha256'],source_path=intent['source_path'],
+        source_sha256=intent['source_sha256'])
+    assert await cleanup(value)=={'cleaned':True,'absent':False}
+    assert not source.exists() and output.read_bytes()==b'deliverable'
+    assert await cleanup(value)=={'cleaned':False,'absent':True}
+    assert 'cleanup_source' not in (await endpoint(app,'/v1/artifacts')())['items'][0]
+
+
+async def test_delivery_cleanup_refuses_changed_or_temporary_source(tmp_path,monkeypatch):
+    app=runtime(tmp_path,monkeypatch,'');allocate=endpoint(app,'/v1/workspace/files/allocate')
+    deliver=endpoint(app,'/v1/workspace/files/deliver');cleanup=endpoint(app,'/v1/artifacts/cleanup-source')
+    temporary=await allocate(runtime_app.WorkspaceFileAllocate(
+        role='temporary',name='source.bin'));Path(temporary['path']).write_bytes(b'temporary')
+    with pytest.raises(HTTPException):
+        await deliver(runtime_app.WorkspaceFileDeliver(source=temporary['path'],
+            name='invalid.bin',cleanup_source=True))
+    assert not (tmp_path/'workspace/outputs/invalid.bin').exists()
+    editable=await allocate(runtime_app.WorkspaceFileAllocate(
+        role='editable',name='source.bin'));source=Path(editable['path']);source.write_bytes(b'first')
+    await deliver(runtime_app.WorkspaceFileDeliver(source=str(source),
+        name='final.bin',cleanup_source=True));item=(await endpoint(app,'/v1/artifacts')())['items'][0]
+    source.write_bytes(b'changed');intent=item['cleanup_source']
+    with pytest.raises(HTTPException) as error:
+        await cleanup(runtime_app.ArtifactSourceCleanup(output_path=item['path'],
+            output_sha256=item['sha256'],source_path=intent['source_path'],
+            source_sha256=intent['source_sha256']))
+    assert error.value.status_code==409 and source.read_bytes()==b'changed'
 
 
 async def test_background_inventory_exposes_only_transitively_unresolved_failures(tmp_path,monkeypatch):

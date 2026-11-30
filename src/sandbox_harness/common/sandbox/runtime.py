@@ -769,6 +769,18 @@ class RuntimeClient:
         return await self._download(sandbox, "/v1/artifacts/file", params={"path": path},
             maximum=maximum, error_code="artifact_too_large")
 
+    async def cleanup_artifact_source(self,sandbox:Sandbox,*,output_path:str,
+            output_sha256:str,source_path:str,source_sha256:str)->dict:
+        await self._resolve_endpoint(sandbox)
+        async with observed_async_client('sandbox-runtime',base_url=sandbox.runtime_url,
+                headers={**sandbox.runtime_headers,**carrier()},timeout=60,
+                trust_env=False,transport=self.transport) as client:
+            response=await self._request_with_startup_retry(client,"POST",
+                "/v1/artifacts/cleanup-source",json={"output_path":output_path,
+                    "output_sha256":output_sha256,"source_path":source_path,
+                    "source_sha256":source_sha256})
+            self._raise_for_status(sandbox,response);return response.json()
+
     async def media_render(self,sandbox:Sandbox,value:dict)->dict:
         await self._resolve_endpoint(sandbox)
         async with observed_async_client('sandbox-runtime',base_url=sandbox.runtime_url,

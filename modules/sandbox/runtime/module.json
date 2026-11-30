@@ -14,6 +14,7 @@
     "src/sandbox_runtime/deepseek_runner.py",
     "src/sandbox_runtime/instructions.py",
     "src/sandbox_runtime/interaction_cli.py",
+    "src/sandbox_runtime/file_cli.py",
     "src/sandbox_runtime/job_cli.py",
     "src/sandbox_runtime/main.py",
     "src/sandbox_runtime/media_cli.py",
@@ -50,7 +51,7 @@
     "module-specific real boundary"
   ],
   "compatibility": {
-    "wire_protocol": "unchanged",
+    "wire_protocol": "workspace-file-lifecycle-v1",
     "schema": "unchanged",
     "baseline": "8b79ea5"
   },

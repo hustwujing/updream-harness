@@ -11,5 +11,8 @@
   fresh-sandbox or unsafe-manifest fallback, not a normal diff strategy.
 - Persist factual environment phase/progress events under the active Turn lease;
   never ask API or browser code to infer preparation from duration.
+- Artifact/Object/ProjectFile commit precedes delivery-source cleanup, and
+  cleanup precedes checkpoint. A cleanup failure retains source bytes and must
+  not rewrite a successful delivery outcome.
 - Keep API request handling out of this module.
 - Complete with leader failover, API-independent restart, zero-replay and real Sandbox evidence.

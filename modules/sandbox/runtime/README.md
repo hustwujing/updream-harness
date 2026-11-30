@@ -24,3 +24,8 @@ path/size/SHA-256 manifest. Runtime supports idempotent per-file upload,
 replacement and deletion so an attached sandbox can be synchronized without a
 directory reset. Manifest truncation and any symlink/path anomaly are explicit;
 the Host then chooses the safe full-reset path.
+
+`sandbox-file` is the deterministic file-lifetime boundary. It allocates
+temporary, editable or delivery paths and can copy a completed work file into
+the current output batch with a deferred cleanup intent. Runtime deletes a work
+source only after Host returns the matching persisted Artifact SHA-256 receipt.

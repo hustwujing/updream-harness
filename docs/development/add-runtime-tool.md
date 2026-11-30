@@ -23,6 +23,8 @@ Existing patterns:
 - `sandbox-job delegate`: compact metadata-independent Child Harness tasks
   compiled through the frozen execution catalog into the existing durable
   `JobGroupCreate`; `sandbox-job prepare` remains the exact low-level interface.
+- `sandbox-file`: deterministic temporary/editable/delivery path allocation and
+  deferred work-source cleanup after durable Artifact receipt.
 
 ## Requirements
 
@@ -38,6 +40,9 @@ Existing patterns:
 - Emit stable tool IDs and normalized start/finish/error events.
 - Put user-deliverable results in `/workspace/outputs`; working files stay in
   `/workspace/project`.
+- A file cleanup flag is intent, not deletion authority. Persist and verify the
+  user-visible object first, require an exact digest-bound Host receipt, preserve
+  a changed source, and make a lost cleanup response idempotent.
 - Network access uses the capability proxy and destination policy.
 - Add dependencies to the correct immutable image layer and update probes/lock
   evidence.

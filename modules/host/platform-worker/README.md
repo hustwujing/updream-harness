@@ -30,3 +30,8 @@ diffs it against the frozen Turn ProjectFile snapshot and issues per-path reuse,
 update, add and delete operations. Only fresh or untrusted manifests use full
 reset. Every environment boundary and bounded file/byte count is persisted as a
 lease-fenced state event for API/browser recovery.
+
+For an explicit delivery cleanup intent, PlatformWorker first persists the
+Artifact and artifact ProjectFile, then requests digest-bound Runtime source
+cleanup and only afterward commits the checkpoint. A cleanup error is a warning
+and leaves the source in the checkpoint; it never invalidates the delivery.

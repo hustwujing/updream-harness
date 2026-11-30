@@ -100,6 +100,12 @@ third Turn it modifies one path, adds one path and deletes another; the final
 event history must contain separate reuse, update, add and delete phases, and
 the Harness verifies every resulting SHA-256 inside the sandbox.
 
+Supplemental `PF04` (`tests/run_real_workspace_file_lifecycle.py`) uses the
+real `sandbox-file` CLI in a Primary Harness. It allocates editable work,
+publishes one delivery with deferred cleanup, requires the Artifact and Project
+File receipt, proves the source is absent from the committed checkpoint and
+continues the native session. It then removes its Thread and unique objects.
+
 Supplemental `ER01` (`tests/run_real_environment_restore_stage.py`) creates one
 real Primary Turn and requires `sandbox_wait`, `environment_restore`, `harness`
 and `completed` in order before deleting its own Thread. Run it whenever Turn

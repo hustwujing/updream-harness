@@ -32,7 +32,8 @@ MAX_CODE_FILE_BYTES = 2 * 1024 * 1024
 CLI_MODULES = {"sandbox-media": "sandbox_runtime.media_cli", "sandbox-site": "sandbox_runtime.site_cli",
     "sandbox-background": "sandbox_runtime.background_cli", "sandbox-interact": "sandbox_runtime.interaction_cli",
     "sandbox-job":"sandbox_runtime.job_cli","sandbox-artifact":"sandbox_runtime.artifact_cli",
-    "sandbox-review":"sandbox_runtime.review_cli","editppt": "editppt.cli"}
+    "sandbox-review":"sandbox_runtime.review_cli","sandbox-file":"sandbox_runtime.file_cli",
+    "editppt": "editppt.cli"}
 WEBSOCKET_HOP_HEADERS = {
     "connection", "host", "upgrade", "proxy-connection", "keep-alive",
     "transfer-encoding", "sec-websocket-key", "sec-websocket-version",

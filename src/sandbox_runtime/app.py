@@ -57,6 +57,7 @@ INSPECT_TEXT_LIMIT = 2 * 1024 * 1024
 INSPECT_INTERNAL_PORTS = {8080, 18080, 29880, 29881, 29882, 29883, 44772}
 RUN = runtime_state_dir()
 OUTPUT_BATCH_MARKER = RUN / "output-batch"
+DELIVERY_INTENTS = RUN / "delivery-cleanup-intents.json"
 HARNESS_JSONL_LIMIT = 16 * 1024 * 1024
 RUNTIME_EVENT_JOURNAL_LIMIT = 256 * 1024 * 1024
 MAX_OUTPUT_ARTIFACTS = 50_000
@@ -84,6 +85,7 @@ def reset_outputs(batch_id: str) -> None:
             shutil.rmtree(path)
     OUTPUT_BATCH_MARKER.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT_BATCH_MARKER.write_text(batch_id)
+    DELIVERY_INTENTS.unlink(missing_ok=True)
 
 
 async def stage_checkpoint_request(request: Request) -> Path:
@@ -177,6 +179,24 @@ class JobArtifactStage(BaseModel):
     filename: str = Field(min_length=1, max_length=255)
     output_disposition: str = Field(pattern=r"^(candidate|workspace|delivery)$")
     mime: str = Field(default="application/octet-stream", max_length=200)
+
+
+class WorkspaceFileAllocate(BaseModel):
+    role: Literal["temporary","editable","delivery"]
+    name: str = Field(min_length=1,max_length=1000)
+
+
+class WorkspaceFileDeliver(BaseModel):
+    source: str = Field(min_length=1,max_length=2000)
+    name: str = Field(min_length=1,max_length=1000)
+    cleanup_source: bool = False
+
+
+class ArtifactSourceCleanup(BaseModel):
+    output_path: str = Field(min_length=1,max_length=2000)
+    output_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    source_path: str = Field(min_length=1,max_length=2000)
+    source_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 def stage_regular_file(source: Path, staging_root: Path, maximum: int, after_copy=None) -> Path:
@@ -2264,6 +2284,124 @@ def create_app() -> FastAPI:
             raise ValueError("Artifact is outside output directory")
         return target
 
+    def delivery_intents()->dict:
+        if not DELIVERY_INTENTS.is_file():return {}
+        try:value=json.loads(DELIVERY_INTENTS.read_text())
+        except (OSError,ValueError,TypeError):return {}
+        return value if isinstance(value,dict) else {}
+
+    def save_delivery_intents(value:dict)->None:
+        DELIVERY_INTENTS.parent.mkdir(parents=True,exist_ok=True)
+        temporary=DELIVERY_INTENTS.with_name("."+DELIVERY_INTENTS.name+".tmp")
+        temporary.write_text(json.dumps(value,sort_keys=True,separators=(",",":")))
+        temporary.chmod(0o600);temporary.replace(DELIVERY_INTENTS)
+
+    def controlled_file_path(role:str,name:str)->Path:
+        relative=safe_relative(name)
+        if role=="temporary":
+            batch=(OUTPUT_BATCH_MARKER.read_text().strip() if OUTPUT_BATCH_MARKER.is_file()
+                else "idle")
+            root=WORKSPACE/"tmp"/"turn-files"/safe_relative(batch)
+        elif role=="editable":root=WORKSPACE/"project"/"work"
+        elif role=="delivery":root=OUTPUTS
+        else:raise ValueError("Invalid file role")
+        target=root/relative;current=root
+        for part in relative.parts:
+            current=current/part
+            if current.is_symlink():raise ValueError("Workspace file path traverses a link")
+        target.parent.mkdir(parents=True,exist_ok=True)
+        if not target.resolve().is_relative_to(root.resolve()):
+            raise ValueError("Workspace file path escapes role root")
+        return target
+
+    def deliver_file(value:WorkspaceFileDeliver)->dict:
+        source=Path(value.source)
+        if not source.is_absolute():raise ValueError("Delivery source must be absolute")
+        allowed=(WORKSPACE/"project"/"work",WORKSPACE/"tmp")
+        resolved=source.resolve(strict=True)
+        root=next((item.resolve() for item in allowed
+            if resolved==item.resolve() or resolved.is_relative_to(item.resolve())),None)
+        if root is None:raise ValueError("Delivery source is outside controlled roots")
+        work=(WORKSPACE/"project"/"work").resolve()
+        if value.cleanup_source and resolved!=work and not resolved.is_relative_to(work):
+            raise ValueError("Cleanup source must be inside /workspace/project/work")
+        current=root
+        for part in resolved.relative_to(root).parts:
+            current=current/part
+            if current.is_symlink():raise ValueError("Delivery source traverses a link")
+        info=source.stat(follow_symlinks=False)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1:
+            raise ValueError("Delivery source must be a regular independent file")
+        output=controlled_file_path("delivery",value.name)
+        temporary=output.with_name("."+output.name+".deliver.tmp")
+        digest=hashlib.sha256();size=0
+        descriptor=os.open(source,os.O_RDONLY|getattr(os,"O_NOFOLLOW",0))
+        try:
+            before=os.fstat(descriptor)
+            with temporary.open("wb") as target:
+                while True:
+                    data=os.read(descriptor,1024*1024)
+                    if not data:break
+                    digest.update(data);size+=len(data);target.write(data)
+                target.flush();os.fsync(target.fileno())
+            after=os.fstat(descriptor);current_info=source.stat(follow_symlinks=False)
+            identity=lambda item:(item.st_dev,item.st_ino,item.st_size,item.st_mtime_ns)
+            if identity(before)!=identity(after) or identity(after)!=identity(current_info):
+                raise RuntimeError("Delivery source changed during copy")
+            temporary.chmod(0o600);temporary.replace(output)
+        finally:
+            os.close(descriptor);temporary.unlink(missing_ok=True)
+        result={"path":"/workspace/outputs/"+safe_relative(value.name).as_posix(),
+            "size":size,"sha256":digest.hexdigest(),"cleanup_source":False}
+        if value.cleanup_source:
+            intents=delivery_intents()
+            intents[safe_relative(value.name).as_posix()]={"source_path":str(resolved),
+                "source_sha256":digest.hexdigest(),"source_size":size,
+                "output_sha256":digest.hexdigest(),"batch_id":(
+                    OUTPUT_BATCH_MARKER.read_text().strip() if OUTPUT_BATCH_MARKER.is_file() else "")}
+            save_delivery_intents(intents);result["cleanup_source"]=True
+        return result
+
+    @app.post("/v1/workspace/files/allocate")
+    async def allocate_workspace_file(value:WorkspaceFileAllocate):
+        try:path=controlled_file_path(value.role,value.name)
+        except (OSError,ValueError) as exc:raise HTTPException(400,str(exc))
+        return {"role":value.role,"path":str(path)}
+
+    @app.post("/v1/workspace/files/deliver")
+    async def deliver_workspace_file(value:WorkspaceFileDeliver):
+        try:return await asyncio.to_thread(deliver_file,value)
+        except (OSError,ValueError,RuntimeError) as exc:raise HTTPException(400,str(exc))
+
+    @app.post("/v1/artifacts/cleanup-source")
+    async def cleanup_artifact_source(value:ArtifactSourceCleanup):
+        relative=safe_relative(value.output_path);intents=delivery_intents()
+        intent=intents.get(relative.as_posix())
+        if (not intent or intent.get("output_sha256")!=value.output_sha256
+                or intent.get("source_path")!=value.source_path
+                or intent.get("source_sha256")!=value.source_sha256):
+            raise HTTPException(409,"Artifact cleanup receipt mismatch")
+        if intent.get("cleaned") is True:return {"cleaned":False,"absent":True}
+        source=Path(value.source_path);work=(WORKSPACE/"project"/"work").resolve()
+        try:resolved=source.resolve(strict=True)
+        except FileNotFoundError:
+            intent["cleaned"]=True;save_delivery_intents(intents)
+            return {"cleaned":False,"absent":True}
+        if not resolved.is_relative_to(work) or source.is_symlink():
+            raise HTTPException(400,"Artifact cleanup source is unsafe")
+        info=source.stat(follow_symlinks=False)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1:
+            raise HTTPException(400,"Artifact cleanup source is unsafe")
+        with source.open("rb") as stream:digest=hashlib.file_digest(stream,"sha256").hexdigest()
+        if digest!=value.source_sha256:raise HTTPException(409,"Artifact cleanup source changed")
+        source.unlink();parent=source.parent
+        while parent!=work:
+            try:parent.rmdir()
+            except OSError:break
+            parent=parent.parent
+        intent["cleaned"]=True;save_delivery_intents(intents)
+        return {"cleaned":True,"absent":False}
+
     @app.get("/v1/artifacts")
     async def artifacts():
         paths = []
@@ -2277,13 +2415,21 @@ def create_app() -> FastAPI:
                 continue
             paths.append((relative, path))
             require_output_artifact_count(len(paths))
-        items = []
+        items = [];intents=delivery_intents();batch_id=(OUTPUT_BATCH_MARKER.read_text().strip()
+            if OUTPUT_BATCH_MARKER.is_file() else "")
         for relative, path in paths:
             with path.open("rb") as stream:
                 digest = hashlib.file_digest(stream, "sha256").hexdigest()
-            items.append({"path": relative, "size": path.stat().st_size, "sha256": digest, "mime": mimetypes.guess_type(path.name)[0] or "application/octet-stream"})
-        return {"batch_id": OUTPUT_BATCH_MARKER.read_text().strip()
-            if OUTPUT_BATCH_MARKER.is_file() else "",
+            item={"path": relative, "size": path.stat().st_size, "sha256": digest,
+                "mime": mimetypes.guess_type(path.name)[0] or "application/octet-stream"}
+            intent=intents.get(relative)
+            if (intent and intent.get("cleaned") is not True
+                    and intent.get("output_sha256")==digest
+                    and intent.get("batch_id")==batch_id):
+                item["cleanup_source"]={key:intent[key] for key in (
+                    "source_path","source_sha256","source_size")}
+            items.append(item)
+        return {"batch_id":batch_id,
             "items": items, "truncated": False}
 
     @app.get("/v1/artifacts/file")

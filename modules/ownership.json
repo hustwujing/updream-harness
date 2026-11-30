@@ -762,6 +762,10 @@
       "owner": "sandbox-runtime",
       "target": "src/sandbox_runtime/interaction_cli.py"
     },
+    "src/sandbox_runtime/file_cli.py": {
+      "owner": "sandbox-runtime",
+      "target": "src/sandbox_runtime/file_cli.py"
+    },
     "src/sandbox_runtime/job_cli.py": {
       "owner": "sandbox-runtime",
       "target": "src/sandbox_runtime/job_cli.py"

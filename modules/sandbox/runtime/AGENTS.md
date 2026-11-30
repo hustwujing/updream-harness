@@ -13,5 +13,8 @@
 - Manifest every regular managed file by path, size and SHA-256. Keep per-file
   delete idempotent and path-confined; report unsafe/truncated inventories so
   the Host cannot mistake an omitted symlink or partial scan for reusable state.
+- Treat `sandbox-file --cleanup-source` as intent, never immediate deletion.
+  Require the Host's matching output/source digest receipt, preserve a changed
+  source and make a lost cleanup reply idempotent.
 - Files leave only through declared outputs, checkpoints or validated transfers.
 - Complete with bundle-closure and real sandbox restore/command tests.
