@@ -623,14 +623,17 @@ async def main():
     parser.add_argument('--gateway-unit',
         default='sandbox-harness-parallel-ali-sandbox-gateway-aliyun.service')
     args=parser.parse_args();settings=protocol.load_platform_settings();repositories=Repositories(settings)
+    cleanup={}
     started=time.monotonic()
     try:
         async with protocol.ResilientAsyncClient(base_url=args.base_url,timeout=None,trust_env=False) as client:
             protocol.require(await client.get('api/session'))
-            value=await HANDLERS[args.case](client,args,repositories,settings)
+            try:value=await HANDLERS[args.case](client,args,repositories,settings)
+            finally:cleanup=await protocol.cleanup_created_threads(client,args.timeout)
     except Exception as exc:value={'classification':'program_failure','reason':type(exc).__name__+':'+str(exc)[:300]}
     finally:await repositories.close()
-    value.update(case_id=args.case,elapsed_seconds=round(time.monotonic()-started,3))
+    value.update(case_id=args.case,elapsed_seconds=round(time.monotonic()-started,3),
+        cleanup=cleanup)
     args.report.parent.mkdir(parents=True,exist_ok=True);args.report.write_text(
         json.dumps(value,ensure_ascii=False,indent=2)+'\n')
     print(json.dumps(value,ensure_ascii=False),flush=True)
