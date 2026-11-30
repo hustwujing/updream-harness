@@ -98,8 +98,14 @@ async def test_runtime_artifact_stream_persists_multichunk_without_bytes_result(
 
 async def test_oversized_chunked_checkpoint_creates_no_binding_or_temp_file(tmp_path):
     stream = CountingStream([b"a" * 8, b"b" * 8, b"must-not-be-read"])
-    runtime = RuntimeClient(transport=httpx.MockTransport(lambda request:
-        httpx.Response(200, stream=stream)), staging_root=tmp_path / "stage")
+    batch_id=['']
+    def respond(request):
+        if request.url.path=='/v1/artifacts':
+            return httpx.Response(200,json={
+                'batch_id':batch_id[0],'items':[],'truncated':False})
+        return httpx.Response(200,stream=stream)
+    runtime = RuntimeClient(transport=httpx.MockTransport(respond),
+        staging_root=tmp_path / "stage")
     settings = Settings(backend="fake", data_root=tmp_path,
         database_url="sqlite+aiosqlite:///" + str(tmp_path / "broker.db"),
         max_checkpoint_bytes=12, gateway_url="http://127.0.0.1:9")
@@ -112,6 +118,7 @@ async def test_oversized_chunked_checkpoint_creates_no_binding_or_temp_file(tmp_
             reasoning_level="standard", title="Bounded"), profile, "owner")
         turn, _, _ = await store.create_turn(thread.id,
             TurnCreate(message="save", idempotency_key="bounded-checkpoint"), profile, "owner")
+        batch_id[0]=turn.id
         claimed = await store.claim_turn(turn.id, broker.instance_id, 30)
         broker.leases[turn.id] = claimed.recovery_generation
         sandbox = Sandbox(id="sandbox", harness=Harness.CODEX, image="image",
