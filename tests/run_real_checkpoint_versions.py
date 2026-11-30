@@ -148,6 +148,13 @@ async def main():
                 'cv02-invalid-'+uuid.uuid4().hex)
             if failed['state']!='FAILED' or failed['error_code']!='checkpoint_version_rolled_back':
                 raise AssertionError('cv02_rollback_missing')
+            history=await client.get(f"api/turns/{failed['id']}/events/history",
+                params={"limit":500});history.raise_for_status()
+            restore_progress=[(row.get('payload') or {}) for row in history.json()
+                if (row.get('payload') or {}).get('environment_phase')=='restoring_checkpoint']
+            if not restore_progress or not any(int(row.get('environment_bytes_total') or 0)>0
+                    for row in restore_progress):
+                raise AssertionError('cv02_checkpoint_restore_progress_missing')
             after=await core.list_checkpoint_versions(thread_id)
             if (next(row for row in after if row['id']==injected['id'])['state']!='INVALID'
                     or next(row for row in after if row['state']=='ACTIVE')['object_ref']==invalid_ref):
@@ -156,7 +163,9 @@ async def main():
                 'cv02-resume-'+uuid.uuid4().hex)
             if resumed['state']!='COMPLETED':raise AssertionError('cv02_resume_failed')
             results.append({'case':'CV02','state':'passed','failed_turn_id':failed['id'],
-                'resume_turn_id':resumed['id'],'restart':cv02_restart})
+                'resume_turn_id':resumed['id'],'restart':cv02_restart,
+                'checkpoint_restore_bytes':max(int(row.get('environment_bytes_total') or 0)
+                    for row in restore_progress)})
 
             active=next(row for row in await core.list_checkpoint_versions(thread_id)
                 if row['state']=='ACTIVE')
