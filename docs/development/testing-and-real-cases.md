@@ -53,7 +53,7 @@ boundary, rerun that case and the affected previously-passing cases, then resume
 the remaining matrix. Do not add case-name branches or prompt keywords to make a
 real case green. For the Ali campaign, the user-authorized workflow preserves
 unaffected successes and reruns only failed/affected cases plus unrun cases.
-Record that assessment before resuming. Complete all 200 catalog cases and any
+Record that assessment before resuming. Complete all 205 catalog cases and any
 separately requested resource cases, with each result's actual revision. This is
 `composite_verified`; run the whole matrix on one revision only when a
 `clean_run` claim or a newly agreed release requirement needs it.
@@ -62,14 +62,14 @@ Supplemental `AS01` injects deletion of host artifact staging roots after
 Worker startup and validates real Child Harness plus Controlled Operation
 collection without resubmission. Run it whenever `ArtifactGateway`, writable
 directory recovery, Child collection or Controlled collection changes. It does
-not change the frozen 200-case catalog count.
+not change the frozen 205-case catalog count.
 
 Supplemental `MC01` (`tests/run_real_model_character_progress.py`) runs one real
 Codex stream and requires multiple monotonically increasing content-free Redis
 and Execution Graph character samples before terminal completion. It then
 deletes its own Thread through the lifecycle API. Run it whenever Gateway model
 observation, Redis live model progress, Execution Graph model-round projection
-or transcript character animation changes. It does not change the 200-case
+or transcript character animation changes. It does not change the 205-case
 catalog count.
 
 Supplemental `CV01`-`CV05` (`tests/run_real_checkpoint_versions.py`) validate
@@ -77,40 +77,40 @@ the Core checkpoint version ledger on real sandboxes: normal publication,
 corrupt-archive rollback, PlatformWorker SIGKILL before activation, missing
 native-session rollback and ACTIVE plus two-SUPERSEDED retention. The runner
 must force a fresh sandbox for restore-negative cases and remove only its own
-Thread and sandbox. These cases do not change the 200-case catalog count.
+Thread and sandbox. These cases do not change the 205-case catalog count.
 
-Supplemental `PF01` (`tests/run_real_project_file_materialization_benchmark.py`)
+Catalog case `PF01` (`tests/run_real_project_file_materialization_benchmark.py`)
 compares the previous serial byte-loading path with configured bounded
 streaming materialization on one isolated real Ali sandbox. It alternates both
 modes, resets and verifies the complete Runtime manifest after every run, then
 deletes its sandbox and synthetic object data. Run it when Project File
 materialization concurrency, object streaming or Runtime upload admission
-changes. It does not change the 200-case catalog count.
+changes.
 
-Supplemental `PF02` (`tests/run_real_project_file_parallel_turn.py`) uploads
+Catalog case `PF02` (`tests/run_real_project_file_parallel_turn.py`) uploads
 multiple large managed files through the deployed API, starts one real Ali
 Primary Turn, verifies every digest inside the sandbox and requires terminal
 success through the deployed PlatformWorker. It removes its Thread and unique
 synthetic objects. Run it with PF01 before releasing materialization changes.
 
-Supplemental `PF03` (`tests/run_real_project_file_incremental_reuse.py`) runs
+Catalog case `PF03` (`tests/run_real_project_file_incremental_reuse.py`) runs
 three adjacent Turns on one retained real Ali sandbox. The second Turn requires
 all unchanged managed files to be reused with zero upload phases. Before the
 third Turn it modifies one path, adds one path and deletes another; the final
 event history must contain separate reuse, update, add and delete phases, and
 the Harness verifies every resulting SHA-256 inside the sandbox.
 
-Supplemental `PF04` (`tests/run_real_workspace_file_lifecycle.py`) uses the
+Catalog case `PF04` (`tests/run_real_workspace_file_lifecycle.py`) uses the
 real `sandbox-file` CLI in a Primary Harness. It allocates editable work,
 publishes one delivery with deferred cleanup, requires the Artifact and Project
 File receipt, proves the source is absent from the committed checkpoint and
 continues the native session. It then removes its Thread and unique objects.
 
-Supplemental `ER01` (`tests/run_real_environment_restore_stage.py`) creates one
+Catalog case `ER01` (`tests/run_real_environment_restore_stage.py`) creates one
 real Primary Turn and requires `sandbox_wait`, `environment_restore`, `harness`
 and `completed` in order before deleting its own Thread. Run it whenever Turn
 stage projection or environment-restore presentation changes. EVO13 retains the
-same assertion in the 200-case catalog.
+same assertion in the 205-case catalog.
 
 Documentation-only updates to a verified baseline need content, source-reference
 and link checks, not another real-provider campaign or deployment. Preserve the

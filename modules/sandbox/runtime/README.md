@@ -29,3 +29,10 @@ the Host then chooses the safe full-reset path.
 temporary, editable or delivery paths and can copy a completed work file into
 the current output batch with a deferred cleanup intent. Runtime deletes a work
 source only after Host returns the matching persisted Artifact SHA-256 receipt.
+
+Runtime CLIs are available through image entrypoints or the active signed Code
+Bundle. Codex command execution uses a frozen shell environment with the
+Runtime-managed CLI path and short-lived capability file path explicitly set;
+raw capability values remain filtered. Verification must execute command
+discovery through Codex's real command shell, not only inspect Runtime's
+`os.environ`.

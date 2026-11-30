@@ -16,5 +16,8 @@
 - Treat `sandbox-file --cleanup-source` as intent, never immediate deletion.
   Require the Host's matching output/source digest receipt, preserve a changed
   source and make a lost cleanup reply idempotent.
+- Keep signed Runtime CLIs discoverable in native Harness command shells. Test
+  Codex `commandExecution`, not only the parent process PATH; pass the
+  short-lived capability file path explicitly while filtering raw secrets.
 - Files leave only through declared outputs, checkpoints or validated transfers.
 - Complete with bundle-closure and real sandbox restore/command tests.
