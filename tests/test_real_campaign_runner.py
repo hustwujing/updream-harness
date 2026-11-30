@@ -77,6 +77,8 @@ def test_parallel_protocol_runner_never_fakes_unimplemented_success():
     assert "'bounded_continuations':True" in source
     evolution=(ROOT/'tests/run_real_evolution.py').read_text()
     assert 'protocol.cleanup_created_threads(client,args.timeout)' in evolution
+    project_benchmark=(ROOT/'tests/run_real_project_file_materialization_benchmark.py').read_text()
+    assert 'settings=load_platform_settings()' in project_benchmark
     assert source.count("_,continuations=await wait_continuations(client,thread['id'],maximum=1)")==5
     assert all(f"'K{index:02d}'" in source for index in range(1,18))
     assert 'case_skill_coverage' in source and all(

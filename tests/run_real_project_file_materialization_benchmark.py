@@ -13,7 +13,7 @@ import subprocess
 import time
 import uuid
 
-from sandbox_harness.common.configuration.config import load_settings
+from run_real_parallel_protocol import load_platform_settings
 from sandbox_harness.common.contracts.domain import Harness
 from sandbox_harness.common.contracts.sandbox_contracts import SandboxCreateRequest,SandboxScope
 from sandbox_harness.common.execution.turn_broker import Broker
@@ -44,7 +44,7 @@ async def main():
     args=parser.parse_args()
     if not 2<=args.files<=16 or not 4<=args.mib<=64 or not 2<=args.concurrency<=4:
         raise ValueError("benchmark_shape_invalid")
-    settings=load_settings()
+    settings=load_platform_settings()
     if settings.backend!="aliyun":raise ValueError("aliyun_backend_required")
     identity="pfbench-"+uuid.uuid4().hex;backend=build_sandbox_backend(settings)
     objects=object_store(settings);runtime=RuntimeClient(
