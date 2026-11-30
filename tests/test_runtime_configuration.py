@@ -73,8 +73,7 @@ def test_runtime_configuration_freezes_turn_harness_and_model(tmp_path, monkeypa
     monkeypatch.setattr(runtime_app, "PERSISTENT", ("project", "state"))
     app = runtime_app.create_app()
 
-    with TestClient(app) as client:
-        response = client.post("/v1/configure", json={
+    payload={
             "thread_id":"a"*32,
             "turn_id":"b"*32,
             "sandbox_id":"sandbox-runtime-1",
@@ -86,9 +85,13 @@ def test_runtime_configuration_freezes_turn_harness_and_model(tmp_path, monkeypa
             "proxy_url": "http://172.31.0.1:28601",
             "runtime_profile_id":"primary-full-cpu",
             "child_mode":False,
-        })
+        }
+    with TestClient(app) as client:
+        response = client.post("/v1/configure", json=payload)
+        repeated = client.post("/v1/configure", json=payload)
 
     assert response.status_code == 200
+    assert repeated.status_code == 200
     assert runtime_app.os.environ["HARNESS_KIND"] == "deepseek"
     assert runtime_app.os.environ["HARNESS_MODEL"] == "deepseek-v4.1"
     assert runtime_app.os.environ["HARNESS_THREAD_ID"] == "a"*32
@@ -106,6 +109,8 @@ def test_runtime_configuration_freezes_turn_harness_and_model(tmp_path, monkeypa
     launcher=tmp_path/"workspace/state/home/.local/bin/sandbox-file"
     assert launcher.stat().st_mode & 0o100 and "sandbox_runtime.file_cli" in launcher.read_text()
     assert str(launcher.parent) in runtime_app.os.environ["PATH"].split(":")
+    assert any((Path(directory)/"python").exists()
+        for directory in runtime_app.os.environ["PATH"].split(":"))
 
 
 def test_controlled_media_operation_runs_in_authorized_runtime_profile(tmp_path,monkeypatch):
