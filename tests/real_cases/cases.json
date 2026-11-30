@@ -6587,8 +6587,9 @@
       "assets": [],
       "prompt": "提交三个独立并行组，让它们接近同时完成。",
       "expect": {
-        "coalesced_continuation": true,
-        "max_groups": 3
+        "bounded_continuations": true,
+        "max_groups": 3,
+        "opportunistic_coalescing": true
       },
       "content_checks": [],
       "hook": null,

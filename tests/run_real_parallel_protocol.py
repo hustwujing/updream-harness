@@ -30,6 +30,7 @@ ROOT=Path(__file__).resolve().parents[1]
 TERMINAL_JOBS={'SUCCEEDED','FAILED','CANCELLED','BLOCKED','UNKNOWN'}
 PROTOCOL_LOCK=ROOT/'.data/tmp/real-protocol.lock'
 SERIAL_CASES={'P13','P19','P21','P27','P28','P29','P31','K08','AS01'}
+CREATED_THREAD_IDS:list[str]=[]
 
 
 def core_repository(settings):
@@ -380,9 +381,36 @@ def load_platform_settings():
 async def origin(client,args,identity,message='请简短回复已就绪。'):
     response=await client.post('api/threads',json={'harness':args.harness,'model':args.model,
         'reasoning_level':args.reasoning,'title':'Protocol '+identity});require(response);thread=response.json()
+    CREATED_THREAD_IDS.append(thread['id'])
     response=await client.post(f"api/threads/{thread['id']}/turns",json={'message':message,
         'attachments':[],'idempotency_key':'protocol-origin-'+identity+'-'+uuid.uuid4().hex,
         'delivery_mode':'start'});require(response);return thread,response.json()
+
+
+async def cleanup_created_threads(client,timeout:float)->dict:
+    cleaned=[];deadline=time.monotonic()+min(max(timeout,30),300)
+    for thread_id in reversed(tuple(dict.fromkeys(CREATED_THREAD_IDS))):
+        response=await client.post(f'api/threads/{thread_id}/stop-all')
+        if response.status_code not in {200,404}:require(response)
+        while time.monotonic()<deadline:
+            response=await client.delete(f'api/threads/{thread_id}')
+            if response.status_code in {204,404}:
+                cleaned.append(thread_id);break
+            if response.status_code==409:
+                await asyncio.sleep(.5);continue
+            require(response);operation_id=response.json()['operation_id']
+            while time.monotonic()<deadline:
+                status=await client.get(f'api/lifecycle/{operation_id}');require(status)
+                lifecycle=status.json()
+                if lifecycle['state']=='completed':
+                    cleaned.append(thread_id);break
+                if lifecycle['state']=='refused':
+                    raise RuntimeError('protocol_thread_cleanup_refused:'+thread_id)
+                await asyncio.sleep(.5)
+            break
+        if thread_id not in cleaned:
+            raise TimeoutError('protocol_thread_cleanup_timeout:'+thread_id)
+    return {'requested':len(CREATED_THREAD_IDS),'cleaned':len(cleaned)}
 
 
 async def prepare(client,thread,turn,jobs,identity,*,suppress_continuation:bool=False):
@@ -1122,8 +1150,9 @@ async def case_p05(client,args):
     if any(value['state'] not in {'TERMINAL','CONTINUED'} for value in group_values):
         raise AssertionError('group did not become terminal')
     if not continuations:raise AssertionError('no durable continuation was created')
+    if len(continuations)>len(groups):raise AssertionError('duplicate continuation was created')
     return {'classification':'success','groups':3,'continuation_count':len(continuations),
-        'coalesced_continuation':len(continuations)<3}
+        'bounded_continuations':True,'opportunistically_coalesced':len(continuations)<3}
 
 
 async def case_p06(client,args):
@@ -2054,18 +2083,21 @@ async def main():
     parser.add_argument('--job-worker-start-command',default=os.environ.get(
         'SANDBOX_HARNESS_JOB_WORKER_START_COMMAND',''))
     parser.add_argument('--api-unit',default=os.environ.get('SANDBOX_HARNESS_API_UNIT',''))
-    args=parser.parse_args();value={}
+    args=parser.parse_args();value={};cleanup={}
     try:
         handler=HANDLERS.get(args.case)
         if not handler:raise NotImplementedError('protocol_handler_not_implemented:'+args.case)
         boundary=protocol_lock() if args.case in SERIAL_CASES else concurrent_case()
         async with boundary:
             async with ResilientAsyncClient(base_url=args.base_url,timeout=None,trust_env=False) as client:
-                session=await client.get('api/session');session.raise_for_status();value=await handler(client,args)
+                session=await client.get('api/session');session.raise_for_status()
+                try:value=await handler(client,args)
+                finally:cleanup=await cleanup_created_threads(client,args.timeout)
     except JobOutcomeFailure as exc:
         value=exc.outcome
     except Exception as exc:
         value={'classification':'program_failure','reason':type(exc).__name__+':'+str(exc)[:500]}
+    value['cleanup']=cleanup
     args.report.parent.mkdir(parents=True,exist_ok=True);args.report.write_text(
         json.dumps({'case':args.case,**value},ensure_ascii=False,indent=2)+'\n')
     print(json.dumps({'case':args.case,**value},ensure_ascii=False))

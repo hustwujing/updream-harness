@@ -71,6 +71,10 @@ def test_parallel_protocol_runner_never_fakes_unimplemented_success():
     assert 'parser.add_argument(\'--intervention-delay\'' in source
     assert "classification':'program_failure'" in source
     assert "in {'program_failure','optimizable_prompt'}:raise SystemExit(2)" in source
+    assert 'cleanup_created_threads(client,args.timeout)' in source
+    assert "api/threads/{thread_id}/stop-all" in source
+    assert "api/lifecycle/{operation_id}" in source
+    assert "'bounded_continuations':True" in source
     assert source.count("_,continuations=await wait_continuations(client,thread['id'],maximum=1)")==5
     assert all(f"'K{index:02d}'" in source for index in range(1,18))
     assert 'case_skill_coverage' in source and all(
