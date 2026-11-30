@@ -147,6 +147,11 @@ Old Runtimes lacking this protocol fail explicitly for large files, with no
 oversized fallback. This does not change checkpoint or attachment transport.
 `tests/test_project_uploads.py` covers transport, resource, cancellation, path
 and overlapping-write boundaries.
+Host materialization streams immutable objects into this protocol with bounded
+file-level concurrency. `runtime_project_file_concurrency` defaults to four and
+is limited to the Runtime's four active writers; each scheduled batch also
+respects its 2 GiB aggregate declared-byte limit. A failed member cancels the
+remaining batch, and the next fenced Turn may safely retry the immutable files.
 `ArtifactGateway` detects MIME from content before enforcing the frozen output
 contract. Matroska/WebM detection reads only the bounded EBML header and its
 DocType element (RFC 8794); filenames, declared MIME and text inside an unrelated

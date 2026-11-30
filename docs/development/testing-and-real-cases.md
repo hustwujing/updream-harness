@@ -79,6 +79,14 @@ native-session rollback and ACTIVE plus two-SUPERSEDED retention. The runner
 must force a fresh sandbox for restore-negative cases and remove only its own
 Thread and sandbox. These cases do not change the 200-case catalog count.
 
+Supplemental `PF01` (`tests/run_real_project_file_materialization_benchmark.py`)
+compares the previous serial byte-loading path with configured four-file
+streaming materialization on one isolated real Ali sandbox. It alternates both
+modes, resets and verifies the complete Runtime manifest after every run, then
+deletes its sandbox and synthetic object data. Run it when Project File
+materialization concurrency, object streaming or Runtime upload admission
+changes. It does not change the 200-case catalog count.
+
 Documentation-only updates to a verified baseline need content, source-reference
 and link checks, not another real-provider campaign or deployment. Preserve the
 tested/deployed revision and commit the documentation separately; do not rewrite

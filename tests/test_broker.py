@@ -29,6 +29,11 @@ class Runtime:
         self.restored=b''.join([chunk async for chunk in archive])
     async def put_attachment(self, sandbox, name, data, mime): pass
     async def put_project_file(self, sandbox, path, data, mime): self.project_files.append((path,data,mime))
+    async def put_project_file_stream(self,sandbox,path,content,*,size,mime):
+        data=b''.join([part async for part in content])
+        self.project_files.append((path,data,mime))
+        return {'path':'/workspace/project/'+path,'bytes':len(data),
+            'sha256':hashlib.sha256(data).hexdigest()}
     async def reset_project_files(self, sandbox): pass
     async def run(self, sandbox, **kwargs):
         yield RuntimeEvent(kind=EventKind.TEXT_DELTA, payload={"text": "done"})
@@ -54,6 +59,34 @@ def test_checkpoint_restore_error_classifies_transient_transport_without_private
     assert transient.error_code=='sandbox_workspace_restore_unavailable'
     assert rejected.error_code=='checkpoint_restore_failed'
     assert 'private' not in str(transient) and 'private' not in str(rejected)
+
+
+@pytest.mark.parametrize(('concurrency','expected_active'),[(1,1),(3,3)])
+async def test_project_file_materialization_uses_configured_bounded_streaming_concurrency(
+        tmp_path,concurrency,expected_active):
+    objects=ObjectStore(tmp_path/'objects')
+    values=[]
+    for index in range(6):
+        data=(f'file-{index}-'.encode()*1024);reference,digest=objects.put(data)
+        values.append(SimpleNamespace(id=f'file-{index}',path=f'assets/file-{index}.bin',
+            object_ref=reference,sha256=digest,size=len(data),mime='application/octet-stream'))
+    class StreamingRuntime:
+        active=0;maximum=0;received={}
+        async def put_project_file_stream(self,sandbox,path,content,*,size,mime):
+            self.active+=1;self.maximum=max(self.maximum,self.active)
+            try:
+                await asyncio.sleep(.01)
+                data=b''.join([part async for part in content]);self.received[path]=data
+                return {'path':'/workspace/project/'+path,'bytes':len(data),
+                    'sha256':hashlib.sha256(data).hexdigest()}
+            finally:self.active-=1
+    runtime=StreamingRuntime();broker=object.__new__(Broker)
+    broker.objects=objects;broker.runtime=runtime
+    broker.settings=Settings(_env_file=None,data_root=tmp_path,backend='fake',
+        runtime_project_file_concurrency=concurrency)
+    await broker._materialize_project_files(SimpleNamespace(id='sandbox'),values)
+    assert runtime.maximum==expected_active
+    assert set(runtime.received)=={value.path for value in values}
 
 
 def sandbox_handle_json(sandbox):

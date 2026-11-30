@@ -315,6 +315,10 @@ Transient failures retry the same chunk; complete size and SHA-256 verification
 precedes atomic publication. A newer write or managed-file reset fences an
 unfinished upload, and replaying a commit receipt never republishes old bytes.
 Smaller uploads retain the single-request protocol and their own temporary file.
+Independent Project Files stream from object storage with configurable bounded
+file-level concurrency (`SANDBOX_HARNESS_RUNTIME_PROJECT_FILE_CONCURRENCY`,
+default 4); one batch never exceeds the Runtime's four active uploads or 2 GiB
+aggregate staging budget.
 
 The Workspace panel supports direct project uploads, rename, deletion, version
 history, text-version comparison and restore-as-new-version. Deletion creates an

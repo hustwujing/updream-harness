@@ -766,11 +766,38 @@ class Broker:
 
     @observed("workspace.materialize")
     async def _materialize_project_files(self, sandbox, files) -> None:
-        for value in files:
-            data = await asyncio.to_thread(self.objects.get, value.object_ref, maximum=self.settings.max_artifact_bytes)
-            if len(data) != value.size or hashlib.sha256(data).hexdigest() != value.sha256:
+        pending=list(files);concurrency=self.settings.runtime_project_file_concurrency
+        maximum_staging_bytes=2*1024*1024*1024
+
+        async def materialize(value):
+            if (value.object_ref!="sha256:"+value.sha256 or value.size<0
+                    or value.size>min(self.settings.max_artifact_bytes,maximum_staging_bytes)):
                 raise ValueError("Project file does not match its immutable record")
-            await self.runtime.put_project_file(sandbox, value.path, data, value.mime)
+            size=await asyncio.to_thread(self.objects.size,value.object_ref,
+                maximum=self.settings.max_artifact_bytes)
+            if size!=value.size:
+                raise ValueError("Project file does not match its immutable record")
+            receipt=await self.runtime.put_project_file_stream(sandbox,value.path,
+                object_chunks(self.objects,value.object_ref,
+                    maximum=self.settings.max_artifact_bytes),
+                size=value.size,mime=value.mime)
+            if (not isinstance(receipt,dict) or receipt.get("bytes")!=value.size
+                    or receipt.get("sha256")!=value.sha256):
+                raise ValueError("Project file does not match its immutable record")
+
+        while pending:
+            batch=[];deferred=[];declared=0
+            for value in pending:
+                fits=(len(batch)<concurrency and declared+value.size<=maximum_staging_bytes)
+                if fits:
+                    batch.append(value);declared+=value.size
+                else:deferred.append(value)
+            if not batch:
+                raise ValueError("Project file exceeds Runtime staging capacity")
+            async with asyncio.TaskGroup() as group:
+                for value in batch:group.create_task(materialize(value),
+                    name="project-file-materialize-"+value.id)
+            pending=deferred
 
     @observed("workspace.save")
     async def _save_workspace(self, sandbox, thread_id: str, turn_id: str,
