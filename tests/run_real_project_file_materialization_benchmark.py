@@ -39,9 +39,10 @@ async def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--files",type=int,default=8)
     parser.add_argument("--mib",type=int,default=16)
+    parser.add_argument("--concurrency",type=int,default=2)
     parser.add_argument("--report",default=".data/evidence/project-file-materialization-real.json")
     args=parser.parse_args()
-    if not 2<=args.files<=16 or not 4<=args.mib<=64:
+    if not 2<=args.files<=16 or not 4<=args.mib<=64 or not 2<=args.concurrency<=4:
         raise ValueError("benchmark_shape_invalid")
     settings=load_settings()
     if settings.backend!="aliyun":raise ValueError("aliyun_backend_required")
@@ -83,7 +84,8 @@ async def main():
 
         async def new_parallel():
             broker=object.__new__(Broker);broker.objects=objects;broker.runtime=runtime
-            broker.settings=settings.model_copy(update={"runtime_project_file_concurrency":4})
+            broker.settings=settings.model_copy(update={
+                "runtime_project_file_concurrency":args.concurrency})
             await broker._materialize_project_files(sandbox,files)
 
         expected={value.path:(value.size,value.sha256) for value in files}
@@ -106,6 +108,7 @@ async def main():
             ["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
             "started_at":datetime.now(timezone.utc).isoformat(),"backend":"aliyun",
             "runtime_code_bundle_digest":settings.runtime_code_bundle_digest,
+            "parallel_concurrency":args.concurrency,
             "sandbox_id":sandbox.id,"runs":results,"serial_mean_seconds":round(serial_mean,3),
             "parallel_mean_seconds":round(parallel_mean,3),
             "speedup":round(serial_mean/parallel_mean,3),

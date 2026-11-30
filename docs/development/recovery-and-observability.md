@@ -118,7 +118,7 @@ replacement invalidates unfinished staging. Setting concurrency to 1 preserves
 the serial rollback path.
 
 Managed Project Files use a separate configurable file-level limit
-(`runtime_project_file_concurrency`, default 4, range 1-4). Each file streams
+(`runtime_project_file_concurrency`, default 2, range 1-4). Each file streams
 from immutable object storage through its existing replayable upload protocol;
 the Host never holds several complete large files in memory. Batch admission
 also respects the Runtime's 2 GiB aggregate staging limit. This setting does not

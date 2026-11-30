@@ -80,7 +80,7 @@ must force a fresh sandbox for restore-negative cases and remove only its own
 Thread and sandbox. These cases do not change the 200-case catalog count.
 
 Supplemental `PF01` (`tests/run_real_project_file_materialization_benchmark.py`)
-compares the previous serial byte-loading path with configured four-file
+compares the previous serial byte-loading path with configured bounded
 streaming materialization on one isolated real Ali sandbox. It alternates both
 modes, resets and verifies the complete Runtime manifest after every run, then
 deletes its sandbox and synthetic object data. Run it when Project File

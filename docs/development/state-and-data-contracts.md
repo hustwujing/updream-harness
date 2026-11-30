@@ -148,7 +148,7 @@ oversized fallback. This does not change checkpoint or attachment transport.
 `tests/test_project_uploads.py` covers transport, resource, cancellation, path
 and overlapping-write boundaries.
 Host materialization streams immutable objects into this protocol with bounded
-file-level concurrency. `runtime_project_file_concurrency` defaults to four and
+file-level concurrency. `runtime_project_file_concurrency` defaults to two and
 is limited to the Runtime's four active writers; each scheduled batch also
 respects its 2 GiB aggregate declared-byte limit. A failed member cancels the
 remaining batch, and the next fenced Turn may safely retry the immutable files.

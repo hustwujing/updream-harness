@@ -106,7 +106,7 @@ def test_stream_flush_intervals_are_shared_configurable_and_bounded():
 
 
 def test_project_file_materialization_concurrency_is_configurable_and_bounded():
-    assert Settings(_env_file=None).runtime_project_file_concurrency==4
+    assert Settings(_env_file=None).runtime_project_file_concurrency==2
     assert Settings(_env_file=None,runtime_project_file_concurrency=1).runtime_project_file_concurrency==1
     for value in (0,5):
         with pytest.raises(ValueError):
