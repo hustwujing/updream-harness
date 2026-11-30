@@ -31,6 +31,9 @@ records the 210 MB Ali restore, checkpoint-pointer repair and chunk protocol.
 The [checkpoint version ledger report](docs/test-evidence/ali-checkpoint-version-ledger-report.md)
 records verified publication, deterministic rollback, worker SIGKILL safety and
 bounded retention on real Ali sandboxes.
+The [Project File materialization report](docs/test-evidence/ali-project-file-materialization-report.md)
+records the serial/two-file streaming comparison, deployed end-to-end digest
+verification and the separate environment-restore stage.
 The [live model character progress report](docs/test-evidence/ali-live-model-character-progress-report.md)
 records the Gateway/API/browser progress path. Neither changes the frozen
 200-case catalog count.
