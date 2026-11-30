@@ -84,6 +84,8 @@ def command(harness: str, model: str, native_thread_id: str = "") -> HarnessComm
             'multi_agent = false',
             '[shell_environment_policy]',
             'inherit = "all"',
+            'ignore_default_excludes = false',
+            'experimental_use_profile = false',
             'set = { PATH = '+json.dumps(os.environ.get('PATH',''))+
                 ', BASH_ENV = '+json.dumps(os.environ.get('BASH_ENV',''))+' }',
             '',

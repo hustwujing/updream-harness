@@ -29,6 +29,8 @@ def test_codex_config_enables_native_compaction_without_overriding_other_harness
     assert 'model_auto_compact_token_limit_scope = "total"' in text
     assert 'model_post_turn_compact_threshold_percent = 60' in text
     assert 'remote_compaction = "unsupported"' in text
+    assert 'ignore_default_excludes = false' in text
+    assert 'experimental_use_profile = false' in text
     assert ('set = { PATH = "/workspace/state/home/.local/bin:/usr/bin", '
         'BASH_ENV = "/workspace/state/home/.sandbox-harness-env" }') in text
     for harness in ('claude','deepseek'):
