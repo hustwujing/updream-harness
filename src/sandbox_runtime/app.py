@@ -1265,6 +1265,14 @@ def create_app() -> FastAPI:
         runtime_home = WORKSPACE / "state" / "home"
         runtime_home.mkdir(parents=True, exist_ok=True)
         os.environ["HOME"] = str(runtime_home)
+        local_bin=runtime_home/".local"/"bin";local_bin.mkdir(parents=True,exist_ok=True)
+        file_cli=local_bin/"sandbox-file"
+        file_cli.write_text("#!/bin/sh\nexec \""+sys.executable+
+            "\" -m sandbox_runtime.file_cli \"$@\"\n")
+        file_cli.chmod(0o700)
+        current_path=os.environ.get("PATH","")
+        os.environ["PATH"]=str(local_bin)+(":"+current_path
+            if current_path and str(local_bin) not in current_path.split(":") else "")
         os.environ["PIP_INDEX_URL"] = "http://mirrors.cloud.aliyuncs.com/pypi/simple/"
         os.environ["PIP_TRUSTED_HOST"] = "mirrors.cloud.aliyuncs.com"
         os.environ["npm_config_registry"] = "https://registry.npmmirror.com"

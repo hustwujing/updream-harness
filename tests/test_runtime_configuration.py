@@ -15,6 +15,7 @@ from PIL import Image
 
 import sandbox_runtime.app as runtime_app
 from sandbox_runtime.adapters import HarnessCommand
+from sandbox_runtime.instructions import RUNTIME_INSTRUCTIONS
 
 
 def test_runtime_guidance_has_network_and_browser_fallbacks():
@@ -32,6 +33,8 @@ def test_runtime_guidance_has_network_and_browser_fallbacks():
     assert "do not use an absolute `/workspace/outputs` path" in runtime_app.RUNTIME_GUIDANCE
     assert "Never print binary asset contents" in runtime_app.RUNTIME_GUIDANCE
     assert "publish the declared outputs before additional narrative" in runtime_app.RUNTIME_GUIDANCE
+    assert "sandbox-file allocate" in runtime_app.RUNTIME_GUIDANCE
+    assert "sandbox-file deliver" in RUNTIME_INSTRUCTIONS and "--cleanup-source" in RUNTIME_INSTRUCTIONS
 
 
 def test_runtime_stderr_log_limit_uses_one_megabyte_for_negative_values():
@@ -100,6 +103,9 @@ def test_runtime_configuration_freezes_turn_harness_and_model(tmp_path, monkeypa
     assert runtime_app.os.environ["HTTPS_PROXY"].startswith("http://" + "x" * 32 + ":@")
     assert "172.31.0.1" in runtime_app.os.environ["NO_PROXY"]
     assert (tmp_path / "run" / "capability-token").read_text() == "x" * 32
+    launcher=tmp_path/"workspace/state/home/.local/bin/sandbox-file"
+    assert launcher.stat().st_mode & 0o100 and "sandbox_runtime.file_cli" in launcher.read_text()
+    assert str(launcher.parent) in runtime_app.os.environ["PATH"].split(":")
 
 
 def test_controlled_media_operation_runs_in_authorized_runtime_profile(tmp_path,monkeypatch):
