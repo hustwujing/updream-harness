@@ -17,7 +17,7 @@ from sqlalchemy import select
 from run_real_parallel_protocol import load_platform_settings
 from sandbox_harness.common.configuration.databases import DatabaseSettings
 from sandbox_harness.common.db.core import CoreRepository
-from sandbox_harness.common.db.models import CheckpointVersionRow
+from sandbox_harness.common.db.models import CheckpointVersionRow,EventRow
 from sandbox_harness.common.storage.objects import object_store
 
 
@@ -85,19 +85,55 @@ async def main():
             response=await client.post('api/threads',json={'harness':'codex','model':'gpt-5.6',
                 'reasoning_level':'standard','title':'Workspace file lifecycle gate'})
             response.raise_for_status();thread_id=response.json()['id']
-            prompt=f'''必须实际执行以下文件生命周期，不要手写 /workspace 路径：
-1. 运行 sandbox-file allocate --role editable --name pf04/source.txt，并从 JSON 读取返回 path。
-2. 用 Python 向该 path 写入精确文本 {expected.decode()!r}。
-3. 运行 sandbox-file deliver --source 返回的绝对路径 --name pf04/final.txt --cleanup-source。
-4. 确认 deliver 返回 cleanup_source=true，且在本轮结束前源文件仍存在。
-全部成功后只回复 PF04-DELIVERED。'''
+            script=("set -euo pipefail\n"
+                "command -v sandbox-file >/dev/null || { printf 'HOME=%s\\nPATH=%s\\n' \"$HOME\" \"$PATH\"; exit 127; }\n"
+                "allocation_json=\"$(sandbox-file allocate --role editable --name pf04/source.txt)\"\n"
+                "source_path=\"$(python -c 'import json,sys; print(json.loads(sys.argv[1])[\"path\"])' \"$allocation_json\")\"\n"
+                "python -c 'from pathlib import Path; import sys; Path(sys.argv[1]).write_bytes(bytes.fromhex(sys.argv[2]))' "
+                f'"$source_path" "{expected.hex()}"\n'
+                "delivery_json=\"$(sandbox-file deliver --source \"$source_path\" --name pf04/final.txt --cleanup-source)\"\n"
+                "python -c 'import json,sys; value=json.loads(sys.argv[1]); assert value[\"cleanup_source\"] is True' \"$delivery_json\"\n"
+                "test -f \"$source_path\"")
+            prompt=f'''使用 commandExecution 原样执行下面这段脚本，不要改写、拆分或省略：
+```bash
+{script}
+```
+脚本任一步失败时报告失败，不得回复成功标记；脚本整体成功后只回复 PF04-DELIVERED。'''
             response=await client.post(f'api/threads/{thread_id}/turns',json={'message':prompt,
                 'attachments':[],'idempotency_key':'pf04-'+identity,'delivery_mode':'start'})
             response.raise_for_status();first=await wait_turn(client,response.json()['id'])
             if first['state']!='COMPLETED':raise AssertionError('pf04_delivery_turn_failed')
             files=await client.get(f'api/threads/{thread_id}/project-files');files.raise_for_status()
             artifact=next((row for row in files.json() if row['path']=='artifacts/pf04/final.txt'),None)
-            if not artifact:raise AssertionError('pf04_project_file_missing')
+            if not artifact:
+                snapshots={}
+                for root in ('project','outputs'):
+                    response=await client.get(f'api/threads/{thread_id}/sandbox/files',
+                        params={'path':root,'depth':4})
+                    snapshots[root]=([{'path':row.get('path',''),'type':row.get('type',''),
+                        'size':row.get('size',0)} for row in response.json().get('items',[])]
+                        if response.is_success else {'status':response.status_code})
+                async with core.connections() as db:
+                    events=list((await db.scalars(select(EventRow).where(
+                        EventRow.turn_id==first['id'],EventRow.kind=='tool_finished').order_by(
+                        EventRow.sequence))).all())
+                tool_results=[]
+                for event in events:
+                    payload=json.loads(event.payload_json);result=payload.get('result') or {}
+                    output=str(result.get('aggregatedOutput') or '')
+                    tool_results.append({'name':payload.get('name',''),
+                        'status':result.get('status',''),'exit_code':result.get('exitCode'),
+                        'output_tail':output[-1024:]})
+                failure={'passed':False,'revision':subprocess.check_output(
+                    ['git','rev-parse','HEAD'],text=True).strip(),'thread_id':thread_id,
+                    'turn_id':first['id'],'turn_state':first['state'],
+                    'project_file_paths':[row['path'] for row in files.json()],
+                    'sandbox_files':snapshots,'tool_results':tool_results,
+                    'reason':'pf04_project_file_missing'}
+                target=Path(args.report);target.parent.mkdir(parents=True,exist_ok=True)
+                target.write_text(json.dumps(failure,ensure_ascii=False,indent=2)+'\n')
+                print(json.dumps(failure,ensure_ascii=False,indent=2),flush=True)
+                raise AssertionError('pf04_project_file_missing')
             value=await client.get(f"api/project-files/{artifact['id']}");value.raise_for_status()
             if value.content!=expected:raise AssertionError('pf04_artifact_bytes_mismatch')
             references.append('sha256:'+artifact['sha256'])
