@@ -22,7 +22,7 @@ import './enhancements.css';
 const terminalStates=new Set(['COMPLETED','WAITING_USER','FAILED','CANCELLED','PAUSED']);
 const activityTypes=new Set(['reasoning','plan','command','tool','file_change','warning','error']);
 const statusLabels={QUEUED:'已排队',RESTORING:'恢复环境',STARTING:'启动沙箱',RUNNING:'正在工作',AWAITING_USER:'等待你的操作',DRAINING_INPUTS:'接收追加消息',CHECKPOINTING:'保存环境',WAITING_USER:'等待回复',COMPLETED:'已完成',FAILED:'失败',CANCELLED:'已停止',PAUSED:'已暂停'};
-const stageLabels={queued:'排队中',sandbox_wait:'等待沙箱',harness:'Harness 执行',provider:'Provider 处理',collection:'收集成果',recovery:'恢复执行',blocked:'需要处理',completed:'已完成',cancelled:'已停止'};
+const stageLabels={queued:'排队中',sandbox_wait:'等待沙箱',environment_restore:'准备运行环境',harness:'Harness 执行',provider:'Provider 处理',collection:'收集成果',recovery:'恢复执行',blocked:'需要处理',completed:'已完成',cancelled:'已停止'};
 const harnessLabels={claude:'Claude',codex:'Codex',deepseek:'DeepSeek'};
 const harnessIcons={codex:codexIcon,claude:claudeIcon,deepseek:deepseekIcon};
 const mediaModeLabels={text_to_image:'文生图',reference_image:'参考图编辑',text_to_video:'文生视频',first_frame:'首帧生视频',first_last_frame:'首尾帧生视频',multimodal_reference:'多模态参考',edit_video:'视频编辑',extend_video:'视频延长',text_to_audio:'预置音色语音',reference_voice:'参考音色语音',text_to_model:'文本生成 3D',image_to_model:'图片生成 3D',multiview_to_model:'多视图生成 3D',texture_model:'重绘 3D 贴图',decimate_model:'3D 减面',convert_model:'3D 格式转换'};

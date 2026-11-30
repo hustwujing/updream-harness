@@ -8503,6 +8503,7 @@
         "stages": [
           "queued",
           "sandbox_wait",
+          "environment_restore",
           "harness",
           "provider",
           "collection",

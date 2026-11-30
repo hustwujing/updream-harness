@@ -69,6 +69,10 @@ must not depend on Redis.
   interval remains independently configurable, Redis loss falls back to that
   database baseline, and neither path may delay or fail a model response.
 - Only active Items animate. Terminal Items retain a fixed elapsed duration.
+- Turn execution stage distinguishes `sandbox_wait` (provider allocation) from
+  `environment_restore` (Runtime configuration, checkpoint restore and managed
+  Project File materialization). Do not label the latter as provider capacity
+  waiting.
 - Domain-specific terminal sets drive elapsed timers. Site retry exhaustion is
   terminal even though the Job remains manually recoverable.
 - Activity rows summarize model waits and tools; agent public output belongs in

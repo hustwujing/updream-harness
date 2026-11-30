@@ -377,7 +377,7 @@ EVOLUTION_CASES=[
         {"public_detail_leaked":False,"troubleshooting_id_stable":True},
         features=("error_envelope","real_sandbox")),
     evolution("EVO13","浏览器阶段与权威状态一致",
-        {"stages":["queued","sandbox_wait","harness","provider","collection","recovery","blocked"]},
+        {"stages":["queued","sandbox_wait","environment_restore","harness","provider","collection","recovery","blocked"]},
         features=("browser","execution_stage","database_authority")),
     evolution("EVO14","Gateway硬杀后模型预算预留恢复",
         {"gateway_restarted":True,"second_request_succeeded":True,

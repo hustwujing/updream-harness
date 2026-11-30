@@ -137,7 +137,7 @@ class ViewsTransactions:
     def turn_view(row: TurnRow) -> TurnView:
         failure=public_turn_failure(code=row.error_code or "",detail=row.error_detail or "",
             turn_id=row.id)
-        stage={"QUEUED":"queued","RESTORING":"sandbox_wait","STARTING":"sandbox_wait",
+        stage={"QUEUED":"queued","RESTORING":"sandbox_wait","STARTING":"environment_restore",
             "CHECKPOINTING":"collection","CLEANING":"collection","FAILED":"blocked",
             "PAUSED":"blocked","CANCELLED":"cancelled","COMPLETED":"completed"}.get(row.state)
         if not stage:stage="recovery" if row.recovery_generation>1 else "harness"

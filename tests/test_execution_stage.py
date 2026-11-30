@@ -22,6 +22,7 @@ def test_execution_stage_projects_authoritative_provider_and_collection_states()
 def test_execution_stage_prioritizes_recovery_and_terminal_authority():
     assert ApiRepositories.execution_stage(turn(generation=2),[],[],[])=="recovery"
     assert ApiRepositories.execution_stage(turn(TurnState.RESTORING),[],[],[])=="sandbox_wait"
+    assert ApiRepositories.execution_stage(turn(TurnState.STARTING),[],[],[])=="environment_restore"
     assert ApiRepositories.execution_stage(turn(TurnState.CHECKPOINTING),[],[],[])=="collection"
     assert ApiRepositories.execution_stage(turn(TurnState.FAILED),[],[],[])=="blocked"
     assert ApiRepositories.execution_stage(turn(TurnState.COMPLETED),[],[],[])=="completed"

@@ -92,7 +92,8 @@ class ApiRepositories:
         if turn.state.value=="COMPLETED":return "completed"
         if turn.recovery_generation>1:return "recovery"
         if turn.state.value=="QUEUED":return "queued"
-        if turn.state.value in {"RESTORING","STARTING"}:return "sandbox_wait"
+        if turn.state.value=="RESTORING":return "sandbox_wait"
+        if turn.state.value=="STARTING":return "environment_restore"
         if turn.state.value in {"CHECKPOINTING","CLEANING"}:return "collection"
         media_rows=[value for value in media if value.turn_id==turn.id]
         site_rows=[value for value in sites if value.turn_id==turn.id]
