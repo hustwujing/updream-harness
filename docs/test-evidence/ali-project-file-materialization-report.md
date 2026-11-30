@@ -105,3 +105,51 @@ Evidence:
 
 - `.data/evidence/environment-restore-detail-real-b526ae0.json`
 - `.data/evidence/checkpoint-versions-environment-progress-91e4478.json`
+
+## Incremental Attached-Sandbox Reuse
+
+The retained-sandbox path now computes one actual Runtime manifest for
+`project/assets` and `project/artifacts`, then applies independent instructions
+per path:
+
+- identical path, size and SHA-256: reuse with no BOSS read or Runtime upload;
+- existing path with a different identity: stream and atomically update only
+  that path;
+- desired path absent from Runtime: add only that path;
+- Runtime path absent from the frozen snapshot: use the idempotent single-file
+  delete endpoint.
+
+Full reset remains only for a fresh sandbox, a truncated manifest, manifest
+transport failure or a symlink/path anomaly. Ordinary add, update and delete do
+not cause reset-all fallback.
+
+PF03 ran three adjacent Turns on one retained real Ali sandbox with four 4 MiB
+files:
+
+- Initial full materialization: 697.586 ms.
+- Unchanged second Turn: 104.333 ms, zero upload/delete phases, an 85.0%
+  reduction.
+- Third Turn reused two files, updated one, added one and deleted one. It took
+  691.502 ms, emitted four distinct durable phase classes and never emitted the
+  full-materialization phase. Codex verified every final SHA-256 inside the
+  sandbox before returning `PF03-DIFF-OK`.
+
+PF03 deleted its Thread, synthetic objects and sandbox. Evidence:
+`.data/evidence/project-file-incremental-reuse-real-bd4073a.json`.
+
+Final release identities:
+
+- Runtime Code Bundle:
+  `88abcda4b59641bd94b158c180169cab39136c99d2e349b5de34b15e3cd1e0a7`.
+- API: `dcd557eae8f2d5064150e47de45a366e4dcbea67ad9a40b19a5da6877e6749e3`.
+- PlatformWorker:
+  `b5a9551276be551f71c70598d242d640256b84af0fad143b2c2402be0337baee`.
+- Web distribution:
+  `599ad1d44d8e9178a4359d2eeb5a45b20f983d79eacc2827c5f0814b375632b3`.
+
+The first final-suite attempt retained one non-reproduced JobWorker cleanup
+claim race: the parameterized test passed 48/48 immediate repetitions and the
+complete cleanup/concurrency module passed 76 with two environment skips. No
+unrelated production code was changed. The subsequent complete release gate
+passed: 1672 passed, 23 skipped and zero failed in 364.73 seconds. Frontend
+remained 43/43 with a successful production build.
