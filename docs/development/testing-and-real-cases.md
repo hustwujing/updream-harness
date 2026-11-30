@@ -93,6 +93,13 @@ Primary Turn, verifies every digest inside the sandbox and requires terminal
 success through the deployed PlatformWorker. It removes its Thread and unique
 synthetic objects. Run it with PF01 before releasing materialization changes.
 
+Supplemental `PF03` (`tests/run_real_project_file_incremental_reuse.py`) runs
+three adjacent Turns on one retained real Ali sandbox. The second Turn requires
+all unchanged managed files to be reused with zero upload phases. Before the
+third Turn it modifies one path, adds one path and deletes another; the final
+event history must contain separate reuse, update, add and delete phases, and
+the Harness verifies every resulting SHA-256 inside the sandbox.
+
 Supplemental `ER01` (`tests/run_real_environment_restore_stage.py`) creates one
 real Primary Turn and requires `sandbox_wait`, `environment_restore`, `harness`
 and `completed` in order before deleting its own Thread. Run it whenever Turn

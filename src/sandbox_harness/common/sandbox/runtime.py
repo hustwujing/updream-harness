@@ -470,6 +470,15 @@ class RuntimeClient:
             self._raise_for_status(sandbox,response)
             return response.json()
 
+    async def delete_project_file(self,sandbox:Sandbox,path:str)->dict:
+        await self._resolve_endpoint(sandbox)
+        async with observed_async_client('sandbox-runtime',base_url=sandbox.runtime_url,
+                headers={**sandbox.runtime_headers,**carrier()},timeout=60,
+                trust_env=False,transport=self.transport) as client:
+            response=await self._request_with_startup_retry(client,"DELETE",
+                "/v1/project-files/file",params={"path":path})
+            self._raise_for_status(sandbox,response);return response.json()
+
     async def managed_project_file(self, sandbox: Sandbox, path: str, *,
                                    maximum: int) -> StagedRuntimeObject:
         return await self._download(sandbox, "/v1/project-files/file", params={"path": path},

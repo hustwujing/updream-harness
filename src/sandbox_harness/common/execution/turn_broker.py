@@ -773,13 +773,14 @@ class Broker:
         return values
 
     @observed("workspace.materialize")
-    async def _materialize_project_files(self, sandbox, files, *, turn_id:str="") -> None:
+    async def _materialize_project_files(self, sandbox, files, *, turn_id:str="",
+            phase:str="materializing_project_files") -> None:
         pending=list(files);concurrency=self.settings.runtime_project_file_concurrency
         maximum_staging_bytes=2*1024*1024*1024
         completed=0;completed_bytes=0;progress_lock=asyncio.Lock();total=len(pending)
         total_bytes=sum(value.size for value in pending);progress_step=max(1,(total+99)//100)
 
-        if turn_id:await self._environment_phase(turn_id,"materializing_project_files",
+        if turn_id:await self._environment_phase(turn_id,phase,
             total=total,bytes_total=total_bytes)
 
         async def materialize(value):
@@ -802,7 +803,7 @@ class Broker:
                 async with progress_lock:
                     completed+=1;completed_bytes+=value.size
                     if completed==total or completed%progress_step==0:
-                        await self._environment_phase(turn_id,"materializing_project_files",
+                        await self._environment_phase(turn_id,phase,
                             current=completed,total=total,bytes_current=completed_bytes,
                             bytes_total=total_bytes)
 
@@ -819,6 +820,80 @@ class Broker:
                 for value in batch:group.create_task(materialize(value),
                     name="project-file-materialize-"+value.id)
             pending=deferred
+
+    async def _delete_project_files(self,sandbox,files,*,turn_id:str)->None:
+        total=len(files);total_bytes=sum(value["size"] for value in files)
+        await self._environment_phase(turn_id,"deleting_project_files",total=total,
+            bytes_total=total_bytes)
+        completed=0;completed_bytes=0
+        for offset in range(0,total,self.settings.runtime_project_file_concurrency):
+            batch=files[offset:offset+self.settings.runtime_project_file_concurrency]
+            receipts=await asyncio.gather(*(self.runtime.delete_project_file(
+                sandbox,value["path"]) for value in batch))
+            if any(not isinstance(receipt,dict) or not receipt.get("deleted")
+                    for receipt in receipts):
+                raise ValueError("Project file delete receipt mismatch")
+            completed+=len(batch);completed_bytes+=sum(value["size"] for value in batch)
+            await self._environment_phase(turn_id,"deleting_project_files",
+                current=completed,total=total,bytes_current=completed_bytes,
+                bytes_total=total_bytes)
+
+    @staticmethod
+    def _project_file_manifest(manifest)->dict[str,dict]|None:
+        if (not isinstance(manifest,dict) or manifest.get("truncated")
+                or manifest.get("unsafe") is not False
+                or not isinstance(manifest.get("items"),list)):
+            return None
+        result={}
+        for item in manifest["items"]:
+            if (not isinstance(item,dict) or not isinstance(item.get("path"),str)
+                    or not isinstance(item.get("size"),int) or item["size"]<0
+                    or not isinstance(item.get("sha256"),str)
+                    or len(item["sha256"])!=64 or item["path"] in result):
+                return None
+            result[item["path"]]={"path":item["path"],"size":item["size"],
+                "sha256":item["sha256"]}
+        return result
+
+    @observed("workspace.project_files.prepare")
+    async def _prepare_project_files(self,sandbox,files,*,turn_id:str)->dict:
+        desired={value.path:value for value in files}
+        if len(desired)!=len(files):raise ValueError("Duplicate Project file path")
+        async def reset_all(reason:str):
+            await self.runtime.reset_project_files(sandbox)
+            await self._materialize_project_files(sandbox,files,turn_id=turn_id)
+            return {"reused":0,"updated":0,"added":len(files),"deleted":0,
+                "reset":True,"reason":reason}
+        if not sandbox.reused:return await reset_all("fresh_sandbox")
+        await self._environment_phase(turn_id,"verifying_project_files",
+            total=len(files),bytes_total=sum(value.size for value in files))
+        try:current=self._project_file_manifest(
+            await self.runtime.project_file_manifest(sandbox))
+        except Exception as exc:
+            logger.warning("Managed Project File manifest unavailable sandbox=%s error=%s",
+                sandbox.id,type(exc).__name__)
+            return await reset_all("manifest_unavailable")
+        if current is None:return await reset_all("manifest_untrusted")
+        unchanged=[];updated=[];added=[]
+        for path,value in desired.items():
+            existing=current.get(path)
+            if existing and (existing["size"],existing["sha256"])==(value.size,value.sha256):
+                unchanged.append(value)
+            elif existing:updated.append(value)
+            else:added.append(value)
+        deleted=[value for path,value in current.items() if path not in desired]
+        if unchanged:
+            await self._environment_phase(turn_id,"reusing_project_files",
+                current=len(unchanged),total=len(unchanged),
+                bytes_current=sum(value.size for value in unchanged),
+                bytes_total=sum(value.size for value in unchanged))
+        if deleted:await self._delete_project_files(sandbox,deleted,turn_id=turn_id)
+        if updated:await self._materialize_project_files(sandbox,updated,turn_id=turn_id,
+            phase="updating_project_files")
+        if added:await self._materialize_project_files(sandbox,added,turn_id=turn_id,
+            phase="adding_project_files")
+        return {"reused":len(unchanged),"updated":len(updated),"added":len(added),
+            "deleted":len(deleted),"reset":False,"reason":"incremental"}
 
     @observed("workspace.save")
     async def _save_workspace(self, sandbox, thread_id: str, turn_id: str,
@@ -1147,8 +1222,7 @@ class Broker:
                     await self._register_project_attachments(thread.id, turn.id, turn.attachments)
                     project_files = await self.store.freeze_turn_project_files(turn.id, thread.id,
                         lease_owner=self.instance_id, recovery_generation=generation)
-                    await self.runtime.reset_project_files(sandbox)
-                    await self._materialize_project_files(sandbox,project_files,turn_id=turn.id)
+                    await self._prepare_project_files(sandbox,project_files,turn_id=turn.id)
                     await self._environment_phase(turn.id,"materializing_input",
                         total=len(turn.attachments))
                     await self._materialize_attachments(sandbox, turn.attachments)

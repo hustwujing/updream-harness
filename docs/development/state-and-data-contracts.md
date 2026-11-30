@@ -157,6 +157,13 @@ file-level concurrency. `runtime_project_file_concurrency` defaults to two and
 is limited to the Runtime's four active writers; each scheduled batch also
 respects its 2 GiB aggregate declared-byte limit. A failed member cancels the
 remaining batch, and the next fenced Turn may safely retry the immutable files.
+For an attached sandbox, the Runtime hashes every regular managed file and
+returns one complete manifest. The Host compares the desired frozen snapshot by
+path, size and SHA-256: unchanged files perform no object read or upload;
+modified and new paths upload individually; paths absent from the desired
+snapshot use the idempotent single-file delete endpoint. A fresh sandbox, a
+truncated manifest or any symlink/path anomaly uses full reset. Ordinary add,
+update and delete are never implemented as reset-all fallback.
 `ArtifactGateway` detects MIME from content before enforcing the frozen output
 contract. Matroska/WebM detection reads only the bounded EBML header and its
 DocType element (RFC 8794); filenames, declared MIME and text inside an unrelated

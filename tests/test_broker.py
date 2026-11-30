@@ -35,6 +35,8 @@ class Runtime:
         return {'path':'/workspace/project/'+path,'bytes':len(data),
             'sha256':hashlib.sha256(data).hexdigest()}
     async def reset_project_files(self, sandbox): pass
+    async def project_file_manifest(self,sandbox):return {'items':[],'truncated':False,'unsafe':False}
+    async def delete_project_file(self,sandbox,path):return {'path':path,'deleted':True}
     async def run(self, sandbox, **kwargs):
         yield RuntimeEvent(kind=EventKind.TEXT_DELTA, payload={"text": "done"})
         yield RuntimeEvent(kind=EventKind.TOOL_FINISHED, payload={"name": "write", "result": "ok"})
@@ -99,6 +101,70 @@ async def test_project_file_materialization_uses_configured_bounded_streaming_co
         'lease_owner':'worker','recovery_generation':7})
     assert phases[-1][2]['current']==phases[-1][2]['total']==6
     assert phases[-1][2]['bytes_current']==phases[-1][2]['bytes_total']
+
+
+async def test_reused_sandbox_synchronizes_project_files_by_individual_identity(tmp_path):
+    objects=ObjectStore(tmp_path/'objects');values=[];payloads={}
+    for index in range(3):
+        data=(f'current-{index}'.encode()*1024);reference,digest=objects.put(data)
+        value=SimpleNamespace(id=f'file-{index}',path=f'assets/file-{index}.bin',
+            object_ref=reference,sha256=digest,size=len(data),mime='application/octet-stream')
+        values.append(value);payloads[value.path]=data
+    old=b'old-version';extra=b'extra'
+    class IncrementalRuntime:
+        reset_calls=0;uploaded={};deleted=[]
+        async def project_file_manifest(self,sandbox):return {'truncated':False,'unsafe':False,'items':[
+            {'path':values[0].path,'size':values[0].size,'sha256':values[0].sha256},
+            {'path':values[1].path,'size':len(old),'sha256':hashlib.sha256(old).hexdigest()},
+            {'path':'artifacts/obsolete.bin','size':len(extra),'sha256':hashlib.sha256(extra).hexdigest()}]}
+        async def reset_project_files(self,sandbox):self.reset_calls+=1
+        async def put_project_file_stream(self,sandbox,path,content,*,size,mime):
+            data=b''.join([part async for part in content]);self.uploaded[path]=data
+            return {'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest()}
+        async def delete_project_file(self,sandbox,path):
+            self.deleted.append(path);return {'path':path,'deleted':True}
+    phases=[]
+    class PhaseStore:
+        async def set_turn_environment_phase(self,turn_id,phase,**kwargs):phases.append(phase)
+    broker=object.__new__(Broker);broker.objects=objects;broker.runtime=IncrementalRuntime()
+    broker.store=PhaseStore();broker.leases={'turn':1};broker.instance_id='worker'
+    broker.settings=Settings(_env_file=None,data_root=tmp_path,backend='fake',
+        runtime_project_file_concurrency=2)
+    result=await broker._prepare_project_files(
+        SimpleNamespace(id='sandbox',reused=True),values,turn_id='turn')
+    assert result=={'reused':1,'updated':1,'added':1,'deleted':1,
+        'reset':False,'reason':'incremental'}
+    assert broker.runtime.reset_calls==0
+    assert broker.runtime.deleted==['artifacts/obsolete.bin']
+    assert broker.runtime.uploaded=={
+        values[1].path:payloads[values[1].path],values[2].path:payloads[values[2].path]}
+    assert phases==['verifying_project_files','reusing_project_files',
+        'deleting_project_files','deleting_project_files','updating_project_files',
+        'updating_project_files','adding_project_files','adding_project_files']
+
+
+@pytest.mark.parametrize('manifest',[{'truncated':True,'unsafe':False,'items':[]},
+    {'truncated':False,'unsafe':True,'items':[]}])
+async def test_untrusted_reused_manifest_falls_back_to_full_reset(tmp_path,manifest):
+    objects=ObjectStore(tmp_path/'objects');data=b'authoritative';reference,digest=objects.put(data)
+    value=SimpleNamespace(id='file',path='assets/file.bin',object_ref=reference,
+        sha256=digest,size=len(data),mime='application/octet-stream')
+    class RuntimeWithUntrustedManifest:
+        reset_calls=0;uploaded=[]
+        async def project_file_manifest(self,sandbox):return manifest
+        async def reset_project_files(self,sandbox):self.reset_calls+=1
+        async def put_project_file_stream(self,sandbox,path,content,*,size,mime):
+            body=b''.join([part async for part in content]);self.uploaded.append(path)
+            return {'bytes':len(body),'sha256':hashlib.sha256(body).hexdigest()}
+    class Store:
+        async def set_turn_environment_phase(self,*args,**kwargs):pass
+    broker=object.__new__(Broker);broker.objects=objects;broker.runtime=RuntimeWithUntrustedManifest()
+    broker.store=Store();broker.leases={'turn':1};broker.instance_id='worker'
+    broker.settings=Settings(_env_file=None,data_root=tmp_path,backend='fake')
+    result=await broker._prepare_project_files(
+        SimpleNamespace(id='sandbox',reused=True),[value],turn_id='turn')
+    assert result['reset'] is True and broker.runtime.reset_calls==1
+    assert broker.runtime.uploaded==[value.path]
 
 
 def sandbox_handle_json(sandbox):

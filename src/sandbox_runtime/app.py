@@ -1550,14 +1550,40 @@ def create_app() -> FastAPI:
             raise HTTPException(404, "Managed project file not found")
         return FileResponse(target, media_type=mimetypes.guess_type(target.name)[0] or "application/octet-stream")
 
+    @app.delete("/v1/project-files/file")
+    async def delete_project_file(path: str):
+        try:
+            relative=safe_relative(path)
+            if relative.parts[0] not in {"assets","artifacts"}:raise ValueError
+            target=managed_project_target(relative.as_posix())
+        except ValueError:
+            raise HTTPException(400,"Invalid managed project path")
+        writer=uuid.uuid4().hex;project_uploads.fence(relative.as_posix(),writer)
+        deleted=False
+        try:
+            if target.exists():
+                info=target.stat()
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1:
+                    raise HTTPException(400,"Managed project file is not regular")
+                target.unlink();deleted=True
+            project=(WORKSPACE/"project").resolve();parent=target.parent
+            while parent!=project and parent.name not in {"assets","artifacts"}:
+                try:parent.rmdir()
+                except OSError:break
+                parent=parent.parent
+        finally:project_uploads.finish_write(relative.as_posix(),writer)
+        return {"path":"/workspace/project/"+relative.as_posix(),"deleted":deleted}
+
     def build_project_file_manifest() -> dict:
-        project = (WORKSPACE / "project").resolve(); items = []
+        project = (WORKSPACE / "project").resolve(); items = [];unsafe=False
         for root_name in ("assets", "artifacts"):
             root = project / root_name
-            if not root.is_dir() or root.is_symlink():
+            if root.is_symlink():unsafe=True;continue
+            if not root.is_dir():
                 continue
             for candidate in sorted(root.rglob("*"), key=lambda value: value.as_posix()):
                 try:
+                    if candidate.is_symlink():unsafe=True;continue
                     relative = candidate.relative_to(project).as_posix()
                     target = managed_project_target(relative); info = target.stat()
                     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
@@ -1567,10 +1593,11 @@ def create_app() -> FastAPI:
                     items.append({"path": relative, "size": info.st_size, "sha256": digest,
                         "mime": mimetypes.guess_type(target.name)[0] or "application/octet-stream"})
                 except (ValueError, OSError):
+                    unsafe=True
                     continue
                 if len(items) >= 50_000:
-                    return {"items": items, "truncated": True}
-        return {"items": items, "truncated": False}
+                    return {"items": items, "truncated": True,"unsafe":unsafe}
+        return {"items": items, "truncated": False,"unsafe":unsafe}
 
     @app.get("/v1/project-files/manifest")
     async def project_file_manifest():

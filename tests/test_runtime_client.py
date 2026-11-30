@@ -127,6 +127,7 @@ async def test_runtime_idempotent_preparation_calls_retry_transport_failures(tmp
             ('PUT','/v1/project-files/file'):{'bytes':len(body),'sha256':'digest'},
             ('POST','/v1/project-files/reset'):{'reset':True},
             ('GET','/v1/project-files/manifest'):{'items':[]},
+            ('DELETE','/v1/project-files/file'):{'deleted':True},
             ('POST','/v1/project-files/preserve'):{'items':[]},
         }
         return httpx.Response(200,json=values[key])
@@ -140,6 +141,7 @@ async def test_runtime_idempotent_preparation_calls_retry_transport_failures(tmp
         mime='application/octet-stream')
     await runtime.reset_project_files(sandbox)
     assert await runtime.project_file_manifest(sandbox)=={'items':[]}
+    assert await runtime.delete_project_file(sandbox,'assets/input.bin')=={'deleted':True}
     assert await runtime.preserve_project_files(sandbox,['assets/input.bin'],'work/saved')=={
         'items':[]}
 

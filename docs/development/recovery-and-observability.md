@@ -123,6 +123,11 @@ from immutable object storage through its existing replayable upload protocol;
 the Host never holds several complete large files in memory. Batch admission
 also respects the Runtime's 2 GiB aggregate staging limit. This setting does not
 change checkpoint chunk concurrency.
+Attached-sandbox reuse is content authoritative rather than age based. Runtime
+re-hashes managed files; Host diffs the complete path/size/SHA-256 map against
+the frozen Turn snapshot. Each add, update and delete is independently
+idempotent. Manifest truncation, symlink/path anomalies or read failure fall
+back to reset; normal snapshot differences do not.
 
 A fresh sandbox may write a new Thread checkpoint only after the previous
 workspace restore is confirmed. A transport or archive restore failure skips

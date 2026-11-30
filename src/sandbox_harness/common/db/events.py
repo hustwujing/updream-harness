@@ -275,7 +275,9 @@ class EventsTransactions:
             total:int=0,bytes_current:int=0,bytes_total:int=0,
             lease_owner:str,recovery_generation:int)->Event:
         allowed={"allocating_sandbox","configuring_runtime","restoring_checkpoint",
-            "materializing_project_files","materializing_input","starting_harness"}
+            "verifying_project_files","reusing_project_files","updating_project_files",
+            "adding_project_files","deleting_project_files","materializing_project_files",
+            "materializing_input","starting_harness"}
         if (phase not in allowed or min(current,total,bytes_current,bytes_total)<0
                 or current>total or bytes_current>bytes_total):
             raise ValueError("turn_environment_phase_invalid")

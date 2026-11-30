@@ -325,10 +325,15 @@ Independent Project Files stream from object storage with configurable bounded
 file-level concurrency (`SANDBOX_HARNESS_RUNTIME_PROJECT_FILE_CONCURRENCY`,
 default 2); one batch never exceeds the Runtime's four active uploads or 2 GiB
 aggregate staging budget.
+On an attached sandbox, Runtime hashes the complete managed manifest and applies
+an exact per-path diff: unchanged files are reused without BOSS reads or Runtime
+uploads, modified paths are atomically replaced, new paths are added and stale
+paths are deleted individually. Full reset is reserved for a fresh sandbox or
+an unsafe/truncated manifest.
 During cold start the browser reports the actual durable preparation boundary:
 sandbox allocation, Runtime configuration, checkpoint restore (with bytes),
-Project File materialization (completed/total files and bytes), input preparation
-or Harness start.
+Project File verification/reuse/add/update/delete (completed/total files and
+bytes), input preparation or Harness start.
 
 The Workspace panel supports direct project uploads, rename, deletion, version
 history, text-version comparison and restore-as-new-version. Deletion creates an

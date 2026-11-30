@@ -77,7 +77,8 @@ must not depend on Redis.
   never elapsed-time inference. The supported phases are sandbox allocation,
   Runtime configuration, checkpoint restore, Project File materialization,
   current-input materialization and Harness start. Checkpoint detail exposes
-  total bytes; Project Files expose bounded completed/total counts and bytes.
+  total bytes; Project Files distinguish verification, reuse, update, add and
+  delete with bounded completed/total counts and bytes.
 - Domain-specific terminal sets drive elapsed timers. Site retry exhaustion is
   terminal even though the Job remains manually recoverable.
 - Activity rows summarize model waits and tools; agent public output belongs in

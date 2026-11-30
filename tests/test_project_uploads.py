@@ -103,6 +103,35 @@ def make_sandbox():
     return Sandbox(id='sandbox',harness=Harness.CODEX,image='image',runtime_url='http://runtime',metadata={})
 
 
+async def test_managed_manifest_and_single_file_delete_are_exact_and_idempotent(
+        tmp_path,monkeypatch):
+    app=runtime(tmp_path,monkeypatch,'');client=RuntimeClient(
+        transport=httpx.ASGITransport(app=app));sandbox=make_sandbox()
+    await client.put_project_file(sandbox,'assets/keep.bin',b'keep','application/octet-stream')
+    await client.put_project_file(sandbox,'artifacts/delete.bin',b'delete','application/octet-stream')
+    manifest=await client.project_file_manifest(sandbox)
+    assert manifest['truncated'] is False and manifest['unsafe'] is False
+    assert {(row['path'],row['sha256']) for row in manifest['items']}=={
+        ('assets/keep.bin',hashlib.sha256(b'keep').hexdigest()),
+        ('artifacts/delete.bin',hashlib.sha256(b'delete').hexdigest())}
+    assert (await client.delete_project_file(sandbox,'artifacts/delete.bin'))['deleted'] is True
+    assert (await client.delete_project_file(sandbox,'artifacts/delete.bin'))['deleted'] is False
+    assert [row['path'] for row in (await client.project_file_manifest(sandbox))['items']]==[
+        'assets/keep.bin']
+
+
+async def test_managed_manifest_marks_symlink_unsafe_and_delete_fails_closed(
+        tmp_path,monkeypatch):
+    app=runtime(tmp_path,monkeypatch,'');client=RuntimeClient(
+        transport=httpx.ASGITransport(app=app));sandbox=make_sandbox()
+    root=tmp_path/'workspace/project/assets';root.mkdir(parents=True,exist_ok=True)
+    (root/'escape').symlink_to(tmp_path/'outside')
+    manifest=await client.project_file_manifest(sandbox)
+    assert manifest['unsafe'] is True
+    with pytest.raises(httpx.HTTPStatusError):
+        await client.delete_project_file(sandbox,'assets/escape')
+
+
 @pytest.mark.parametrize('size_difference',[-1,1])
 async def test_incomplete_or_excess_stream_aborts_without_replacing_target(tmp_path,monkeypatch,size_difference):
     app=runtime(tmp_path,monkeypatch,'')
