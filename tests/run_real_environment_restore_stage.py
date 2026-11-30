@@ -64,10 +64,22 @@ async def main():
             positions=[seen.index(value) if value in seen else -1 for value in required]
             if positions!=sorted(positions) or any(value<0 for value in positions):
                 raise AssertionError("environment_restore_stage_sequence_missing:"+repr(seen))
+            history=await client.get(f"api/turns/{turn_id}/events/history",params={"limit":500})
+            history.raise_for_status();phases=[]
+            for event in history.json():
+                phase=(event.get("payload") or {}).get("environment_phase")
+                if phase and (not phases or phases[-1]!=phase):phases.append(phase)
+            required_phases=["allocating_sandbox","configuring_runtime",
+                "materializing_project_files","materializing_input","starting_harness"]
+            phase_positions=[phases.index(value) if value in phases else -1
+                for value in required_phases]
+            if phase_positions!=sorted(phase_positions) or any(value<0 for value in phase_positions):
+                raise AssertionError("environment_restore_phase_sequence_missing:"+repr(phases))
             report={"passed":True,"revision":subprocess.check_output(
                 ["git","rev-parse","HEAD"],text=True).strip(),
                 "started_at":datetime.now(timezone.utc).isoformat(),"thread_id":thread_id,
-                "turn_id":turn_id,"stages":observed,"elapsed_seconds":round(
+                "turn_id":turn_id,"stages":observed,"environment_phases":phases,
+                "elapsed_seconds":round(
                     time.monotonic()-started,3)}
             target=Path(args.report);target.parent.mkdir(parents=True,exist_ok=True)
             target.write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n")

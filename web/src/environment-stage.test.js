@@ -1,0 +1,19 @@
+import {describe,expect,it} from 'vitest';
+import {environmentStageLabel} from './environment-stage';
+
+describe('environment stage detail',()=>{
+ it('shows checkpoint bytes and managed file progress',()=>{
+  expect(environmentStageLabel({execution_stage:'environment_restore',
+   environment_phase:'restoring_checkpoint',environment_bytes_total:957818880}))
+   .toBe('恢复 Checkpoint · 913.4 MiB');
+  expect(environmentStageLabel({execution_stage:'environment_restore',
+   environment_phase:'materializing_project_files',environment_current:12,
+   environment_total:32,environment_bytes_current:128*1024*1024,
+   environment_bytes_total:438*1024*1024}))
+   .toBe('准备项目文件 12/32 · 128.0 MiB/438.0 MiB');
+ });
+ it('does not override non-environment stages',()=>{
+  expect(environmentStageLabel({execution_stage:'harness',
+   environment_phase:'starting_harness'})).toBe('');
+ });
+});

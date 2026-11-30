@@ -115,8 +115,16 @@ class ApiRepositories:
         jobs=await self.core.list_jobs_for_thread(thread_id)
         media=await self.media.list_media_jobs(thread_id,owner_id)
         sites=await self.sites.list_site_jobs(thread_id,owner_id)
-        return [turn.model_copy(update={"execution_stage":self.execution_stage(
-            turn,jobs,media,sites)}) for turn in turns]
+        phases=await self.core.latest_turn_environment_phases([turn.id for turn in turns])
+        result=[]
+        for turn in turns:
+            stage=self.execution_stage(turn,jobs,media,sites);phase=phases.get(turn.id,{})
+            detail=({key:phase.get(key,0 if key!="environment_phase" else "")
+                for key in ("environment_phase","environment_current","environment_total",
+                    "environment_bytes_current","environment_bytes_total")}
+                if stage in {"sandbox_wait","environment_restore"} else {})
+            result.append(turn.model_copy(update={"execution_stage":stage,**detail}))
+        return result
 
     @property
     def lifecycle_targets(self):

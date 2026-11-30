@@ -88,6 +88,11 @@ waiting or failed outcome becomes `CANCELLED` unless cleanup itself failed.
 ## Events, Items and inputs
 
 - Events are per-Turn replay records ordered by `(turn_id, sequence)`.
+- Host preparation boundaries append lease-fenced `state` events with stable
+  `environment_phase` codes and bounded numeric progress only. They contain no
+  file paths or content. API refresh projects the latest phase while the Turn
+  is in sandbox allocation or environment restore; terminal history remains an
+  audit trail and never changes Turn authority.
 - Runtime replay identity is `(source_execution_id, source_sequence)`.
 - Items are the durable, Thread-ordered transcript. Text deltas update an
   existing agent Item instead of inserting one row per token. Native public

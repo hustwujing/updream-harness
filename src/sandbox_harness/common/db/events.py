@@ -271,6 +271,37 @@ class EventsTransactions:
         return [Event(turn_id=row.turn_id, sequence=row.sequence, kind=EventKind(row.kind), item_id=row.item_id, payload=json.loads(row.payload_json), created_at=row.created_at) for row in rows]
 
 
+    async def set_turn_environment_phase(self,turn_id:str,phase:str,*,current:int=0,
+            total:int=0,bytes_current:int=0,bytes_total:int=0,
+            lease_owner:str,recovery_generation:int)->Event:
+        allowed={"allocating_sandbox","configuring_runtime","restoring_checkpoint",
+            "materializing_project_files","materializing_input","starting_harness"}
+        if (phase not in allowed or min(current,total,bytes_current,bytes_total)<0
+                or current>total or bytes_current>bytes_total):
+            raise ValueError("turn_environment_phase_invalid")
+        return await self.append_event(turn_id,EventKind.STATE,{
+            "environment_phase":phase,"environment_current":current,
+            "environment_total":total,"environment_bytes_current":bytes_current,
+            "environment_bytes_total":bytes_total},lease_owner=lease_owner,
+            recovery_generation=recovery_generation)
+
+
+    async def latest_turn_environment_phases(self,turn_ids:list[str])->dict[str,dict]:
+        if not turn_ids:return {}
+        async with self.connections() as db:
+            rows=list((await db.scalars(select(EventRow).where(
+                EventRow.turn_id.in_(turn_ids),EventRow.kind==EventKind.STATE.value,
+                EventRow.payload_json.like('%"environment_phase"%')).order_by(
+                    EventRow.turn_id,EventRow.sequence))).all())
+        result={}
+        for row in rows:
+            try:value=json.loads(row.payload_json)
+            except (TypeError,ValueError):continue
+            if isinstance(value,dict) and value.get("environment_phase"):
+                result[row.turn_id]=value
+        return result
+
+
     async def append_item(self, thread_id: str, turn_id: str, item_type: ItemType, *, status: str,
                           summary: str = "", payload: dict | None = None,
                           lease_owner: str | None = None, recovery_generation: int | None = None) -> Item:

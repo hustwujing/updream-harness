@@ -308,6 +308,13 @@ class TurnView(BaseModel):
     project_files_frozen: bool = False
     execution_stage: Literal["queued","sandbox_wait","environment_restore","harness","provider","collection",
         "recovery","blocked","completed","cancelled"] = "queued"
+    environment_phase: Literal["","allocating_sandbox","configuring_runtime",
+        "restoring_checkpoint","materializing_project_files","materializing_input",
+        "starting_harness"] = ""
+    environment_current: int = Field(default=0, ge=0)
+    environment_total: int = Field(default=0, ge=0)
+    environment_bytes_current: int = Field(default=0, ge=0)
+    environment_bytes_total: int = Field(default=0, ge=0)
     created_at: datetime
     updated_at: datetime
 

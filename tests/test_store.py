@@ -8,6 +8,33 @@ from test_support.legacy_store import (MediaJobRow, Store, ThreadRow, TurnRow, v
 import pytest
 
 
+async def test_environment_preparation_progress_is_lease_fenced_and_durable(tmp_path):
+    store=Store('sqlite+aiosqlite:///'+str(tmp_path/'environment-progress.db'))
+    await store.initialize()
+    try:
+        profile=HarnessCatalog().resolve('codex','gpt-5.6','standard')
+        thread=await store.create_thread(ThreadCreate(harness=Harness.CODEX,
+            model=profile.model,title='Environment progress'),profile,'owner')
+        turn,_,_=await store.create_turn(thread.id,TurnCreate(message='start',
+            idempotency_key='environment-progress'),profile,'owner')
+        claim=await store.claim_turn(turn.id,'worker',30)
+        await store.set_turn_environment_phase(turn.id,'restoring_checkpoint',
+            bytes_total=913*1024*1024,lease_owner='worker',
+            recovery_generation=claim.recovery_generation)
+        await store.set_turn_environment_phase(turn.id,'materializing_project_files',
+            current=3,total=8,bytes_current=24*1024*1024,bytes_total=64*1024*1024,
+            lease_owner='worker',recovery_generation=claim.recovery_generation)
+        latest=await store.latest_turn_environment_phases([turn.id])
+        assert latest[turn.id]=={'environment_phase':'materializing_project_files',
+            'environment_current':3,'environment_total':8,
+            'environment_bytes_current':24*1024*1024,
+            'environment_bytes_total':64*1024*1024}
+        with pytest.raises(RuntimeError,match='stale_turn_lease'):
+            await store.set_turn_environment_phase(turn.id,'starting_harness',
+                lease_owner='stale',recovery_generation=claim.recovery_generation)
+    finally:await store.close()
+
+
 async def test_user_turn_adopts_undelivered_internal_context_exactly_once(tmp_path):
     store=Store('sqlite+aiosqlite:///'+str(tmp_path/'internal-forward.db'));await store.initialize()
     try:

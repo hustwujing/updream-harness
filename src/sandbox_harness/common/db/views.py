@@ -146,7 +146,8 @@ class ViewsTransactions:
                 if key == "runtime_message" else getattr(row, key))
                 for key in TurnView.model_fields if key not in {
                     "attachments","error_code","error_message","error_action","troubleshooting_id",
-                    "execution_stage"}},
+                    "execution_stage","environment_phase","environment_current",
+                    "environment_total","environment_bytes_current","environment_bytes_total"}},
             **failure,
             "execution_stage":stage,
             "attachments": json.loads(row.attachments_json),

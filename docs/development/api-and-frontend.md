@@ -73,6 +73,11 @@ must not depend on Redis.
   `environment_restore` (Runtime configuration, checkpoint restore and managed
   Project File materialization). Do not label the latter as provider capacity
   waiting.
+- `environment_restore` details come from lease-fenced PostgreSQL state events,
+  never elapsed-time inference. The supported phases are sandbox allocation,
+  Runtime configuration, checkpoint restore, Project File materialization,
+  current-input materialization and Harness start. Checkpoint detail exposes
+  total bytes; Project Files expose bounded completed/total counts and bytes.
 - Domain-specific terminal sets drive elapsed timers. Site retry exhaustion is
   terminal even though the Job remains manually recoverable.
 - Activity rows summarize model waits and tools; agent public output belongs in

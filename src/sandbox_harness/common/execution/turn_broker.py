@@ -621,6 +621,14 @@ class Broker:
             failure_origin=failure_origin(turn.error_code) if turn.error_code else None)
         return turn
 
+    async def _environment_phase(self,turn_id:str,phase:str,*,current:int=0,total:int=0,
+            bytes_current:int=0,bytes_total:int=0)->None:
+        generation=self.leases.get(turn_id)
+        if generation is None:raise RuntimeError("turn_environment_phase_without_lease")
+        await self.store.set_turn_environment_phase(turn_id,phase,current=current,total=total,
+            bytes_current=bytes_current,bytes_total=bytes_total,
+            lease_owner=self.instance_id,recovery_generation=generation)
+
     async def _heartbeat(self, turn_id: str, generation: int) -> None:
         while True:
             await asyncio.sleep(self.settings.turn_heartbeat_seconds)
@@ -765,11 +773,17 @@ class Broker:
         return values
 
     @observed("workspace.materialize")
-    async def _materialize_project_files(self, sandbox, files) -> None:
+    async def _materialize_project_files(self, sandbox, files, *, turn_id:str="") -> None:
         pending=list(files);concurrency=self.settings.runtime_project_file_concurrency
         maximum_staging_bytes=2*1024*1024*1024
+        completed=0;completed_bytes=0;progress_lock=asyncio.Lock();total=len(pending)
+        total_bytes=sum(value.size for value in pending);progress_step=max(1,(total+99)//100)
+
+        if turn_id:await self._environment_phase(turn_id,"materializing_project_files",
+            total=total,bytes_total=total_bytes)
 
         async def materialize(value):
+            nonlocal completed,completed_bytes
             if (value.object_ref!="sha256:"+value.sha256 or value.size<0
                     or value.size>min(self.settings.max_artifact_bytes,maximum_staging_bytes)):
                 raise ValueError("Project file does not match its immutable record")
@@ -784,6 +798,13 @@ class Broker:
             if (not isinstance(receipt,dict) or receipt.get("bytes")!=value.size
                     or receipt.get("sha256")!=value.sha256):
                 raise ValueError("Project file does not match its immutable record")
+            if turn_id:
+                async with progress_lock:
+                    completed+=1;completed_bytes+=value.size
+                    if completed==total or completed%progress_step==0:
+                        await self._environment_phase(turn_id,"materializing_project_files",
+                            current=completed,total=total,bytes_current=completed_bytes,
+                            bytes_total=total_bytes)
 
         while pending:
             batch=[];deferred=[];declared=0
@@ -1047,6 +1068,7 @@ class Broker:
                             max(0,(now()-utc_datetime(turn.created_at)).total_seconds()*1000),
                             outcome='started')
                     await self._state(turn.id, TurnState.RESTORING)
+                    await self._environment_phase(turn.id,"allocating_sandbox")
                     sandbox = await self.pool.acquire(
                         thread_id=thread.id,
                         turn_id=turn.id,
@@ -1073,6 +1095,7 @@ class Broker:
                     )
                     await self._state(turn.id, TurnState.STARTING, sandbox_id=sandbox.id,
                         sandbox_handle_json=self._handle_json(sandbox))
+                    await self._environment_phase(turn.id,"configuring_runtime")
                     route=self.pool.backend.runtime_route(sandbox)
                     primary_skills = sorted(skill.id for skill in self.catalog.profile_resolver.skills.values()
                         if turn.harness.value in skill.supported_harnesses) if self.catalog.profile_resolver else []
@@ -1098,6 +1121,8 @@ class Broker:
                     if thread.checkpoint_ref and not sandbox.reused:
                         archive_size = await asyncio.to_thread(self.objects.size,
                             thread.checkpoint_ref, maximum=self.settings.max_checkpoint_bytes)
+                        await self._environment_phase(turn.id,"restoring_checkpoint",
+                            bytes_total=archive_size)
                         try:
                             await self.runtime.restore(sandbox, object_chunks(self.objects,
                                 thread.checkpoint_ref, maximum=self.settings.max_checkpoint_bytes),
@@ -1123,8 +1148,13 @@ class Broker:
                     project_files = await self.store.freeze_turn_project_files(turn.id, thread.id,
                         lease_owner=self.instance_id, recovery_generation=generation)
                     await self.runtime.reset_project_files(sandbox)
-                    await self._materialize_project_files(sandbox, project_files)
+                    await self._materialize_project_files(sandbox,project_files,turn_id=turn.id)
+                    await self._environment_phase(turn.id,"materializing_input",
+                        total=len(turn.attachments))
                     await self._materialize_attachments(sandbox, turn.attachments)
+                    await self._environment_phase(turn.id,"materializing_input",
+                        current=len(turn.attachments),total=len(turn.attachments))
+                    await self._environment_phase(turn.id,"starting_harness")
                     await self._state(turn.id, TurnState.RUNNING, sandbox_id=sandbox.id,
                         sandbox_handle_json=self._handle_json(sandbox))
                 enrich(sandbox_id=sandbox.id,image_digest=sandbox.image.rsplit("@",1)[-1])

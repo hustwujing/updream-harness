@@ -84,9 +84,21 @@ async def test_project_file_materialization_uses_configured_bounded_streaming_co
     broker.objects=objects;broker.runtime=runtime
     broker.settings=Settings(_env_file=None,data_root=tmp_path,backend='fake',
         runtime_project_file_concurrency=concurrency)
-    await broker._materialize_project_files(SimpleNamespace(id='sandbox'),values)
+    phases=[]
+    class PhaseStore:
+        async def set_turn_environment_phase(self,turn_id,phase,**kwargs):
+            phases.append((turn_id,phase,kwargs))
+    broker.store=PhaseStore();broker.leases={'turn':7};broker.instance_id='worker'
+    await broker._materialize_project_files(
+        SimpleNamespace(id='sandbox'),values,turn_id='turn')
     assert runtime.maximum==expected_active
     assert set(runtime.received)=={value.path for value in values}
+    assert phases[0][1:] == ('materializing_project_files',{
+        'current':0,'total':6,'bytes_current':0,
+        'bytes_total':sum(value.size for value in values),
+        'lease_owner':'worker','recovery_generation':7})
+    assert phases[-1][2]['current']==phases[-1][2]['total']==6
+    assert phases[-1][2]['bytes_current']==phases[-1][2]['bytes_total']
 
 
 def sandbox_handle_json(sandbox):
