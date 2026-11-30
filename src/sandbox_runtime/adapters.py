@@ -84,7 +84,8 @@ def command(harness: str, model: str, native_thread_id: str = "") -> HarnessComm
             'multi_agent = false',
             '[shell_environment_policy]',
             'inherit = "all"',
-            'set = { PATH = '+json.dumps(os.environ.get('PATH',''))+' }',
+            'set = { PATH = '+json.dumps(os.environ.get('PATH',''))+
+                ', BASH_ENV = '+json.dumps(os.environ.get('BASH_ENV',''))+' }',
             '',
         ])
         (codex_home / "config.toml").write_text(config)

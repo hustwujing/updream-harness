@@ -1270,6 +1270,10 @@ def create_app() -> FastAPI:
         file_cli.write_text("#!/bin/sh\nexec \""+sys.executable+
             "\" -m sandbox_runtime.file_cli \"$@\"\n")
         file_cli.chmod(0o700)
+        shell_environment=runtime_home/'.sandbox-harness-env'
+        shell_environment.write_text('export PATH="'+str(local_bin)+':$PATH"\n')
+        shell_environment.chmod(0o600)
+        os.environ['BASH_ENV']=str(shell_environment)
         current_path=os.environ.get("PATH","")
         if str(local_bin) not in current_path.split(":"):
             os.environ["PATH"]=str(local_bin)+(":"+current_path if current_path else "")
