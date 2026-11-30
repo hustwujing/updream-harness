@@ -18,20 +18,24 @@ def test_real_case_catalog_is_reproducible_complete_and_parallel_specific():
     assert catalog["parallel_case_count"]==47
     assert catalog["cross_database_case_count"]==6
     assert catalog["evolution_case_count"]==18
-    assert catalog["runnable_case_count"]==200
+    assert catalog["supplemental_case_count"]==5
+    assert catalog["runnable_case_count"]==205
     assert len(catalog["cases"])==catalog["runnable_case_count"]
     assert len({row["id"] for row in catalog["cases"]})==len(catalog["cases"])
     assert catalog["superseded_cases"]==[]
     assert catalog["inherited_protocol_case_count"]==51
     assert {row["id"] for row in catalog["cases"] if row.get("executor")=="inherited_protocol"}=={
         f"D{value:02d}" for value in range(1,52)}
-    assert {row["id"] for row in catalog["cases"] if row["id"].startswith("P")}=={
+    assert {row["id"] for row in catalog["cases"] if row["id"].startswith("P")
+        and not row["id"].startswith("PF")}=={
         *(f"P{value:02d}" for value in range(1,21)),
         *(f"P{value:02d}" for value in range(22,32))}
     assert [row["id"] for row in catalog["cases"] if row["id"].startswith("XDB")]==[
         f"XDB{value:02d}" for value in range(1,7)]
     assert [row["id"] for row in catalog["cases"] if row["id"].startswith("EVO")]==[
         f"EVO{value:02d}" for value in range(1,19)]
+    assert [row["id"] for row in catalog["cases"] if row["executor"]=="supplemental"]==[
+        "ER01","PF01","PF02","PF03","PF04"]
     k15=next(row for row in catalog["cases"] if row["id"]=="K15")
     assert k15["expect"]["provider_submissions_for_invalid"]==0
     assert k15["expect"]["max_total_pixels"]==4_624_220

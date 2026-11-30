@@ -562,6 +562,32 @@ async def evolution_case(case,args,running):
     return value
 
 
+SUPPLEMENTAL_RUNNERS={
+    "ER01":"run_real_environment_restore_stage.py",
+    "PF01":"run_real_project_file_materialization_benchmark.py",
+    "PF02":"run_real_project_file_parallel_turn.py",
+    "PF03":"run_real_project_file_incremental_reuse.py",
+    "PF04":"run_real_workspace_file_lifecycle.py",
+}
+
+
+async def supplemental_case(case,args,running):
+    report=Path(args.report).parent/(case["id"]+".json");script=SUPPLEMENTAL_RUNNERS[case["id"]]
+    command=[str(ROOT/".venv/bin/python"),str(ROOT/"tests"/script),"--report",str(report)]
+    if case["id"]!="PF01":command.extend(["--base-url",args.base_url])
+    process=await asyncio.create_subprocess_exec(*command)
+    running[case["id"]]["state"]="SUPPLEMENTAL_RUNNING"
+    try:return_code=await asyncio.wait_for(process.wait(),args.timeout)
+    except asyncio.TimeoutError:
+        process.kill();await process.wait();raise TimeoutError("supplemental_timeout")
+    value=(json.loads(report.read_text()) if report.is_file() else
+        {"passed":False,"reason":"supplemental_report_missing"})
+    if return_code or not value.get("passed"):
+        return {**value,"classification":"program_failure",
+            "reason":value.get("reason") or "supplemental_failed"}
+    return {**value,"classification":"success"}
+
+
 async def progress(total,running,results,started_count,stop,interval):
     while not stop.is_set():
         try:await asyncio.wait_for(stop.wait(),interval);continue
@@ -636,6 +662,8 @@ async def main():
         session=await client.get("api/session");session.raise_for_status()
         async def run_evolution(case):
             async with evolution_lock:return await evolution_case(case,args,running)
+        async def run_supplemental(case):
+            async with evolution_lock:return await supplemental_case(case,args,running)
         async def worker():
             while not queue.empty() and not defect.is_set():
                 try:case=queue.get_nowait()
@@ -649,7 +677,8 @@ async def main():
                         if case["executor"]=="inherited_protocol" else await cross_database_case(
                             case,args,running) if case["executor"]=="cross_database"
                         else await run_evolution(case)
-                        if case["executor"]=="evolution" else await protocol_case(case,args,running))
+                        if case["executor"]=="evolution" else await run_supplemental(case)
+                        if case["executor"]=="supplemental" else await protocol_case(case,args,running))
                 except Exception as exc:
                     value={"classification":"program_failure","reason":type(exc).__name__+":"+str(exc)[:500]}
                 value.update(case_id=identity,title=case["title"],elapsed_seconds=round(time.monotonic()-started,3),

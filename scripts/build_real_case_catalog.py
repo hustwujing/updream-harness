@@ -40,6 +40,14 @@ def evolution(identity,title,expect,*,features=(),hook=None):
         "provenance":"production-hardening-2026-11-27"}
 
 
+def supplemental(identity,title,expect,*,features=()):
+    return {"id":identity,"title":title,"complexity":"supplemental_real_gate","assets":[],
+        "prompt":"验证独立真机合同："+title,"expect":expect,"content_checks":[],"hook":None,
+        "status":"not_run","attempts":[],"entry_mode":"deployed_api_and_real_aliyun",
+        "executor":"supplemental","required_features":list(features),
+        "provenance":"supplemental-gates-2026-11-30"}
+
+
 PARALLEL_CASES=[
     protocol("P01","混合并行 JobGroup",
         "并行生成两张太空海报、检查上传图片，并委托子 Harness 生成一份对照说明；全部完成后汇总。",
@@ -402,6 +410,26 @@ EVOLUTION_CASES=[
 ]
 
 
+SUPPLEMENTAL_CASES=[
+    supplemental("ER01","准备环境阶段与持久事件一致",
+        {"ordered_stages":True,"ordered_environment_phases":True,"cleanup":True},
+        features=("environment_progress","real_sandbox")),
+    supplemental("PF01","Project File串行与并发性能对比",
+        {"parallel_faster":True,"manifest_exact":True,"cleanup":True},
+        features=("project_files","performance","real_sandbox")),
+    supplemental("PF02","部署链路多Project File物化",
+        {"artifact_digests_exact":True,"terminal":True,"cleanup":True},
+        features=("project_files","deployed_worker","real_sandbox")),
+    supplemental("PF03","保留沙箱Project File逐路径差量同步",
+        {"zero_upload_reuse":True,"add_update_delete_reuse":True,"cleanup":True},
+        features=("project_files","retained_sandbox","real_sandbox")),
+    supplemental("PF04","声明式文件生命周期与交付后源清理",
+        {"artifact_persisted":True,"source_absent_from_checkpoint":True,
+            "native_continuation":True,"cleanup":True},
+        features=("workspace_lifecycle","checkpoint","real_sandbox")),
+]
+
+
 def inherited_adaptation(value):
     hook=value.get("dynamic_hook") or "artifact_contract"
     return ("Preserve the original "+value["id"]+" risk and assertions through the Parallel "
@@ -445,13 +473,15 @@ def main():
             "success_requires_user_surface_and_internal_audit":True,"evidence_root":".data/evidence/real-campaign",
             "forbid_case_specific_product_fixes":True},
         "runnable_case_count":(len(business)+len(inherited)+len(PARALLEL_CASES)
-            +len(COVERAGE_CASES)+len(CROSS_DATABASE_CASES)+len(EVOLUTION_CASES)),
+            +len(COVERAGE_CASES)+len(CROSS_DATABASE_CASES)+len(EVOLUTION_CASES)
+            +len(SUPPLEMENTAL_CASES)),
         "business_case_count":len(business),"inherited_protocol_case_count":len(inherited),
         "parallel_case_count":len(PARALLEL_CASES)+len(COVERAGE_CASES),
         "cross_database_case_count":len(CROSS_DATABASE_CASES),
         "evolution_case_count":len(EVOLUTION_CASES),
+        "supplemental_case_count":len(SUPPLEMENTAL_CASES),
         "cases":[*business,*inherited,*PARALLEL_CASES,*COVERAGE_CASES,*CROSS_DATABASE_CASES,
-            *EVOLUTION_CASES],
+            *EVOLUTION_CASES,*SUPPLEMENTAL_CASES],
         "superseded_cases":superseded}
     OUTPUT.write_text(json.dumps(result,ensure_ascii=False,indent=2)+"\n")
     print(json.dumps({"output":str(OUTPUT),"runnable":len(result["cases"]),
