@@ -13,7 +13,7 @@ import uuid
 
 import httpx
 
-from sandbox_harness.common.configuration.config import load_settings
+from run_real_parallel_protocol import load_platform_settings
 from sandbox_harness.common.storage.objects import object_store
 
 
@@ -60,7 +60,7 @@ async def main():
     parser=argparse.ArgumentParser();parser.add_argument("--base-url",default="http://127.0.0.1:24767/")
     parser.add_argument("--mib",type=int,default=4)
     parser.add_argument("--report",default=".data/evidence/project-file-incremental-reuse-real.json")
-    args=parser.parse_args();settings=load_settings();objects=object_store(settings)
+    args=parser.parse_args();settings=load_platform_settings();objects=object_store(settings)
     identity=uuid.uuid4().hex;thread_id="";references=[];current={};started=time.monotonic()
     async with httpx.AsyncClient(base_url=args.base_url,timeout=None,trust_env=False) as client:
         await client.get("api/session")

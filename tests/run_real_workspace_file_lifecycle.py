@@ -14,7 +14,7 @@ import uuid
 import httpx
 from sqlalchemy import select
 
-from sandbox_harness.common.configuration.config import load_settings
+from run_real_parallel_protocol import load_platform_settings
 from sandbox_harness.common.configuration.databases import DatabaseSettings
 from sandbox_harness.common.db.core import CoreRepository
 from sandbox_harness.common.db.models import CheckpointVersionRow
@@ -75,7 +75,7 @@ def archive_contains(store,reference,maximum,path):
 async def main():
     parser=argparse.ArgumentParser();parser.add_argument('--base-url',default='http://127.0.0.1:24767/')
     parser.add_argument('--report',default='.data/evidence/workspace-file-lifecycle-real.json')
-    args=parser.parse_args();settings=load_settings();objects=object_store(settings)
+    args=parser.parse_args();settings=load_platform_settings();objects=object_store(settings)
     databases=DatabaseSettings().for_service('platform-worker');core=CoreRepository(
         databases['core'],settings.redis_url,settings.redis_prefix,namespace=settings.namespace)
     thread_id='';references=[];identity=uuid.uuid4().hex;expected=('PF04-'+identity+'\n').encode();started=time.monotonic()

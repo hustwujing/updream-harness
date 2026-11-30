@@ -13,7 +13,7 @@ import uuid
 
 import httpx
 
-from sandbox_harness.common.configuration.config import load_settings
+from run_real_parallel_protocol import load_platform_settings
 from sandbox_harness.common.storage.objects import object_store
 
 
@@ -46,7 +46,7 @@ async def main():
     parser.add_argument("--report",default=".data/evidence/project-file-parallel-turn-real.json")
     args=parser.parse_args()
     if not 2<=args.files<=8 or not 4<=args.mib<=32:raise ValueError("case_shape_invalid")
-    settings=load_settings();objects=object_store(settings);thread_id="";references=[]
+    settings=load_platform_settings();objects=object_store(settings);thread_id="";references=[]
     identity=uuid.uuid4().hex;started=time.monotonic();stages=[];uploaded=[]
     async with httpx.AsyncClient(base_url=args.base_url,timeout=None,trust_env=False) as client:
         await client.get("api/session")

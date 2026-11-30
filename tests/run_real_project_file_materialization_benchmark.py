@@ -58,7 +58,8 @@ async def main():
         code_bundle_dir=settings.runtime_code_bundle_dir,
         default_code_bundle_digest=settings.runtime_code_bundle_digest,
         staging_root=settings.data_root/"tmp"/"runtime-downloads",backend=backend)
-    sandbox=None;references=[];files=[];results=[];started=time.monotonic()
+    sandbox=None;references=[];files=[];results=[];profiles=[];started=time.monotonic()
+    active={'mode':'setup','file_index':-1,'path':''}
     try:
         size=args.mib*1024*1024
         for index in range(args.files):
@@ -75,12 +76,20 @@ async def main():
             logical_thread_id=identity,logical_turn_id=identity)
 
         async def old_serial():
-            for value in files:
+            for index,value in enumerate(files):
+                active.update(mode='serial',file_index=index,path=value.path)
                 data=await asyncio.to_thread(objects.get,value.object_ref,
                     maximum=settings.max_artifact_bytes)
                 if len(data)!=value.size or hashlib.sha256(data).hexdigest()!=value.sha256:
                     raise AssertionError("serial_object_identity_mismatch")
                 await runtime.put_project_file(sandbox,value.path,data,value.mime)
+
+        async def profile(label):
+            overview=await runtime.inspect_overview(sandbox)
+            processes=await runtime.inspect_processes(sandbox)
+            memory=[int(row.get('memory_bytes') or 0) for row in processes.get('items',[])]
+            profiles.append({'label':label,'workspace_bytes':int(overview.get('disk_used') or 0),
+                'process_rss_bytes':sum(memory),'largest_process_rss_bytes':max(memory,default=0)})
 
         async def new_parallel():
             broker=object.__new__(Broker);broker.objects=objects;broker.runtime=runtime
@@ -90,7 +99,9 @@ async def main():
 
         expected={value.path:(value.size,value.sha256) for value in files}
         async def run(label,operation):
-            await runtime.reset_project_files(sandbox);begin=time.monotonic();await operation()
+            active.update(mode=label,file_index=-1,path='')
+            await runtime.reset_project_files(sandbox);await profile(label+'-before')
+            begin=time.monotonic();await operation();await profile(label+'-after')
             elapsed=time.monotonic()-begin;manifest=await runtime.project_file_manifest(sandbox)
             actual={row["path"]:(row["size"],row["sha256"]) for row in manifest["items"]}
             if actual!=expected:raise AssertionError(label+"_manifest_mismatch")
@@ -112,11 +123,34 @@ async def main():
             "sandbox_id":sandbox.id,"runs":results,"serial_mean_seconds":round(serial_mean,3),
             "parallel_mean_seconds":round(parallel_mean,3),
             "speedup":round(serial_mean/parallel_mean,3),
+            "resource_profiles":profiles,
             "total_seconds":round(time.monotonic()-started,3)}
         target=Path(args.report);target.parent.mkdir(parents=True,exist_ok=True)
         target.write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n")
         print(json.dumps(report,ensure_ascii=False,indent=2),flush=True)
         if not report["passed"]:raise AssertionError("parallel_materialization_not_faster")
+    except BaseException as exc:
+        records=[]
+        if sandbox is not None:
+            try:
+                diagnostics=await runtime.diagnostics(sandbox)
+                for row in diagnostics.get('records',[]):
+                    if row.get('event_name')!='http.request.failed':continue
+                    attributes=row.get('attributes') or {}
+                    records.append({'event_name':row.get('event_name'),
+                        'exception_type':attributes.get('exception.type',''),
+                        'exception_stacktrace':attributes.get('exception.stacktrace','')})
+            except Exception:
+                pass
+        failure={'passed':False,'revision':subprocess.check_output(
+            ['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
+            'failure_type':type(exc).__name__,'runtime_failures':records[-5:],
+            'active_transfer':active,'resource_profiles':profiles,
+            'total_seconds':round(time.monotonic()-started,3)}
+        target=Path(args.report);target.parent.mkdir(parents=True,exist_ok=True)
+        target.write_text(json.dumps(failure,ensure_ascii=False,indent=2)+'\n')
+        print(json.dumps(failure,ensure_ascii=False,indent=2),flush=True)
+        raise
     finally:
         if sandbox is not None:await backend.delete(sandbox)
         for reference in references:
