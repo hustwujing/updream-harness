@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {environmentStageLabel} from './environment-stage';
+import {environmentStageLabel,queuedStageLabel} from './environment-stage';
 
 describe('environment stage detail',()=>{
  it('shows checkpoint bytes and managed file progress',()=>{
@@ -20,5 +20,12 @@ describe('environment stage detail',()=>{
  it('does not override non-environment stages',()=>{
   expect(environmentStageLabel({execution_stage:'harness',
    environment_phase:'starting_harness'})).toBe('');
+ });
+ it('distinguishes thread serialization from ordinary queueing',()=>{
+  expect(queuedStageLabel({id:'next',execution_stage:'queued'},
+   {id:'active',execution_stage:'harness'})).toBe('等待前一轮完成');
+  expect(queuedStageLabel({id:'only',execution_stage:'queued'},
+   {id:'only',execution_stage:'queued'})).toBe('排队中');
+  expect(queuedStageLabel({id:'run',execution_stage:'harness'},null)).toBe('');
  });
 });

@@ -34,3 +34,8 @@ export function environmentStageLabel(turn){
  if(turn.environment_phase==='materializing_input'&&total>0)return `${label} 0/${total}`;
  return label;
 }
+
+export function queuedStageLabel(turn,activeTurn){
+ if(turn?.execution_stage!=='queued')return '';
+ return activeTurn&&activeTurn.id!==turn.id?'等待前一轮完成':'排队中';
+}
