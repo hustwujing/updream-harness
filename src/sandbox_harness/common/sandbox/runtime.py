@@ -118,13 +118,18 @@ class RuntimeClient:
                 self.request_retry_backoff_multiplier**attempt))
 
     async def _request_with_startup_retry(self,client:httpx.AsyncClient,method:str,
-                                          path:str,**kwargs)->httpx.Response:
+                                          path:str,*,retry_conflicts:frozenset[str]=frozenset(),
+                                          **kwargs)->httpx.Response:
         """Retry idempotent Runtime reads/uploads, never execution submission."""
         retryable={429,502,503,504}
         for attempt in range(self.request_retry_attempts):
             try:
                 response=await client.request(method,path,**kwargs)
-                if (response.status_code not in retryable
+                conflict=""
+                if response.status_code==409 and retry_conflicts:
+                    try:conflict=str(response.json().get("detail") or "")
+                    except (TypeError,ValueError):pass
+                if (response.status_code not in retryable and conflict not in retry_conflicts
                         or attempt==self.request_retry_attempts-1):return response
             except (httpx.TimeoutException,httpx.TransportError):
                 if attempt==self.request_retry_attempts-1:raise
@@ -190,7 +195,8 @@ class RuntimeClient:
             if status.json().get("sha256") != code_digest:
                 response = await self._request_with_startup_retry(client,"PUT","/bootstrap/code-bundle", params={"sha256": code_digest},
                     content=code, headers={"Content-Type": "application/x-tar",
-                        "X-Runtime-Bundle-Signature": signature.hex()})
+                        "X-Runtime-Bundle-Signature": signature.hex()},
+                    retry_conflicts=frozenset({"runtime_child_start_timeout"}))
                 self._raise_for_status(sandbox,response)
         if bundle_digest:
             if not self.bundle_dir:

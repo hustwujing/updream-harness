@@ -39,6 +39,11 @@ content for every attempt. Harness execution, Provider creation and other
 unknown-side-effect submissions never use this retry path; they retain their
 durable reconciliation contracts.
 
+A Bootstrap `runtime_child_start_timeout` response during Code Bundle activation
+is also retried through this bounded path: the request carries the same signed
+content digest and only waits for that child to become healthy. Other conflict
+responses are deterministic failures and must not be retried.
+
 Bootstrap refuses a Code Bundle switch while the child reports an active
 execution. It supervises unexpected child exit and restarts the same digest.
 Only signed `sandbox_runtime`, its required shared modules and declared CLI
