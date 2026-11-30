@@ -13,6 +13,7 @@ from sandbox_harness.common.contracts.domain import (Harness, identifier)
 from sandbox_harness.common.sandbox.sandbox import (Sandbox, SandboxBackend, SandboxNotFound, SandboxProfileUnavailable)
 from sandbox_harness.common.contracts.sandbox_contracts import (SandboxCreateOutcomeUnknown, SandboxCreateRequest, SandboxCapacityUnavailable, SandboxHandle, SandboxProfile, SandboxScope, SandboxState)
 from sandbox_harness.common.sandbox.sandbox_factory import (SandboxProfileResolver)
+from sandbox_harness.common.sandbox.allocation_identity import (decode_request)
 
 
 logger = logging.getLogger(__name__)
@@ -82,6 +83,24 @@ class SandboxPool:
     @staticmethod
     def sandbox_key(sandbox:Sandbox)->tuple[str,str]:
         return sandbox.handle.provider,sandbox.handle.sandbox_id
+
+    @staticmethod
+    def _restore_reconciled_identity(sandbox:Sandbox,
+                                     request:SandboxCreateRequest)->Sandbox:
+        handle=sandbox.handle
+        if (sandbox.id!=handle.sandbox_id or handle.provider!=request.profile.provider
+                or handle.allocation_id!=request.allocation_id
+                or handle.profile_key!=request.profile.compatibility_key
+                or sandbox.profile.provider_ref!=request.profile.provider_ref):
+            raise SandboxProfileUnavailable(
+                'Reconciled sandbox conflicts with durable creation intent',
+                provider=request.profile.provider)
+        sandbox.harness=request.harness;sandbox.profile=request.profile
+        sandbox.handle=SandboxHandle(provider=handle.provider,sandbox_id=handle.sandbox_id,
+            allocation_id=request.allocation_id,
+            profile_key=request.profile.compatibility_key,
+            revision=request.profile.revision)
+        return sandbox
 
     async def managed_sandbox_keys(self)->set[tuple[str,str]]:
         async with self._lock:
@@ -504,6 +523,9 @@ class SandboxPool:
                         else:
                             sandbox=await self.backend.reconcile_create(
                                 SandboxScope(self.backend.namespace),allocation_id)
+                            if sandbox is not None:
+                                sandbox=self._restore_reconciled_identity(sandbox,
+                                    decode_request(existing['request_json']))
                         if sandbox is None:
                             raise SandboxCreateOutcomeUnknown(
                                 "Sandbox creation requires reconciliation",provider=desired_profile.provider)

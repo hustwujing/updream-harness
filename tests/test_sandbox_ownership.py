@@ -535,6 +535,51 @@ async def test_replacement_pool_reconciles_lost_create_reply_without_resubmit(tm
         await core.close()
 
 
+async def test_replacement_pool_rebuilds_reconciled_handle_from_durable_intent(tmp_path):
+    from dataclasses import replace
+    from sandbox_harness.common.contracts.sandbox_contracts import SandboxCreateOutcomeUnknown
+    from sandbox_harness.common.sandbox.pool import SandboxPool
+
+    class LostReply(FakeSandboxBackend):
+        first=True
+        async def create(self,request):
+            sandbox=await super().create(request)
+            if self.first:
+                self.first=False
+                raise SandboxCreateOutcomeUnknown('lost',provider=self.provider)
+            return sandbox
+        async def reconcile_create(self,scope,allocation_id):
+            sandbox=await super().reconcile_create(scope,allocation_id)
+            if sandbox is None:return None
+            sandbox.profile=replace(sandbox.profile,revision='provider-recovered')
+            sandbox.handle=replace(sandbox.handle,revision='provider-recovered')
+            return sandbox
+
+    core,ledger,_,thread,_=await setup_owned(tmp_path)
+    backend=LostReply(namespace='ownership-test')
+    first=SandboxPool(backend,{h:'image' for h in Harness},{h:0 for h in Harness},
+        max_sandboxes=1,ownership=ledger);replacement=None
+    try:
+        with pytest.raises(SandboxCreateOutcomeUnknown):
+            await first.acquire(thread_id=thread.id,turn_id='lost-reply',harness=Harness.CODEX,
+                environment={},ownership_owner_id='owner')
+        replacement=SandboxPool(backend,{h:'image' for h in Harness},{h:0 for h in Harness},
+            max_sandboxes=1,ownership=ledger)
+        await replacement.restore_allocation_capacity(await ledger.capacity_obligations())
+
+        recovered=await replacement.acquire(thread_id=thread.id,turn_id='lost-reply',
+            harness=Harness.CODEX,environment={},ownership_owner_id='owner')
+
+        intent=await ledger.get(ledger.identity(backend.provider,'lost-reply'))
+        assert recovered.handle.revision!='provider-recovered'
+        assert intent['state']=='LIVE' and intent['handle']==recovered.handle.to_mapping()
+        await replacement.release(recovered,keep_attached=False)
+    finally:
+        await first.close(preserve_sandbox_keys=set(await first.managed_sandbox_keys()))
+        if replacement:await replacement.close()
+        await core.close()
+
+
 async def test_database_capacity_release_wakes_another_process_pool(tmp_path):
     import asyncio
     from sandbox_harness.common.catalog.catalog import HarnessCatalog

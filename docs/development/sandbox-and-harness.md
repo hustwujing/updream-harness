@@ -50,6 +50,11 @@ Only signed `sandbox_runtime`, its required shared modules and declared CLI
 packages are accepted; arbitrary package paths, links and special files are
 rejected.
 
+Provider create reconciliation identifies infrastructure by namespace,
+allocation ID, compatibility key and provider reference. The Host then rebuilds
+the complete Sandbox handle from its durable immutable creation intent; a
+Provider recovery placeholder must never replace the frozen release revision.
+
 ## Workspace ownership
 
 ```text
