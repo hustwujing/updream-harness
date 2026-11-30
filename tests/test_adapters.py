@@ -18,6 +18,7 @@ def test_codex_config_enables_native_compaction_without_overriding_other_harness
     monkeypatch.setenv('HARNESS_CAPABILITY_TOKEN_FILE',str(token))
     monkeypatch.setenv('HARNESS_COMPACT_TOKEN_LIMIT','100000')
     monkeypatch.setenv('HARNESS_POST_TURN_COMPACT_PERCENT','60')
+    monkeypatch.setenv('PATH','/workspace/state/home/.local/bin:/usr/bin')
     monkeypatch.chdir(tmp_path)
     codex=command('codex','gpt-5.6')
     config=(tmp_path/'workspace/state/codex/config.toml')
@@ -27,6 +28,7 @@ def test_codex_config_enables_native_compaction_without_overriding_other_harness
     assert 'model_auto_compact_token_limit_scope = "total"' in text
     assert 'model_post_turn_compact_threshold_percent = 60' in text
     assert 'remote_compaction = "unsupported"' in text
+    assert 'set = { PATH = "/workspace/state/home/.local/bin:/usr/bin" }' in text
     for harness in ('claude','deepseek'):
         selected=command(harness,'model')
         assert 'HARNESS_COMPACT_TOKEN_LIMIT' not in selected.environment

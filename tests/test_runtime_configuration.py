@@ -109,6 +109,9 @@ def test_runtime_configuration_freezes_turn_harness_and_model(tmp_path, monkeypa
     launcher=tmp_path/"workspace/state/home/.local/bin/sandbox-file"
     assert launcher.stat().st_mode & 0o100 and "sandbox_runtime.file_cli" in launcher.read_text()
     assert str(launcher.parent) in runtime_app.os.environ["PATH"].split(":")
+    discovered=subprocess.run(['/bin/bash','-lc','command -v sandbox-file'],
+        env=dict(runtime_app.os.environ),capture_output=True,text=True)
+    assert discovered.returncode==0 and discovered.stdout.strip()==str(launcher)
     assert any((Path(directory)/"python").exists()
         for directory in runtime_app.os.environ["PATH"].split(":"))
 
