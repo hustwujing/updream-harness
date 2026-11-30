@@ -87,6 +87,12 @@ deletes its sandbox and synthetic object data. Run it when Project File
 materialization concurrency, object streaming or Runtime upload admission
 changes. It does not change the 200-case catalog count.
 
+Supplemental `PF02` (`tests/run_real_project_file_parallel_turn.py`) uploads
+multiple large managed files through the deployed API, starts one real Ali
+Primary Turn, verifies every digest inside the sandbox and requires terminal
+success through the deployed PlatformWorker. It removes its Thread and unique
+synthetic objects. Run it with PF01 before releasing materialization changes.
+
 Supplemental `ER01` (`tests/run_real_environment_restore_stage.py`) creates one
 real Primary Turn and requires `sandbox_wait`, `environment_restore`, `harness`
 and `completed` in order before deleting its own Thread. Run it whenever Turn
