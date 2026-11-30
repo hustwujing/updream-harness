@@ -313,7 +313,7 @@ async def evo12(client,args,repositories,settings):
 async def evo13(client,args,repositories,settings):
     thread,turn=await long_turn(client,args,'EVO13');final,stages=await wait_turn(
         client,turn['id'],args.timeout)
-    if final['state']!='COMPLETED' or not {'harness','completed'}<=set(stages):
+    if final['state']!='COMPLETED' or not {'environment_restore','harness','completed'}<=set(stages):
         raise AssertionError('authoritative_stage_projection_missing')
     return {'classification':'success','thread_id':thread['id'],'stages':stages}
 

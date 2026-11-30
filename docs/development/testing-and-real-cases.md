@@ -87,6 +87,12 @@ deletes its sandbox and synthetic object data. Run it when Project File
 materialization concurrency, object streaming or Runtime upload admission
 changes. It does not change the 200-case catalog count.
 
+Supplemental `ER01` (`tests/run_real_environment_restore_stage.py`) creates one
+real Primary Turn and requires `sandbox_wait`, `environment_restore`, `harness`
+and `completed` in order before deleting its own Thread. Run it whenever Turn
+stage projection or environment-restore presentation changes. EVO13 retains the
+same assertion in the 200-case catalog.
+
 Documentation-only updates to a verified baseline need content, source-reference
 and link checks, not another real-provider campaign or deployment. Preserve the
 tested/deployed revision and commit the documentation separately; do not rewrite
