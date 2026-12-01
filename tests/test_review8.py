@@ -218,6 +218,25 @@ def test_runtime_output_batch_identity_survives_publication_cleanup(tmp_path, mo
     assert [row['path'] for row in response.json()['items']]==['final.txt']
 
 
+def test_runtime_output_batch_preserves_same_turn_and_resets_next_turn(tmp_path,monkeypatch):
+    outputs=tmp_path/'outputs';marker=tmp_path/'run'/'output-batch'
+    intents=tmp_path/'run'/'delivery-cleanup-intents.json'
+    monkeypatch.setattr(runtime_app,'OUTPUTS',outputs)
+    monkeypatch.setattr(runtime_app,'OUTPUT_BATCH_MARKER',marker)
+    monkeypatch.setattr(runtime_app,'DELIVERY_INTENTS',intents)
+    runtime_app.reset_outputs('turn-1')
+    (outputs/'final.txt').write_text('preserved')
+    intents.write_text('{"final.txt":{"output_sha256":"digest"}}')
+
+    runtime_app.reset_outputs('turn-1')
+
+    assert (outputs/'final.txt').read_text()=='preserved'
+    assert intents.is_file() and marker.read_text()=='turn-1'
+    runtime_app.reset_outputs('turn-2')
+    assert not list(outputs.iterdir()) and not intents.exists()
+    assert marker.read_text()=='turn-2'
+
+
 def test_runtime_artifact_count_exact_boundaries():
     runtime_app.require_output_artifact_count(49_999)
     runtime_app.require_output_artifact_count(50_000)

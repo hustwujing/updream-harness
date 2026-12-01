@@ -78,13 +78,22 @@ def require_output_artifact_count(count: int) -> None:
 
 def reset_outputs(batch_id: str) -> None:
     OUTPUTS.mkdir(parents=True, exist_ok=True)
+    try:
+        current=(OUTPUT_BATCH_MARKER.read_text().strip()
+            if OUTPUT_BATCH_MARKER.is_file() and not OUTPUT_BATCH_MARKER.is_symlink() else "")
+    except OSError:
+        current=""
+    if current==batch_id:
+        return
     for path in OUTPUTS.iterdir():
         if path.is_symlink() or not path.is_dir():
             path.unlink(missing_ok=True)
         else:
             shutil.rmtree(path)
     OUTPUT_BATCH_MARKER.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT_BATCH_MARKER.write_text(batch_id)
+    temporary=OUTPUT_BATCH_MARKER.with_name("."+OUTPUT_BATCH_MARKER.name+".tmp")
+    if temporary.is_symlink():temporary.unlink()
+    temporary.write_text(batch_id);temporary.chmod(0o600);temporary.replace(OUTPUT_BATCH_MARKER)
     DELIVERY_INTENTS.unlink(missing_ok=True)
 
 
