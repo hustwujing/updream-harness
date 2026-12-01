@@ -101,7 +101,7 @@ Runtime preparation requests that are idempotent use the configured bounded
 request policy: checkpoint restore, Runtime configure/bundle activation,
 attachment and replayable Project File upload, Project File
 reset/manifest/preserve and bounded checkpoint/artifact downloads. Defaults are
-four total attempts with 1, 2 and 4 second waits. A legacy whole-file or
+six total attempts with 1, 2, 4, 8 and 10 second waits. A legacy whole-file or
 artifact streaming download discards its partial staging file and restarts at
 byte zero; an object-backed upload
 reopens the immutable object for every attempt. Deterministic 4xx rejection is

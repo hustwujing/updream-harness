@@ -13,6 +13,8 @@ import subprocess
 import time
 import uuid
 
+import httpx
+
 from run_real_parallel_protocol import load_platform_settings
 from sandbox_harness.common.contracts.domain import Harness
 from sandbox_harness.common.contracts.sandbox_contracts import SandboxCreateRequest,SandboxScope
@@ -131,6 +133,8 @@ async def main():
         if not report["passed"]:raise AssertionError("parallel_materialization_not_faster")
     except BaseException as exc:
         records=[]
+        status_code=(exc.response.status_code
+            if isinstance(exc,httpx.HTTPStatusError) else None)
         if sandbox is not None:
             try:
                 diagnostics=await runtime.diagnostics(sandbox)
@@ -145,6 +149,7 @@ async def main():
         failure={'passed':False,'revision':subprocess.check_output(
             ['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
             'failure_type':type(exc).__name__,'runtime_failures':records[-5:],
+            'http_status_code':status_code,
             'active_transfer':active,'resource_profiles':profiles,
             'total_seconds':round(time.monotonic()-started,3)}
         target=Path(args.report);target.parent.mkdir(parents=True,exist_ok=True)

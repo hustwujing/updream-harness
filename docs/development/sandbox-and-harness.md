@@ -33,8 +33,8 @@ Idempotent Runtime preparation requests use bounded configurable retry:
 `runtime_request_retry_attempts` is the total attempt count, with exponential
 delay controlled by `runtime_request_retry_initial_delay_seconds`,
 `runtime_request_retry_backoff_multiplier` and
-`runtime_request_retry_max_delay_seconds`. The defaults are four total attempts
-with 1, 2 and 4 second waits. Checkpoint and object uploads reopen the immutable
+`runtime_request_retry_max_delay_seconds`. The defaults are six total attempts
+with 1, 2, 4, 8 and 10 second waits. Checkpoint and object uploads reopen the immutable
 content for every attempt. Harness execution, Provider creation and other
 unknown-side-effect submissions never use this retry path; they retain their
 durable reconciliation contracts.
