@@ -141,6 +141,11 @@ Runtime deletes only an unchanged regular source under `project/work`, and the
 checkpoint is committed afterward. Missing/mismatched receipts or changed
 sources retain the work copy. Direct `/workspace/outputs` publication remains a
 conservative delivery without automatic source deletion.
+The hidden output marker is a Turn batch fence, not a native-execution fence.
+Additional inputs may create multiple Runtime execution IDs inside one Turn;
+re-entering the same batch preserves outputs and cleanup intents. Starting a
+different Turn batch clears both before Harness execution. A later execution
+must explicitly overwrite or delete an earlier output it intends to supersede.
 Managed files larger than 4 MiB use `RuntimeClient._put_project_chunks` for both
 byte and streaming sources. `sandbox_runtime.project_uploads.ProjectUploads`
 stages at most four uploads with 2 GiB aggregate declared bytes outside

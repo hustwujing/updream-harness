@@ -29,6 +29,9 @@ the Host then chooses the safe full-reset path.
 temporary, editable or delivery paths and can copy a completed work file into
 the current output batch with a deferred cleanup intent. Runtime deletes a work
 source only after Host returns the matching persisted Artifact SHA-256 receipt.
+The output marker identifies the Host Turn. Multiple native executions created
+while draining that Turn's appended inputs preserve the same output batch; a
+new Turn marker clears it.
 
 Runtime CLIs are available through image entrypoints or the active signed Code
 Bundle. Codex command execution uses a frozen shell environment with the

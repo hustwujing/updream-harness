@@ -15,7 +15,9 @@ Every code change requires:
 
 For the isolated Ali checkout, first verify the directory and branch described
 in [Getting started](getting-started.md). The current release baseline is the
-[205-case report](../test-evidence/ali-workspace-lifecycle-205-case-report.md);
+[206-case report](../test-evidence/ali-same-turn-output-206-case-report.md);
+the [205-case report](../test-evidence/ali-workspace-lifecycle-205-case-report.md)
+retains the preceding workspace-lifecycle evidence;
 the [200-case report](../test-evidence/ali-retained-sandbox-200-case-report.md)
 retains the preceding retained-sandbox evidence;
 the [199-case report](../test-evidence/ali-cold-restore-199-case-report.md)

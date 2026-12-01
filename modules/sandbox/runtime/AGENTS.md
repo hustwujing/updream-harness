@@ -16,6 +16,9 @@
 - Treat `sandbox-file --cleanup-source` as intent, never immediate deletion.
   Require the Host's matching output/source digest receipt, preserve a changed
   source and make a lost cleanup reply idempotent.
+- Fence output reset by Host Turn batch, not native execution ID. Preserve
+  outputs across safe-point inputs in the same Turn and reset them for a new
+  Turn.
 - Keep signed Runtime CLIs discoverable in native Harness command shells. Test
   Codex `commandExecution`, not only the parent process PATH; pass the
   short-lived capability file path explicitly while filtering raw secrets.

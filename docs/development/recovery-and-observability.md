@@ -427,7 +427,7 @@ non-recreatable and must never be replaced with empty directories.
 Harness and Controlled Operation artifact staging roots while their services
 remain running, then executes the real P24 nested Child/`image.segment` flow.
 It requires successful publication, zero `COLLECTION_RETRY` attempts and one
-external execution identity per Job. AS01 is separate from the frozen 205-case
+external execution identity per Job. AS01 is separate from the frozen 206-case
 business catalog.
 
 - API/Broker SIGKILL while a Runtime execution continues.

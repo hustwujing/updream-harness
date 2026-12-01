@@ -20,11 +20,13 @@ To add another sandbox backend, follow
 The public repository is [hustwujing/updream-harness](https://github.com/hustwujing/updream-harness)
 on branch `sandbox-harness-platform-parallel-ali`.
 
-The current modular Ali catalog contains 205 cases and is
-`composite_verified` through `7d52ec0`: 205 successes, zero program failures and
+The current modular Ali catalog contains 206 cases and is
+`composite_verified` through `0c5f174`: 206 successes, zero program failures and
 zero non-program failures, with each retained result preserving its actual
 tested revision. See the
-[205-case workspace lifecycle report](docs/test-evidence/ali-workspace-lifecycle-205-case-report.md).
+[206-case same-Turn output handoff report](docs/test-evidence/ali-same-turn-output-206-case-report.md).
+The [205-case workspace lifecycle report](docs/test-evidence/ali-workspace-lifecycle-205-case-report.md)
+remains the immediate predecessor baseline.
 The [200-case retained sandbox report](docs/test-evidence/ali-retained-sandbox-200-case-report.md)
 remains the predecessor baseline.
 The supplemental
@@ -41,7 +43,7 @@ records enabling the default storage clients on all 22 Shanghai Team templates;
 it does not claim that a JuiceFS filesystem or mount is configured.
 The [live model character progress report](docs/test-evidence/ali-live-model-character-progress-report.md)
 records the Gateway/API/browser progress path and remains supplemental to the
-205-case catalog.
+206-case catalog.
 The prior
 [199-case cold restore report](docs/test-evidence/ali-cold-restore-199-case-report.md)
 remains the cold restore predecessor. The prior
@@ -352,6 +354,9 @@ bytes), input preparation or Harness start.
 When a newer Turn is queued behind the Thread's active Turn, the browser says
 `等待前一轮完成`; `排队中` is reserved for ordinary scheduling before a Turn is
 claimed. Environment restoration remains a separate factual stage.
+Additional inputs drained inside one Turn may create another native execution,
+but keep the same output batch; only the next Turn clears prior delivery
+staging.
 
 The Workspace panel supports direct project uploads, rename, deletion, version
 history, text-version comparison and restore-as-new-version. Deletion creates an
@@ -398,7 +403,7 @@ affected lifecycle, Gateway, Runtime, image, Skill, API or deployment boundary.
 See [architecture.md](docs/architecture.md), [client API](docs/api.md), [data model](docs/data-model.md), [product interface](docs/product-interface.md), [gateway.md](docs/gateway.md), [Runtime Skill Bundle](docs/skills.md) and [deployment.md](docs/deployment.md).
 
 Current deployment, cross-database, recovery and case evidence is consolidated
-in the [205-case Ali report](docs/test-evidence/ali-workspace-lifecycle-205-case-report.md).
+in the [206-case Ali report](docs/test-evidence/ali-same-turn-output-206-case-report.md).
 
 ## Runtime Toolchain
 

@@ -85,6 +85,11 @@ longer needed for editing. Runtime copies atomically to the current output batch
 and defers deletion until Host returns the digest-bound durable publication
 receipt; cleanup precedes the final checkpoint.
 
+One Turn may contain several native executions when queued inputs drain at safe
+points. They share one output batch: Runtime preserves existing outputs and
+cleanup intents while the Turn ID is unchanged. Only a new Turn batch resets
+the delivery directory.
+
 ## Native Harness implementations
 
 - Codex uses `codex_runner.py` and app-server control messages. It supports
