@@ -11,6 +11,7 @@ from typing import Mapping,Protocol
 from urllib.parse import urlsplit
 
 from sandbox_harness.common.contracts.domain import (Harness)
+from sandbox_harness.common.contracts.persistent_workspace import (PersistentWorkspaceMount)
 
 
 _METADATA_KEY=re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$")
@@ -69,6 +70,7 @@ class SandboxCreateRequest:
     environment:Mapping[str,str]
     ttl_seconds:int
     allocation_id:str
+    workspace:PersistentWorkspaceMount|None=None
 
     def __post_init__(self)->None:
         if not 30<=self.ttl_seconds<=86400:raise ValueError("sandbox_ttl_invalid")

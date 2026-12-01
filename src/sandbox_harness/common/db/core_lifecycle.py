@@ -78,6 +78,9 @@ class CoreThreadLifecycle:
             raise ValueError("lifecycle_obligations_changed")
         group_ids, job_ids, reservations = state["group_ids"], state["job_ids"], state["reservations"]
         turns = list((await db.scalars(select(TurnRow).where(TurnRow.thread_id == thread_id))).all())
+        if hasattr(self,'enqueue_persistent_workspace_thread_gc_locked'):
+            await self.enqueue_persistent_workspace_thread_gc_locked(
+                db,proposal.owner_id,thread_id)
         turn_ids = [turn.id for turn in turns]
         await db.execute(delete(SandboxAuditRow).where(SandboxAuditRow.thread_id == thread_id))
         await db.execute(delete(SandboxPortGrantRow).where(SandboxPortGrantRow.thread_id == thread_id))

@@ -40,6 +40,7 @@ DOMAIN_TABLES = {
         "usage_ledger",
         "sandbox_ownership",
         "remote_obligations",
+        "persistent_workspace_bindings", "persistent_workspace_operations",
     }),
     "media": frozenset({
         "media_batches", "media_drafts", "media_job_executions", "media_job_outbox",

@@ -13,11 +13,16 @@ def allocation_key(namespace,provider,allocation_id):
 def encode_request(request):
     return json.dumps({'harness':request.harness.value,'profile':asdict(request.profile),
         'environment':dict(request.environment),'ttl_seconds':request.ttl_seconds,
-        'allocation_id':request.allocation_id},sort_keys=True,separators=(',',':'))
+        'allocation_id':request.allocation_id,
+        'workspace':request.workspace.to_mapping() if request.workspace else None},
+        sort_keys=True,separators=(',',':'))
 
 
 def decode_request(encoded):
     value=json.loads(encoded)
+    from sandbox_harness.common.contracts.persistent_workspace import (PersistentWorkspaceMount)
     return SandboxCreateRequest(harness=Harness(value['harness']),profile=SandboxProfile(**value['profile']),
-        environment=value['environment'],ttl_seconds=value['ttl_seconds'],allocation_id=value['allocation_id'])
+        environment=value['environment'],ttl_seconds=value['ttl_seconds'],allocation_id=value['allocation_id'],
+        workspace=(PersistentWorkspaceMount.from_mapping(value['workspace'])
+            if value.get('workspace') else None))
 
