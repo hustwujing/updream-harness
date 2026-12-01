@@ -141,10 +141,16 @@ async def main():
                 params={"path":"project/work/tp01/editable.txt"})
             editable.raise_for_status()
             if editable.content!=EXPECTED:raise AssertionError("tp01_cold_restore_mismatch")
+            final_release=await client.post(f"api/threads/{thread_id}/sandbox/release",
+                json={"managed_action":"preserve_work"})
+            final_release.raise_for_status()
+            if not final_release.json().get("checkpointed"):
+                raise AssertionError("tp01_final_release_not_checkpointed")
             report={"passed":True,"revision":subprocess.check_output(
                 ["git","rev-parse","HEAD"],text=True).strip(),"thread_id":thread_id,
                 "turn_id":turn["id"],"checkpoint_size":version.size,
                 "temporary_bytes_excluded":TEMPORARY_BYTES,"editable_restored":True,
+                "final_control_released":True,
                 "runtime_bundle_digest":row.runtime_bundle_digest,
                 "runtime_code_bundle_digest":row.runtime_code_bundle_digest,
                 "elapsed_seconds":round(time.monotonic()-started,3)}
