@@ -159,6 +159,10 @@ def test_runtime_instructions_route_controlled_operations_through_job_catalog():
     assert 'audio.transcribe' in RUNTIME_INSTRUCTIONS
     assert 'sandbox-job catalog' in RUNTIME_INSTRUCTIONS
     assert 'sandbox-job delegate --request JSON' in RUNTIME_INSTRUCTIONS
+    assert "must also be present in that task's frozen `inputs`" in RUNTIME_INSTRUCTIONS
+    assert 'valid low-level `sandbox-job prepare` `input_artifacts`' in RUNTIME_INSTRUCTIONS
+    assert 'do not copy the candidate into `/workspace/outputs`' in RUNTIME_INSTRUCTIONS
+    assert 'each requested output filename has a matching MIME pattern' in RUNTIME_INSTRUCTIONS
     assert 'sandbox-media catalog' in RUNTIME_INSTRUCTIONS
     assert 'ordinary Sandbox cannot see the host device' in RUNTIME_INSTRUCTIONS
     assert 'only confirmation channel' in RUNTIME_INSTRUCTIONS
