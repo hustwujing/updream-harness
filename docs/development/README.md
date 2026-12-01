@@ -15,9 +15,10 @@ Every code change requires:
 
 For the isolated Ali checkout, first verify the directory and branch described
 in [Getting started](getting-started.md). The runnable catalog contains 225
-cases. Until the current campaign report is published, the latest completed
-release baseline remains the
-[212-case report](../test-evidence/ali-gpu-scheduler-212-case-report.md);
+cases. The latest completed release baseline is the
+[225-case report](../test-evidence/ali-agenticfs-225-case-report.md);
+the [212-case report](../test-evidence/ali-gpu-scheduler-212-case-report.md)
+retains the preceding GPU Scheduler evidence;
 the [206-case report](../test-evidence/ali-same-turn-output-206-case-report.md)
 retains the preceding same-Turn output evidence;
 the [205-case report](../test-evidence/ali-workspace-lifecycle-205-case-report.md)

@@ -58,10 +58,11 @@ separately requested resource cases, with each result's actual revision. This is
 `composite_verified`; run the whole matrix on one revision only when a
 `clean_run` claim or a newly agreed release requirement needs it.
 
-`PV01` extends the catalog to 213 cases. It checks a live Codex preview server
+`PV01` extends the historical 212-case catalog to 213 cases. It checks a live Codex preview server
 through the owner-scoped external port proxy while the Turn awaits a user
 interaction, then confirms explicit service stop, Turn completion and cleanup.
-The prior 212-case report remains historical evidence under its original revision.
+The prior 212-case report remains historical evidence under its original revision;
+the current completed baseline is the 225-case AgenticFS report.
 
 `AFS01`-`AFS12` extend the catalog from 213 to 225 cases. They verify real Ali
 AgenticSpace/Access Point/Volume provisioning, mounted permissions and bytes,

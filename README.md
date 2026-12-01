@@ -22,12 +22,13 @@ on branch `sandbox-harness-platform-parallel-ali`.
 
 The current modular Ali catalog contains 225 cases. It includes the prior 213
 business/protocol cases plus `AFS01`-`AFS12` for optional per-user persistent
-workspaces. The latest published complete baseline remains
-`composite_verified` at 212 successes, zero program failures and zero
-non-program failures while the 225-case campaign is in progress. See the
+workspaces. The published `composite_verified` baseline is 225 successes, zero
+program failures and zero non-program failures. Unaffected results retain their
+actual tested revision. See the
+[225-case AgenticFS report](docs/test-evidence/ali-agenticfs-225-case-report.md)
+for the complete result, defect audit, release identities and case matrix. The
 [212-case GPU Scheduler report](docs/test-evidence/ali-gpu-scheduler-212-case-report.md)
-for that historical baseline; the current campaign preserves each retained
-result's actual tested revision.
+remains the historical predecessor.
 The [206-case same-Turn output handoff report](docs/test-evidence/ali-same-turn-output-206-case-report.md)
 remains the immediate predecessor baseline.
 The [205-case workspace lifecycle report](docs/test-evidence/ali-workspace-lifecycle-205-case-report.md)
@@ -423,10 +424,9 @@ affected lifecycle, Gateway, Runtime, image, Skill, API or deployment boundary.
 
 See [architecture.md](docs/architecture.md), [client API](docs/api.md), [data model](docs/data-model.md), [product interface](docs/product-interface.md), [gateway.md](docs/gateway.md), [Runtime Skill Bundle](docs/skills.md) and [deployment.md](docs/deployment.md).
 
-The latest completed historical deployment, cross-database, recovery and case
-evidence is consolidated in the
-[212-case Ali report](docs/test-evidence/ali-gpu-scheduler-212-case-report.md);
-the runnable catalog now contains 225 cases.
+The latest completed deployment, cross-database, recovery and case evidence is
+consolidated in the
+[225-case Ali report](docs/test-evidence/ali-agenticfs-225-case-report.md).
 
 Local GPU allocation is centralized in the loopback `gpu-scheduler` service.
 It discovers eight devices by UUID and owns exclusive, renewable reservations

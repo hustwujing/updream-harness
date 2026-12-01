@@ -68,7 +68,7 @@ then restart only that service. Build image-inference with
 working tree.
 
 Before release, verify focused tests, the full Python gate, frontend tests and
-build, deployed health, the affected real cases and the 212-case catalog report.
+build, deployed health, the affected real cases and the 225-case catalog report.
 After verification, remove unselected releases, old test data and unreferenced
 bundles. Keep current PostgreSQL data, object data, selected descriptors and the
 final report.
