@@ -228,6 +228,10 @@ def image_source_matches(image,source_names,asset_root):
     return matches
 
 
+def image_has_transparency(image):
+    return "A" in image.getbands() or "transparency" in image.info
+
+
 async def validate_artifacts(client,case,artifacts,asset_root=None):
     expected=case.get("expect",{});records=[]
     temp_root=ROOT/".data/evidence/real-campaign/validation";temp_root.mkdir(parents=True,exist_ok=True)
@@ -242,7 +246,7 @@ async def validate_artifacts(client,case,artifacts,asset_root=None):
             if record["kind"]=="image":
                 with Image.open(io.BytesIO(data)) as image:
                     record.update(width=image.width,height=image.height,
-                        alpha="A" in image.getbands())
+                        alpha=image_has_transparency(image))
                     source_order=expected.get('source_order',[])
                     if (source_order and asset_root and image.width==expected.get('width')
                             and image.height==expected.get('height')):

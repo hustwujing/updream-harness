@@ -205,6 +205,19 @@ def campaign_module():
     return module
 
 
+def test_image_transparency_accepts_rgba_and_palette_trns_but_not_opaque():
+    campaign=campaign_module()
+    opaque=Image.new('RGB',(2,2),(255,255,255))
+    rgba=opaque.convert('RGBA');rgba.putpixel((0,0),(255,255,255,0))
+    palette=Image.new('P',(2,2),1);palette.putpixel((0,0),0)
+    palette.putpalette([255,255,255,0,0,255]+[0,0,0]*254)
+    encoded=io.BytesIO();palette.save(encoded,format='PNG',transparency=0);encoded.seek(0)
+    with Image.open(encoded) as restored:
+        assert campaign.image_has_transparency(restored)
+    assert campaign.image_has_transparency(rgba)
+    assert not campaign.image_has_transparency(opaque)
+
+
 def test_skill_product_archive_validation_rejects_links_and_traversal():
     path=ROOT/'tests/run_real_parallel_protocol.py'
     spec=importlib.util.spec_from_file_location('parallel_protocol_archive',path)
