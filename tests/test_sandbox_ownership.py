@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import func,select,update
 
 from sandbox_harness.common.catalog.catalog import HarnessCatalog
 from sandbox_harness.common.contracts.domain import Harness, ThreadCreate, now
@@ -62,6 +62,7 @@ async def test_creation_intent_survives_restart_without_releasing_unknown_capaci
 
 
 async def test_confirmed_released_handle_can_reenter_same_allocation_identity(tmp_path):
+    from sandbox_harness.common.db.models import UsageLedgerRow
     core,ledger,backend,thread,request=await setup_owned(tmp_path)
     try:
         identity=await ledger.begin_create('owner',thread.id,request)
@@ -79,6 +80,16 @@ async def test_confirmed_released_handle_can_reenter_same_allocation_identity(tm
         assert recreated['state']=='CREATING' and recreated['handle'] is None
         with pytest.raises(RuntimeError,match='sandbox_creation_requires_reconciliation'):
             await ledger.begin_create('owner',thread.id,request)
+        replacement=await backend.create(request)
+        await ledger.record_handle(identity,replacement.handle)
+        await ledger.bind(identity,'owner',thread.id,
+            owner_generation=0,thread_generation=0)
+        await backend.delete(replacement)
+        await ledger.confirm_direct_release(replacement.handle)
+        async with core.connections() as db:
+            count=await db.scalar(select(func.count()).select_from(UsageLedgerRow).where(
+                UsageLedgerRow.source=='sandbox'))
+        assert count==2
     finally:await core.close()
 
 

@@ -29,6 +29,13 @@ class SandboxOwnership:
         return canonical_digest([self.namespace, provider, allocation_id])
 
     @staticmethod
+    def _usage_identity(row):
+        handle=json.loads(row.handle_json or '{}')
+        sandbox_id=str(handle.get('sandbox_id') or '')
+        if not sandbox_id:raise RuntimeError('sandbox_usage_identity_missing')
+        return 'sandbox:'+canonical_digest(['sandbox-usage',row.id,row.provider,sandbox_id])
+
+    @staticmethod
     def _view(row):
         if row is None:
             return None
@@ -260,7 +267,7 @@ class SandboxOwnership:
                 row.claim_owner, row.claim_expires_at = "", None
                 row.retained_until, row.next_attempt_at = None, None
                 row.updated_at = timestamp
-                await self.core._record_usage_locked(db,idempotency_key="sandbox:"+row.id,
+                await self.core._record_usage_locked(db,idempotency_key=self._usage_identity(row),
                     owner_id=row.owner_id,thread_id=row.thread_id,turn_id="",job_id="",
                     kind="sandbox_seconds",amount=max(0,int((timestamp-
                         utc_datetime(row.created_at)).total_seconds())),unit="second",
@@ -382,7 +389,7 @@ class SandboxOwnership:
             row.state, row.capacity_released_at, row.updated_at = "RELEASED", timestamp, timestamp
             row.claim_owner, row.claim_expires_at = "", None
             row.retained_until, row.next_attempt_at = None, None
-            await self.core._record_usage_locked(db,idempotency_key="sandbox:"+row.id,
+            await self.core._record_usage_locked(db,idempotency_key=self._usage_identity(row),
                 owner_id=row.owner_id,thread_id=row.thread_id,turn_id="",job_id="",
                 kind="sandbox_seconds",amount=max(0,int((timestamp-
                     utc_datetime(row.created_at)).total_seconds())),unit="second",
