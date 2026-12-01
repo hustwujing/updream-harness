@@ -23,4 +23,7 @@
   Codex `commandExecution`, not only the parent process PATH; pass the
   short-lived capability file path explicitly while filtering raw secrets.
 - Files leave only through declared outputs, checkpoints or validated transfers.
+- Keep reproducible intermediate files under Runtime-allocated temporary roots.
+  Reserve checkpointed `project/work` for source or non-reproducible state that
+  must survive a later Turn.
 - Complete with bundle-closure and real sandbox restore/command tests.

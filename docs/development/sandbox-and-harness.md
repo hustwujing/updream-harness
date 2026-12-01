@@ -85,6 +85,13 @@ longer needed for editing. Runtime copies atomically to the current output batch
 and defers deletion until Host returns the digest-bound durable publication
 receipt; cleanup precedes the final checkpoint.
 
+Reproducible verification scripts, decoded buffers, debug renders, comparison
+outputs and diagnostic files are temporary by default and must use the path
+returned by `sandbox-file allocate --role temporary`. They do not enter the
+checkpoint. Use `editable` only for source or non-reproducible state needed by a
+later Turn. File type does not decide lifetime: a script may be temporary, while
+an editable media project may be durable.
+
 One Turn may contain several native executions when queued inputs drain at safe
 points. They share one output batch: Runtime preserves existing outputs and
 cleanup intents while the Turn ID is unchanged. Only a new Turn batch resets

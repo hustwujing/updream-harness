@@ -37,6 +37,18 @@ def test_runtime_guidance_has_network_and_browser_fallbacks():
     assert "sandbox-file deliver" in RUNTIME_INSTRUCTIONS and "--cleanup-source" in RUNTIME_INSTRUCTIONS
 
 
+def test_runtime_guidance_keeps_reproducible_intermediates_out_of_checkpoints():
+    assert "Disposable, reproducible intermediates" in RUNTIME_INSTRUCTIONS
+    assert "decoded/raw buffers, debug renders, A/B comparisons" in RUNTIME_INSTRUCTIONS
+    assert "`sandbox-file allocate --role temporary`" in RUNTIME_INSTRUCTIONS
+    assert "`/workspace/tmp` is excluded from checkpoints" in RUNTIME_INSTRUCTIONS
+    assert "Only files needed across Turns" in RUNTIME_INSTRUCTIONS
+    assert "Disposable scripts, probes, buffers and diagnostic renders" in runtime_app.RUNTIME_GUIDANCE
+    assert "must use a temporary path returned by `sandbox-file allocate --role temporary`" in (
+        runtime_app.RUNTIME_GUIDANCE)
+    assert "Keep verification programs, decoded/raw buffers, debug renders" not in RUNTIME_INSTRUCTIONS
+
+
 def test_runtime_stderr_log_limit_uses_one_megabyte_for_negative_values():
     assert runtime_app.stderr_log_limit(-1)==1024*1024
     assert runtime_app.stderr_log_limit(-999)==1024*1024
