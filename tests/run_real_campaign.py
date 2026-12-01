@@ -573,14 +573,18 @@ SUPPLEMENTAL_RUNNERS={
 }
 
 GPU_RUNNER="run_real_gpu_scheduler.py"
+AGENTICFS_RUNNER="run_real_agenticfs_workspace.py"
 
 
 async def supplemental_case(case,args,running):
     report=Path(args.report).parent/(case["id"]+".json")
-    script=(GPU_RUNNER if case["id"].startswith("GPU") else SUPPLEMENTAL_RUNNERS[case["id"]])
+    script=(GPU_RUNNER if case["id"].startswith("GPU") else AGENTICFS_RUNNER
+        if case["id"].startswith("AFS") else SUPPLEMENTAL_RUNNERS[case["id"]])
     command=[str(ROOT/".venv/bin/python"),str(ROOT/"tests"/script),"--report",str(report)]
-    if case["id"].startswith("GPU"):command.extend(["--case",case["id"]])
-    elif case["id"]!="PF01":command.extend(["--base-url",args.base_url])
+    if case["id"].startswith(("GPU","AFS")):command.extend(["--case",case["id"]])
+    if case["id"].startswith("AFS"):command.extend(["--base-url",args.base_url])
+    elif not case["id"].startswith("GPU") and case["id"]!="PF01":
+        command.extend(["--base-url",args.base_url])
     process=await asyncio.create_subprocess_exec(*command)
     running[case["id"]]["state"]="SUPPLEMENTAL_RUNNING"
     try:return_code=await asyncio.wait_for(process.wait(),args.timeout)

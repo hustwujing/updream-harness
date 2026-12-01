@@ -14,13 +14,13 @@
     "evidence_root": ".data/evidence/real-campaign",
     "forbid_case_specific_product_fixes": true
   },
-  "runnable_case_count": 213,
+  "runnable_case_count": 225,
   "business_case_count": 78,
   "inherited_protocol_case_count": 51,
   "parallel_case_count": 47,
   "cross_database_case_count": 6,
   "evolution_case_count": 18,
-  "supplemental_case_count": 13,
+  "supplemental_case_count": 25,
   "cases": [
     {
       "id": "S01",
@@ -8957,6 +8957,290 @@
       "required_features": [
         "gpu_scheduler",
         "real_gpu"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "AFS01",
+      "title": "AgenticFS资源异步创建与清理",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：AgenticFS资源异步创建与清理",
+      "expect": {
+        "binding_ready": true,
+        "resource_identity_exact": true,
+        "cleanup": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "persistent_workspace",
+        "real_aliyun",
+        "agenticfs"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "AFS02",
+      "title": "AgenticFS真实挂载与权限读写",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：AgenticFS真实挂载与权限读写",
+      "expect": {
+        "mounted": true,
+        "uid": 10002,
+        "gid": 10002,
+        "read_write": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "persistent_workspace",
+        "real_aliyun",
+        "agenticfs"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "AFS03",
+      "title": "保内存暂停恢复保持挂载",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：保内存暂停恢复保持挂载",
+      "expect": {
+        "pause_resume": true,
+        "same_bytes": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "persistent_workspace",
+        "real_aliyun",
+        "agenticfs"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "AFS04",
+      "title": "替换Sandbox复用用户工作区",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：替换Sandbox复用用户工作区",
+      "expect": {
+        "cross_sandbox_reuse": true,
+        "same_bytes": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "persistent_workspace",
+        "real_aliyun",
+        "agenticfs"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "AFS05",
+      "title": "老用户首轮异步补建且CAS先行",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：老用户首轮异步补建且CAS先行",
+      "expect": {
+        "ensure_async": true,
+        "turn_not_blocked": true,
+        "cas_fallback": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "persistent_workspace",
+        "real_aliyun",
+        "agenticfs"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "AFS06",
+      "title": "并发补建只产生一个资源集合",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：并发补建只产生一个资源集合",
+      "expect": {
+        "one_binding": true,
+        "one_operation": true,
+        "one_resource_set": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "persistent_workspace",
+        "real_aliyun",
+        "agenticfs"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "AFS07",
+      "title": "创建响应丢失后对账原资源",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：创建响应丢失后对账原资源",
+      "expect": {
+        "unknown_reconciled": true,
+        "duplicate_create": false
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "persistent_workspace",
+        "real_aliyun",
+        "agenticfs"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "AFS08",
+      "title": "容量耗尽后有界清理与CAS降级",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：容量耗尽后有界清理与CAS降级",
+      "expect": {
+        "bounded_gc": true,
+        "cas_fallback": true,
+        "turn_preserved": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "persistent_workspace",
+        "real_aliyun",
+        "agenticfs"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "AFS09",
+      "title": "Thread清理保留活动工作区数据",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：Thread清理保留活动工作区数据",
+      "expect": {
+        "obsolete_thread_removed": true,
+        "active_data_preserved": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "persistent_workspace",
+        "real_aliyun",
+        "agenticfs"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "AFS10",
+      "title": "配额扩容受围栏且不超过上限",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：配额扩容受围栏且不超过上限",
+      "expect": {
+        "quota_expanded": true,
+        "idempotent": true,
+        "bounded": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "persistent_workspace",
+        "real_aliyun",
+        "agenticfs"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "AFS11",
+      "title": "不支持持久卷的Provider保持CAS路径",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：不支持持久卷的Provider保持CAS路径",
+      "expect": {
+        "provider_calls": 0,
+        "cas_fallback": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "persistent_workspace",
+        "real_aliyun",
+        "agenticfs"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "AFS12",
+      "title": "用户删除逆序回收全部资源",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：用户删除逆序回收全部资源",
+      "expect": {
+        "volume_deleted": true,
+        "access_point_deleted": true,
+        "space_deleted": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "persistent_workspace",
+        "real_aliyun",
+        "agenticfs"
       ],
       "provenance": "supplemental-gates-2026-11-30"
     }

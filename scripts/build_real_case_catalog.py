@@ -449,6 +449,34 @@ GPU_CASES=[supplemental(f"GPU{index:02d}",title,expect,
     (6,"GPU容量耗尽与释放恢复",{"capacity_exhausted":True,"recovered_after_release":True}),
 )]
 
+AGENTICFS_CASES=[supplemental(f"AFS{index:02d}",title,expect,
+    features=("persistent_workspace","real_aliyun","agenticfs")) for index,title,expect in (
+    (1,"AgenticFS资源异步创建与清理",
+        {"binding_ready":True,"resource_identity_exact":True,"cleanup":True}),
+    (2,"AgenticFS真实挂载与权限读写",
+        {"mounted":True,"uid":10002,"gid":10002,"read_write":True}),
+    (3,"保内存暂停恢复保持挂载",
+        {"pause_resume":True,"same_bytes":True}),
+    (4,"替换Sandbox复用用户工作区",
+        {"cross_sandbox_reuse":True,"same_bytes":True}),
+    (5,"老用户首轮异步补建且CAS先行",
+        {"ensure_async":True,"turn_not_blocked":True,"cas_fallback":True}),
+    (6,"并发补建只产生一个资源集合",
+        {"one_binding":True,"one_operation":True,"one_resource_set":True}),
+    (7,"创建响应丢失后对账原资源",
+        {"unknown_reconciled":True,"duplicate_create":False}),
+    (8,"容量耗尽后有界清理与CAS降级",
+        {"bounded_gc":True,"cas_fallback":True,"turn_preserved":True}),
+    (9,"Thread清理保留活动工作区数据",
+        {"obsolete_thread_removed":True,"active_data_preserved":True}),
+    (10,"配额扩容受围栏且不超过上限",
+        {"quota_expanded":True,"idempotent":True,"bounded":True}),
+    (11,"不支持持久卷的Provider保持CAS路径",
+        {"provider_calls":0,"cas_fallback":True}),
+    (12,"用户删除逆序回收全部资源",
+        {"volume_deleted":True,"access_point_deleted":True,"space_deleted":True}),
+)]
+
 
 def inherited_adaptation(value):
     hook=value.get("dynamic_hook") or "artifact_contract"
@@ -494,14 +522,14 @@ def main():
             "forbid_case_specific_product_fixes":True},
         "runnable_case_count":(len(business)+len(inherited)+len(PARALLEL_CASES)
             +len(COVERAGE_CASES)+len(CROSS_DATABASE_CASES)+len(EVOLUTION_CASES)
-            +len(SUPPLEMENTAL_CASES)+len(GPU_CASES)),
+            +len(SUPPLEMENTAL_CASES)+len(GPU_CASES)+len(AGENTICFS_CASES)),
         "business_case_count":len(business),"inherited_protocol_case_count":len(inherited),
         "parallel_case_count":len(PARALLEL_CASES)+len(COVERAGE_CASES),
         "cross_database_case_count":len(CROSS_DATABASE_CASES),
         "evolution_case_count":len(EVOLUTION_CASES),
-        "supplemental_case_count":len(SUPPLEMENTAL_CASES)+len(GPU_CASES),
+        "supplemental_case_count":len(SUPPLEMENTAL_CASES)+len(GPU_CASES)+len(AGENTICFS_CASES),
         "cases":[*business,*inherited,*PARALLEL_CASES,*COVERAGE_CASES,*CROSS_DATABASE_CASES,
-            *EVOLUTION_CASES,*SUPPLEMENTAL_CASES,*GPU_CASES],
+            *EVOLUTION_CASES,*SUPPLEMENTAL_CASES,*GPU_CASES,*AGENTICFS_CASES],
         "superseded_cases":superseded}
     OUTPUT.write_text(json.dumps(result,ensure_ascii=False,indent=2)+"\n")
     print(json.dumps({"output":str(OUTPUT),"runnable":len(result["cases"]),
