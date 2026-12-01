@@ -56,9 +56,15 @@ class Settings(BaseSettings):
     aliyun_sandbox_data_domain: str = Field(default="",
         pattern=r"^$|^[a-z0-9-]+-vpc\.sandbox\.aliyuncs\.com$")
     aliyun_sandbox_api_key: str = ""
+    aliyun_openapi_access_key_id:str=""
+    aliyun_openapi_access_key_secret:str=""
+    aliyun_openapi_security_token:str=""
     aliyun_sandbox_request_timeout_seconds: float = Field(default=60, ge=1, le=300)
     aliyun_sandbox_gateway_url:str=""
     aliyun_sandbox_proxy_url:str=""
+    persistent_workspace_enabled:bool=False
+    persistent_workspace_policy_path:Path=Path(
+        ".data/config/persistent-workspace-policy.yaml")
     redis_url: str = "redis://127.0.0.1:6379/0"
     redis_prefix: str = "sandbox-harness-platform-parallel-ali:"
     job_catalog_path: Path = Path("deploy/job-catalog.example.json")
@@ -270,7 +276,21 @@ def load_settings() -> Settings:
     return value
 
 
+def load_persistent_workspace_policy(value:Settings):
+    if not getattr(value,'persistent_workspace_enabled',False):return None
+    path=getattr(value,'persistent_workspace_policy_path',Path(''))
+    if not path.is_file():
+        raise ValueError("persistent_workspace_policy_unavailable")
+    from sandbox_harness.common.contracts.persistent_workspace import (
+        PersistentWorkspacePolicy)
+    policy,_=PersistentWorkspacePolicy.load(path)
+    if not policy.enabled:
+        raise ValueError("persistent_workspace_policy_disabled")
+    return policy
+
+
 def validate_service_settings(value: Settings) -> None:
+    load_persistent_workspace_policy(value)
     if value.gateway_previous_signing_key and len(value.gateway_previous_signing_key)<16:
         raise ValueError("Previous gateway signing key is too short")
     if (value.gateway_previous_signing_key

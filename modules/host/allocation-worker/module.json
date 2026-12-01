@@ -5,7 +5,10 @@
   "location": "host",
   "sources": [
     "src/sandbox_harness/services/allocation_worker/allocation_service.py",
-    "src/sandbox_harness/services/allocation_worker/allocation_dispatch.py"
+    "src/sandbox_harness/services/allocation_worker/allocation_dispatch.py",
+    "src/sandbox_harness/services/allocation_worker/persistent_workspace_service.py",
+    "src/sandbox_harness/services/allocation_worker/persistent_workspace_factory.py",
+    "src/sandbox_harness/services/allocation_worker/aliyun_persistent_workspace.py"
   ],
   "source_roots": [],
   "entry_points": {
@@ -39,6 +42,8 @@
     "cryptography>=50,<51",
     "defusedxml>=0.7,<1",
     "e2b==2.31.0",
+    "alibabacloud-nas20170626==3.7.6",
+    "alibabacloud-sandbox20260820==1.2.3",
     "fastapi>=0.115,<1",
     "httpx>=0.28,<1",
     "jsonschema>=4.23,<5",
@@ -52,7 +57,7 @@
   ],
   "native_requirements": [],
   "external_inputs": [],
-  "resources": [],
+  "resources": ["deploy/persistent-workspace-policy.example.yaml"],
   "host_credentials_allowed": true,
   "verification": [
     "declared source closure",

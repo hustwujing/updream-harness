@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timedelta, timezone
 import hashlib
+import json
 import re
 import time
 from typing import Any, Mapping, Protocol
@@ -11,6 +12,9 @@ import weakref
 import httpx
 
 from sandbox_harness.common.contracts.domain import (Harness)
+from sandbox_harness.common.contracts.persistent_workspace import (PersistentWorkspacePolicy)
+from sandbox_harness.common.sandbox.aliyun_persistent_workspace import (
+    AliyunAgenticFSOptions)
 from sandbox_harness.common.observability.observability import (observed)
 from sandbox_harness.common.observability.http import (observed_async_client)
 from sandbox_harness.common.contracts.sandbox_contracts import (Sandbox, SandboxAuthenticationFailed, SandboxCapabilities, SandboxCreateOutcomeUnknown, SandboxCreateRequest, SandboxEndpoint, SandboxEndpointUnavailable, SandboxHandle, SandboxNotFound, SandboxProfile, SandboxProfileUnavailable, SandboxProviderError, SandboxProviderUnavailable, SandboxRateLimited, SandboxRuntimeRoute, SandboxScope, SandboxState)
@@ -20,6 +24,9 @@ _PROFILE_ID_KEY = "sandbox-harness.io/profile"
 _PROFILE_COMPATIBILITY_KEY = "sandbox-harness.io/profile-key"
 _PROFILE_PROVIDER_REF_KEY="sandbox-harness.io/provider-ref"
 _PROFILE_REVISION_KEY="sandbox-harness.io/profile-revision"
+_WORKSPACE_BINDING_KEY="sandbox-harness.io/workspace-binding"
+_WORKSPACE_GENERATION_KEY="sandbox-harness.io/workspace-generation"
+_WORKSPACE_POLICY_KEY="sandbox-harness.io/workspace-policy"
 
 
 class _Paginator(Protocol):
@@ -31,7 +38,8 @@ class _Paginator(Protocol):
 
 class _AliyunClient(Protocol):
     async def create(self, *, template: str, timeout: int, metadata: Mapping[str, str],
-                     envs: Mapping[str, str]) -> Any: ...
+                     envs: Mapping[str, str],
+                     volume_mounts:Mapping[str,str]|None=None) -> Any: ...
     async def get_info(self, sandbox_id: str) -> Any: ...
     async def connect(self, sandbox_id: str) -> Any: ...
     def list(self, metadata: Mapping[str, str]) -> _Paginator: ...
@@ -55,10 +63,12 @@ class _E2BClient:
         }
 
     async def create(self, *, template: str, timeout: int, metadata: Mapping[str, str],
-                     envs: Mapping[str, str]) -> Any:
+                     envs: Mapping[str, str],
+                     volume_mounts:Mapping[str,str]|None=None) -> Any:
         return await self._sandbox.create(template=template, timeout=timeout,
             metadata=dict(metadata), envs=dict(envs), secure=True,
-            network={"allow_public_traffic":False}, **self._opts)
+            network={"allow_public_traffic":False},
+            volume_mounts=dict(volume_mounts or {}),**self._opts)
 
     async def get_info(self, sandbox_id: str) -> Any:
         return await self._sandbox.get_info(sandbox_id, **self._opts)
@@ -92,6 +102,7 @@ class AliyunSandboxBackend:
             raise SandboxProfileUnavailable("Aliyun requires an Aliyun template profile",
                 provider=self.provider)
         self.validate_release(request.profile.provider_ref,request.profile.compatibility_key)
+        self._workspace_options(request)
 
     def __init__(self, *, api_key: str, api_url: str, domain: str,
                  timeout_seconds: int, namespace: str,
@@ -101,12 +112,16 @@ class AliyunSandboxBackend:
                  health_transport: httpx.AsyncBaseTransport | None = None,
                  reconciliation_attempts:int=12,reconciliation_interval:float=.25,
                  gateway_url:str="http://10.194.49.8:29882",
-                 proxy_url:str="http://10.194.49.8:29883"):
+                 proxy_url:str="http://10.194.49.8:29883",
+                 persistent_workspace_policy:PersistentWorkspacePolicy|None=None):
         self.api_url = api_url.rstrip("/")
         self.domain = domain
         if data_domain and not re.fullmatch(r"[a-z0-9-]+-vpc\.sandbox\.aliyuncs\.com",data_domain):
             raise ValueError("aliyun_data_domain_invalid")
         self.data_domain = data_domain
+        self.persistent_workspace_policy=persistent_workspace_policy
+        self.persistent_workspace_options=(AliyunAgenticFSOptions.from_policy(
+            persistent_workspace_policy) if persistent_workspace_policy else None)
         self.timeout_seconds = timeout_seconds
         self.namespace = namespace
         self.reconciliation_attempts=max(1,reconciliation_attempts)
@@ -123,6 +138,26 @@ class AliyunSandboxBackend:
         self._create_locks: weakref.WeakValueDictionary[str,asyncio.Lock] = (
             weakref.WeakValueDictionary())
         self._allocations:dict[str,str]={}
+
+    def _workspace_options(self,request:SandboxCreateRequest)->tuple[dict[str,str],dict[str,str]]:
+        mount=request.workspace
+        if mount is None:return {},{}
+        policy=self.persistent_workspace_policy
+        options=self.persistent_workspace_options
+        if (policy is None or not policy.enabled or mount.provider!=policy.provider
+                or options is None or mount.policy_digest!=policy.digest()
+                or mount.mount_dir!=policy.mount_dir):
+            raise SandboxProfileUnavailable("Aliyun persistent workspace binding is incompatible",
+                provider=self.provider)
+        network=json.dumps({"vpcId":options.vpc_id,
+            "securityGroupId":options.security_group_id,
+            "vSwitchIds":[options.vswitch_id]},sort_keys=True,separators=(',',':'))
+        return ({"fc.sandbox.network.vpc":network,
+            "fc.sandbox.auth.role":options.role_arn,
+            _WORKSPACE_BINDING_KEY:mount.binding_id,
+            _WORKSPACE_GENERATION_KEY:str(mount.generation),
+            _WORKSPACE_POLICY_KEY:mount.policy_digest},
+            {mount.mount_dir:mount.mount_ref})
 
     @staticmethod
     def _profile_metadata(profile: SandboxProfile) -> dict[str, str]:
@@ -353,13 +388,18 @@ class AliyunSandboxBackend:
                 try:existing=await self.get(cached)
                 except SandboxNotFound:self._allocations.pop(request.allocation_id,None)
                 else:
-                    self._require_compatible_allocation(existing,request.profile)
+                    self._require_compatible_allocation(existing,request)
                     return existing
             return await self._create_once(request)
 
-    def _require_compatible_allocation(self,sandbox:Sandbox,profile:SandboxProfile)->None:
-        if (sandbox.compatibility_key!=profile.compatibility_key
-                or sandbox.profile.provider_ref!=profile.provider_ref):
+    def _require_compatible_allocation(self,sandbox:Sandbox,request:SandboxCreateRequest)->None:
+        expected=({_WORKSPACE_BINDING_KEY:request.workspace.binding_id,
+            _WORKSPACE_GENERATION_KEY:str(request.workspace.generation),
+            _WORKSPACE_POLICY_KEY:request.workspace.policy_digest} if request.workspace else {})
+        if (sandbox.compatibility_key!=request.profile.compatibility_key
+                or sandbox.profile.provider_ref!=request.profile.provider_ref
+                or any(sandbox.metadata.get(key)!=value for key,value in expected.items())
+                or not request.workspace and sandbox.metadata.get(_WORKSPACE_BINDING_KEY)):
             raise SandboxProfileUnavailable(
                 "Aliyun idempotency key conflicts with another profile",provider=self.provider)
 
@@ -385,15 +425,19 @@ class AliyunSandboxBackend:
 
     async def _create_once(self, request: SandboxCreateRequest) -> Sandbox:
         self.preflight_create(request)
+        workspace_metadata,volume_mounts=self._workspace_options(request)
         metadata = {
             **self._profile_metadata(request.profile),
+            **workspace_metadata,
             "sandbox-harness.io/namespace": self.namespace,
             "sandbox-harness.io/idempotency-key": request.allocation_id,
             "sandbox-harness.io/harness": request.harness.value,
         }
         try:
-            handle = await self.client.create(template=request.profile.provider_ref,
-                timeout=request.ttl_seconds, metadata=metadata, envs=request.environment)
+            create_args={"template":request.profile.provider_ref,
+                "timeout":request.ttl_seconds,"metadata":metadata,"envs":request.environment}
+            if volume_mounts:create_args["volume_mounts"]=volume_mounts
+            handle = await self.client.create(**create_args)
         except Exception as exc:
             mapped = self._map_error(exc)
             if isinstance(mapped, (SandboxAuthenticationFailed, SandboxRateLimited,
@@ -405,7 +449,7 @@ class AliyunSandboxBackend:
                 except SandboxProviderError:
                     match=None
                 if match:
-                    self._require_compatible_allocation(match,request.profile)
+                    self._require_compatible_allocation(match,request)
                     return await self._ready(self._apply_request_identity(match,request))
                 if attempt<2:await asyncio.sleep(self.reconciliation_interval)
             raise SandboxCreateOutcomeUnknown("Aliyun sandbox create outcome is unknown",

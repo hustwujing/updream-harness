@@ -25,6 +25,8 @@ dependencies = [
   "redis>=5,<7",
   "sqlalchemy[asyncio]>=2.0,<3",
   "uvicorn[standard]>=0.34,<1",
+  "alibabacloud-nas20170626==3.7.6",
+  "alibabacloud-sandbox20260820==1.2.3",
 ]
 
 [project.optional-dependencies]
@@ -127,6 +129,10 @@ sandbox-job = "sandbox_runtime.job_cli:main"
 sandbox-artifact = "sandbox_runtime.artifact_cli:main"
 sandbox-review = "sandbox_runtime.review_cli:main"
 sandbox-file = "sandbox_runtime.file_cli:main"
+
+[[tool.uv.index]]
+url = "http://mirrors.cloud.aliyuncs.com/pypi/simple/"
+default = true
 
 [build-system]
 requires = ["hatchling>=1.27"]

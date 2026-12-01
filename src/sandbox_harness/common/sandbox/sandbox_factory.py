@@ -5,7 +5,8 @@ import hashlib
 import json
 from typing import Mapping
 
-from sandbox_harness.common.configuration.config import (Settings)
+from sandbox_harness.common.configuration.config import (
+    Settings,load_persistent_workspace_policy)
 from sandbox_harness.common.contracts.domain import (Harness)
 from sandbox_harness.common.sandbox.sandbox import (FakeSandboxBackend)
 from sandbox_harness.common.contracts.sandbox_contracts import (SandboxBackend, SandboxProfile)
@@ -126,7 +127,9 @@ def build_sandbox_backend(settings:Settings)->SandboxBackend:
             timeout_seconds=settings.sandbox_timeout_seconds,namespace=settings.namespace,
             request_timeout_seconds=settings.aliyun_sandbox_request_timeout_seconds,
             gateway_url=settings.aliyun_sandbox_gateway_url,
-            proxy_url=settings.aliyun_sandbox_proxy_url)
+            proxy_url=settings.aliyun_sandbox_proxy_url,
+            persistent_workspace_policy=(load_persistent_workspace_policy(settings)
+                if settings.backend=='aliyun' else None))
         backend.capabilities.require_primary_runtime();return backend
     raise ValueError("unsupported_sandbox_backend:"+str(settings.backend))
 

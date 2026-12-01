@@ -1,0 +1,50 @@
+schema_version: 1
+enabled: false
+provider: aliyun-agenticfs
+authority_id: 03210bn3qsr9c4ih9zs
+sandbox_providers: [aliyun]
+fallback: cas
+provision_for: authenticated_users
+mount_dir: /mnt/updream
+provisioning:
+  registration_trigger: true
+  sandbox_access_trigger: true
+  background_backfill_enabled: false
+  concurrency: 2
+  retry_attempts: 10
+  retry_initial_seconds: 30
+  retry_backoff_multiplier: 2
+  retry_max_seconds: 3600
+provider_options:
+  team_id: 3464a337-0bd0-4874-846d-0bc3ef00859c
+  region: cn-shanghai
+  azone: cn-shanghai-f
+  vpc_id: vpc-uf6vyypwp2gwxeyz9zg8q
+  vswitch_id: vsw-uf61eit3xy63ge7rzpmdn
+  security_group_id: sg-uf68z63kpqcjike1dx9f
+  role_arn: acs:ram::1364542976939899:role/agenticfs
+  uid: 10002
+  gid: 10002
+  resource_prefix: updream-user
+  maintenance_template_id: zu5vy269mmlpga8vro7b
+  nas_endpoint: nas.cn-shanghai.aliyuncs.com
+  sandbox_endpoint: sandbox.cn-shanghai.aliyuncs.com
+quota:
+  initial_bytes: 10737418240
+  initial_files: 100000
+  auto_expand: true
+  expand_ratio: 1.5
+  expand_min_bytes: 10737418240
+  maximum_bytes: 107374182400
+gc:
+  interval_seconds: 3600
+  start_ratio: 0.8
+  emergency_ratio: 0.95
+  staging_ttl_seconds: 3600
+  superseded_generations: 2
+  acceleration_grace_seconds: 604800
+  delete_batch_size: 1000
+  concurrency: 2
+maintenance:
+  sandbox_timeout_seconds: 600
+  concurrency: 2

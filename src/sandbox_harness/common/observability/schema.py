@@ -7,7 +7,7 @@ from typing import Mapping
 
 
 BUSINESS_FIELDS = frozenset({
-    "address_family", "allocation_id", "ark", "artifact_id", "attempt", "broker_id", "capacity_limit",
+    "address_family", "allocation_id", "ark", "artifact_id", "attempt", "binding_id", "broker_id", "capacity_limit",
     "bundle_version", "bytes", "cache_read_input_tokens", "cache_write_input_tokens",
     "cancelled", "capture_mode", "capture_session", "checkpointed", "count",
     "discovered_count", "disk_errors", "dropped_count", "duration_ms", "elapsed_seconds",
@@ -19,7 +19,7 @@ BUSINESS_FIELDS = frozenset({
     "last_export_http_status", "last_sequence",
     "maximum_attempts", "missing_field_count", "missing_fields", "model", "model_request_id",
     "namespace", "node_id", "object_digest",
-    "operation", "ordinary_input_tokens", "origin", "outcome", "output_tokens", "owner_generation", "partial", "peer_service",
+    "operation", "operation_id", "ordinary_input_tokens", "origin", "outcome", "output_tokens", "owner_generation", "partial", "peer_service",
     "phase", "previous_state", "project_id", "provider", "provider_job_id", "provider_status",
     "queue_ms", "reason", "reasoning_effort", "reference_sha256", "request_bytes", "request_id", "response_bytes",
     "retained_from", "retry_attempt", "retry_count", "retry_seconds", "reused",

@@ -1,0 +1,139 @@
+from test_persistent_workspace import policy
+from test_persistent_workspace_store import repository
+
+from sandbox_harness.common.contracts.persistent_workspace import (
+    PersistentWorkspaceProviderPending,PersistentWorkspaceProviderResult)
+from sandbox_harness.services.allocation_worker.persistent_workspace_service import (
+    PersistentWorkspaceService)
+
+
+class Provider:
+    provider='aliyun-agenticfs'
+    def __init__(self,fail=False):self.calls=[];self.fail=fail
+    async def advance(self,policy,binding,operation,checkpoint):
+        self.calls.append((binding['id'],operation['phase']))
+        if self.fail:
+            raise PersistentWorkspaceProviderPending(
+                'persistent_workspace_reconciliation_pending',30)
+        operation=await checkpoint(operation['phase'],'RESOURCE_ACCEPTED',{
+            'resource_id':'provider-resource'})
+        return PersistentWorkspaceProviderResult('provider-mount',operation['external_state'])
+    async def expand(self,policy,binding,operation,checkpoint):
+        operation=await checkpoint(operation['phase'],'QUOTA_ACCEPTED',{
+            **binding['external_state'],'expanded':True})
+        return PersistentWorkspaceProviderResult(binding['mount_ref'],operation['external_state'])
+    async def gc(self,policy,binding,operation,checkpoint):
+        operation=await checkpoint(operation['phase'],'DELETE_ACCEPTED',{
+            **binding['external_state'],'deleted_thread':operation['request']['thread_id']})
+        return PersistentWorkspaceProviderResult(binding['mount_ref'],operation['external_state'])
+    async def delete(self,policy,binding,operation,checkpoint):
+        operation=await checkpoint(operation['phase'],'DELETE_ACCEPTED',{})
+        return PersistentWorkspaceProviderResult('',operation['external_state'])
+    async def aclose(self):pass
+
+
+class PollingProvider(Provider):
+    def __init__(self):super().__init__();self.polls=0
+    async def advance(self,policy,binding,operation,checkpoint):
+        self.polls+=1
+        if self.polls<3:raise PersistentWorkspaceProviderPending(
+            'persistent_workspace_provisioning',1)
+        return await super().advance(policy,binding,operation,checkpoint)
+
+
+async def test_generic_service_advances_provider_without_interpreting_resource_type(tmp_path):
+    store=await repository(tmp_path);value=policy(tmp_path);provider=Provider()
+    try:
+        binding=await store.ensure_persistent_workspace('a'*64,value,authenticated=True)
+        service=PersistentWorkspaceService(store,provider,value,owner='worker',lease_seconds=30)
+        assert await service.run_once()==1
+        current=await store.get_persistent_workspace(binding['id'])
+        assert current['state']=='READY' and current['mount_ref']=='provider-mount'
+        assert current['external_state']=={'resource_id':'provider-resource'}
+        assert provider.calls==[(binding['id'],'START')]
+    finally:await store.close()
+
+
+async def test_generic_service_persists_provider_reconciliation_wait(tmp_path):
+    store=await repository(tmp_path);value=policy(tmp_path);provider=Provider(fail=True)
+    try:
+        binding=await store.ensure_persistent_workspace('a'*64,value,authenticated=True)
+        service=PersistentWorkspaceService(store,provider,value,owner='worker',lease_seconds=30)
+        assert await service.run_once()==1
+        operation=(await store.list_persistent_workspace_operations(binding['id']))[0]
+        assert operation['state']=='RETRY_WAIT'
+        assert operation['error_code']=='persistent_workspace_reconciliation_pending'
+        assert await service.run_once()==0
+    finally:await store.close()
+
+
+async def test_normal_provider_poll_does_not_consume_failure_retry_budget(tmp_path):
+    store=await repository(tmp_path);value=policy(tmp_path);provider=PollingProvider()
+    try:
+        binding=await store.ensure_persistent_workspace('a'*64,value,authenticated=True)
+        service=PersistentWorkspaceService(store,provider,value,owner='worker',lease_seconds=30)
+        await service.run_once();operation=(await store.list_persistent_workspace_operations(
+            binding['id']))[0]
+        assert operation['attempts']==0 and operation['state']=='RETRY_WAIT'
+    finally:await store.close()
+
+
+async def test_retry_exhaustion_degrades_binding_without_hot_loop(tmp_path):
+    store=await repository(tmp_path);base=policy(tmp_path)
+    value=base.model_copy(update={'provisioning':base.provisioning.model_copy(
+        update={'retry_attempts':1})});provider=Provider(fail=True)
+    try:
+        binding=await store.ensure_persistent_workspace('a'*64,value,authenticated=True)
+        service=PersistentWorkspaceService(store,provider,value,owner='worker',lease_seconds=30)
+        assert await service.run_once()==1
+        operation=(await store.list_persistent_workspace_operations(binding['id']))[0]
+        current=await store.get_persistent_workspace(binding['id'])
+        assert operation['state']=='FAILED' and current['state']=='DEGRADED_PROVIDER'
+        assert await service.run_once()==0
+    finally:await store.close()
+
+
+async def test_configured_expand_operation_uses_same_generic_worker_lane(tmp_path):
+    store=await repository(tmp_path);value=policy(tmp_path);provider=Provider()
+    try:
+        binding=await store.ensure_persistent_workspace('a'*64,value,authenticated=True)
+        service=PersistentWorkspaceService(store,provider,value,owner='worker',lease_seconds=30)
+        await service.run_once()
+        operation=await store.request_persistent_workspace_expand('a'*64,value)
+        assert operation and operation['request']['target_bytes']==20*1024**3
+        await service.run_once()
+        current=await store.get_persistent_workspace(binding['id'])
+        assert current['state']=='READY' and current['quota_bytes']==20*1024**3
+        assert current['external_state']['expanded'] is True
+    finally:await store.close()
+
+
+async def test_thread_gc_operation_is_async_and_uses_generic_worker_lane(tmp_path):
+    store=await repository(tmp_path);value=policy(tmp_path);provider=Provider()
+    try:
+        binding=await store.ensure_persistent_workspace('a'*64,value,authenticated=True)
+        service=PersistentWorkspaceService(store,provider,value,owner='worker',lease_seconds=30)
+        await service.run_once()
+        async with store.transaction() as db:
+            assert await store.enqueue_persistent_workspace_thread_gc_locked(
+                db,'a'*64,'t'*32)==1
+        await service.run_once()
+        operations=await store.list_persistent_workspace_operations(binding['id'])
+        gc=next(row for row in operations if row['kind']=='gc')
+        assert gc['state']=='COMPLETED'
+        assert gc['external_state']['deleted_thread']=='t'*32
+        assert (await store.get_persistent_workspace(binding['id']))['state']=='READY'
+    finally:await store.close()
+
+
+async def test_binding_delete_operation_uses_same_generic_worker_lane(tmp_path):
+    store=await repository(tmp_path);value=policy(tmp_path);provider=Provider()
+    try:
+        binding=await store.ensure_persistent_workspace('a'*64,value,authenticated=True)
+        service=PersistentWorkspaceService(store,provider,value,owner='worker',lease_seconds=30)
+        await service.run_once()
+        assert await store.request_persistent_workspace_delete('a'*64,value)
+        await service.run_once()
+        current=await store.get_persistent_workspace(binding['id'])
+        assert current['state']=='DELETED' and current['mount_ref']==''
+    finally:await store.close()

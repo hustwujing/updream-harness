@@ -30,6 +30,10 @@ SHARED_KEYS={
     "SANDBOX_HARNESS_ALIYUN_SANDBOX_API_KEY","SANDBOX_HARNESS_ALIYUN_SANDBOX_API_URL",
     "SANDBOX_HARNESS_ALIYUN_SANDBOX_DOMAIN","SANDBOX_HARNESS_ALIYUN_SANDBOX_REQUEST_TIMEOUT_SECONDS",
     "SANDBOX_HARNESS_ALIYUN_SANDBOX_DATA_DOMAIN",
+    "SANDBOX_HARNESS_ALIYUN_OPENAPI_ACCESS_KEY_ID",
+    "SANDBOX_HARNESS_ALIYUN_OPENAPI_ACCESS_KEY_SECRET",
+    "SANDBOX_HARNESS_ALIYUN_OPENAPI_SECURITY_TOKEN",
+    "SANDBOX_HARNESS_PERSISTENT_WORKSPACE_ENABLED",
     "SANDBOX_HARNESS_UPSTREAM_CODEX","SANDBOX_HARNESS_UPSTREAM_CODEX_KEY",
     "SANDBOX_HARNESS_UPSTREAM_CLAUDE","SANDBOX_HARNESS_UPSTREAM_CLAUDE_KEY",
     "SANDBOX_HARNESS_UPSTREAM_DEEPSEEK","SANDBOX_HARNESS_UPSTREAM_DEEPSEEK_KEY",
@@ -131,6 +135,8 @@ def build_environment(source:dict[str,str],*,token=lambda:secrets.token_urlsafe(
         "SANDBOX_HARNESS_GPU_SCHEDULER_TOKEN":gpu_scheduler_secret,
         "SANDBOX_HARNESS_GPU_SCHEDULER_NODE_ID":identity.GPU_SCHEDULER_NODE_ID,
         "SANDBOX_HARNESS_GPU_SCHEDULER_POLICY_PATH":str(DATA_ROOT/'config/gpu-scheduler-policy.yaml'),
+        "SANDBOX_HARNESS_PERSISTENT_WORKSPACE_POLICY_PATH":str(
+            DATA_ROOT/'config/persistent-workspace-policy.yaml'),
         "SANDBOX_HARNESS_JOB_CATALOG_PATH":str(DATA_ROOT/"catalogs/job-catalog.json"),
         "SANDBOX_HARNESS_PROFILE_CATALOG_PATH":str(DATA_ROOT/"catalogs/profile-catalog.json"),
         "SANDBOX_HARNESS_RUNTIME_BUNDLE_DIR":str(DATA_ROOT/"runtime-bundles"),
@@ -195,10 +201,14 @@ def main()->None:
     policy=DATA_ROOT/'config/gpu-scheduler-policy.yaml'
     if not policy.exists():
         shutil.copyfile(ROOT/'deploy/gpu-scheduler-policy.example.yaml',policy)
+    workspace_policy=DATA_ROOT/'config/persistent-workspace-policy.yaml'
+    if not workspace_policy.exists():
+        shutil.copyfile(ROOT/'deploy/persistent-workspace-policy.example.yaml',workspace_policy)
     service_uid=pwd.getpwnam("sandbox-harness").pw_uid
     service_gid=grp.getgrnam("sandbox-harness").gr_gid
     os.chown(DATA_ROOT/"config",0,service_gid);(DATA_ROOT/"config").chmod(0o750)
     os.chown(policy,service_uid,service_gid);policy.chmod(0o640)
+    os.chown(workspace_policy,service_uid,service_gid);workspace_policy.chmod(0o640)
     for path in service_paths:
         os.chown(path,service_uid,service_gid);path.chmod(0o700)
     for path in controlled_paths:

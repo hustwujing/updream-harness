@@ -27,6 +27,11 @@ restrict_database_credentials() {
   if [[ "$component" != gpu-scheduler ]]; then
     unset SANDBOX_HARNESS_GPU_DATABASE_URL
   fi
+  if [[ "$component" != allocation-worker ]]; then
+    unset SANDBOX_HARNESS_ALIYUN_OPENAPI_ACCESS_KEY_ID
+    unset SANDBOX_HARNESS_ALIYUN_OPENAPI_ACCESS_KEY_SECRET
+    unset SANDBOX_HARNESS_ALIYUN_OPENAPI_SECURITY_TOKEN
+  fi
   case "$component" in
     api|platform-worker) ;;
     sandbox-gateway-opensandbox|sandbox-gateway-aliyun)
