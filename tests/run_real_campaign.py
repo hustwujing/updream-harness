@@ -649,7 +649,8 @@ async def main():
         os.environ.get("SANDBOX_HARNESS_JOB_WORKER_UNIT") or
         "sandbox-harness-parallel-ali-job-worker.service"))
     parser.add_argument("--job-worker-start-command",default=(
-        os.environ.get("SANDBOX_HARNESS_JOB_WORKER_START_COMMAND") or ""))
+        os.environ.get("SANDBOX_HARNESS_JOB_WORKER_START_COMMAND") or
+        "bash "+str(ROOT/"deploy/ali/start.sh")))
     parser.add_argument("--api-unit",default=(os.environ.get("SANDBOX_HARNESS_API_UNIT") or
         "sandbox-harness-parallel-ali-api.service"))
     parser.add_argument("--platform-worker-unit",default=(os.environ.get(
