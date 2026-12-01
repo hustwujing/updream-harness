@@ -1376,6 +1376,7 @@ async def case_p17(client,args):
     from test_support.legacy_store import (Store)
     class LostResponseAdapter(BaseJobAdapter):
         def __init__(self):self.submit_calls=0;self.status_calls=0;self.handles=[]
+        async def preflight(self,context):return None
         async def submit(self,context):
             self.submit_calls+=1
             raise SubmissionOutcomeUnknown('accepted response lost',external_execution_id='provider-handle-1',
@@ -1397,8 +1398,10 @@ async def case_p17(client,args):
             worker_id='protocol-worker',concurrency=1)
         await worker.run_once();before=(await store.get_job(jobs[0].id)).state
         await worker.run_once();after=await store.get_job(jobs[0].id)
-        if after.state!=JobState.SUCCEEDED or adapter.submit_calls!=1 or set(adapter.handles)!={'provider-handle-1'}:
+        if adapter.submit_calls!=1:
             raise AssertionError('provider acceptance was submitted more than once')
+        if after.state!=JobState.SUCCEEDED or set(adapter.handles)!={'provider-handle-1'}:
+            raise AssertionError('provider acceptance handle was not reconciled')
         return {'classification':'success','state_before_reconcile':before.value,
             'duplicate_submission':False,'handle_reused':True,'terminal':after.state.value}
     finally:await store.close()
