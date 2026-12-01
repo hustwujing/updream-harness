@@ -68,7 +68,10 @@ class PersistentWorkspaceService:
         except PersistentWorkspaceProviderPending as exc:
             await defer(exc.error_code,exc.retry_seconds,
                 count_attempt=exc.error_code!='persistent_workspace_provisioning')
-            event('persistent_workspace.provision.deferred',level=30,binding_id=binding['id'],
+            expected_wait=exc.error_code in {
+                'persistent_workspace_provisioning','persistent_workspace_cleanup_pending'}
+            event('persistent_workspace.provision.deferred',level=20 if expected_wait else 30,
+                binding_id=binding['id'],
                 operation_id=current['id'],provider=self.provider.provider,
                 error_code=exc.error_code,outcome='deferred')
         except asyncio.CancelledError:

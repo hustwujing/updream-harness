@@ -78,6 +78,22 @@ async def test_normal_provider_poll_does_not_consume_failure_retry_budget(tmp_pa
     finally:await store.close()
 
 
+async def test_normal_provider_poll_is_info_not_warning(tmp_path,monkeypatch):
+    store=await repository(tmp_path);value=policy(tmp_path);provider=PollingProvider();events=[]
+    monkeypatch.setattr(
+        'sandbox_harness.services.allocation_worker.persistent_workspace_service.event',
+        lambda name,**fields:events.append((name,fields)))
+    try:
+        await store.ensure_persistent_workspace('a'*64,value,authenticated=True)
+        service=PersistentWorkspaceService(store,provider,value,owner='worker',lease_seconds=30)
+        await service.run_once()
+        assert events==[('persistent_workspace.provision.deferred',{
+            'level':20,'binding_id':events[0][1]['binding_id'],
+            'operation_id':events[0][1]['operation_id'],'provider':'aliyun-agenticfs',
+            'error_code':'persistent_workspace_provisioning','outcome':'deferred'})]
+    finally:await store.close()
+
+
 async def test_retry_exhaustion_degrades_binding_without_hot_loop(tmp_path):
     store=await repository(tmp_path);base=policy(tmp_path)
     value=base.model_copy(update={'provisioning':base.provisioning.model_copy(
