@@ -79,6 +79,14 @@ native-session rollback and ACTIVE plus two-SUPERSEDED retention. The runner
 must force a fresh sandbox for restore-negative cases and remove only its own
 Thread and sandbox. These cases do not change the 212-case catalog count.
 
+Supplemental `TP01` (`tests/run_real_temporary_checkpoint_policy.py`) asks a
+real Primary Harness to classify a large reproducible diagnostic buffer and a
+small cross-Turn editable file through `sandbox-file`. It requires the buffer
+to stay out of the checkpoint, releases the Sandbox, then cold-restores the
+editable file under the exact frozen Runtime Bundle digests. Run it whenever
+Runtime file-lifetime guidance or checkpoint inclusion policy changes. It does
+not change the 212-case catalog count.
+
 Catalog case `PF01` (`tests/run_real_project_file_materialization_benchmark.py`)
 compares the previous serial byte-loading path with configured bounded
 streaming materialization on one isolated real Ali sandbox. It alternates both
