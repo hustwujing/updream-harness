@@ -59,7 +59,8 @@ class ControlledMediaOperationAdapter(BaseJobAdapter):
     @staticmethod
     def _resources(context:JobExecutionContext,digest:str)->ResourceRequest:
         values=context.request.resource_requirements
-        return ResourceRequest(child_profile_id='controlled-operation',
+        model_key=('sam3' if context.request.adapter=='image.segment' else 'audio-transcribe')
+        return ResourceRequest(child_profile_id=model_key,
             runtime_profile_id='host-controlled',harness='codex',image_digest=digest,
             cpu=int(values.get('cpu',1)),memory_mb=int(values.get('memory_mb',512)),
             disk_mb=int(values.get('disk_mb',1024)),gpu_count=int(values.get('gpu',0)),

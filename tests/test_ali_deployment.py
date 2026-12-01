@@ -24,7 +24,8 @@ def test_ali_identity_matrix_is_disjoint_from_parallel():
     assert identity.ROOT==ALI_ROOT
     assert identity.BRANCH=="sandbox-harness-platform-parallel-ali"
     assert identity.DATA_ROOT==ALI_ROOT/".data"
-    assert identity.PORTS=={"api":24767,"postgres":28433,"gateway":29882,"proxy":29883}
+    assert identity.PORTS=={"api":24767,"postgres":28433,"gateway":29882,"proxy":29883,
+        "gpu_scheduler":8913}
     assert identity.POSTGRES_IDENTITY=="sandbox_harness_parallel_ali"
     assert identity.NAMESPACE=="sandbox-harness-platform-parallel-ali-wujing02"
     assert identity.REDIS_PREFIX=="sandbox-harness-platform-parallel-ali-wujing02:"
@@ -49,7 +50,7 @@ def test_ali_environment_regenerates_service_secrets_and_isolates_paths():
         "SANDBOX_HARNESS_DATABASE_URL":"postgresql+asyncpg://source:secret@127.0.0.1:28432/source",
         "SANDBOX_HARNESS_DATA_ROOT":"/data2/wujing03/sandbox-harness-platform-parallel/.data",
     }
-    tokens=iter(("db-secret","gateway-secret","control-secret","session-secret"))
+    tokens=iter(("db-secret","gateway-secret","control-secret","session-secret","gpu-secret"))
     values=configure.build_environment(source,token=lambda:next(tokens))
     assert values["SANDBOX_HARNESS_BACKEND"]=="opensandbox"
     assert values["SANDBOX_HARNESS_DATA_ROOT"]==str(ALI_ROOT/".data")
@@ -66,6 +67,8 @@ def test_ali_environment_regenerates_service_secrets_and_isolates_paths():
     assert "@127.0.0.1:28433/postgres" in values["SANDBOX_HARNESS_ADMIN_DATABASE_URL"]
     assert values["SANDBOX_HARNESS_SESSION_SIGNING_KEY"]=="session-secret"
     assert values["SANDBOX_HARNESS_GATEWAY_SIGNING_KEY"]=="gateway-secret"
+    assert values["SANDBOX_HARNESS_GPU_SCHEDULER_TOKEN"]=="gpu-secret"
+    assert values["SANDBOX_HARNESS_GPU_SCHEDULER_ENABLED"]=="true"
     assert values["SANDBOX_HARNESS_UPSTREAM_CODEX_KEY"]=="shared-provider-key"
     assert values["SANDBOX_HARNESS_OPENSANDBOX_API_KEY"]=="shared-opensandbox-key"
     assert values["SANDBOX_HARNESS_ALIYUN_SANDBOX_API_KEY"]=="shared-aliyun-key"
@@ -168,7 +171,7 @@ def test_ali_transient_service_graph_is_complete_and_root_partition_free():
     runner=(ROOT/"deploy/ali/run-service.sh").read_text()
     combined=start+stop+status+runner
     for service in ("postgresql","network","sandbox-gateway-opensandbox","sandbox-gateway-aliyun",
-                    "image-inference","job-worker","controlled-worker",
+                    "gpu-scheduler","image-inference","job-worker","controlled-worker",
                     "media-worker","site-worker","api"):
         assert f"sandbox-harness-parallel-ali-{service}" in combined
     assert "systemd-run" in start and "--collect" in start
@@ -179,6 +182,7 @@ def test_ali_transient_service_graph_is_complete_and_root_partition_free():
     gateway_positions=(start.index("ali-sandbox-gateway-opensandbox"),start.index("ali-sandbox-gateway-aliyun"))
     assert start.index("ali-postgresql")<start.index("ali-network")<min(gateway_positions)
     assert max(gateway_positions)<start.index("ali-job-worker")<start.index("ali-api")
+    assert max(gateway_positions)<start.index("ali-gpu-scheduler")<start.index("ali-image-inference")
     assert "/etc/systemd" not in combined
     assert "systemctl enable" not in combined
     assert "/data/wujing02/sandbox-harness-platform-parallel-ali" in combined
@@ -250,8 +254,9 @@ def test_ali_service_runner_limits_database_credentials_per_component():
         assert source.count("unset "+value)>=1
     for component in ("api)","sandbox-gateway-opensandbox|sandbox-gateway-aliyun)",
                       "job-worker)","allocation-worker|controlled-worker)",
-                      "media-worker)","site-worker)","image-inference)"):
+                      "media-worker)","site-worker)","image-inference)","gpu-scheduler)"):
         assert component in source
+    assert "SANDBOX_HARNESS_GPU_DATABASE_URL" in source
 
 
 def test_ali_image_builder_uses_only_ali_checkout_and_namespaces():

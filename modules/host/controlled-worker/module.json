@@ -45,6 +45,7 @@
     "jsonschema>=4.23,<5",
     "pydantic>=2.10,<3",
     "pydantic-settings>=2.7,<3",
+    "PyYAML>=6,<7",
     "pillow>=11,<13",
     "psutil>=6,<8",
     "redis>=5,<7",

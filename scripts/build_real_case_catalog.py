@@ -434,6 +434,16 @@ SUPPLEMENTAL_CASES=[
         features=("workspace_lifecycle","input_ordering","artifact_delivery","real_sandbox")),
 ]
 
+GPU_CASES=[supplemental(f"GPU{index:02d}",title,expect,
+    features=("gpu_scheduler","real_gpu")) for index,title,expect in (
+    (1,"真实GPU UUID inventory",{"gpu_count":8,"uuid_unique":True}),
+    (2,"并发GPU预约整卡排他",{"distinct":True}),
+    (3,"GPU预约幂等与冲突围栏",{"idempotent":True,"conflict_rejected":True}),
+    (4,"GPU Scheduler硬杀恢复",{"same_reservation":True,"same_gpu":True}),
+    (5,"跨消费者GPU排他",{"distinct":True}),
+    (6,"GPU容量耗尽与释放恢复",{"capacity_exhausted":True,"recovered_after_release":True}),
+)]
+
 
 def inherited_adaptation(value):
     hook=value.get("dynamic_hook") or "artifact_contract"
@@ -479,14 +489,14 @@ def main():
             "forbid_case_specific_product_fixes":True},
         "runnable_case_count":(len(business)+len(inherited)+len(PARALLEL_CASES)
             +len(COVERAGE_CASES)+len(CROSS_DATABASE_CASES)+len(EVOLUTION_CASES)
-            +len(SUPPLEMENTAL_CASES)),
+            +len(SUPPLEMENTAL_CASES)+len(GPU_CASES)),
         "business_case_count":len(business),"inherited_protocol_case_count":len(inherited),
         "parallel_case_count":len(PARALLEL_CASES)+len(COVERAGE_CASES),
         "cross_database_case_count":len(CROSS_DATABASE_CASES),
         "evolution_case_count":len(EVOLUTION_CASES),
-        "supplemental_case_count":len(SUPPLEMENTAL_CASES),
+        "supplemental_case_count":len(SUPPLEMENTAL_CASES)+len(GPU_CASES),
         "cases":[*business,*inherited,*PARALLEL_CASES,*COVERAGE_CASES,*CROSS_DATABASE_CASES,
-            *EVOLUTION_CASES,*SUPPLEMENTAL_CASES],
+            *EVOLUTION_CASES,*SUPPLEMENTAL_CASES,*GPU_CASES],
         "superseded_cases":superseded}
     OUTPUT.write_text(json.dumps(result,ensure_ascii=False,indent=2)+"\n")
     print(json.dumps({"output":str(OUTPUT),"runnable":len(result["cases"]),

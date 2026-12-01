@@ -1,0 +1,37 @@
+schema_version: 1
+global:
+  allocation_mode: exclusive
+  strategy: best_fit
+  lease_seconds: 120
+  renew_seconds: 40
+  node_ttl_seconds: 30
+  inventory_refresh_seconds: 2
+  safety_factor: 1.15
+  max_utilization_percent: 95
+  allowed_gpu_uuids: []
+  reserved_gpu_count: 0
+models:
+  sam3:
+    engine: process
+    mode: on_demand
+    min_replicas: 0
+    max_replicas: 8
+    gpus_per_replica: 1
+    min_vram_mb: 16384
+    priority: 80
+  qwen-image-layered:
+    engine: process
+    mode: on_demand
+    min_replicas: 0
+    max_replicas: 8
+    gpus_per_replica: 1
+    min_vram_mb: 32768
+    priority: 50
+  audio-transcribe:
+    engine: process
+    mode: on_demand
+    min_replicas: 0
+    max_replicas: 16
+    gpus_per_replica: 0
+    min_vram_mb: 0
+    priority: 60

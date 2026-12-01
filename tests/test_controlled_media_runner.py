@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from sandbox_harness.services.controlled_worker.controlled_media_runner import (CONDA_ENV_PREFIXES, RUNTIME_MOUNT, ControlledOperationError, THREAD_ENVIRONMENT, _base_args, _gpu_uuid, _require_audio_stream, _thread_environment_args, probe_controlled_gpu, _transcribe)
+from sandbox_harness.services.controlled_worker.controlled_media_runner import (CONDA_ENV_PREFIXES, RUNTIME_MOUNT, ControlledOperationError, THREAD_ENVIRONMENT, _base_args, _gpu_identity, _require_audio_stream, _thread_environment_args, probe_controlled_gpu, _transcribe)
 
 
 def test_controlled_bwrap_exposes_read_only_gpu_system_topology(tmp_path):
@@ -28,9 +28,10 @@ def test_reserved_gpu_index_resolves_to_host_uuid(monkeypatch):
     monkeypatch.setattr('sandbox_harness.services.controlled_worker.controlled_media_runner.subprocess.check_output',
         lambda *args,**kwargs:'0, GPU-aaaa-bbbb\n7, GPU-cccc-dddd\n')
 
-    assert _gpu_uuid('7')=='GPU-cccc-dddd'
-    with pytest.raises(RuntimeError,match='segment_gpu_id_invalid'):_gpu_uuid('../7')
-    with pytest.raises(RuntimeError,match='segment_gpu_uuid_missing'):_gpu_uuid('2')
+    assert _gpu_identity('7')==('7','GPU-cccc-dddd')
+    assert _gpu_identity('GPU-cccc-dddd')==('7','GPU-cccc-dddd')
+    with pytest.raises(RuntimeError,match='segment_gpu_id_invalid'):_gpu_identity('../7')
+    with pytest.raises(RuntimeError,match='segment_gpu_uuid_missing'):_gpu_identity('2')
 
 
 def test_controlled_scientific_runtimes_have_bounded_thread_pools():

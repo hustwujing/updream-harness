@@ -14,13 +14,13 @@
     "evidence_root": ".data/evidence/real-campaign",
     "forbid_case_specific_product_fixes": true
   },
-  "runnable_case_count": 206,
+  "runnable_case_count": 212,
   "business_case_count": 78,
   "inherited_protocol_case_count": 51,
   "parallel_case_count": 47,
   "cross_database_case_count": 6,
   "evolution_case_count": 18,
-  "supplemental_case_count": 6,
+  "supplemental_case_count": 12,
   "cases": [
     {
       "id": "S01",
@@ -8799,6 +8799,136 @@
         "input_ordering",
         "artifact_delivery",
         "real_sandbox"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "GPU01",
+      "title": "真实GPU UUID inventory",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：真实GPU UUID inventory",
+      "expect": {
+        "gpu_count": 8,
+        "uuid_unique": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "gpu_scheduler",
+        "real_gpu"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "GPU02",
+      "title": "并发GPU预约整卡排他",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：并发GPU预约整卡排他",
+      "expect": {
+        "distinct": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "gpu_scheduler",
+        "real_gpu"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "GPU03",
+      "title": "GPU预约幂等与冲突围栏",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：GPU预约幂等与冲突围栏",
+      "expect": {
+        "idempotent": true,
+        "conflict_rejected": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "gpu_scheduler",
+        "real_gpu"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "GPU04",
+      "title": "GPU Scheduler硬杀恢复",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：GPU Scheduler硬杀恢复",
+      "expect": {
+        "same_reservation": true,
+        "same_gpu": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "gpu_scheduler",
+        "real_gpu"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "GPU05",
+      "title": "跨消费者GPU排他",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：跨消费者GPU排他",
+      "expect": {
+        "distinct": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "gpu_scheduler",
+        "real_gpu"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "GPU06",
+      "title": "GPU容量耗尽与释放恢复",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：GPU容量耗尽与释放恢复",
+      "expect": {
+        "capacity_exhausted": true,
+        "recovered_after_release": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "gpu_scheduler",
+        "real_gpu"
       ],
       "provenance": "supplemental-gates-2026-11-30"
     }

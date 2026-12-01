@@ -173,6 +173,14 @@ class Settings(BaseSettings):
     controlled_worker_concurrency: int = Field(default=2,ge=1,le=16)
     controlled_node_cpu_limit: int = Field(default=8,ge=1,le=128)
     controlled_node_memory_mb_limit: int = Field(default=65536,ge=4096)
+    gpu_scheduler_url: str = "http://127.0.0.1:8913"
+    gpu_scheduler_enabled: bool = False
+    gpu_scheduler_bind_host: str = "127.0.0.1"
+    gpu_scheduler_bind_port: int = Field(default=8913,ge=1,le=65535)
+    gpu_scheduler_token: str = ""
+    gpu_scheduler_node_id: str = Field(default="local-gpu-node",pattern=r"^[A-Za-z0-9._-]{1,160}$")
+    gpu_scheduler_policy_path: Path = Path(
+        "/data/wujing02/sandbox-harness-platform-parallel-ali/.data/config/gpu-scheduler-policy.yaml")
     image_decompose_base_url: str = "http://127.0.0.1:8912"
     upstream_codex: str = ""
     upstream_claude: str = ""
@@ -277,6 +285,9 @@ def validate_service_settings(value: Settings) -> None:
             raise ValueError("Production sandbox deployment requires a frozen Runtime Code Bundle digest")
         if not value.job_catalog_digest or not value.profile_catalog_digest:
             raise ValueError("Production sandbox deployment requires frozen Job and Profile Catalog digests")
+        if value.gpu_scheduler_enabled and (len(value.gpu_scheduler_token)<32
+                or not value.gpu_scheduler_policy_path.is_file()):
+            raise ValueError("Production deployment requires GPU Scheduler configuration")
         bundle = value.runtime_bundle_dir / (value.runtime_bundle_digest + ".tar")
         code_bundle = value.runtime_code_bundle_dir / (value.runtime_code_bundle_digest + ".tar")
         if not bundle.is_file():

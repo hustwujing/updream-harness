@@ -18,6 +18,7 @@ SERVICE_DOMAINS = {
     "site-worker": ("sites",),
     "account-admin": ("accounts",),
     "image-inference": (),
+    "gpu-scheduler": ("gpu",),
 }
 
 
@@ -28,9 +29,10 @@ class DatabaseSettings(BaseSettings):
     core_database_url: SecretStr | None = None
     media_database_url: SecretStr | None = None
     sites_database_url: SecretStr | None = None
+    gpu_database_url: SecretStr | None = None
 
     def _configured(self):
-        return {domain: value.get_secret_value() for domain in ("accounts", "core", "media", "sites")
+        return {domain: value.get_secret_value() for domain in ("accounts", "core", "media", "sites", "gpu")
                 if (value := getattr(self, domain + "_database_url")) is not None}
 
     @model_validator(mode="after")

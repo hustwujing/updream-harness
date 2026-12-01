@@ -18,8 +18,8 @@ def test_real_case_catalog_is_reproducible_complete_and_parallel_specific():
     assert catalog["parallel_case_count"]==47
     assert catalog["cross_database_case_count"]==6
     assert catalog["evolution_case_count"]==18
-    assert catalog["supplemental_case_count"]==6
-    assert catalog["runnable_case_count"]==206
+    assert catalog["supplemental_case_count"]==12
+    assert catalog["runnable_case_count"]==212
     assert len(catalog["cases"])==catalog["runnable_case_count"]
     assert len({row["id"] for row in catalog["cases"]})==len(catalog["cases"])
     assert catalog["superseded_cases"]==[]
@@ -35,7 +35,8 @@ def test_real_case_catalog_is_reproducible_complete_and_parallel_specific():
     assert [row["id"] for row in catalog["cases"] if row["id"].startswith("EVO")]==[
         f"EVO{value:02d}" for value in range(1,19)]
     assert [row["id"] for row in catalog["cases"] if row["executor"]=="supplemental"]==[
-        "ER01","PF01","PF02","PF03","PF04","PF05"]
+        "ER01","PF01","PF02","PF03","PF04","PF05",
+        "GPU01","GPU02","GPU03","GPU04","GPU05","GPU06"]
     k15=next(row for row in catalog["cases"] if row["id"]=="K15")
     assert k15["expect"]["provider_submissions_for_invalid"]==0
     assert k15["expect"]["max_total_pixels"]==4_624_220

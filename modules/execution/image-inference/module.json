@@ -6,7 +6,9 @@
   "sources": [
     "deploy/ali/isolate-image-service.py",
     "deploy/ali/materialize-image-decompose.sh",
-    "deploy/ali/image-inference-overlay-requirements.txt"
+    "deploy/ali/image-inference-overlay-requirements.txt",
+    "deploy/ali/image-inference-gpu-scheduler.py",
+    "deploy/ali/image-inference-gpu-inventory.py"
   ],
   "source_roots": [],
   "entry_points": {

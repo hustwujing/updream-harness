@@ -15,7 +15,7 @@ from dotenv import dotenv_values
 
 ROOT=Path(__file__).resolve().parents[2]
 ENV=ROOT/".data/config/platform.env"
-DOMAINS=("accounts","core","media","sites")
+DOMAINS=("accounts","core","media","sites","gpu")
 
 
 def _identifier(value):
@@ -94,7 +94,7 @@ async def provision(env_file=ENV):
 
 def main():
     asyncio.run(provision())
-    print("provisioned independent accounts/core/media/sites databases")
+    print("provisioned independent accounts/core/media/sites/gpu databases")
 
 
 if __name__=="__main__":

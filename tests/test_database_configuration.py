@@ -10,6 +10,8 @@ def test_database_settings_require_explicit_owned_connections():
         settings.for_service("api")
     with pytest.raises(ValueError, match="database_service_invalid"):
         settings.for_service("gateway")
+    gpu=DatabaseSettings(gpu_database_url="postgresql+asyncpg://gpu:secret@localhost:5432/gpu")
+    assert set(gpu.for_service("gpu-scheduler"))=={"gpu"}
     assert "secret" not in repr(settings)
 
 
@@ -35,7 +37,7 @@ def test_database_deployment_requires_separate_roles_and_postgresql(tmp_path):
 
 def test_legacy_single_database_environment_is_not_an_alias(monkeypatch):
     from sandbox_harness.common.configuration.databases import DatabaseSettings
-    for domain in ("ACCOUNTS", "CORE", "MEDIA", "SITES"):
+    for domain in ("ACCOUNTS", "CORE", "MEDIA", "SITES", "GPU"):
         monkeypatch.delenv("SANDBOX_HARNESS_" + domain + "_DATABASE_URL", raising=False)
     monkeypatch.setenv("SANDBOX_HARNESS_DATABASE_URL", "postgresql+asyncpg://old:secret@localhost/old")
     with pytest.raises(ValueError, match="database_connection_missing"):

@@ -25,21 +25,22 @@ def test_campaign_runner_has_bounded_parallel_stop_and_resume_protocol():
 
 def test_real_case_catalog_includes_every_inherited_d_case_with_provenance():
     catalog=__import__('json').loads((ROOT/'tests/real_cases/cases.json').read_text())
-    groups={prefix:[] for prefix in ('S','C','R','D','P','K','XDB','EVO','ER','PF')}
+    groups={prefix:[] for prefix in ('S','C','R','D','P','K','XDB','EVO','ER','PF','GPU')}
     for case in catalog['cases']:
-        prefix=('XDB' if case['id'].startswith('XDB') else 'EVO'
+        prefix=('XDB' if case['id'].startswith('XDB') else 'GPU'
+            if case['id'].startswith('GPU') else 'EVO'
             if case['id'].startswith('EVO') else 'ER' if case['id'].startswith('ER')
             else 'PF' if case['id'].startswith('PF') else case['id'][0])
         groups[prefix].append(case)
     assert {key:len(value) for key,value in groups.items()}=={
-        'S':31,'C':30,'R':17,'D':51,'P':30,'K':17,'XDB':6,'EVO':18,'ER':1,'PF':5}
-    assert len(catalog['cases'])==206 and catalog['runnable_case_count']==206
+        'S':31,'C':30,'R':17,'D':51,'P':30,'K':17,'XDB':6,'EVO':18,'ER':1,'PF':5,'GPU':6}
+    assert len(catalog['cases'])==212 and catalog['runnable_case_count']==212
     assert not catalog['superseded_cases']
     assert [case['id'] for case in groups['XDB']]==[
         f'XDB{index:02d}' for index in range(1,7)]
     assert all(case['executor']=='cross_database' for case in groups['XDB'])
     assert all(case['executor']=='evolution' for case in groups['EVO'])
-    assert all(case['executor']=='supplemental' for case in [*groups['ER'],*groups['PF']])
+    assert all(case['executor']=='supplemental' for case in [*groups['ER'],*groups['PF'],*groups['GPU']])
     assert [case['id'] for case in groups['D']]==[f'D{index:02d}' for index in range(1,52)]
     assert all(case['executor']=='inherited_protocol' for case in groups['D'])
     assert all(case['provenance']==f"sandbox-harness-platform-plus:{case['id']}"
@@ -122,6 +123,7 @@ def test_campaign_routes_supplemental_cases_to_real_runners():
     assert 'case["executor"]=="supplemental"' in campaign
     for identity in ('ER01','PF01','PF02','PF03','PF04','PF05'):
         assert f'"{identity}"' in campaign
+    assert 'GPU_RUNNER="run_real_gpu_scheduler.py"' in campaign
 
 
 def test_evo03_kill_recovers_persisted_retained_sandbox_expiry():

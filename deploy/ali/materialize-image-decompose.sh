@@ -38,5 +38,6 @@ UV_CACHE_DIR="$root/.data/uv-cache" /data/wujing03/miniforge3/bin/uv pip install
   --target "$target/python-packages" --no-deps --requirement "$overlay_requirements"
 chown -R sandbox-harness:sandbox-harness "$target/service" "$target/web" "$target/examples" \
   "$target/media_core" "$target/python-packages"
+"$root/.venv/bin/python" "$root/deploy/ali/isolate-image-service.py"
 chown sandbox-harness:sandbox-harness "$target/requirements.txt" "$target/extra_model_paths.yaml"
 echo "materialized $target"

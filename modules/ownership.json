@@ -130,6 +130,10 @@
       "owner": "common/contracts",
       "target": "src/sandbox_harness/common/contracts/domain.py"
     },
+    "src/sandbox_harness/common/contracts/gpu_scheduler.py": {
+      "owner": "common/contracts",
+      "target": "src/sandbox_harness/common/contracts/gpu_scheduler.py"
+    },
     "src/sandbox_harness/common/contracts/domain_commands.py": {
       "owner": "common/contracts",
       "target": "src/sandbox_harness/common/contracts/domain_commands.py"
@@ -498,6 +502,10 @@
       "owner": "common/scheduling",
       "target": "src/sandbox_harness/common/scheduling/node_agent.py"
     },
+    "src/sandbox_harness/common/scheduling/gpu_client.py": {
+      "owner": "common/scheduling",
+      "target": "src/sandbox_harness/common/scheduling/gpu_client.py"
+    },
     "src/sandbox_harness/common/scheduling/scheduler.py": {
       "owner": "common/scheduling",
       "target": "src/sandbox_harness/common/scheduling/scheduler.py"
@@ -609,6 +617,18 @@
     "src/sandbox_harness/services/controlled_worker/controlled_service.py": {
       "owner": "ControlledWorker",
       "target": "src/sandbox_harness/services/controlled_worker/controlled_service.py"
+    },
+    "src/sandbox_harness/services/gpu_scheduler/__init__.py": {
+      "owner": "namespace initializer",
+      "target": "src/sandbox_harness/services/gpu_scheduler/__init__.py"
+    },
+    "src/sandbox_harness/services/gpu_scheduler/gpu_service.py": {
+      "owner": "gpu-scheduler",
+      "target": "src/sandbox_harness/services/gpu_scheduler/gpu_service.py"
+    },
+    "src/sandbox_harness/services/gpu_scheduler/repository.py": {
+      "owner": "gpu-scheduler",
+      "target": "src/sandbox_harness/services/gpu_scheduler/repository.py"
     },
     "src/sandbox_harness/services/job_worker/__init__.py": {
       "owner": "namespace initializer",

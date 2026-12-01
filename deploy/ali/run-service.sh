@@ -24,6 +24,9 @@ mkdir -p "$log_root" "$root/.data/tmp"
 
 restrict_database_credentials() {
   unset SANDBOX_HARNESS_ADMIN_DATABASE_URL SANDBOX_HARNESS_DATABASE_URL
+  if [[ "$component" != gpu-scheduler ]]; then
+    unset SANDBOX_HARNESS_GPU_DATABASE_URL
+  fi
   case "$component" in
     api|platform-worker) ;;
     sandbox-gateway-opensandbox|sandbox-gateway-aliyun)
@@ -54,6 +57,18 @@ restrict_database_credentials() {
       unset SANDBOX_HARNESS_MEDIA_DATABASE_URL
       unset SANDBOX_HARNESS_SITES_DATABASE_URL
       ;;
+    gpu-scheduler)
+      unset SANDBOX_HARNESS_ACCOUNTS_DATABASE_URL
+      unset SANDBOX_HARNESS_CORE_DATABASE_URL
+      unset SANDBOX_HARNESS_MEDIA_DATABASE_URL
+      unset SANDBOX_HARNESS_SITES_DATABASE_URL
+      for variable in $(compgen -v); do
+        case "$variable" in
+          AWS_*|SANDBOX_HARNESS_UPSTREAM_*|SANDBOX_HARNESS_ARK_*|SANDBOX_HARNESS_TRIPO_*|SANDBOX_HARNESS_DASHSCOPE_*|SANDBOX_HARNESS_OPENSANDBOX_*|SANDBOX_HARNESS_ALIYUN_SANDBOX_*|SANDBOX_HARNESS_GATEWAY_SIGNING_KEY|SANDBOX_HARNESS_GATEWAY_CONTROL_KEY|SANDBOX_HARNESS_SESSION_SIGNING_KEY)
+            unset "$variable" ;;
+        esac
+      done
+      ;;
   esac
 }
 restrict_database_credentials
@@ -79,7 +94,7 @@ export TRITON_CACHE_DIR="$root/.data/cache/triton"
 
 case "$component" in
   sandbox-gateway-opensandbox|sandbox-gateway-aliyun) service=sandbox-gateway ;;
-  api|platform-worker|job-worker|allocation-worker|controlled-worker|media-worker|site-worker) service="$component" ;;
+  api|platform-worker|job-worker|allocation-worker|controlled-worker|media-worker|site-worker|gpu-scheduler) service="$component" ;;
   image-inference) service="" ;;
   *) echo "unknown Ali service: $component" >&2; exit 2 ;;
 esac
@@ -124,6 +139,7 @@ case "$component" in
   job-worker) command=("$release_python" -m sandbox_harness.services.job_worker.job_service) ;;
   allocation-worker) command=("$release_python" -m sandbox_harness.services.allocation_worker.allocation_service) ;;
   controlled-worker) command=("$release_python" -m sandbox_harness.services.controlled_worker.controlled_service) ;;
+  gpu-scheduler) command=("$release_python" -m sandbox_harness.services.gpu_scheduler.gpu_service) ;;
   media-worker) command=("$release_python" -m sandbox_harness.services.media_worker.media_service) ;;
   site-worker) command=("$release_python" -m sandbox_harness.services.site_worker.site_service) ;;
 esac

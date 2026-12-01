@@ -1,10 +1,6 @@
 #!/usr/bin/env python3
-"""Constrain the already materialized inference dependency's writable paths.
-
-Shared GPU lock inodes remain the coordination authority, but flock works with
-read-only descriptors. Never copy/recreate those locks in a private namespace.
-Unexpected dependency source shapes fail closed rather than silently patching.
-"""
+"""Constrain and connect the materialized inference dependency."""
+import shutil
 from pathlib import Path
 
 
@@ -15,21 +11,22 @@ def replace_verified(source: str, before: str, after: str, count: int) -> str:
 
 
 def isolate(service_root: Path) -> None:
-    gpu=service_root/'media_core'/'gpu.py';source=gpu.read_text()
+    root=Path(__file__).resolve().parents[2]
+    client=root/'deploy/ali/image-inference-gpu-scheduler.py'
+    inventory=root/'deploy/ali/image-inference-gpu-inventory.py'
+    shutil.copyfile(client,service_root/'media_core'/'gpu_scheduler_client.py')
+    shutil.copyfile(inventory,service_root/'media_core'/'gpu.py')
+    scheduler=service_root/'media_core'/'scheduler.py';source=scheduler.read_text()
+    source=replace_verified(source,'from .gpu import GPULease, GPULeaseGroup',
+        'from .gpu_scheduler_client import GPULease, GPULeaseGroup',1)
     source=replace_verified(source,
-        '        self.directory.mkdir(parents=True, exist_ok=True)',
-        '        if not self.directory.is_dir():\n            return None',2)
+        'GPULeaseGroup(Path("/data/wujing03/.media-gpu-leases"), self.gpu_indices, min_vram_mb, gpu_count)',
+        'GPULeaseGroup(None, self.gpu_indices, min_vram_mb, gpu_count, job_id=job["id"], generation=int(job.get("attempt", 0))+1)',1)
     source=replace_verified(source,
-        '            handle = (self.directory / f"gpu-{gpu.index}.lock").open("a+")',
-        '            try:\n                handle = (self.directory / f"gpu-{gpu.index}.lock").open("r")\n'
-        '            except FileNotFoundError:\n                continue',2)
-    for body in ('f"{os.getpid()}\\n"','f"{os.getpid()} group={self.count}\\n"'):
-        source=replace_verified(source,
-            '            handle.seek(0)\n            handle.truncate()\n'
-            f'            handle.write({body})\n            handle.flush()',
-            '            # Shared coordination is read-only; no PID file mutation. '+body,1)
-    compile(source,str(gpu),'exec')
-    if gpu.read_text()!=source:gpu.write_text(source)
+        'GPULease(Path("/data/wujing03/.media-gpu-leases"), self.gpu_indices, min_vram_mb)',
+        'GPULease(None, self.gpu_indices, min_vram_mb, job_id=job["id"], generation=int(job.get("attempt", 0))+1)',1)
+    compile(source,str(scheduler),'exec')
+    if scheduler.read_text()!=source:scheduler.write_text(source)
     worker=service_root/'service'/'worker.py';source=worker.read_text()
     source=replace_verified(source,
         '    for directory in (input_dir, comfy_output, temp_dir):',

@@ -12,6 +12,7 @@ units=(
   sandbox-harness-parallel-ali-sandbox-gateway-opensandbox
   sandbox-harness-parallel-ali-sandbox-gateway-aliyun
   sandbox-harness-parallel-ali-image-inference
+  sandbox-harness-parallel-ali-gpu-scheduler
   sandbox-harness-parallel-ali-job-worker
   sandbox-harness-parallel-ali-allocation-worker
   sandbox-harness-parallel-ali-controlled-worker
@@ -38,6 +39,7 @@ for value in \
   'sandbox-gateway-aliyun 10.194.49.8 29882' \
   'proxy-aliyun 10.194.49.8 29883' \
   'image-inference 127.0.0.1 8912' \
+  'gpu-scheduler 127.0.0.1 8913' \
   'api 127.0.0.1 24767' \
   'postgresql 127.0.0.1 28433'; do
   read -r label host port <<<"$value"

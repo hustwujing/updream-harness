@@ -571,11 +571,15 @@ SUPPLEMENTAL_RUNNERS={
     "PF05":"run_real_same_turn_output_handoff.py",
 }
 
+GPU_RUNNER="run_real_gpu_scheduler.py"
+
 
 async def supplemental_case(case,args,running):
-    report=Path(args.report).parent/(case["id"]+".json");script=SUPPLEMENTAL_RUNNERS[case["id"]]
+    report=Path(args.report).parent/(case["id"]+".json")
+    script=(GPU_RUNNER if case["id"].startswith("GPU") else SUPPLEMENTAL_RUNNERS[case["id"]])
     command=[str(ROOT/".venv/bin/python"),str(ROOT/"tests"/script),"--report",str(report)]
-    if case["id"]!="PF01":command.extend(["--base-url",args.base_url])
+    if case["id"].startswith("GPU"):command.extend(["--case",case["id"]])
+    elif case["id"]!="PF01":command.extend(["--base-url",args.base_url])
     process=await asyncio.create_subprocess_exec(*command)
     running[case["id"]]["state"]="SUPPLEMENTAL_RUNNING"
     try:return_code=await asyncio.wait_for(process.wait(),args.timeout)

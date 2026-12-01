@@ -55,24 +55,28 @@ def _run(args:list[str],work:Path,timeout:int)->None:
     if result.returncode:raise RuntimeError('controlled_bwrap_failed:'+result.stderr[-1600:])
 
 
-def _gpu_uuid(index:str)->str:
-    if not re.fullmatch(r'0|[1-9][0-9]*',index):raise RuntimeError('segment_gpu_id_invalid')
+def _gpu_identity(value:str)->tuple[str,str]:
+    if not (re.fullmatch(r'GPU-[0-9a-fA-F-]+',value)
+            or re.fullmatch(r'0|[1-9][0-9]*',value)):
+        raise RuntimeError('segment_gpu_id_invalid')
     rows=subprocess.check_output(['/usr/bin/nvidia-smi','--query-gpu=index,uuid',
         '--format=csv,noheader,nounits'],text=True,timeout=10).splitlines()
-    values={key.strip():value.strip() for key,value in
-        (row.split(',',1) for row in rows if ',' in row)}
-    uuid=values.get(index,'')
+    identities=[tuple(part.strip() for part in row.split(',',1))
+        for row in rows if ',' in row]
+    match=next(((index,uuid) for index,uuid in identities if value in {index,uuid}),None)
+    if not match:raise RuntimeError('segment_gpu_uuid_missing')
+    index,uuid=match
     if not re.fullmatch(r'GPU-[0-9a-fA-F-]+',uuid):raise RuntimeError('segment_gpu_uuid_missing')
-    return uuid
+    return index,uuid
 
 
 def _gpu_isolation_args(work:Path,runtime:Path,index:str)->list[str]:
     account=pwd.getpwnam('agent-plus')
     groups=','.join(str(grp.getgrnam(name).gr_gid) for name in (
         'sandbox-agent-runtime','video-use-runtime'))
-    gpu_uuid=_gpu_uuid(index);args=_base_args(work,runtime)
+    device_index,gpu_uuid=_gpu_identity(index);args=_base_args(work,runtime)
     if Path('/proc/driver/nvidia').exists():args += ['--ro-bind','/proc/driver/nvidia','/proc/driver/nvidia']
-    for name in (f'nvidia{index}','nvidiactl','nvidia-modeset','nvidia-uvm','nvidia-uvm-tools'):
+    for name in (f'nvidia{device_index}','nvidiactl','nvidia-modeset','nvidia-uvm','nvidia-uvm-tools'):
         path='/dev/'+name
         if Path(path).exists():args += ['--dev-bind',path,path]
     for pattern in ('libnvidia*.so*','libcuda.so*'):

@@ -102,6 +102,9 @@ case "${SANDBOX_HARNESS_BACKEND:-}" in
     ;;
   *) echo "unsupported sandbox backend: ${SANDBOX_HARNESS_BACKEND:-unset}" >&2; exit 1 ;;
 esac
+start_transient sandbox-harness-parallel-ali-gpu-scheduler sandbox-harness \
+  "$root/deploy/ali/run-service.sh" gpu-scheduler
+wait_port 127.0.0.1 8913
 if [[ ! -f "$root/.data/services/image-layered/service/app.py" ]]; then
   "$root/deploy/ali/materialize-image-decompose.sh"
 fi

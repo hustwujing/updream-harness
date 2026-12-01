@@ -9,6 +9,7 @@ from pathlib import Path
 import pwd
 import grp
 import secrets
+import shutil
 import socket
 import stat
 import subprocess
@@ -88,6 +89,7 @@ def render_environment(values:dict[str,str])->str:
 def build_environment(source:dict[str,str],*,token=lambda:secrets.token_urlsafe(48))->dict[str,str]:
     values={key:source[key] for key in SHARED_KEYS if source.get(key)}
     database_secret=token();gateway_secret=token();control_secret=token();session_secret=token()
+    gpu_scheduler_secret=token()
     values.update({
         "SANDBOX_HARNESS_DATA_ROOT":str(DATA_ROOT),
         "SANDBOX_HARNESS_LOG_DIR":str(DATA_ROOT/"logs"),
@@ -119,6 +121,13 @@ def build_environment(source:dict[str,str],*,token=lambda:secrets.token_urlsafe(
         "SANDBOX_HARNESS_SESSION_SIGNING_KEY":session_secret,
         "SANDBOX_HARNESS_JOB_NODE_ID":identity.JOB_NODE_ID,
         "SANDBOX_HARNESS_CONTROLLED_NODE_ID":identity.CONTROLLED_NODE_ID,
+        "SANDBOX_HARNESS_GPU_SCHEDULER_URL":f"http://127.0.0.1:{identity.PORTS['gpu_scheduler']}",
+        "SANDBOX_HARNESS_GPU_SCHEDULER_ENABLED":"true",
+        "SANDBOX_HARNESS_GPU_SCHEDULER_BIND_HOST":"127.0.0.1",
+        "SANDBOX_HARNESS_GPU_SCHEDULER_BIND_PORT":str(identity.PORTS['gpu_scheduler']),
+        "SANDBOX_HARNESS_GPU_SCHEDULER_TOKEN":gpu_scheduler_secret,
+        "SANDBOX_HARNESS_GPU_SCHEDULER_NODE_ID":identity.GPU_SCHEDULER_NODE_ID,
+        "SANDBOX_HARNESS_GPU_SCHEDULER_POLICY_PATH":str(DATA_ROOT/'config/gpu-scheduler-policy.yaml'),
         "SANDBOX_HARNESS_JOB_CATALOG_PATH":str(DATA_ROOT/"catalogs/job-catalog.json"),
         "SANDBOX_HARNESS_PROFILE_CATALOG_PATH":str(DATA_ROOT/"catalogs/profile-catalog.json"),
         "SANDBOX_HARNESS_RUNTIME_BUNDLE_DIR":str(DATA_ROOT/"runtime-bundles"),
@@ -180,9 +189,13 @@ def main()->None:
     for path in (DATA_ROOT/"config",*service_paths,*controlled_paths,
                  DATA_ROOT/"postgresql",DATA_ROOT/"postgresql/run"):
         path.mkdir(parents=True,exist_ok=True)
+    policy=DATA_ROOT/'config/gpu-scheduler-policy.yaml'
+    if not policy.exists():
+        shutil.copyfile(ROOT/'deploy/gpu-scheduler-policy.example.yaml',policy)
     service_uid=pwd.getpwnam("sandbox-harness").pw_uid
     service_gid=grp.getgrnam("sandbox-harness").gr_gid
     os.chown(DATA_ROOT/"config",0,service_gid);(DATA_ROOT/"config").chmod(0o750)
+    os.chown(policy,service_uid,service_gid);policy.chmod(0o640)
     for path in service_paths:
         os.chown(path,service_uid,service_gid);path.chmod(0o700)
     for path in controlled_paths:

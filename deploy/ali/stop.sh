@@ -13,6 +13,7 @@ stop_units=(
   sandbox-harness-parallel-ali-job-worker
   sandbox-harness-parallel-ali-allocation-worker
   sandbox-harness-parallel-ali-image-inference
+  sandbox-harness-parallel-ali-gpu-scheduler
   sandbox-harness-parallel-ali-sandbox-gateway-aliyun
   sandbox-harness-parallel-ali-sandbox-gateway-opensandbox
   sandbox-harness-parallel-ali-network

@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "id": "gpu-scheduler",
+  "kind": "service",
+  "location": "host",
+  "sources": [
+    "src/sandbox_harness/services/gpu_scheduler/gpu_service.py",
+    "src/sandbox_harness/services/gpu_scheduler/repository.py"
+  ],
+  "source_roots": [],
+  "entry_points": {
+    "gpu-scheduler": "sandbox_harness.services.gpu_scheduler.gpu_service:run"
+  },
+  "common_modules": [
+    "common/configuration",
+    "common/contracts",
+    "common/observability",
+    "common/scheduling"
+  ],
+  "python_dependencies": [
+    "asyncpg>=0.30,<1",
+    "fastapi>=0.115,<1",
+    "pydantic>=2.10,<3",
+    "pydantic-settings>=2.7,<3",
+    "PyYAML>=6,<7",
+    "sqlalchemy[asyncio]>=2.0,<3",
+    "uvicorn[standard]>=0.34,<1"
+  ],
+  "native_requirements": [
+    {
+      "name": "nvidia-smi",
+      "path": "/usr/bin/nvidia-smi",
+      "requirement": "Authoritative local GPU UUID, memory and utilization inventory"
+    }
+  ],
+  "external_inputs": [],
+  "resources": ["deploy/gpu-scheduler-policy.example.yaml"],
+  "host_credentials_allowed": true,
+  "verification": [
+    "atomic exclusive GPU reservation",
+    "lease fencing and idempotent release",
+    "service restart recovery",
+    "cross-consumer real GPU exclusion"
+  ],
+  "compatibility": {
+    "wire_protocol": "gpu-scheduler-v1",
+    "schema": "gpu-authority-v1",
+    "baseline": "0c5f174"
+  },
+  "migration_stage": "isolated"
+}
