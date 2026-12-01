@@ -3,6 +3,8 @@ from datetime import timedelta
 from sandbox_harness.common.catalog.catalog import HarnessCatalog
 from sandbox_harness.common.contracts.domain import (
     Harness, MediaDraftCreate, ThreadCreate, TurnCreate, TurnState, now)
+from sandbox_harness.common.db.models import ItemRow
+from sqlalchemy import select
 
 
 async def setup(tmp_path):
@@ -106,9 +108,21 @@ async def test_media_promotion_commits_core_file_then_acknowledges_media(tmp_pat
         await media.complete_media_job(job.id,"worker",provider_job_id="provider-job",
             outputs=[{"role":"primary","filename":"result.png","object_ref":"sha256:"+"c"*64,
                 "mime":"image/png","size":12}],generation=claimed["generation"])
+        workspace=await commands.promote_media_job_for_thread(job.id,thread.id,"workspace")
+        assert workspace["project_path"]==f"artifacts/media/{job.id}.png"
+        assert await core.artifacts(turn.id)==[]
         result=await commands.promote_media_job_for_thread(job.id,thread.id,"delivery")
         assert result["project_path"]==f"artifacts/media/{job.id}.png"
         assert (await core.current_project_files(thread.id,"owner"))[0].path==result["project_path"]
+        artifacts=await core.artifacts(turn.id)
+        assert [(item.path,item.sha256,item.object_ref) for item in artifacts]==[
+            ("result.png","c"*64,"sha256:"+"c"*64)]
+        async with core.connections() as db:
+            items=list((await db.scalars(select(ItemRow).where(
+                ItemRow.thread_id==thread.id,ItemRow.type=="artifact"))).all())
+        assert len(items)==1 and items[0].summary=="result.png"
+        repeated=await commands.promote_media_job_for_thread(job.id,thread.id,"delivery")
+        assert repeated==result and len(await core.artifacts(turn.id))==1
         refreshed=await media.get_media_job(job.id,"owner")
         assert refreshed.output_role=="delivery" and refreshed.outputs[0].project_file_id
     finally:

@@ -1,6 +1,8 @@
 """Typed API/Gateway commands whose source authority is core."""
-from sandbox_harness.common.contracts.domain import TERMINAL
-from .models import ThreadRow, TurnRow, canonical_digest
+import json
+
+from sandbox_harness.common.contracts.domain import ItemType,TERMINAL,now
+from .models import ArtifactRow,ItemRow,ThreadRow,TurnRow,canonical_digest
 
 
 class CrossDomainCommands:
@@ -89,6 +91,39 @@ class CrossDomainCommands:
                 project,_=await self.core._register_project_file_locked(db,thread_id,path=path,
                     source_type="artifact",source_turn_id=manifest["turn_id"],sha256=item["sha256"],
                     size=item["size"],mime=item["mime"],object_ref=item["object_ref"])
+                artifact_id=""
+                if role=="delivery":
+                    artifact_id=canonical_digest([
+                        "media-output-artifact",manifest["turn_id"],item["id"]])[:32]
+                    artifact=await db.get(ArtifactRow,artifact_id,with_for_update=True)
+                    identity=(manifest["turn_id"],item["filename"],item["sha256"],
+                        item["size"],item["mime"],item["object_ref"])
+                    if artifact is None:
+                        artifact=ArtifactRow(id=artifact_id,turn_id=identity[0],path=identity[1],
+                            sha256=identity[2],size=identity[3],mime=identity[4],
+                            object_ref=identity[5],partial=False,created_at=now())
+                        db.add(artifact)
+                    elif (artifact.turn_id,artifact.path,artifact.sha256,artifact.size,
+                            artifact.mime,artifact.object_ref)!=identity or artifact.partial:
+                        raise RuntimeError("media_delivery_artifact_identity_conflict")
+                    item_id=canonical_digest(["media-output-item",artifact_id])[:32]
+                    visible=await db.get(ItemRow,item_id,with_for_update=True)
+                    payload={"artifact_id":artifact_id,"mime":item["mime"],
+                        "size":item["size"],"partial":False,"source":"media",
+                        "media_job_id":job_id,"media_output_id":item["id"]}
+                    if visible is None:
+                        timestamp=now();sequence=await self.core.next_item_sequence(db,thread_id)
+                        db.add(ItemRow(id=item_id,thread_id=thread_id,
+                            turn_id=manifest["turn_id"],sequence=sequence,
+                            type=ItemType.ARTIFACT.value,status="completed",
+                            summary=item["filename"],payload_json=json.dumps(payload),
+                            created_at=timestamp,updated_at=timestamp))
+                    elif (visible.thread_id!=thread_id
+                            or visible.turn_id!=manifest["turn_id"]
+                            or visible.type!=ItemType.ARTIFACT.value
+                            or visible.summary!=item["filename"]
+                            or json.loads(visible.payload_json)!=payload):
+                        raise RuntimeError("media_delivery_item_identity_conflict")
                 promoted.append({key:value for key,value in item.items()
                     if key!="project_path"}|{"project_file_id":project.id})
                 if item["role"]=="primary":primary_path=project.path

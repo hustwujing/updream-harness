@@ -230,6 +230,8 @@ class PlatformWorker:
             results.append({"draft_id":item["draft_id"],"job_id":item["job_id"],
                 "kind":item["kind"],"model":item["model"],"status":item["status"],
                 "output_role":item["output_role"],
+                "already_published":bool(item["status"]=="succeeded"
+                    and item["output_role"]=="delivery" and item["project_path"]),
                 "path":"/workspace/project/"+item["project_path"] if item["project_path"] else "",
                 "inspect_command":f"sandbox-media fetch --job-id {item['job_id']} --output /workspace/outputs/{item['job_id']}"
                     if candidate else "","error":item["error_code"] or "",
@@ -242,7 +244,10 @@ class PlatformWorker:
                 json.dumps(results,ensure_ascii=False,sort_keys=True))
         else:
             message=("[media_group_completed] Continue the original user task using only successful "
-                "results with paths or inspect commands. Results: "+
+                "results with paths or inspect commands. A result with already_published=true is "
+                "already a user-visible delivery: inspect and cite its existing path, but do not "
+                "copy, transform, or deliver it again unless the user explicitly requested a "
+                "transformation. Results: "+
                 json.dumps(results,ensure_ascii=False,sort_keys=True))
         origin=await self.store.get_turn(turn_id)
         with operation("media.continuation.dispatch",new_trace=True,

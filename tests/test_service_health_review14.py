@@ -131,6 +131,9 @@ async def test_media_continuation_promotes_workspace_output_before_dispatch(
     assert promoted==[("c"*32,"b"*32,output_role)]
     assert reads==2 and len(submitted)==1
     assert "/workspace/project/"+project_path in submitted[0][1].message
+    assert (('"already_published": true' in submitted[0][1].message)
+        is (output_role=="delivery"))
+    assert "do not copy, transform, or deliver it again" in submitted[0][1].message
 
 
 async def test_sandbox_expiry_scan_failure_recovers_and_releases():
