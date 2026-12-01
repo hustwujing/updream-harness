@@ -52,10 +52,6 @@ retained 200-case baseline with the impact-assessed 44-case campaign at
 - `PF04` current-revision evidence:
   `.data/evidence/workspace-file-lifecycle-pf04-1e6e47a.json`.
 
-Fault-injection tests must not restart the shared user-serving deployment.
-Worker-kill campaigns require isolated service instances and namespace
-ownership.
-
 The tested product evidence retains its actual per-case revisions, including
 current Runtime CLI evidence at `1e6e47a` and the final Python gate at
 `7d52ec0`. Documentation-only refreshes do not rewrite those receipts.

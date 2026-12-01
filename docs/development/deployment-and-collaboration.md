@@ -51,14 +51,6 @@ Reading the new digest from an environment file or Host health endpoint is not
 deployment evidence. A Turn created by an API process that still holds the old
 settings will intentionally continue using the old frozen Bundle.
 
-## Fault Injection Isolation
-
-Worker SIGKILL, leader failover, Provider response loss, endpoint expiry and
-capacity-exhaustion campaigns run only on dedicated service instances with an
-isolated namespace, databases, Redis/object prefixes and test ingress. Checking
-that no user Turn is active is useful for a normal release restart but does not
-authorize fault injection against the shared user-serving deployment.
-
 ## Database Changes
 
 Follow [Database migration](database-migration.md). The four domain databases
