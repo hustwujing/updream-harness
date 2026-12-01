@@ -1318,6 +1318,10 @@ class Broker:
                             except Exception as exc:
                                 event('persistent_workspace.restore_failed',level=logging.WARNING,
                                     thread_id=thread.id,turn_id=turn.id,exc=exc)
+                            if accelerated:
+                                event('persistent_workspace.checkpoint_restored',
+                                    thread_id=thread.id,turn_id=turn.id,
+                                    bytes=archive_size,outcome='success')
                             if not accelerated:
                                 await self.runtime.restore(sandbox, object_chunks(self.objects,
                                     thread.checkpoint_ref, maximum=self.settings.max_checkpoint_bytes),
