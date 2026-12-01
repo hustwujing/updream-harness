@@ -34,6 +34,31 @@ cross-domain SQL session.
 `deploy/ali/start.sh` starts missing services. Use `deploy/ali/stop.sh` before a
 sandbox provider switch. Do not start both provider gateways together.
 
+## Runtime Bundle Rollout
+
+A Bundle digest is frozen when API creates a Turn. After building and signing a
+new Runtime Code or Content Bundle:
+
+1. Update the selected deployment configuration and verify both bundle files.
+2. Restart API so newly created Turns freeze the new digest.
+3. Restart PlatformWorker and JobWorker so every Runtime creator reloads the
+   same configuration. Restart other Runtime creators when their manifest
+   declares that dependency.
+4. Create a fresh real Turn and verify Runtime telemetry
+   `resource.service.version` equals the selected Code Bundle digest.
+
+Reading the new digest from an environment file or Host health endpoint is not
+deployment evidence. A Turn created by an API process that still holds the old
+settings will intentionally continue using the old frozen Bundle.
+
+## Fault Injection Isolation
+
+Worker SIGKILL, leader failover, Provider response loss, endpoint expiry and
+capacity-exhaustion campaigns run only on dedicated service instances with an
+isolated namespace, databases, Redis/object prefixes and test ingress. Checking
+that no user Turn is active is useful for a normal release restart but does not
+authorize fault injection against the shared user-serving deployment.
+
 ## Database Changes
 
 Follow [Database migration](database-migration.md). The four domain databases

@@ -341,10 +341,17 @@ are allocated below `/workspace/tmp`, editable sources below `project/work`, and
 deliveries below `/workspace/outputs`. `deliver --cleanup-source` records intent;
 the work source is removed only after Host persists the Artifact/Project File and
 returns matching source/output SHA-256 receipts, before the final checkpoint.
+Signed Runtime CLIs remain discoverable inside native Harness command shells.
+Codex disables login-profile PATH replacement, explicitly carries the managed
+CLI path and short-lived capability-file path, and filters raw token/secret
+variables from `commandExecution`.
 During cold start the browser reports the actual durable preparation boundary:
 sandbox allocation, Runtime configuration, checkpoint restore (with bytes),
 Project File verification/reuse/add/update/delete (completed/total files and
 bytes), input preparation or Harness start.
+When a newer Turn is queued behind the Thread's active Turn, the browser says
+`等待前一轮完成`; `排队中` is reserved for ordinary scheduling before a Turn is
+claimed. Environment restoration remains a separate factual stage.
 
 The Workspace panel supports direct project uploads, rename, deletion, version
 history, text-version comparison and restore-as-new-version. Deletion creates an

@@ -201,6 +201,20 @@ failed member and every case that crosses the changed contract. Do not repeat
 unrelated real cases unless a separately agreed release claim explicitly
 requires a clean single-revision matrix.
 
+## Fault Injection Isolation
+
+A unique Thread is not sufficient isolation for a test that restarts a service
+or consumes shared provider capacity. Such tests require dedicated service
+units, namespace, databases, Redis/object prefixes and ingress. Before starting,
+record those identities and prove they are not used by the user-serving
+deployment. Normal real cases may share immutable binaries, but never service
+processes or mutable authorities with a Worker-kill or leader-failover campaign.
+
+Every real runner cleans its own Thread through the lifecycle API and waits for
+cleanup completion. A failed case must retain sanitized evidence, then still
+stop work and release its sandbox; it must not leave `LIVE`, `RETAINED`,
+`CREATING` or `ALLOCATED` ownership that starves later cases.
+
 ## Resource exhaustion evidence
 
 Use `tests/run_real_sandbox_capacity.py` and the

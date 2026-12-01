@@ -136,6 +136,13 @@ claims made by documentation.
 - After a defect, rerun the failed case and cases that cross the changed
   contract. Preserve unaffected successes with their actual revision; do not
   repeat unrelated real cases solely to manufacture a single-revision report.
+- Fault injection that restarts services, withholds Provider responses or
+  consumes sandbox capacity must use isolated service instances, namespace and
+  data. Never run it against the shared user-serving deployment, even when the
+  test Thread itself is isolated.
+- A Runtime Code/Content Bundle rollout is incomplete until API freezes the new
+  digest for new Turns, every Runtime-creating Worker has reloaded it, and real
+  Runtime telemetry reports that exact `service.version`.
 - A local edit is not a deployment. A previous test report is not evidence for
   the current revision.
 

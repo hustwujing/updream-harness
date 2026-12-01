@@ -50,6 +50,13 @@ Only signed `sandbox_runtime`, its required shared modules and declared CLI
 packages are accepted; arbitrary package paths, links and special files are
 rejected.
 
+Native Harness command environments are a separate boundary from Runtime's
+parent `os.environ`. Codex must disable login-profile PATH replacement and
+explicitly set the signed CLI path plus the short-lived capability-token file
+path in `shell_environment_policy`; raw token values remain filtered. Completion
+requires a real `commandExecution` lookup and CLI call. Inspecting the Runtime
+process PATH alone is not evidence that native tools can execute.
+
 Provider create reconciliation identifies infrastructure by namespace,
 allocation ID, compatibility key and provider reference. The Host then rebuilds
 the complete Sandbox handle from its durable immutable creation intent; a
