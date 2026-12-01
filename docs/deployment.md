@@ -8,7 +8,7 @@ under its `.data` directory.
 | --- | --- |
 | API | `127.0.0.1:24767` |
 | PostgreSQL | `127.0.0.1:28433` |
-| Databases | `sandbox_harness_ali_accounts`, `sandbox_harness_ali_core`, `sandbox_harness_ali_media`, `sandbox_harness_ali_sites` |
+| Databases | `sandbox_harness_ali_accounts`, `sandbox_harness_ali_core`, `sandbox_harness_ali_media`, `sandbox_harness_ali_sites`, `sandbox_harness_ali_gpu` |
 | Namespace | `sandbox-harness-platform-parallel-ali` |
 | Gateway / proxy | `29882` / `29883` on the selected provider host |
 | Public path | `/sandbox-harness-platform-parallel-ali/` |
@@ -29,7 +29,7 @@ project PostgreSQL and network units:
 - SiteWorker
 - image-inference
 
-Eight Python services resolve one immutable descriptor each from
+Nine Python services resolve one immutable descriptor each from
 `.data/service-current/`. image-inference resolves its external descriptor from
 the same directory while referencing model files by verified digest without
 copying them. Each service receives only the database credentials declared for
@@ -50,7 +50,7 @@ sandbox-gateway owns the provider ports.
 
 `deploy/ali/init-postgresql.sh` initializes the cluster administrator against
 the `postgres` maintenance database. `deploy/ali/provision-domain-databases.py`
-creates the four non-privileged domain roles and databases. Application
+creates the five non-privileged roles and databases. Application
 services never receive the administrator URL.
 
 ## Ingress
@@ -68,7 +68,7 @@ then restart only that service. Build image-inference with
 working tree.
 
 Before release, verify focused tests, the full Python gate, frontend tests and
-build, deployed health, the affected real cases and the 200-case catalog report.
+build, deployed health, the affected real cases and the 212-case catalog report.
 After verification, remove unselected releases, old test data and unreferenced
 bundles. Keep current PostgreSQL data, object data, selected descriptors and the
 final report.

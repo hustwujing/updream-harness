@@ -84,9 +84,9 @@ ignored deployment descriptors are the authority for the currently running
 release.
 
 The deployment contains no legacy monolith database or predecessor deployment
-scripts. The four domain databases were recreated after sandbox inventory
-reached zero; they contain only current schema/service state. Each application
-process receives only its declared database credentials.
+scripts. The four business-domain databases and independent GPU scheduling
+database contain only current schema/service state. Each application process
+receives only its declared database credentials.
 
 ## Services
 
@@ -110,10 +110,15 @@ Job sandbox allocation → PostgreSQL allocation ledger → Allocation Worker
 Site confirmation  → Session API → PostgreSQL Job → Site Worker → Object storage
                                                         └── immutable version → public route
 
+GPU consumers → GPU Scheduler → PostgreSQL GPU leases → UUID-fenced device
+                    ├── ControlledWorker → SAM3 PyTorch process
+                    └── image-inference → Qwen ComfyUI/PyTorch process
+
 PostgreSQL accounts: users, sessions and registration claims
 PostgreSQL core: Threads, Turns, Jobs, artifacts and sandbox ownership
 PostgreSQL media: media drafts, provider executions, outputs and references
 PostgreSQL sites: site drafts, deployment Jobs and immutable versions
+PostgreSQL GPU: inventory, policy-frozen reservations and lease fencing
 Redis: live event fan-out and short-lived capability revocation
 Object storage: content-addressed checkpoints and artifacts
 ```

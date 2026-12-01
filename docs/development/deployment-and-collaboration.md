@@ -53,10 +53,11 @@ settings will intentionally continue using the old frozen Bundle.
 
 ## Database Changes
 
-Follow [Database migration](database-migration.md). The four domain databases
-are the only application authorities. The `postgres` maintenance database is
-used only by initialization/provisioning and its administrator URL must never
-reach an application process.
+Follow [Database migration](database-migration.md). The four business-domain
+databases plus the GPU scheduling database are the only application
+authorities. The `postgres` maintenance database is used only by
+initialization/provisioning and its administrator URL must never reach an
+application process.
 
 Never delete production rows or reset a database without explicit user scope.
 Test databases and stale predecessor databases may be removed only after their
@@ -72,7 +73,7 @@ processes and references are proven absent.
 ## Cleanup
 
 After verification, retain only selected service descriptors, the configured
-Runtime/Code Bundle, current Controlled Runtime, four production databases,
+Runtime/Code Bundle, current Controlled Runtime, all five production databases,
 current object data and the final case report. Remove unselected releases,
 historical test databases, caches, logs and build metadata after confirming no
 active process references them.

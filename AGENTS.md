@@ -105,9 +105,11 @@ claims made by documentation.
 
 ## Development Discipline
 
-- Treat `src/sandbox_harness/common/contracts/`, the Accounts/Core/Media/Sites
-  repositories, API routes, module manifests and tests as the source of truth.
-  If documentation disagrees, verify behavior and fix it in the same change.
+- Treat `src/sandbox_harness/common/contracts/`, the
+  Accounts/Core/Media/Sites repositories,
+  `src/sandbox_harness/services/gpu_scheduler/repository.py`, API routes, module
+  manifests and tests as the source of truth. If documentation disagrees,
+  verify behavior and fix it in the same change.
 - Keep generated data, dependencies, caches, logs, databases and temporary
   files under `.data` or another explicit `/data/wujing02` path.
 - Provision every long-lived writable directory for the service account and
