@@ -23,6 +23,9 @@
   Codex `commandExecution`, not only the parent process PATH; pass the
   short-lived capability file path explicitly while filtering raw secrets.
 - Files leave only through declared outputs, checkpoints or validated transfers.
+- A mounted persistent workspace may mirror only an exact CAS checkpoint
+  size/SHA-256. Treat a miss as CAS fallback, reject identity conflicts, and
+  prune only superseded verified mirrors under bounded quota retry.
 - Keep reproducible intermediate files under Runtime-allocated temporary roots.
   Reserve checkpointed `project/work` for source or non-reproducible state that
   must survive a later Turn.

@@ -2,9 +2,10 @@
 
 ## Status And Scope
 
-**Status: proposed, not implemented.** This document defines the required
-contract for optional per-user persistent workspace acceleration. It does not
-claim that the selected deployment currently mounts AgenticFS.
+**Status: implemented and enabled in the isolated Ali deployment.** AgenticFS
+is optional per-user persistent workspace acceleration. PostgreSQL and CAS
+remain authoritative; a Sandbox provider without this capability continues on
+the same CAS protocol.
 
 Read this document when changing persistent workspace provisioning, Sandbox
 mounts, checkpoint acceleration, per-user storage quotas, AgenticFS garbage
@@ -29,20 +30,20 @@ The following facts were observed read-only or through isolated canaries on
 | --- | --- |
 | AgenticFS | `03210bn3qsr9c4ih9zs`, `Running`, `Agentic`, NFS, Shanghai |
 | Agent Sandbox Team | `3464a337-0bd0-4874-846d-0bc3ef00859c` |
-| VPC | `vpc-uf69nekxks3fjjhf387u8` |
-| vSwitch | `vsw-uf6juup4im5h1mqludnc1` |
-| Security group | `sg-uf6g0zubrp2ntxxhodkd` |
+| Template VPC | `vpc-uf6vyypwp2gwxeyz9zg8q` |
+| Template vSwitch | `vsw-uf61eit3xy63ge7rzpmdn`, Shanghai zone G |
+| Template security group | `sg-uf68z63kpqcjike1dx9f` |
 | Execution role | `acs:ram::1364542976939899:role/agenticfs` |
 | Runtime UID/GID | `10002/10002` |
 | Template storage clients | enabled on the selected second-generation templates |
 
-Canaries proved create, observe and delete for AgenticSpace, Access Point and
-Agent Sandbox Volume. Access Point activation took approximately 60-75 seconds.
-The Volume create response and name-based reconciliation reported `AVAILABLE`.
-The actual `/mnt/updream` mount, read/write, pause/resume and cross-Sandbox reuse
-remain unverified. The execution role could not be inspected because the
-development OpenAPI principal lacks `ram:GetRole` and
-`ram:ListPoliciesForRole`; a real mount is the remaining permission gate.
+Canaries proved create, observe and reverse deletion for AgenticSpace, Access
+Point and Agent Sandbox Volume. Access Point activation took approximately
+60-75 seconds. Real Ali Sandboxes mounted `/mnt/updream` with UID/GID
+`10002/10002`; read/write, keep-memory pause/resume, cross-Sandbox reuse,
+maintenance cleanup and quota expansion all passed. The development OpenAPI
+principal still cannot inspect the execution Role with `ram:GetRole`; the mount
+test is therefore the effective permission proof.
 
 Official behavior and parameter constraints are documented in
 [AgenticFS](https://help.aliyun.com/zh/nas/product-overview/agenticfs-overview),
@@ -106,7 +107,7 @@ database authority and Sandbox creation consumes the binding. Accounts remains
 the identity authority. Registration emits a durable `workspace.ensure`
 handoff; it does not open a Core transaction from an Accounts transaction.
 
-Proposed table `persistent_workspace_bindings`:
+Implemented table `persistent_workspace_bindings`:
 
 | Field group | Required values |
 | --- | --- |
@@ -120,7 +121,7 @@ Proposed table `persistent_workspace_bindings`:
 | claims | claim owner, generation, expiry, next attempt, attempt count |
 | lifecycle | created, ready, degraded, deleting and deleted timestamps |
 
-Proposed table `persistent_workspace_operations` records immutable operations
+Implemented table `persistent_workspace_operations` records immutable operations
 for `provision`, `expand`, `gc` and `delete`. Operation identity includes the
 binding ID, binding generation, operation kind and policy digest. It persists
 the phase before each provider RPC, the exact external identity after a known
@@ -189,15 +190,16 @@ or Team/Volume name before retrying. Empty inventory after one observation does
 not prove absence. Definite validation or authorization rejection may fail the
 operation without inventing an external identity.
 
-The provider-neutral adapter contract exposes `provision`, `reconcile`,
-`quota`, `resize` and `delete` capabilities. Ali maps them to NAS AgenticSpace,
-Access Point and Agent Sandbox Volume operations. A provider without persistent
-workspace capability returns unsupported before side effects; common code then
-uses CAS.
+The provider-neutral adapter contract exposes `advance`, `expand`, `gc` and
+`delete`. Each operation persists its provider phase and opaque external state
+before another side effect. Ali maps the contract to NAS AgenticSpace, Access
+Point and Agent Sandbox Volume operations. The generic policy selects supported
+Sandbox providers through `sandbox_providers`; an unlisted provider receives no
+mount and continues on CAS without constructing the storage adapter.
 
 ## Sandbox Mount Contract
 
-`SandboxCreateRequest` gains an optional frozen workspace binding for Primary
+`SandboxCreateRequest` has an optional frozen workspace binding for Primary
 or maintenance profiles, containing only provider, binding ID/generation,
 Volume name and mount path. It contains no credential. The encoded request and
 request digest include this binding so recovery cannot silently mount another
@@ -211,6 +213,13 @@ volume_mounts = {"/mnt/updream": volume_name}
 metadata["fc.sandbox.network.vpc"] = configured_vpc_json
 metadata["fc.sandbox.auth.role"] = configured_role_arn
 ```
+
+The configured VPC, vSwitch and security group must match the selected
+template's `runtimeConfig.vpcConfig`. Deployment validation queries every
+selected Ali template and rejects a mismatch before any Volume-backed Sandbox
+create. Host-machine VPC identity is not a substitute for template identity;
+an isolated canary proved that overriding the template onto another VPC can
+select a nonexistent provider micro-sandbox function.
 
 Provider inventory and `SandboxHandle` recovery retain the binding identity in
 PostgreSQL. Mutable provider metadata is not required. A mount rejection is a
@@ -293,7 +302,7 @@ serving path.
 
 ## Configuration Contract
 
-The proposed policy lives in a validated YAML file selected by
+The policy lives in a validated YAML file selected by
 `SANDBOX_HARNESS_PERSISTENT_WORKSPACE_POLICY_PATH`. Secrets remain in existing
 host credential settings. Every binding freezes the canonical policy digest.
 
@@ -315,18 +324,23 @@ provisioning:
   retry_backoff_multiplier: 2
   retry_max_seconds: 3600
 
-aliyun:
-  file_system_id: 03210bn3qsr9c4ih9zs
+authority_id: 03210bn3qsr9c4ih9zs
+sandbox_providers: [aliyun]
+
+provider_options:
   team_id: 3464a337-0bd0-4874-846d-0bc3ef00859c
   region: cn-shanghai
   azone: cn-shanghai-f
-  vpc_id: vpc-uf69nekxks3fjjhf387u8
-  vswitch_id: vsw-uf6juup4im5h1mqludnc1
-  security_group_id: sg-uf6g0zubrp2ntxxhodkd
+  vpc_id: vpc-uf6vyypwp2gwxeyz9zg8q
+  vswitch_id: vsw-uf61eit3xy63ge7rzpmdn
+  security_group_id: sg-uf68z63kpqcjike1dx9f
   role_arn: acs:ram::1364542976939899:role/agenticfs
   uid: 10002
   gid: 10002
   resource_prefix: updream-user
+  maintenance_template_id: zu5vy269mmlpga8vro7b
+  nas_endpoint: nas.cn-shanghai.aliyuncs.com
+  sandbox_endpoint: sandbox.cn-shanghai.aliyuncs.com
 
 quota:
   initial_bytes: 10737418240
@@ -402,24 +416,20 @@ provisioning and mounting but does not immediately delete existing user data.
 Rollback selects CAS, drains mounted Sandboxes normally, then runs explicit
 retention-aware cleanup.
 
-## Rollout
+## Implemented Rollout
 
-1. Complete the isolated mount canary: read/write, pause/resume, new Sandbox
-   reuse, Role denial classification and full cleanup.
-2. Add policy parsing and contracts with `enabled: false`.
-3. Add Core schema/migration, provider-neutral adapter and unit/PostgreSQL
-   concurrency tests.
-4. Enable shadow provisioning for allowlisted test owners without mounting.
-5. Enable mounts for allowlisted owners and run real recovery cases.
-6. Enable registration and Sandbox-demand triggers for authenticated users.
-7. Enable GC and resize independently after quota fault injection passes.
-8. Enable optional bounded backfill only after production metrics are stable.
+Policy parsing, the explicit Core migration, provider-neutral lifecycle,
+registration/demand triggers, real mount, GC, expansion and CAS fallback are
+implemented. The isolated Ali deployment enables registration and demand
+triggers. Bounded background backfill remains disabled; enabling it is an
+operator rollout decision rather than a prerequisite for old users, because
+their first Primary access already creates the idempotent intent.
 
-## Proposed Real Cases
+## Real Cases
 
-The following proposed cases join the catalog only after implementation and
-stable IDs/prompts are frozen. If all twelve are accepted unchanged, the
-current 212-case catalog becomes 224 cases.
+The following cases are frozen in `tests/real_cases/cases.json`. Together with
+the prior 213 cases, they form the 225-case catalog. The runner is
+`tests/run_real_agenticfs_workspace.py`; each case emits an independent report.
 
 | ID | Contract |
 | --- | --- |
@@ -453,6 +463,6 @@ contract changes.
   resource.
 - Quota exhaustion, GC, resize and CAS fallback have deterministic fault tests.
 - No Sandbox receives a long-lived cloud, database, Redis or object credential.
-- Focused unit/PostgreSQL tests, proposed real cases, affected historical cases,
+- Focused unit/PostgreSQL tests, real cases, affected historical cases,
   full Python/frontend/module gates and deployment recovery all pass before the
   document status changes to implemented.

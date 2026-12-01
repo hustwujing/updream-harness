@@ -31,6 +31,7 @@ automatically discovered plugin. Once registered and verified, select it with
 | [job_allocation.py](../../src/sandbox_harness/common/sandbox/job_allocation.py) / [allocation_dispatch.py](../../src/sandbox_harness/services/allocation_worker/allocation_dispatch.py) | Platform-owned allocation intent, create response, recovery and reservation ownership |
 | [pool.py](../../src/sandbox_harness/common/sandbox/pool.py) / [sandbox_ownership.py](../../src/sandbox_harness/common/db/sandbox_ownership.py) | Attachment compatibility, capacity, durable handles and generation fencing |
 | [runtime.py](../../src/sandbox_harness/common/sandbox/runtime.py) / [sandbox_inspector.py](../../src/sandbox_harness/common/execution/sandbox_inspector.py) | Runtime requests, endpoint refresh, takeover and terminal routing |
+| [persistent_workspace.py](../../src/sandbox_harness/common/contracts/persistent_workspace.py) | Optional provider-neutral persistent workspace policy, frozen mount and lifecycle adapter contract |
 
 Use [sandbox_opensandbox.py](../../src/sandbox_harness/common/sandbox/sandbox_opensandbox.py) and
 [sandbox_aliyun.py](../../src/sandbox_harness/common/sandbox/sandbox_aliyun.py) as adapter examples,
@@ -95,6 +96,12 @@ reject the backend before it serves a Primary Harness.
    intent before create, separately from Runtime acceptance. Keep one allocation
    identity across definite capacity refusals; preserve the original reservation
    and handle through worker replacement, cancellation and cleanup.
+   Decide explicitly whether the provider supports a Host-provisioned persistent
+   workspace mount. If it does, register that backend in the policy's
+   `sandbox_providers` and implement the provider adapter outside common
+   workers. If it does not, leave it unlisted: Primary restore stays on CAS and
+   no storage control-plane client is constructed. Persistent storage is an
+   optional capability, never a new mandatory `SandboxBackend` method.
 7. **Deploy in isolation.** Use dedicated configuration, database identity,
    namespace, application data, units and ports. In this workspace all writes
    stay under `/data/wujing02`; the original sibling project stays read-only.
@@ -167,6 +174,7 @@ the old and new release/route configuration for rollback.
 | Provider faults | Real accepted-response loss, external deletion, endpoint/credential expiry and repeated deletion; distinguish injected transport faults from genuine quota refusal |
 | Resource exhaustion | Equivalent RC01–RC07 behavior from the [capacity gate](../test-evidence/sandbox-capacity-gate.md), using an exclusively owned provider scope |
 | Product/release | Affected Primary, Child, Reviewer and Operation cases, supported Harnesses, actual browser/health checks and existing-provider regressions |
+| Optional workspace | Supported provider: frozen request identity, real mount, replacement restore, unknown-create reconciliation, quota/GC and reverse deletion. Unsupported provider: zero storage RPCs and unchanged CAS restore |
 
 Test filenames above are under `tests/`. Existing live drivers are examples,
 not a universal certification switch: `run_real_sandbox_provider_protocol.py`

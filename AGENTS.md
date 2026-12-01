@@ -51,6 +51,15 @@ claims made by documentation.
   Thread pointer. Large immutable checkpoint transfers use bounded idempotent
   chunks, configured bounded concurrency and an exact size/digest commit rather
   than one monolithic request. Providers share this Runtime protocol.
+- Optional persistent workspaces are an acceleration capability, never a new
+  authority. A READY binding is frozen into a new Primary Sandbox request;
+  absent, provisioning, degraded or unsupported capability uses CAS without a
+  storage RPC. Child, Reviewer and Operation Sandboxes never receive the user
+  mount.
+- Persistent workspace provider phases and opaque external identities are
+  durable before side effects. Unknown create outcomes reconcile the same
+  resource set; common workers must not interpret AgenticFS, Volume or another
+  provider's native resource type.
 - Checkpoint publication is `STAGING -> VERIFIED -> ACTIVE`; activation and the
   Thread pointer change are one transaction. Deterministic pre-input restore or
   native-session failure may reactivate the newest SUPERSEDED version, but the

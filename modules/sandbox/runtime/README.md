@@ -27,6 +27,13 @@ the snapshot is deleted after collection or retained only until sandbox cleanup
 if a Worker stops mid-transfer. Older Runtime releases still use the legacy
 whole-file download during a mixed-version rollout.
 
+When Host configuration includes a frozen persistent workspace binding, Primary
+Runtime mirrors the exact CAS checkpoint archive under the mounted per-Thread
+directory. A manifest contains only the exact SHA-256 and size; restore rejects
+any mismatch and lets Host use CAS. ENOSPC/EDQUOT prunes only superseded verified
+mirrors and retries once. Runtime never provisions cloud storage and receives no
+storage credential. Child mode rejects persistent workspace configuration.
+
 Managed `project/assets` and `project/artifacts` expose a complete actual
 path/size/SHA-256 manifest. Runtime supports idempotent per-file upload,
 replacement and deletion so an attached sandbox can be synchronized without a

@@ -14,7 +14,9 @@ Every code change requires:
 4. [Testing and real cases](testing-and-real-cases.md)
 
 For the isolated Ali checkout, first verify the directory and branch described
-in [Getting started](getting-started.md). The current release baseline is the
+in [Getting started](getting-started.md). The runnable catalog contains 225
+cases. Until the current campaign report is published, the latest completed
+release baseline remains the
 [212-case report](../test-evidence/ali-gpu-scheduler-212-case-report.md);
 the [206-case report](../test-evidence/ali-same-turn-output-206-case-report.md)
 retains the preceding same-Turn output evidence;

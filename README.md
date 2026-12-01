@@ -20,11 +20,14 @@ To add another sandbox backend, follow
 The public repository is [hustwujing/updream-harness](https://github.com/hustwujing/updream-harness)
 on branch `sandbox-harness-platform-parallel-ali`.
 
-The current modular Ali catalog contains 212 cases and is
-`composite_verified`: 212 successes, zero program failures and
-zero non-program failures, with each retained result preserving its actual
-tested revision. See the
-[212-case GPU Scheduler report](docs/test-evidence/ali-gpu-scheduler-212-case-report.md).
+The current modular Ali catalog contains 225 cases. It includes the prior 213
+business/protocol cases plus `AFS01`-`AFS12` for optional per-user persistent
+workspaces. The latest published complete baseline remains
+`composite_verified` at 212 successes, zero program failures and zero
+non-program failures while the 225-case campaign is in progress. See the
+[212-case GPU Scheduler report](docs/test-evidence/ali-gpu-scheduler-212-case-report.md)
+for that historical baseline; the current campaign preserves each retained
+result's actual tested revision.
 The [206-case same-Turn output handoff report](docs/test-evidence/ali-same-turn-output-206-case-report.md)
 remains the immediate predecessor baseline.
 The [205-case workspace lifecycle report](docs/test-evidence/ali-workspace-lifecycle-205-case-report.md)
@@ -406,14 +409,24 @@ Production supports configured `opensandbox` or `aliyun` backends and never
 falls back to a host Harness. Use the isolated setup and cache environment in
 [Getting started](docs/development/getting-started.md).
 
+Authenticated users may receive an optional per-user persistent workspace.
+The common contract freezes a generic mount identity into a new Primary
+Sandbox only when the selected backend is listed by policy. The Ali adapter
+provisions AgenticSpace, Access Point and Volume asynchronously and mounts it at
+`/mnt/updream`; OpenSandbox and other unlisted providers continue on the same
+authoritative CAS checkpoint path with zero storage RPCs. See
+[AgenticFS persistent workspace](docs/development/agenticfs-persistent-workspace.md).
+
 Before changing code, read [AGENTS.md](AGENTS.md) and use the
 [development guide index](docs/development/README.md) to load the rules for the
 affected lifecycle, Gateway, Runtime, image, Skill, API or deployment boundary.
 
 See [architecture.md](docs/architecture.md), [client API](docs/api.md), [data model](docs/data-model.md), [product interface](docs/product-interface.md), [gateway.md](docs/gateway.md), [Runtime Skill Bundle](docs/skills.md) and [deployment.md](docs/deployment.md).
 
-Current deployment, cross-database, recovery and case evidence is consolidated
-in the [212-case Ali report](docs/test-evidence/ali-gpu-scheduler-212-case-report.md).
+The latest completed historical deployment, cross-database, recovery and case
+evidence is consolidated in the
+[212-case Ali report](docs/test-evidence/ali-gpu-scheduler-212-case-report.md);
+the runnable catalog now contains 225 cases.
 
 Local GPU allocation is centralized in the loopback `gpu-scheduler` service.
 It discovers eight devices by UUID and owns exclusive, renewable reservations

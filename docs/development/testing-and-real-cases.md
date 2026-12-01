@@ -53,7 +53,7 @@ boundary, rerun that case and the affected previously-passing cases, then resume
 the remaining matrix. Do not add case-name branches or prompt keywords to make a
 real case green. For the Ali campaign, the user-authorized workflow preserves
 unaffected successes and reruns only failed/affected cases plus unrun cases.
-Record that assessment before resuming. Complete all 213 catalog cases and any
+Record that assessment before resuming. Complete all 225 catalog cases and any
 separately requested resource cases, with each result's actual revision. This is
 `composite_verified`; run the whole matrix on one revision only when a
 `clean_run` claim or a newly agreed release requirement needs it.
@@ -62,6 +62,15 @@ separately requested resource cases, with each result's actual revision. This is
 through the owner-scoped external port proxy while the Turn awaits a user
 interaction, then confirms explicit service stop, Turn completion and cleanup.
 The prior 212-case report remains historical evidence under its original revision.
+
+`AFS01`-`AFS12` extend the catalog from 213 to 225 cases. They verify real Ali
+AgenticSpace/Access Point/Volume provisioning, mounted permissions and bytes,
+pause/replacement reuse, asynchronous old-user provisioning, concurrent
+idempotency, lost-response reconciliation, quota fault handling, maintenance
+GC, bounded expansion, unsupported-provider CAS fallback and reverse deletion.
+Run them when persistent workspace contracts, Core bindings, AllocationWorker,
+Primary Sandbox creation, Runtime checkpoint mirroring or provider capability
+selection changes.
 
 Supplemental `AS01` injects deletion of host artifact staging roots after
 Worker startup and validates real Child Harness plus Controlled Operation

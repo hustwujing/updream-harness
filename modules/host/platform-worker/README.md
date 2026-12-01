@@ -21,6 +21,13 @@ checkpoint. A failed restore releases the fresh sandbox while preserving the
 last good object reference. Checkpoints above 8 MiB use the Runtime's 1 MiB
 idempotent chunk protocol with configurable bounded concurrency.
 
+For an authenticated owner with a READY persistent workspace binding, a new
+Primary Sandbox freezes the generic mount identity and bypasses the pristine
+warm pool. Runtime first attempts an exact size/SHA-256 mirror restore from the
+mounted workspace, then falls back to authoritative CAS on any miss. Missing,
+provisioning, degraded or unsupported workspace capability never blocks a Turn.
+Child, Reviewer and Operation Sandboxes never receive the user mount.
+
 Checkpoint objects publish through the Core-owned version ledger. Structural
 and native-state verification precedes ACTIVE; deterministic pre-input failure
 can reactivate the previous verified version but never replays the failed Turn.
