@@ -14,6 +14,7 @@ import httpx
 from websockets.asyncio.client import connect as websocket_connect
 
 from sandbox_harness.common.security.capability import (CapabilityCodec)
+from sandbox_harness.common.configuration.config import (load_persistent_workspace_policy)
 from sandbox_harness.common.contracts.domain import (TERMINAL, identifier, now)
 from sandbox_harness.common.observability.observability import (event)
 from sandbox_harness.common.observability.http import (observed_async_client)
@@ -80,6 +81,9 @@ class SandboxInspector:
         self.pool = pool
         self.runtime = runtime
         self.broker = broker
+        selected_policy=load_persistent_workspace_policy(settings)
+        self.workspace_policy=(selected_policy if selected_policy
+            and getattr(settings,'backend','') in selected_policy.sandbox_providers else None)
         self.capabilities = CapabilityCodec.from_settings(settings)
         self.tickets = TerminalTicketCodec(settings.session_signing_key)
         self.locks: dict[str, asyncio.Lock] = {}
@@ -88,6 +92,29 @@ class SandboxInspector:
         self.cleanup_status = "stopped"
         self.cleanup_last_error = ""
         self.cleanup_failures = 0
+
+    async def _workspace_mount(self,owner_id:str,*,authenticated:bool=False,ensure:bool=False,
+                               include_degraded:bool=False):
+        if not self.workspace_policy:return None
+        if (ensure and authenticated
+                and self.workspace_policy.provisioning.sandbox_access_trigger):
+            try:
+                await self.store.ensure_persistent_workspace(owner_id,self.workspace_policy,
+                    authenticated=True)
+            except Exception as exc:
+                event('persistent_workspace.inspector_ensure_failed',level=30,
+                    provider=self.workspace_policy.provider,exc=exc)
+        try:return await self.store.persistent_workspace_mount(owner_id,self.workspace_policy,
+            include_degraded=include_degraded)
+        except Exception as exc:
+            event('persistent_workspace.inspector_mount_lookup_failed',level=30,
+                provider=self.workspace_policy.provider,exc=exc)
+            return None
+
+    @staticmethod
+    def _sandbox_workspace(sandbox,mount):
+        return (mount if mount and sandbox.metadata.get(
+            'sandbox-harness.io/workspace-binding')==mount.binding_id else None)
 
     def _lock(self, thread_id: str) -> asyncio.Lock:
         return self.locks.setdefault(thread_id, asyncio.Lock())
@@ -213,11 +240,18 @@ class SandboxInspector:
         if thread.checkpoint_ref and not sandbox.reused:
             archive_size = await asyncio.to_thread(self.objects.size, thread.checkpoint_ref,
                 maximum=self.settings.max_checkpoint_bytes)
-            await self.runtime.restore(sandbox, object_chunks(self.objects, thread.checkpoint_ref,
-                maximum=self.settings.max_checkpoint_bytes), size=archive_size)
+            accelerated=False
+            try:accelerated=await self.runtime.restore_persistent_checkpoint(
+                sandbox,thread.checkpoint_ref,archive_size)
+            except Exception as exc:event('persistent_workspace.inspector_restore_failed',
+                level=30,thread_id=thread.id,exc=exc)
+            if not accelerated:
+                await self.runtime.restore(sandbox, object_chunks(self.objects,
+                    thread.checkpoint_ref,maximum=self.settings.max_checkpoint_bytes),
+                    size=archive_size)
         await self._materialize_managed(thread, sandbox)
 
-    async def restore(self, thread_id: str, owner_id: str) -> Sandbox:
+    async def restore(self, thread_id: str, owner_id: str, *, authenticated:bool=False) -> Sandbox:
         async with self._lock(thread_id):
             thread = await self._thread(thread_id, owner_id)
             turns = await self.store.list_turns(thread_id, owner_id)
@@ -229,9 +263,11 @@ class SandboxInspector:
             existing = await self.live_sandbox(thread_id, owner_id)
             if existing:
                 return existing
+            workspace=await self._workspace_mount(owner_id,authenticated=authenticated,ensure=True)
             sandbox = await self.pool.acquire(thread_id=thread_id,
                 turn_id="inspect-" + thread_id, harness=thread.harness, environment={},
-                ownership_owner_id=owner_id)
+                ownership_owner_id=owner_id,workspace=workspace)
+            workspace=self._sandbox_workspace(sandbox,workspace)
             try:
                 await self.runtime.prepare(sandbox)
                 await self._restore_new(thread, sandbox)
@@ -442,9 +478,12 @@ class SandboxInspector:
                 raise RuntimeError("sandbox_release_in_progress")
             if control and control["state"] == "user_controlled" and control["expires_at"] > now():
                 return control
+            workspace=await self._workspace_mount(owner_id,
+                authenticated=network_access=='public',ensure=True)
             sandbox = await self.pool.acquire(thread_id=thread_id,
                 turn_id="inspect-" + thread_id, harness=thread.harness, environment={},
-                ownership_owner_id=owner_id)
+                ownership_owner_id=owner_id,workspace=workspace)
+            workspace=self._sandbox_workspace(sandbox,workspace)
             try:
                 token, claims = self.capabilities.issue(thread_id=thread_id,
                     turn_id=thread_id, sandbox_id=sandbox.id, harness=thread.harness,
@@ -458,6 +497,10 @@ class SandboxInspector:
                     harness=thread.harness.value, model=thread.model,
                     telemetry_metrics_enabled=getattr(self.settings,'runtime_metrics_enabled',False),
                     stderr_log_max_bytes=getattr(self.settings,'runtime_stderr_log_max_bytes',1024),
+                    persistent_workspace=workspace,
+                    persistent_workspace_superseded_generations=(
+                        self.workspace_policy.gc.superseded_generations
+                        if self.workspace_policy else 2),
                     defer_skill_install=bool(thread.checkpoint_ref and not sandbox.reused))
                 if not sandbox.reused:
                     await self._restore_new(thread, sandbox)
@@ -500,10 +543,13 @@ class SandboxInspector:
             sandbox = await self.pool.get_attached(thread_id)
             if not sandbox or sandbox.handle!=handle:
                 try:
+                    workspace=await self._workspace_mount(owner_id,include_degraded=True)
                     candidate = await self.pool.backend.get(handle)
                     candidate.thread_id = thread_id; candidate.turn_id = "inspect-" + thread_id
                     sandbox = await self.pool.adopt(candidate, thread_id=thread_id,
-                        turn_id="inspect-" + thread_id, ownership_owner_id=owner_id)
+                        turn_id="inspect-" + thread_id, ownership_owner_id=owner_id,
+                        workspace=workspace)
+                    workspace=self._sandbox_workspace(sandbox,workspace)
                 except SandboxNotFound:
                     sandbox = None
                 except (RuntimeError,httpx.HTTPError) as exc:
@@ -550,6 +596,20 @@ class SandboxInspector:
                         await self.store.verify_checkpoint_version(staged['id'],verification)
                         await self.store.activate_checkpoint_version(staged['id'],
                             require_idle=True,expected_owner_id=owner_id)
+                        try:
+                            await self.runtime.publish_persistent_checkpoint(
+                                sandbox,checkpoint_ref,archive.size)
+                        except Exception as exc:
+                            if (getattr(exc,'error_code','')==
+                                    'persistent_workspace_quota_exceeded'
+                                    and self.workspace_policy):
+                                try:await self.store.request_persistent_workspace_expand(
+                                    owner_id,self.workspace_policy)
+                                except Exception as scheduling:
+                                    event('persistent_workspace.inspector_expand_schedule_failed',
+                                        level=30,thread_id=thread_id,exc=scheduling)
+                            event('persistent_workspace.inspector_publish_failed',level=30,
+                                thread_id=thread_id,exc=exc)
                     finally:
                         archive.remove()
                     checkpointed = True

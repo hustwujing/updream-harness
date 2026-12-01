@@ -17,13 +17,15 @@ import httpx
 
 from sandbox_harness.common.security.capability import (CapabilityCodec)
 from sandbox_harness.common.catalog.catalog import (HarnessCatalog)
-from sandbox_harness.common.configuration.config import (Settings)
+from sandbox_harness.common.configuration.config import (
+    Settings,load_persistent_workspace_policy)
 from sandbox_harness.common.contracts.domain import (EventKind, Harness, ItemType, RuntimeResult, TERMINAL, TurnCreate, TurnState, TurnView, now)
 from sandbox_harness.common.storage.objects import (ObjectStore, object_chunks)
 from sandbox_harness.common.storage.checkpoints import (verify_checkpoint_archive)
 from sandbox_harness.common.contracts.errors import (public_failure)
 from sandbox_harness.common.sandbox.pool import (SandboxPool)
-from sandbox_harness.common.sandbox.runtime import (RuntimeClient, RuntimeStreamInterrupted)
+from sandbox_harness.common.sandbox.runtime import (
+    RuntimeClient,RuntimeStreamInterrupted,RuntimeTransferError)
 from sandbox_harness.common.sandbox.sandbox import (SandboxNotFound)
 from sandbox_harness.common.sandbox.sandbox_factory import (SandboxProfileResolver)
 from sandbox_harness.common.contracts.sandbox_contracts import (SandboxCreateOutcomeUnknown, SandboxHandle)
@@ -91,6 +93,9 @@ class Broker:
         self.codec = CapabilityCodec.from_settings(settings)
         self.catalog = catalog
         self.execution_enabled = execution_enabled
+        selected_policy=load_persistent_workspace_policy(settings)
+        self.workspace_policy=(selected_policy if selected_policy
+            and settings.backend in selected_policy.sandbox_providers else None)
         self.tasks: dict[str, asyncio.Task] = {}
         self.reconciliation_tasks: dict[str, asyncio.Task] = {}
         self.locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -108,6 +113,20 @@ class Broker:
         self.recovery_task: asyncio.Task | None = None
         self.reaper_task: asyncio.Task | None = None
         self.closing = False
+
+    async def _workspace_mount(self,owner_id:str,*,include_degraded:bool=False):
+        if not self.workspace_policy:return None
+        try:return await self.store.persistent_workspace_mount(owner_id,self.workspace_policy,
+            include_degraded=include_degraded)
+        except Exception as exc:
+            event('persistent_workspace.mount_lookup_failed',level=logging.WARNING,
+                provider=self.workspace_policy.provider,exc=exc)
+            return None
+
+    @staticmethod
+    def _sandbox_workspace(sandbox,mount):
+        return (mount if mount and sandbox.metadata.get(
+            'sandbox-harness.io/workspace-binding')==mount.binding_id else None)
 
     def _sandbox_profile_for_turn(self,turn:TurnView):
         current=self.pool.profile_resolver
@@ -568,6 +587,14 @@ class Broker:
             attached+=await self.store.attach_undelivered_internal_context(turn.id)
             if attached:
                 turn = await self.store.get_turn(turn.id)
+            if (self.workspace_policy and network_access=='public'
+                    and self.workspace_policy.provisioning.sandbox_access_trigger):
+                try:
+                    await self.store.ensure_persistent_workspace(thread.owner_id,
+                        self.workspace_policy,authenticated=True)
+                except Exception as exc:
+                    event('persistent_workspace.ensure_failed',level=logging.WARNING,
+                        provider=self.workspace_policy.provider,exc=exc)
         event("turn.accepted",thread_id=thread_id,turn_id=turn.id,harness=turn.harness,model=turn.model,reasoning_effort=turn.reasoning_effort,reused=not created,state=turn.state)
         if created and start_now:
             self._schedule(turn.id)
@@ -937,6 +964,24 @@ class Broker:
         await self.store.verify_checkpoint_version(staged['id'],verification)
         await self.store.activate_checkpoint_version(staged['id'],
             lease_owner=self.instance_id,recovery_generation=generation)
+        try:
+            accelerated=await self.runtime.publish_persistent_checkpoint(
+                sandbox,checkpoint_ref,archive.size)
+            if accelerated:event('persistent_workspace.checkpoint_published',
+                thread_id=thread_id,turn_id=turn_id,bytes=archive.size)
+        except Exception as exc:
+            if (isinstance(exc,RuntimeTransferError)
+                    and exc.error_code=='persistent_workspace_quota_exceeded'
+                    and self.workspace_policy):
+                try:
+                    thread=await self.store.get_thread(thread_id)
+                    if thread:await self.store.request_persistent_workspace_expand(
+                        thread.owner_id,self.workspace_policy)
+                except Exception as scheduling:
+                    event('persistent_workspace.expand_schedule_failed',level=logging.WARNING,
+                        thread_id=thread_id,turn_id=turn_id,exc=scheduling)
+            event('persistent_workspace.checkpoint_publish_failed',level=logging.WARNING,
+                thread_id=thread_id,turn_id=turn_id,exc=exc)
         event("workspace.checkpoint.persisted",bytes=archive.size,partial=partial)
         return checkpoint_ref
 
@@ -1128,6 +1173,9 @@ class Broker:
                 except Exception as exc:
                     event("turn.trace.persist_failed",level=logging.WARNING,exc=exc)
                 control = await self.store.get_thread_control(thread.id)
+                workspace=await self._workspace_mount(thread.owner_id)
+                recovery_workspace=await self._workspace_mount(thread.owner_id,
+                    include_degraded=True)
                 participant = (await self.store.get_pause_participant(thread.id,
                     "primary_harness", turn.id, control.generation)
                     if control.state.value == "PAUSING" else None)
@@ -1137,7 +1185,7 @@ class Broker:
                     if ready:
                         sandbox = await self.pool.adopt(ready[0], thread_id=thread.id,
                             turn_id=turn.id,expected_profile=self._sandbox_profile_for_turn(turn),
-                            ownership_owner_id=thread.owner_id)
+                            ownership_owner_id=thread.owner_id,workspace=recovery_workspace)
                         self.active_sandboxes[turn.id] = sandbox
                         extra_sandboxes = [value for value in matches if value.id != sandbox.id]
                     else:
@@ -1149,7 +1197,7 @@ class Broker:
                     if ready:
                         sandbox = await self.pool.adopt(ready[0], thread_id=thread.id,
                             turn_id=turn.id,expected_profile=self._sandbox_profile_for_turn(turn),
-                            ownership_owner_id=thread.owner_id)
+                            ownership_owner_id=thread.owner_id,workspace=recovery_workspace)
                         self.active_sandboxes[turn.id] = sandbox
                         extra_sandboxes = [value for value in matches if value.id != sandbox.id]
                     else:
@@ -1179,7 +1227,8 @@ class Broker:
                             await self.pool.retire(duplicate)
                     sandbox = await self.pool.adopt(selected,thread_id=thread.id,turn_id=turn.id,
                         expected_profile=self._sandbox_profile_for_turn(turn),
-                        ownership_owner_id=thread.owner_id)
+                        ownership_owner_id=thread.owner_id,workspace=recovery_workspace)
+                    workspace=self._sandbox_workspace(sandbox,recovery_workspace)
                     workspace_restore_confirmed=True
                     self.active_sandboxes[turn.id] = sandbox
                     if status.get("state") == "completed" and turn.runtime_sequence >= int(status.get("last_sequence") or 0):
@@ -1208,7 +1257,9 @@ class Broker:
                         environment={},
                         image=turn.runtime_image_digest or self.settings.image_for(turn.harness.value),
                         ownership_owner_id=thread.owner_id,
+                        workspace=workspace,
                     )
+                    workspace=self._sandbox_workspace(sandbox,workspace)
                     token, claims = self.codec.issue(
                         thread_id=thread.id,
                         turn_id=turn.id,
@@ -1247,6 +1298,10 @@ class Broker:
                         runtime_profile_id="primary-full-cpu", skill_ids=primary_skills,
                         telemetry_metrics_enabled=self.settings.runtime_metrics_enabled,
                         stderr_log_max_bytes=getattr(self.settings,'runtime_stderr_log_max_bytes',1024),
+                        persistent_workspace=workspace,
+                        persistent_workspace_superseded_generations=(
+                            self.workspace_policy.gc.superseded_generations
+                            if self.workspace_policy else 2),
                         skill_digests={identity:self.catalog.profile_resolver.skills[identity].digest
                             for identity in primary_skills} if self.catalog.profile_resolver else {},
                     )
@@ -1256,9 +1311,17 @@ class Broker:
                         await self._environment_phase(turn.id,"restoring_checkpoint",
                             bytes_total=archive_size)
                         try:
-                            await self.runtime.restore(sandbox, object_chunks(self.objects,
-                                thread.checkpoint_ref, maximum=self.settings.max_checkpoint_bytes),
-                                size=archive_size)
+                            accelerated=False
+                            try:
+                                accelerated=await self.runtime.restore_persistent_checkpoint(
+                                    sandbox,thread.checkpoint_ref,archive_size)
+                            except Exception as exc:
+                                event('persistent_workspace.restore_failed',level=logging.WARNING,
+                                    thread_id=thread.id,turn_id=turn.id,exc=exc)
+                            if not accelerated:
+                                await self.runtime.restore(sandbox, object_chunks(self.objects,
+                                    thread.checkpoint_ref, maximum=self.settings.max_checkpoint_bytes),
+                                    size=archive_size)
                         except httpx.HTTPError as exc:
                             failure=checkpoint_restore_error(exc)
                             if failure.error_code=='checkpoint_restore_failed':

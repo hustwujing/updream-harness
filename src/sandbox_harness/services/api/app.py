@@ -34,7 +34,8 @@ from sandbox_harness.common.catalog.execution_readiness import (ExecutionReadine
 from sandbox_harness.common.contracts.job_contracts import (JobGroupCreate, JobView)
 from sandbox_harness.common.contracts.public_errors import public_job_result
 from sandbox_harness.common.contracts.errors import error_reference, public_exception_code
-from sandbox_harness.common.configuration.config import (Settings, load_settings, validate_service_settings)
+from sandbox_harness.common.configuration.config import (
+    Settings,load_persistent_workspace_policy,load_settings,validate_service_settings)
 from sandbox_harness.common.execution.platform_components import build_platform_components
 from sandbox_harness.common.observability.observability import (
     RequestLoggingMiddleware, event, telemetry,
@@ -184,6 +185,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
     validate_service_settings(settings)
     store, objects, pool, catalog, discovery, media_catalog, broker = components(settings)
+    workspace_policy=load_persistent_workspace_policy(settings)
     job_catalog_raw = settings.job_catalog_path.read_text()
     job_catalog = JobCatalog.from_json(job_catalog_raw,
         expected_digest=(settings.job_catalog_digest or hashlib.sha256(job_catalog_raw.encode()).hexdigest()))
@@ -799,6 +801,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 account = await store.accounts.get_user(result["user_id"])
                 if account is None:
                     raise RuntimeError("registration_result_invalid")
+            if (workspace_policy and workspace_policy.provisioning.registration_trigger):
+                try:
+                    await store.ensure_persistent_workspace(account.owner_id,workspace_policy,
+                        authenticated=True)
+                except Exception as exc:
+                    event('persistent_workspace.registration_ensure_failed',level=logging.WARNING,
+                        provider=workspace_policy.provider,exc=exc)
         except ValueError as exc:
             raise HTTPException(422, public_exception_code(exc,"request_invalid"))
         except RuntimeError as exc:
@@ -1285,7 +1294,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/threads/{thread_id}/sandbox/restore")
     async def sandbox_restore(thread_id: str, request: Request):
-        await sandbox_api(inspector.restore(thread_id, request.state.owner_id))
+        await sandbox_api(inspector.restore(thread_id, request.state.owner_id,
+            authenticated=bool(request.state.account)))
         return await sandbox_api(inspector.status(thread_id, request.state.owner_id))
 
     @app.get("/api/threads/{thread_id}/sandbox/files")

@@ -10,6 +10,7 @@ import time
 from typing import Awaitable,Callable
 
 from sandbox_harness.common.contracts.domain import (Harness, identifier)
+from sandbox_harness.common.contracts.persistent_workspace import (PersistentWorkspaceMount)
 from sandbox_harness.common.sandbox.sandbox import (Sandbox, SandboxBackend, SandboxNotFound, SandboxProfileUnavailable)
 from sandbox_harness.common.contracts.sandbox_contracts import (SandboxCreateOutcomeUnknown, SandboxCreateRequest, SandboxCapacityUnavailable, SandboxHandle, SandboxProfile, SandboxScope, SandboxState)
 from sandbox_harness.common.sandbox.sandbox_factory import (SandboxProfileResolver)
@@ -438,7 +439,8 @@ class SandboxPool:
                       before_create:Callable[[SandboxCreateRequest],Awaitable[None]]|None=None,
                       create:Callable[[SandboxCreateRequest],Awaitable[Sandbox]]|None=None,
                       allocation_id:str|None=None,wait_for_capacity:bool=True,
-                      ownership_owner_id:str="") -> Sandbox:
+                      ownership_owner_id:str="",
+                      workspace:PersistentWorkspaceMount|None=None) -> Sandbox:
         async with self._thread_lock(thread_id):
             desired_image = image or self.images[harness]
             desired_profile=self.profile_resolver.resolve(harness,desired_image,
@@ -506,7 +508,7 @@ class SandboxPool:
             if self.ownership:
                 request=SandboxCreateRequest(harness=harness,profile=desired_profile,
                     environment=environment,ttl_seconds=self.ttl_seconds,
-                    allocation_id=allocation_id)
+                    allocation_id=allocation_id,workspace=workspace)
                 existing=await self.ownership.resume_create(
                     ownership_owner_id,thread_id,request)
                 if existing is None:
@@ -573,7 +575,7 @@ class SandboxPool:
                     self._warm[harness]=[value for value in self._warm[harness]
                         if value.compatibility_key==desired_profile.compatibility_key]
                     sandbox = (self._warm[harness].pop() if self._warm[harness]
-                        and not retain_unresolved_allocation else None)
+                        and not retain_unresolved_allocation and workspace is None else None)
                 for stale in incompatible_warm:
                     await self._delete_tracked(stale,user_slot=False)
                 if sandbox:
@@ -585,7 +587,7 @@ class SandboxPool:
                         if self.ownership:
                             request=SandboxCreateRequest(harness=harness,profile=sandbox.profile,
                                 environment={},ttl_seconds=self.ttl_seconds,
-                                allocation_id=sandbox.handle.allocation_id)
+                                allocation_id=sandbox.handle.allocation_id,workspace=workspace)
                             identity=await self.ownership.record_existing(
                                 ownership_owner_id,thread_id,request,sandbox.handle)
                             authorization=await self.ownership.authorization(
@@ -601,7 +603,8 @@ class SandboxPool:
                     except SandboxNotFound:
                         sandbox=await self._create_for_owner(SandboxCreateRequest(harness=harness,
                             profile=desired_profile,environment=environment,
-                            ttl_seconds=self.ttl_seconds,allocation_id=allocation_id),
+                            ttl_seconds=self.ttl_seconds,allocation_id=allocation_id,
+                            workspace=workspace),
                             thread_id,retain_unresolved_allocation,before_create,create,
                             ownership_owner_id,wait_for_capacity)
                     except asyncio.CancelledError:
@@ -615,7 +618,8 @@ class SandboxPool:
                 else:
                     sandbox=await self._create_for_owner(SandboxCreateRequest(harness=harness,
                         profile=desired_profile,environment=environment,
-                        ttl_seconds=self.ttl_seconds,allocation_id=allocation_id),
+                        ttl_seconds=self.ttl_seconds,allocation_id=allocation_id,
+                        workspace=workspace),
                         thread_id,retain_unresolved_allocation,before_create,create,
                         ownership_owner_id,wait_for_capacity)
                 if self.ownership:
@@ -650,7 +654,8 @@ class SandboxPool:
 
     @observed("sandbox.adopt")
     async def adopt(self, sandbox: Sandbox, *, thread_id: str, turn_id: str,
-                    expected_profile:SandboxProfile|None=None, ownership_owner_id:str="") -> Sandbox:
+                    expected_profile:SandboxProfile|None=None, ownership_owner_id:str="",
+                    workspace:PersistentWorkspaceMount|None=None) -> Sandbox:
         async with self._thread_lock(thread_id):
             expected_profile=expected_profile or self.profile_resolver.resolve(
                 sandbox.harness,self.images[sandbox.harness])
@@ -660,7 +665,7 @@ class SandboxPool:
             if self.ownership:
                 request=SandboxCreateRequest(harness=sandbox.harness,profile=expected_profile,
                     environment={},ttl_seconds=self.ttl_seconds,
-                    allocation_id=sandbox.handle.allocation_id)
+                    allocation_id=sandbox.handle.allocation_id,workspace=workspace)
                 identity=await self.ownership.record_existing(
                     ownership_owner_id,thread_id,request,sandbox.handle)
                 authorization=await self.ownership.authorization(identity,ownership_owner_id,thread_id)

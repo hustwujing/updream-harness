@@ -44,6 +44,7 @@ from .state import runtime_state_dir
 from .project_uploads import ProjectUploads, CHUNK_BYTES
 from .event_journal import ExecutionEventJournal
 from .checkpoint_snapshots import CheckpointSnapshots
+from .persistent_workspace import PersistentWorkspaceMirror
 
 
 WORKSPACE = Path("/workspace")
@@ -148,6 +149,15 @@ class Configure(BaseModel):
     background_job_max_seconds: float = Field(default=3600, ge=1, le=86400)
     telemetry_metrics_enabled: bool = False
     stderr_log_max_bytes: int = Field(default=1024,le=MAX_HARNESS_STDERR_LOG_BYTES)
+    persistent_workspace_mount_dir:str=Field(default='',max_length=256,pattern=r'^$|^/[^\x00]+$')
+    persistent_workspace_binding_id:str=Field(default='',pattern=r'^$|^[0-9a-f]{64}$')
+    persistent_workspace_generation:int=Field(default=0,ge=0)
+    persistent_workspace_superseded_generations:int=Field(default=2,ge=0,le=100)
+
+
+class PersistentCheckpoint(BaseModel):
+    sha256:str=Field(pattern=r'^[0-9a-f]{64}$')
+    size:int=Field(ge=0,le=MAX_CHECKPOINT_BYTES)
 
 
 class PtyCreate(BaseModel):
@@ -503,6 +513,8 @@ def create_app() -> FastAPI:
     app = FastAPI(title="Sandbox Harness Runtime")
     checkpoint_snapshots = CheckpointSnapshots(WORKSPACE, PERSISTENT,
         RUN / "checkpoint-snapshots", MAX_CHECKPOINT_BYTES)
+    persistent_workspace=PersistentWorkspaceMirror(WORKSPACE,
+        checkpoint_snapshots.build_archive)
     app.add_middleware(RequestLoggingMiddleware,service="runtime")
     app.state.log_context = {}
     app.state.process = None
@@ -1271,6 +1283,18 @@ def create_app() -> FastAPI:
     async def configure(value: Configure, request: Request = None):
         if value.runtime_bundle_digest and value.runtime_bundle_digest != app.state.runtime_bundle_digest:
             raise HTTPException(409, "Required Runtime Bundle is not active")
+        if value.persistent_workspace_mount_dir:
+            if (value.child_mode or not value.persistent_workspace_binding_id
+                    or value.persistent_workspace_generation<1 or not value.thread_id):
+                raise HTTPException(400,'persistent_workspace_configuration_invalid')
+            try:
+                persistent_workspace.configure(
+                    mount_dir=value.persistent_workspace_mount_dir,
+                    binding_id=value.persistent_workspace_binding_id,
+                    generation=value.persistent_workspace_generation,
+                    thread_id=value.thread_id,
+                    superseded_generations=value.persistent_workspace_superseded_generations)
+            except ValueError as exc:raise HTTPException(409,str(exc)) from None
         app.state.log_context={"thread_id":value.thread_id,"turn_id":value.turn_id,
             "sandbox_id":value.sandbox_id,"job_id":value.job_id,
             "harness":value.harness,"model":value.model}
@@ -1722,6 +1746,21 @@ def create_app() -> FastAPI:
         target = WORKSPACE / "tmp" / "checkpoint.tar"
         await asyncio.to_thread(checkpoint_snapshots.build_archive, target)
         return FileResponse(target, media_type="application/x-tar")
+
+    @app.post('/v1/persistent-workspace/checkpoints')
+    async def publish_persistent_checkpoint(value:PersistentCheckpoint):
+        try:return await persistent_workspace.publish(value.sha256,value.size)
+        except ValueError as exc:raise HTTPException(409,str(exc)) from None
+
+    @app.post('/v1/persistent-workspace/restore')
+    async def restore_persistent_checkpoint(value:PersistentCheckpoint):
+        try:return {'restored':await persistent_workspace.restore(value.sha256,value.size)}
+        except ValueError as exc:raise HTTPException(409,str(exc)) from None
+
+    @app.delete('/v1/persistent-workspace/checkpoints/{sha256}')
+    async def delete_persistent_checkpoint(sha256:str):
+        try:return {'deleted':await persistent_workspace.delete(sha256)}
+        except ValueError as exc:raise HTTPException(409,str(exc)) from None
 
     @app.post("/v1/checkpoint/snapshots/{snapshot_id}")
     async def create_checkpoint_snapshot(snapshot_id: str):

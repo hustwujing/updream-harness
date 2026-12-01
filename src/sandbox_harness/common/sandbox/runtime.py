@@ -22,6 +22,7 @@ import httpx
 
 from sandbox_harness.common.process.identity import (_process_start)
 from sandbox_harness.common.contracts.domain import (Attachment, RuntimeEvent, RuntimeResult)
+from sandbox_harness.common.contracts.persistent_workspace import (PersistentWorkspaceMount)
 from sandbox_harness.common.sandbox.sandbox import (Sandbox)
 from sandbox_harness.common.contracts.sandbox_contracts import (SandboxBackend)
 from sandbox_harness.common.storage.directories import (ensure_private_directory)
@@ -247,7 +248,9 @@ class RuntimeClient:
                      telemetry_metrics_enabled: bool = False,
                      stderr_log_max_bytes: int = 1024,
                      logical_thread_id: str = "", logical_turn_id: str = "",
-                     logical_job_id: str = "") -> None:
+                     logical_job_id: str = "",
+                     persistent_workspace:PersistentWorkspaceMount|None=None,
+                     persistent_workspace_superseded_generations:int=2) -> None:
         await self._resolve_endpoint(sandbox)
         bundle_digest = runtime_bundle_digest or self.default_bundle_digest
         code_digest = runtime_code_bundle_digest or self.default_code_bundle_digest
@@ -265,6 +268,13 @@ class RuntimeClient:
             "thread_id":logical_thread_id or sandbox.thread_id,
             "turn_id":logical_turn_id or sandbox.turn_id,"sandbox_id":sandbox.id,
             "job_id":logical_job_id}
+        if persistent_workspace:
+            payload.update({
+                'persistent_workspace_mount_dir':persistent_workspace.mount_dir,
+                'persistent_workspace_binding_id':persistent_workspace.binding_id,
+                'persistent_workspace_generation':persistent_workspace.generation,
+                'persistent_workspace_superseded_generations':(
+                    persistent_workspace_superseded_generations)})
         async with observed_async_client('sandbox-runtime',base_url=sandbox.runtime_url, headers={**sandbox.runtime_headers,**carrier()}, timeout=20,
             trust_env=False, transport=self.transport) as client:
             await self._install_bundles(sandbox, client,
@@ -272,6 +282,38 @@ class RuntimeClient:
             response = await self._request_with_startup_retry(
                 client,"POST","/v1/configure",json=payload)
             self._raise_for_status(sandbox,response)
+
+    async def restore_persistent_checkpoint(self,sandbox:Sandbox,reference:str,size:int)->bool:
+        digest=reference.removeprefix('sha256:')
+        if not re.fullmatch(r'[0-9a-f]{64}',digest):return False
+        await self._resolve_endpoint(sandbox)
+        async with observed_async_client('sandbox-runtime',base_url=sandbox.runtime_url,
+                headers={**sandbox.runtime_headers,**carrier()},timeout=120,trust_env=False,
+                transport=self.transport) as client:
+            response=await client.post('/v1/persistent-workspace/restore',json={
+                'sha256':digest,'size':size})
+            if response.status_code in {404,409}:return False
+            self._raise_for_status(sandbox,response)
+            return bool(response.json().get('restored'))
+
+    async def publish_persistent_checkpoint(self,sandbox:Sandbox,reference:str,size:int)->bool:
+        digest=reference.removeprefix('sha256:')
+        if not re.fullmatch(r'[0-9a-f]{64}',digest):return False
+        await self._resolve_endpoint(sandbox)
+        async with observed_async_client('sandbox-runtime',base_url=sandbox.runtime_url,
+                headers={**sandbox.runtime_headers,**carrier()},timeout=300,trust_env=False,
+                transport=self.transport) as client:
+            response=await client.post('/v1/persistent-workspace/checkpoints',json={
+                'sha256':digest,'size':size})
+            if response.status_code==409:
+                try:detail=str(response.json().get('detail') or '')
+                except ValueError:detail=''
+                if detail=='persistent_workspace_quota_exceeded':
+                    raise RuntimeTransferError(detail)
+                return False
+            if response.status_code==404:return False
+            self._raise_for_status(sandbox,response)
+            return response.json().get('sha256')==digest
 
     @observed("workspace.restore")
     async def restore(self, sandbox: Sandbox, archive, *, size: int) -> None:
