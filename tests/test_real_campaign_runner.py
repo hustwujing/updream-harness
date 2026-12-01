@@ -77,6 +77,7 @@ def test_parallel_protocol_runner_never_fakes_unimplemented_success():
     assert "classification':'program_failure'" in source
     assert "in {'program_failure','optimizable_prompt'}:raise SystemExit(2)" in source
     assert 'cleanup_created_threads(client,args.timeout)' in source
+    assert "'managed_action':'discard','allow_checkpoint_loss':True" in source
     assert "api/threads/{thread_id}/stop-all" in source
     assert "api/lifecycle/{operation_id}" in source
     assert "'bounded_continuations':True" in source

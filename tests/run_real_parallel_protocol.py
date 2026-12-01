@@ -397,6 +397,12 @@ async def cleanup_created_threads(client,timeout:float)->dict:
             if response.status_code in {204,404}:
                 cleaned.append(thread_id);break
             if response.status_code==409:
+                status=await client.get(f'api/threads/{thread_id}/sandbox')
+                if status.is_success and status.json().get('control_state') in {
+                        'user_controlled','expired','releasing'}:
+                    released=await client.post(f'api/threads/{thread_id}/sandbox/release',json={
+                        'managed_action':'discard','allow_checkpoint_loss':True})
+                    if released.status_code not in {200,404,409}:require(released)
                 await asyncio.sleep(.5);continue
             require(response);operation_id=response.json()['operation_id']
             while time.monotonic()<deadline:
