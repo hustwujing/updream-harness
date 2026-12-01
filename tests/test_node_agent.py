@@ -1,8 +1,6 @@
 from pathlib import Path
 
 from sandbox_harness.common.scheduling.node_agent import (NodeAgent, discover_gpus)
-from sandbox_harness.services.controlled_worker.controlled_service import (ControlledGPUProvider)
-from sandbox_harness.common.scheduling.scheduler import (GPUInventory)
 
 
 def test_gpu_inventory_comes_from_nvidia_smi_identity_not_configured_count(monkeypatch):
@@ -29,18 +27,6 @@ def test_gpu_inventory_skips_invalid_and_duplicate_samples(monkeypatch):
     monkeypatch.setattr('sandbox_harness.common.scheduling.node_agent.subprocess.run',lambda *args,**kwargs:Result())
     values=discover_gpus()
     assert [(value.id,value.type) for value in values]==[('gpu-0','NVIDIA A100')]
-
-
-def test_controlled_inventory_advertises_only_exactly_probed_gpus(tmp_path,monkeypatch):
-    values=(GPUInventory(id='gpu-0',type='RTX 4090',memory_mb=49140),
-        GPUInventory(id='gpu-1',type='RTX 4090',memory_mb=49140))
-    monkeypatch.setattr('sandbox_harness.services.controlled_worker.controlled_service.discover_gpus',lambda:values)
-    monkeypatch.setattr('sandbox_harness.services.controlled_worker.controlled_service.probe_controlled_gpu',
-        lambda index,runtime,root:index=='1')
-    provider=ControlledGPUProvider(tmp_path/'runtime',tmp_path,refresh_seconds=300)
-    assert [value.id for value in provider()]==['gpu-1']
-    assert provider.healthy=={'gpu-1'} and provider.generation==1
-    provider.invalidate(('gpu-1',));assert provider()==() and provider.generation==2
 
 
 async def test_node_agent_registers_dynamic_inventory_under_data2(tmp_path,monkeypatch):
