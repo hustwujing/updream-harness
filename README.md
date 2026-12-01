@@ -46,6 +46,9 @@ it does not claim that a JuiceFS filesystem or mount is configured.
 The [live model character progress report](docs/test-evidence/ali-live-model-character-progress-report.md)
 records the Gateway/API/browser progress path and remains supplemental to the
 212-case catalog.
+The [temporary checkpoint policy report](docs/test-evidence/ali-temporary-checkpoint-policy-report.md)
+records real Harness classification of reproducible intermediates, checkpoint
+exclusion and cold restoration of cross-Turn editable state.
 The prior
 [199-case cold restore report](docs/test-evidence/ali-cold-restore-199-case-report.md)
 remains the cold restore predecessor. The prior
