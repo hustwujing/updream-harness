@@ -1207,6 +1207,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except RuntimeError as exc:
             raise HTTPException(409, public_exception_code(exc,"request_conflict"))
 
+    @app.post("/api/turns/{turn_id}/background-jobs/{job_id}/stop")
+    async def stop_background_service(turn_id: str, job_id: str, request: Request):
+        try:
+            return await broker.stop_background_service(turn_id, job_id, request.state.owner_id)
+        except KeyError:
+            raise HTTPException(404, "Turn or background job not found")
+        except RuntimeError as exc:
+            raise HTTPException(409, public_exception_code(exc,"request_conflict"))
+
     @app.get("/api/turns/{turn_id}/events")
     async def events(turn_id: str, request: Request, after: int = 0):
         if not await store.get_turn_for_owner(turn_id, request.state.owner_id):

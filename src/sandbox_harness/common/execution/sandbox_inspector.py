@@ -142,11 +142,26 @@ class SandboxInspector:
             raise KeyError("thread_not_found")
         return value
 
-    async def _active_sandbox(self, thread_id: str) -> Sandbox | None:
+    async def _active_sandbox(self, thread_id: str, owner_id: str) -> Sandbox | None:
         for sandbox in self.broker.active_sandboxes.values():
             if sandbox.thread_id == thread_id:
                 return sandbox
-        return await self.pool.get_attached(thread_id)
+        attached=await self.pool.get_attached(thread_id)
+        if attached:return attached
+        thread=await self.store.get_thread(thread_id,owner_id)
+        if not thread or not thread.active_turn_id:return None
+        turn=await self.store.get_turn_for_owner(thread.active_turn_id,owner_id)
+        if (not turn or turn.state in TERMINAL or not turn.sandbox_handle_json
+                or not turn.sandbox_id):
+            return None
+        try:
+            handle=SandboxHandle.from_mapping(json.loads(turn.sandbox_handle_json))
+            sandbox=await self.pool.backend.get(handle)
+        except (SandboxNotFound,RuntimeError,httpx.HTTPError,TypeError,ValueError):
+            return None
+        if sandbox.id!=turn.sandbox_id:return None
+        sandbox.thread_id=thread_id;sandbox.turn_id=turn.id
+        return sandbox
 
     async def _controlled_sandbox(self, thread_id: str, owner_id: str) -> tuple[Sandbox | None, dict | None]:
         control = await self.store.get_sandbox_control(thread_id, owner_id)
@@ -167,7 +182,7 @@ class SandboxInspector:
 
     async def live_sandbox(self, thread_id: str, owner_id: str) -> Sandbox | None:
         await self._thread(thread_id, owner_id)
-        active = await self._active_sandbox(thread_id)
+        active = await self._active_sandbox(thread_id,owner_id)
         if active:
             return active
         controlled, _ = await self._controlled_sandbox(thread_id, owner_id)
@@ -658,7 +673,16 @@ class SandboxInspector:
             and control.get("sandbox_id")==grant["sandbox_id"])
         attached_matches=bool(attached and attached.id==grant["sandbox_id"]
             and attached.thread_id==grant["thread_id"])
-        if not attached_matches and not controlled:
+        thread=await self.store.get_thread(grant["thread_id"],owner_id)
+        turn=(await self.store.get_turn_for_owner(thread.active_turn_id,owner_id)
+            if thread and thread.active_turn_id else None)
+        try:
+            active_matches=bool(turn and turn.state not in TERMINAL
+                and turn.sandbox_id==grant["sandbox_id"] and turn.sandbox_handle_json
+                and json.loads(turn.sandbox_handle_json)==grant["sandbox_handle"])
+        except (TypeError,ValueError):
+            active_matches=False
+        if not attached_matches and not controlled and not active_matches:
             await self.store.revoke_sandbox_port_grant(grant_id,owner_id)
             raise KeyError("sandbox_port_preview_expired")
         endpoint, headers = await self.pool.backend.endpoint(sandbox, grant["port"])

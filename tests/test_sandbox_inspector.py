@@ -1,6 +1,7 @@
 from datetime import timedelta
 from types import SimpleNamespace
 import io
+import json
 import tarfile
 
 import httpx
@@ -147,6 +148,35 @@ def inspector_settings():
 
 
 @pytest.mark.asyncio
+async def test_active_turn_preview_uses_durable_sandbox_handle_and_expires_after_turn(tmp_path):
+    store=Store("sqlite+aiosqlite:///"+str(tmp_path/"active-preview.db"))
+    await store.initialize()
+    backend=FakeSandboxBackend()
+    pool=SandboxPool(backend,{harness:"test@sha256:"+"1"*64 for harness in Harness},
+        {harness:0 for harness in Harness},max_sandboxes=4)
+    inspector=SandboxInspector(inspector_settings(),store,FakeObjects(),pool,
+        FakeRuntime(),FakeBroker())
+    try:
+        owner="a"*64;profile=HarnessCatalog().resolve("codex","gpt-5.6","standard")
+        thread=await store.create_thread(ThreadCreate(harness=Harness.CODEX,model=profile.model,
+            reasoning_level="standard",title="Active preview"),profile,owner)
+        turn,_,_=await store.create_turn(thread.id,TurnCreate(message="preview",
+            idempotency_key="active-preview"),profile,owner)
+        sandbox=await backend.create(Harness.CODEX,"fake:preview")
+        await store.set_turn_state(turn.id,TurnState.RUNNING,sandbox_id=sandbox.id,
+            sandbox_handle_json=json.dumps(sandbox.handle.to_mapping()))
+        assert (await inspector.live_sandbox(thread.id,owner)).id==sandbox.id
+        grant=await inspector.create_port_grant(thread.id,owner,3000)
+        _,url,_=await inspector.port_endpoint(grant["id"],owner)
+        assert url.endswith("/ports/3000")
+        await store.set_turn_state(turn.id,TurnState.COMPLETED)
+        with pytest.raises(KeyError,match="preview_expired"):
+            await inspector.port_endpoint(grant["id"],owner)
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
 async def test_inspector_restore_takeover_terminal_port_and_release(tmp_path, monkeypatch):
     store = Store("sqlite+aiosqlite:///" + str(tmp_path / "inspector.db")); await store.initialize()
     backend = FakeSandboxBackend(); pool = SandboxPool(backend,
@@ -160,6 +190,8 @@ async def test_inspector_restore_takeover_terminal_port_and_release(tmp_path, mo
         session_signing_key="s"*32,gateway_url="http://gateway.test",
         public_proxy_url="http://proxy.test",capability_public_request_limit=100,
         gateway_control_key="c"*32)
+
+
     inspector = SandboxInspector(settings,store,objects,pool,runtime,broker)
     try:
         owner="a"*64;profile=HarnessCatalog().resolve("codex","gpt-5.6","standard")

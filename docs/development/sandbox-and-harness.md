@@ -158,6 +158,11 @@ snapshot.
 - Commands run synchronously unless same-Sandbox concurrency has a concrete
   benefit. `sandbox-background start` always has a deadline and is consumed by
   one `sandbox-background wait`; an observation timeout does not cancel it.
+- Temporary preview servers declare `sandbox-background start --service` and
+  finish through `sandbox-background stop JOB_ID`. Runtime persists the stop
+  intent and requires a supervisor-confirmed exit before treating `stopped` as
+  resolved. An unexpected exit, timeout or ordinary cancellation remains a
+  background failure and fails the Turn unless explicitly replaced.
 - Sandbox-local background work remains bound to the active execution and is
   terminalized as interrupted on Runtime/Sandbox recovery. Anything crossing a
   Turn, Runtime, Sandbox or machine uses the host Durable Job and Continuation

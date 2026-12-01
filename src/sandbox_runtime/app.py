@@ -269,6 +269,7 @@ class ManagedPreserveRequest(BaseModel):
 class BackgroundJobCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     argv: list[str] = Field(min_length=1, max_length=256)
+    lifecycle: Literal["task", "service"] = "task"
     cwd: str = Field(default="/workspace/project", min_length=1, max_length=1000)
     replaces: str = Field(default="", pattern=r"^$|^[0-9a-f]{32}$")
     timeout_seconds: float = Field(default=1200, ge=.1, le=86400)
@@ -289,6 +290,8 @@ class BackgroundJob:
     argv: list[str]
     cwd: str
     execution_id: str
+    lifecycle: str = "task"
+    stop_requested: bool = False
     replaces: str = ""
     status: str = "running"
     pid: int = 0
@@ -307,10 +310,12 @@ class BackgroundJob:
     process: asyncio.subprocess.Process | None = None
     task: asyncio.Task | None = None
     done_event: asyncio.Event = field(default_factory=asyncio.Event)
+    stop_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def public(self, *, log_tail: str = "") -> dict:
         return {"id": self.id, "name": self.name, "argv": self.argv, "cwd": self.cwd,
-            "execution_id": self.execution_id, "status": self.status, "pid": self.pid,
+            "execution_id": self.execution_id, "lifecycle": self.lifecycle,
+            "status": self.status, "pid": self.pid,
             "returncode": self.returncode, "created_at": self.created_at,
             "completed_at": self.completed_at, "replaces": self.replaces,
             "timeout_seconds": self.timeout_seconds,
@@ -381,7 +386,9 @@ def unresolved_background_jobs(jobs: list[BackgroundJob]) -> list[BackgroundJob]
         return any(child.status == "completed" or recovered(child.id, seen | {job_id})
             for child in replacements.get(job_id, []))
 
-    return [job for job in jobs if job.status != "completed" and not recovered(job.id, set())]
+    return [job for job in jobs if job.status != "completed"
+        and not (job.lifecycle == "service" and job.stop_requested and job.status == "stopped")
+        and not recovered(job.id, set())]
 
 
 def unresolved_replacement_targets(jobs:list[BackgroundJob])->list[BackgroundJob]:
@@ -547,7 +554,9 @@ def create_app() -> FastAPI:
                         if key in supervisor:value[key]=supervisor[key]
                 supervisor_status=str(supervisor.get('status') or '')
                 if supervisor_status in {"completed","failed","cancelled","timed_out"}:
-                    value['status']=supervisor_status
+                    value['status']=("stopped" if supervisor_status=="cancelled"
+                        and value.get("lifecycle")=="service" and value.get("stop_requested")
+                        else supervisor_status)
                     value['returncode']=supervisor.get('returncode')
                     value['completed_at']=str(supervisor.get('completed_at') or
                         datetime.now(timezone.utc).isoformat())
@@ -560,8 +569,8 @@ def create_app() -> FastAPI:
                     value["completed_at"] = datetime.now(timezone.utc).isoformat()
                     atomic_json(record,value)
                 job = BackgroundJob(**{key: value[key] for key in BackgroundJob.__dataclass_fields__
-                    if key in value and key not in {"process", "task", "done_event"}})
-                if job.status in {"completed","failed","cancelled","interrupted","timed_out"}:
+                    if key in value and key not in {"process", "task", "done_event", "stop_lock"}})
+                if job.status in {"completed","failed","cancelled","interrupted","timed_out","stopped"}:
                     job.done_event.set()
                 app.state.background_jobs[job.id] = job
             except (OSError, ValueError, TypeError, KeyError):
@@ -730,14 +739,34 @@ def create_app() -> FastAPI:
         except asyncio.TimeoutError:
             await terminate_group(process,grace=.5)
 
-    async def cancel_job(job: BackgroundJob) -> None:
-        if job.status not in {"running", "cancelling"} or not job.process:
-            return
-        job.status = "cancelling"
-        persist_job(job)
-        await stop_background_supervisor(job)
-        if job.task:
-            await asyncio.shield(job.task)
+    async def cancel_job(job: BackgroundJob, *, service_stop: bool = False) -> None:
+        async with job.stop_lock:
+            if service_stop:
+                if job.status in {"stopped", "completed"}:
+                    return
+                execution=app.state.execution
+                if (job.lifecycle!="service" or not execution
+                        or execution.id!=job.execution_id or execution.result is not None
+                        or job.status not in {"running", "cancelling"} or not job.process
+                        or (job.status=="cancelling" and not job.stop_requested)):
+                    background_problem(409,"background_service_stop_unavailable",
+                        "Service must be running in the active execution to stop")
+                previous_stop_requested=job.stop_requested
+                job.stop_requested=True
+            if job.status not in {"running", "cancelling"} or not job.process:
+                return
+            previous_status=job.status
+            job.status="cancelling"
+            try:
+                persist_job(job)
+            except BaseException:
+                job.status=previous_status
+                if service_stop:
+                    job.stop_requested=previous_stop_requested
+                raise
+            await stop_background_supervisor(job)
+            if job.task:
+                await asyncio.shield(job.task)
 
     async def abort_execution(execution: Execution) -> None:
         async with app.state.write_lock:
@@ -804,6 +833,7 @@ def create_app() -> FastAPI:
     def persist_job(job: BackgroundJob) -> None:
         target = jobs_root / (job.id + ".json")
         atomic_json(target,{**job.public(),"log_path":job.log_path,
+            "stop_requested":job.stop_requested,
             "pid_start_time":job.pid_start_time,"boot_id":job.boot_id,
             "recovery_detail":job.recovery_detail,
             "supervisor_receipt":job.supervisor_receipt})
@@ -828,7 +858,8 @@ def create_app() -> FastAPI:
         except (OSError,ValueError,TypeError):pass
         receipt_status=str(receipt.get("status") or "")
         if receipt_status in {"completed","failed","cancelled","timed_out"}:
-            job.status=receipt_status
+            job.status=("stopped" if receipt_status=="cancelled"
+                and job.lifecycle=="service" and job.stop_requested else receipt_status)
             job.returncode=receipt.get("returncode")
             job.termination_detail={key:receipt[key] for key in (
                 "reason","sigterm_sent","sigkill_sent") if key in receipt}
@@ -1986,7 +2017,8 @@ def create_app() -> FastAPI:
             timeout_seconds=min(value.timeout_seconds,app.state.background_job_max_seconds)
             deadline_at=time.time()+timeout_seconds
             job = BackgroundJob(id=identity, name=value.name, argv=value.argv, cwd=str(cwd),
-                execution_id=execution.id, replaces=value.replaces, status="starting",
+                execution_id=execution.id, lifecycle=value.lifecycle,
+                replaces=value.replaces, status="starting",
                 log_path=str(jobs_root / (identity + ".log")),
                 supervisor_receipt=str(jobs_root/(identity+'.supervisor.json')),
                 timeout_seconds=timeout_seconds,
@@ -2070,7 +2102,7 @@ def create_app() -> FastAPI:
             started=time.monotonic()
             while True:
                 current=job.public(log_tail=job_log_tail(job))
-                if job.status in {"completed","failed","cancelled","interrupted","timed_out"}:
+                if job.status in {"completed","failed","cancelled","interrupted","timed_out","stopped"}:
                     yield json.dumps({"type":"terminal","job":current},ensure_ascii=False)+"\n"
                     return
                 remaining=(None if timeout_seconds is None else
@@ -2082,7 +2114,7 @@ def create_app() -> FastAPI:
                 try:await asyncio.wait_for(job.done_event.wait(),interval)
                 except asyncio.TimeoutError:
                     current=job.public(log_tail=job_log_tail(job))
-                    if job.status in {"completed","failed","cancelled","interrupted","timed_out"}:
+                    if job.status in {"completed","failed","cancelled","interrupted","timed_out","stopped"}:
                         yield json.dumps({"type":"terminal","job":current},ensure_ascii=False)+"\n"
                         return
                     if timeout_seconds is not None and time.monotonic()-started>=timeout_seconds:
@@ -2097,6 +2129,22 @@ def create_app() -> FastAPI:
         if not job:
             background_problem(404,"background_job_not_found","Background job not found")
         await cancel_job(job)
+        return job.public(log_tail=job_log_tail(job))
+
+    @app.post("/v1/background-jobs/{job_id}/stop")
+    async def stop_background_service(job_id: str):
+        job=app.state.background_jobs.get(job_id)
+        if not job:
+            background_problem(404,"background_job_not_found","Background job not found")
+        if job.lifecycle!="service":
+            background_problem(422,"background_stop_requires_service",
+                "Only a declared service can be stopped as successful cleanup")
+        if job.status in {"stopped","completed"}:
+            return job.public(log_tail=job_log_tail(job))
+        await cancel_job(job,service_stop=True)
+        if job.status!="stopped":
+            background_problem(409,"background_service_stop_unconfirmed",
+                "Service stop was not confirmed")
         return job.public(log_tail=job_log_tail(job))
 
     @app.post("/v1/cancel")

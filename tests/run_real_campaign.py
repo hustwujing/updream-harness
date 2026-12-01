@@ -569,6 +569,7 @@ SUPPLEMENTAL_RUNNERS={
     "PF03":"run_real_project_file_incremental_reuse.py",
     "PF04":"run_real_workspace_file_lifecycle.py",
     "PF05":"run_real_same_turn_output_handoff.py",
+    "PV01":"run_real_background_service_stop.py",
 }
 
 GPU_RUNNER="run_real_gpu_scheduler.py"

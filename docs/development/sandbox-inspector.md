@@ -54,6 +54,10 @@ API memory.
   previewable. A grant is owner-, Thread-, Sandbox- and expiry-bound. Every
   proxy resolution revalidates the Sandbox's current Thread metadata; browser
   close/unmount revokes the grant.
+- While a Turn is active, API resolves its owner-scoped durable Sandbox handle
+  to show listening ports and validate a preview grant. This uses the same
+  grant and proxy path as a user-controlled Sandbox; the grant becomes invalid
+  when that active Turn and Sandbox ownership end.
 - A terminal ticket is HMAC-signed, short lived and bound to owner, Thread,
   Sandbox and PTY session. The browser connects only to the host WebSocket.
 - A user-controlled capability permits public proxy access according to account

@@ -14,13 +14,13 @@
     "evidence_root": ".data/evidence/real-campaign",
     "forbid_case_specific_product_fixes": true
   },
-  "runnable_case_count": 212,
+  "runnable_case_count": 213,
   "business_case_count": 78,
   "inherited_protocol_case_count": 51,
   "parallel_case_count": 47,
   "cross_database_case_count": 6,
   "evolution_case_count": 18,
-  "supplemental_case_count": 12,
+  "supplemental_case_count": 13,
   "cases": [
     {
       "id": "S01",
@@ -8798,6 +8798,34 @@
         "workspace_lifecycle",
         "input_ordering",
         "artifact_delivery",
+        "real_sandbox"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "PV01",
+      "title": "运行中预览端口访问与服务确认停止",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：运行中预览端口访问与服务确认停止",
+      "expect": {
+        "external_preview_http": 200,
+        "user_wait": true,
+        "background_status": "stopped",
+        "turn_terminal": "COMPLETED",
+        "cleanup": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "live_preview",
+        "sandbox_port_grant",
+        "interaction",
+        "background_service",
         "real_sandbox"
       ],
       "provenance": "supplemental-gates-2026-11-30"

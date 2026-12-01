@@ -47,3 +47,11 @@ Runtime-managed CLI path and short-lived capability file path explicitly set;
 raw capability values remain filtered. Verification must execute command
 discovery through Codex's real command shell, not only inspect Runtime's
 `os.environ`.
+
+Temporary preview servers start with `sandbox-background start --service` and
+end with `sandbox-background stop JOB_ID`. Only a declared service with a
+persisted stop request and supervisor-confirmed exit resolves as `stopped`;
+ordinary cancellation and unexpected service exit remain failures.
+For a user-facing live preview, the Harness waits on a `sandbox-interact`
+preview-complete question while the service runs, then stops it after the user
+responds. The browser uses the existing owner-scoped port grant and proxy.

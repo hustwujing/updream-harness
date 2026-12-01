@@ -18,7 +18,7 @@ import httpx
 from sandbox_harness.common.security.capability import (CapabilityCodec)
 from sandbox_harness.common.catalog.catalog import (HarnessCatalog)
 from sandbox_harness.common.configuration.config import (Settings)
-from sandbox_harness.common.contracts.domain import (EventKind, Harness, ItemType, RuntimeResult, TurnCreate, TurnState, TurnView, now)
+from sandbox_harness.common.contracts.domain import (EventKind, Harness, ItemType, RuntimeResult, TERMINAL, TurnCreate, TurnState, TurnView, now)
 from sandbox_harness.common.storage.objects import (ObjectStore, object_chunks)
 from sandbox_harness.common.storage.checkpoints import (verify_checkpoint_archive)
 from sandbox_harness.common.contracts.errors import (public_failure)
@@ -503,23 +503,45 @@ class Broker:
             if current.status=="responded":delivered+=1
         return delivered
 
+    async def _background_sandbox(self, turn) -> object | None:
+        sandbox=self.active_sandboxes.get(turn.id)
+        if sandbox:return sandbox
+        if (turn.state in TERMINAL or not turn.sandbox_handle_json
+                or not turn.runtime_execution_id):
+            return None
+        try:sandbox=await self.pool.backend.get(self._turn_handle(turn))
+        except SandboxNotFound:return None
+        if sandbox.id!=turn.sandbox_id:return None
+        sandbox.thread_id=turn.thread_id;sandbox.turn_id=turn.id
+        return sandbox
+
     async def background_jobs(self, turn_id: str, owner_id: str) -> list[dict]:
         turn = await self.store.get_turn_for_owner(turn_id, owner_id)
         if not turn:
             raise KeyError("turn_not_found")
-        sandbox = self.active_sandboxes.get(turn_id)
+        sandbox = await self._background_sandbox(turn)
         if not sandbox:
             return []
-        return await self.runtime.background_jobs(sandbox)
+        return [job for job in await self.runtime.background_jobs(sandbox)
+            if job.get("execution_id")==turn.runtime_execution_id]
 
     async def cancel_background_job(self, turn_id: str, job_id: str, owner_id: str) -> dict:
         turn = await self.store.get_turn_for_owner(turn_id, owner_id)
         if not turn:
             raise KeyError("turn_not_found")
-        sandbox = self.active_sandboxes.get(turn_id)
+        sandbox = await self._background_sandbox(turn)
         if not sandbox:
             raise RuntimeError("background_runtime_unavailable")
         return await self.runtime.cancel_background_job(sandbox, job_id)
+
+    async def stop_background_service(self, turn_id: str, job_id: str, owner_id: str) -> dict:
+        turn = await self.store.get_turn_for_owner(turn_id, owner_id)
+        if not turn:
+            raise KeyError("turn_not_found")
+        sandbox = await self._background_sandbox(turn)
+        if not sandbox:
+            raise RuntimeError("background_runtime_unavailable")
+        return await self.runtime.stop_background_service(sandbox, job_id)
 
     @observed("turn.submit")
     async def submit(self, thread_id: str, value: TurnCreate, *, network_access: str = "restricted",

@@ -27,6 +27,8 @@ def test_runtime_guidance_has_network_and_browser_fallbacks():
     assert "current Turn's publication directory" in runtime_app.RUNTIME_GUIDANCE
     assert "--replaces FAILED_JOB_ID" in runtime_app.RUNTIME_GUIDANCE
     assert "sandbox-background wait JOB_ID" in runtime_app.RUNTIME_GUIDANCE
+    assert "sandbox-background start --service" in runtime_app.RUNTIME_GUIDANCE
+    assert "sandbox-background stop JOB_ID" in runtime_app.RUNTIME_GUIDANCE
     assert "Crossing a Turn, Runtime, Sandbox, or machine boundary" in runtime_app.RUNTIME_GUIDANCE
     assert "host Durable Job and Continuation" in runtime_app.RUNTIME_GUIDANCE
     assert "different name or command" in runtime_app.RUNTIME_GUIDANCE
@@ -77,6 +79,23 @@ def test_background_replacement_targets_only_unresolved_leaves():
         execution_id="execution",replaces=root.id,status="failed",returncode=1)
     assert runtime_app.unresolved_background_jobs([root,child])==[root,child]
     assert runtime_app.unresolved_replacement_targets([root,child])==[child]
+
+
+def test_only_confirmed_service_stop_resolves_a_cancelled_background_job():
+    required=runtime_app.BackgroundJob(id="a"*32,name="render",argv=["sleep"],
+        cwd="/workspace/project",execution_id="execution",status="cancelled")
+    unconfirmed=runtime_app.BackgroundJob(id="b"*32,name="preview",argv=["sleep"],
+        cwd="/workspace/project",execution_id="execution",lifecycle="service",
+        status="cancelled")
+    stopped=runtime_app.BackgroundJob(id="c"*32,name="preview-2",argv=["sleep"],
+        cwd="/workspace/project",execution_id="execution",lifecycle="service",
+        stop_requested=True,status="stopped")
+    falsely_stopped=runtime_app.BackgroundJob(id="d"*32,name="preview-3",argv=["sleep"],
+        cwd="/workspace/project",execution_id="execution",lifecycle="service",
+        status="stopped")
+    assert runtime_app.unresolved_background_jobs([required,unconfirmed,stopped])==[
+        required,unconfirmed]
+    assert runtime_app.unresolved_background_jobs([falsely_stopped])==[falsely_stopped]
 
 
 def test_runtime_configuration_freezes_turn_harness_and_model(tmp_path, monkeypatch):
@@ -731,6 +750,61 @@ def test_runtime_waits_for_supervised_background_job_and_captures_status(tmp_pat
     rows = [json.loads(line) for line in result["response"].text.splitlines()]
     assert any(row.get("payload", {}).get("background_job_id") for row in rows)
     assert rows[-1]["result"]["status"] == "completed"
+
+
+def test_runtime_explicit_service_stop_completes_turn_and_survives_reload(tmp_path,monkeypatch):
+    monkeypatch.setattr(runtime_app,"RUN",tmp_path/"run")
+    monkeypatch.setattr(runtime_app,"WORKSPACE",tmp_path/"workspace")
+    monkeypatch.setattr(runtime_app,"OUTPUTS",tmp_path/"workspace/outputs")
+    runner=tmp_path/"harness.py"
+    runner.write_text("import json,sys,time\nv=json.loads(sys.stdin.readline());time.sleep(.8)\n"
+        "print(json.dumps({'type':'harness.input.completed','input_ids':[v['id']]}),flush=True)\n")
+    monkeypatch.setattr(runtime_app,"command",lambda *args,**kwargs:HarnessCommand(
+        [sys.executable,str(runner)],{},streaming_input=True,control_input=True,batched_completion=True))
+    app=runtime_app.create_app();result={}
+    with TestClient(app) as client:
+        assert client.post("/v1/configure",json={"capability_token":"x"*32,
+            "gateway_url":"http://gateway:28600","harness":"codex","model":"model",
+            "proxy_url":"http://172.31.0.1:28601"}).status_code==200
+        turn_worker=threading.Thread(target=lambda:result.setdefault("response",client.post(
+            "/v1/turns",json={"message":"first","execution_id":"service-stop",
+                "input_id":"input-one"})))
+        turn_worker.start()
+        for _ in range(100):
+            if app.state.execution:break
+            time.sleep(.01)
+        started=client.post("/v1/background-jobs",json={"name":"preview",
+            "lifecycle":"service","argv":[sys.executable,"-c","import time;time.sleep(60)"],
+            "cwd":str(tmp_path/"workspace/project")})
+        assert started.status_code==200
+        job_id=started.json()["id"]
+        assert client.post(f"/v1/background-jobs/{job_id}/stop").json()["status"]=="stopped"
+        stopped=client.post(f"/v1/background-jobs/{job_id}/stop")
+        assert stopped.status_code==200 and stopped.json()["status"]=="stopped"
+        assert client.get("/v1/background-jobs").json()["unresolved"]==[]
+        turn_worker.join(timeout=5)
+        assert not turn_worker.is_alive()
+    terminal=json.loads(result["response"].text.splitlines()[-1])["result"]
+    assert terminal["status"]=="completed"
+    with TestClient(runtime_app.create_app()) as client:
+        restored=client.get("/v1/background-jobs").json()
+    assert restored["items"][0]["status"]=="stopped"
+    assert restored["unresolved"]==[]
+
+
+def test_runtime_stop_rejects_ordinary_background_task(tmp_path,monkeypatch):
+    monkeypatch.setattr(runtime_app,"RUN",tmp_path/"run")
+    monkeypatch.setattr(runtime_app,"WORKSPACE",tmp_path/"workspace")
+    monkeypatch.setattr(runtime_app,"OUTPUTS",tmp_path/"workspace/outputs")
+    app=runtime_app.create_app()
+    task=runtime_app.BackgroundJob(id="a"*32,name="render",argv=["sleep"],
+        cwd=str(tmp_path/"workspace/project"),execution_id="execution")
+    app.state.background_jobs[task.id]=task
+    with TestClient(app) as client:
+        response=client.post(f"/v1/background-jobs/{task.id}/stop")
+    assert response.status_code==422
+    assert response.json()["detail"]["code"]=="background_stop_requires_service"
+    assert not task.stop_requested
 
 
 def test_runtime_background_failure_exposes_name_exit_code_and_log_tail(tmp_path,monkeypatch):

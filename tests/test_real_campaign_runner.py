@@ -25,16 +25,17 @@ def test_campaign_runner_has_bounded_parallel_stop_and_resume_protocol():
 
 def test_real_case_catalog_includes_every_inherited_d_case_with_provenance():
     catalog=__import__('json').loads((ROOT/'tests/real_cases/cases.json').read_text())
-    groups={prefix:[] for prefix in ('S','C','R','D','P','K','XDB','EVO','ER','PF','GPU')}
+    groups={prefix:[] for prefix in ('S','C','R','D','P','K','XDB','EVO','ER','PF','PV','GPU')}
     for case in catalog['cases']:
         prefix=('XDB' if case['id'].startswith('XDB') else 'GPU'
             if case['id'].startswith('GPU') else 'EVO'
             if case['id'].startswith('EVO') else 'ER' if case['id'].startswith('ER')
-            else 'PF' if case['id'].startswith('PF') else case['id'][0])
+            else 'PF' if case['id'].startswith('PF') else 'PV'
+            if case['id'].startswith('PV') else case['id'][0])
         groups[prefix].append(case)
     assert {key:len(value) for key,value in groups.items()}=={
-        'S':31,'C':30,'R':17,'D':51,'P':30,'K':17,'XDB':6,'EVO':18,'ER':1,'PF':5,'GPU':6}
-    assert len(catalog['cases'])==212 and catalog['runnable_case_count']==212
+        'S':31,'C':30,'R':17,'D':51,'P':30,'K':17,'XDB':6,'EVO':18,'ER':1,'PF':5,'PV':1,'GPU':6}
+    assert len(catalog['cases'])==213 and catalog['runnable_case_count']==213
     assert not catalog['superseded_cases']
     assert [case['id'] for case in groups['XDB']]==[
         f'XDB{index:02d}' for index in range(1,7)]

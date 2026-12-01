@@ -655,6 +655,16 @@ class RuntimeClient:
             self._raise_for_status(sandbox,response)
             return response.json()
 
+    async def stop_background_service(self, sandbox: Sandbox, job_id: str) -> dict:
+        await self._resolve_endpoint(sandbox)
+        async with observed_async_client('sandbox-runtime',base_url=sandbox.runtime_url, headers={**sandbox.runtime_headers,**carrier()},
+            timeout=20, trust_env=False) as client:
+            response = await client.post(f"/v1/background-jobs/{job_id}/stop")
+            if response.status_code == 404:
+                raise KeyError("background_job_not_found")
+            self._raise_for_status(sandbox,response)
+            return response.json()
+
     async def inspect_overview(self, sandbox: Sandbox) -> dict:
         return await self._inspect_json(sandbox, "/v1/inspect/overview")
 

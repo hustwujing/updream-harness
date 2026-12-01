@@ -63,6 +63,37 @@ def test_checkpoint_restore_error_classifies_transient_transport_without_private
     assert 'private' not in str(transient) and 'private' not in str(rejected)
 
 
+async def test_background_control_resolves_owner_scoped_active_sandbox_across_processes():
+    backend=FakeSandboxBackend()
+    sandbox=await backend.create(Harness.CODEX,"fake:preview")
+    turn=SimpleNamespace(id="turn",thread_id="thread",state=TurnState.RUNNING,
+        sandbox_id=sandbox.id,sandbox_handle_json=json.dumps(sandbox.handle.to_mapping()),
+        runtime_execution_id="execution")
+    class Store:
+        async def get_turn_for_owner(self,turn_id,owner_id):
+            return turn if turn_id=="turn" and owner_id=="owner" else None
+    class BackgroundRuntime:
+        calls=[]
+        async def background_jobs(self,value):
+            self.calls.append(("list",value.id))
+            return [{"id":"current","execution_id":"execution"},
+                {"id":"old","execution_id":"previous"}]
+        async def stop_background_service(self,value,job_id):
+            self.calls.append(("stop",value.id,job_id))
+            return {"id":job_id,"status":"stopped"}
+    broker=object.__new__(Broker)
+    broker.store=Store();broker.pool=SimpleNamespace(backend=backend)
+    broker.runtime=BackgroundRuntime();broker.active_sandboxes={}
+    assert await broker.background_jobs("turn","owner")==[
+        {"id":"current","execution_id":"execution"}]
+    assert (await broker.stop_background_service("turn","current","owner"))["status"]=="stopped"
+    assert broker.runtime.calls==[("list",sandbox.id),("stop",sandbox.id,"current")]
+    with pytest.raises(KeyError):
+        await broker.stop_background_service("turn","current","foreign")
+    turn.state=TurnState.COMPLETED
+    assert await broker.background_jobs("turn","owner")==[]
+
+
 @pytest.mark.parametrize(('concurrency','expected_active'),[(1,1),(3,3)])
 async def test_project_file_materialization_uses_configured_bounded_streaming_concurrency(
         tmp_path,concurrency,expected_active):

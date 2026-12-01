@@ -62,6 +62,20 @@ def test_background_start_forwards_deadline_and_termination_grace(monkeypatch, c
     assert json.loads(capsys.readouterr().out)=={"id":"new"}
 
 
+def test_background_service_start_and_stop_use_explicit_lifecycle(monkeypatch,capsys):
+    calls=[]
+    monkeypatch.setattr(background_cli,"call",lambda method,path="",value=None:
+        calls.append((method,path,value)) or {"id":"service","status":"stopped"})
+    monkeypatch.setattr(sys,"argv",["sandbox-background","start","--service",
+        "--name","preview","--","python","-m","http.server"])
+    background_cli.main()
+    assert calls[0][2]["lifecycle"]=="service"
+    monkeypatch.setattr(sys,"argv",["sandbox-background","stop","a"*32])
+    background_cli.main()
+    assert calls[1]==("POST","/"+"a"*32+"/stop",None)
+    assert len(capsys.readouterr().out.splitlines())==2
+
+
 def test_background_wait_keeps_one_invocation_and_prints_only_terminal_result(monkeypatch,capsys):
     monkeypatch.setattr(background_cli,"stream",lambda path:[
         {"type":"heartbeat","job":{"id":"job","status":"running"}},

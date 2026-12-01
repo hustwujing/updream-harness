@@ -432,6 +432,11 @@ SUPPLEMENTAL_CASES=[
         {"same_turn_output_preserved":True,"followup_applied_at_safe_point":True,
             "workspace_backup_required":False,"cleanup":True},
         features=("workspace_lifecycle","input_ordering","artifact_delivery","real_sandbox")),
+    supplemental("PV01","运行中预览端口访问与服务确认停止",
+        {"external_preview_http":200,"user_wait":True,"background_status":"stopped",
+            "turn_terminal":"COMPLETED","cleanup":True},
+        features=("live_preview","sandbox_port_grant","interaction",
+            "background_service","real_sandbox")),
 ]
 
 GPU_CASES=[supplemental(f"GPU{index:02d}",title,expect,

@@ -1,6 +1,6 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
 
-import {api,apiUrl,deleteThread,registerAccount,setThreadArchived,terminalSocketUrl} from './api';
+import {api,apiUrl,deleteThread,registerAccount,setThreadArchived,stopBackgroundService,terminalSocketUrl} from './api';
 import {activityTiming,formatDuration,timestamp} from './activity-time';
 
 
@@ -19,6 +19,14 @@ describe('API boundary',()=>{
    status:401,headers:{'x-request-id':'request-1'}}));
  await expect(api('threads')).rejects.toMatchObject({status:401,code:'authentication_required',
    requestId:'request-1',message:'请先登录。（排查编号：request-1）'});
+ });
+ it('stops a declared service through its dedicated endpoint',async()=>{
+  globalThis.document={baseURI:'https://example.test/app/'};
+  globalThis.fetch=vi.fn(async()=>new Response(JSON.stringify({id:'job',status:'stopped'}),{status:200}));
+  await expect(stopBackgroundService('turn','job')).resolves.toMatchObject({status:'stopped'});
+  expect(globalThis.fetch).toHaveBeenCalledWith(
+   'https://example.test/app/api/turns/turn/background-jobs/job/stop',
+   expect.objectContaining({method:'POST'}));
  });
  it('classifies expired and changed media confirmations clearly',async()=>{
   globalThis.document={baseURI:'https://example.test/app/'};

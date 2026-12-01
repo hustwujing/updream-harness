@@ -88,6 +88,7 @@ export const deleteProjectFile=id=>api(`project-files/${id}`,{method:'DELETE'});
 export const uploadProjectFile=(threadId,file)=>api(`threads/${threadId}/project-files?path=${encodeURIComponent(`assets/${file.name}`)}&mime=${encodeURIComponent(file.type||'application/octet-stream')}`,{method:'POST',body:file,headers:{'Content-Type':file.type||'application/octet-stream'}});
 export const listBackgroundJobs=turnId=>api(`turns/${turnId}/background-jobs`);
 export const cancelBackgroundJob=(turnId,jobId)=>api(`turns/${turnId}/background-jobs/${jobId}/cancel`,{method:'POST'});
+export const stopBackgroundService=(turnId,jobId)=>api(`turns/${turnId}/background-jobs/${jobId}/stop`,{method:'POST'});
 export const getTurn=id=>api(`turns/${id}`);
 export const createTurn=(id,value)=>api(`threads/${id}/turns`,{method:'POST',body:JSON.stringify(value)});
 export const appendTurnInput=(id,value)=>api(`turns/${id}/inputs`,{method:'POST',body:JSON.stringify(value)});

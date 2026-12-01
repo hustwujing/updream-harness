@@ -59,6 +59,7 @@ def main() -> None:
     start.add_argument("--name", required=True)
     start.add_argument("--cwd")
     start.add_argument("--replaces", default="")
+    start.add_argument("--service",action="store_true")
     start.add_argument("--timeout",type=float)
     start.add_argument("--terminate-grace",type=float)
     start.add_argument("argv", nargs=argparse.REMAINDER)
@@ -67,6 +68,7 @@ def main() -> None:
     status.add_argument("job_id", nargs="?")
     status.add_argument("--name")
     cancel = commands.add_parser("cancel"); cancel.add_argument("job_id")
+    stop = commands.add_parser("stop"); stop.add_argument("job_id")
     wait=commands.add_parser("wait");wait.add_argument("job_id")
     wait.add_argument("--timeout",type=float,help="Observation timeout; does not cancel the job")
     args = parser.parse_args()
@@ -76,11 +78,14 @@ def main() -> None:
             if not argv:parser.error("start requires an argv after --")
             payload={"name":args.name,"argv":argv,"cwd":args.cwd or os.getcwd(),
                 "replaces":args.replaces}
+            if args.service:payload["lifecycle"]="service"
             if args.timeout is not None:payload["timeout_seconds"]=args.timeout
             if args.terminate_grace is not None:payload["terminate_grace_seconds"]=args.terminate_grace
             result=call("POST",value=payload)
         elif args.command == "cancel":
             result = call("POST", "/" + args.job_id + "/cancel")
+        elif args.command == "stop":
+            result = call("POST", "/" + args.job_id + "/stop")
         elif args.command == "wait":
             query=("?"+urlencode({"timeout_seconds":args.timeout}) if args.timeout is not None else "")
             result=None
