@@ -162,6 +162,10 @@
       "owner": "common/contracts",
       "target": "src/sandbox_harness/common/contracts/public_errors.py"
     },
+    "src/sandbox_harness/common/contracts/persistent_workspace.py": {
+      "owner": "common/contracts",
+      "target": "src/sandbox_harness/common/contracts/persistent_workspace.py"
+    },
     "src/sandbox_harness/common/contracts/sandbox_contracts.py": {
       "owner": "common/contracts",
       "target": "src/sandbox_harness/common/contracts/sandbox_contracts.py"
@@ -309,6 +313,14 @@
     "src/sandbox_harness/common/db/pause.py": {
       "owner": "common/db",
       "target": "src/sandbox_harness/common/db/pause.py"
+    },
+    "src/sandbox_harness/common/db/persistent_workspace_migration.py": {
+      "owner": "common/db",
+      "target": "src/sandbox_harness/common/db/persistent_workspace_migration.py"
+    },
+    "src/sandbox_harness/common/db/persistent_workspaces.py": {
+      "owner": "common/db",
+      "target": "src/sandbox_harness/common/db/persistent_workspaces.py"
     },
     "src/sandbox_harness/common/db/provider_circuits.py": {
       "owner": "common/db",
@@ -482,6 +494,10 @@
       "owner": "common/sandbox",
       "target": "src/sandbox_harness/common/sandbox/sandbox.py"
     },
+    "src/sandbox_harness/common/sandbox/aliyun_persistent_workspace.py": {
+      "owner": "common/sandbox",
+      "target": "src/sandbox_harness/common/sandbox/aliyun_persistent_workspace.py"
+    },
     "src/sandbox_harness/common/sandbox/sandbox_aliyun.py": {
       "owner": "common/sandbox",
       "target": "src/sandbox_harness/common/sandbox/sandbox_aliyun.py"
@@ -577,6 +593,18 @@
     "src/sandbox_harness/services/allocation_worker/allocation_service.py": {
       "owner": "AllocationWorker",
       "target": "src/sandbox_harness/services/allocation_worker/allocation_service.py"
+    },
+    "src/sandbox_harness/services/allocation_worker/aliyun_persistent_workspace.py": {
+      "owner": "AllocationWorker",
+      "target": "src/sandbox_harness/services/allocation_worker/aliyun_persistent_workspace.py"
+    },
+    "src/sandbox_harness/services/allocation_worker/persistent_workspace_factory.py": {
+      "owner": "AllocationWorker",
+      "target": "src/sandbox_harness/services/allocation_worker/persistent_workspace_factory.py"
+    },
+    "src/sandbox_harness/services/allocation_worker/persistent_workspace_service.py": {
+      "owner": "AllocationWorker",
+      "target": "src/sandbox_harness/services/allocation_worker/persistent_workspace_service.py"
     },
     "src/sandbox_harness/services/api/__init__.py": {
       "owner": "namespace initializer",
@@ -753,6 +781,10 @@
     "src/sandbox_runtime/checkpoint_snapshots.py": {
       "owner": "sandbox-runtime",
       "target": "src/sandbox_runtime/checkpoint_snapshots.py"
+    },
+    "src/sandbox_runtime/persistent_workspace.py": {
+      "owner": "sandbox-runtime",
+      "target": "src/sandbox_runtime/persistent_workspace.py"
     },
     "src/sandbox_runtime/event_journal.py": {
       "owner": "sandbox-runtime",
