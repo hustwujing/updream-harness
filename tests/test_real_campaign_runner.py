@@ -92,6 +92,7 @@ def test_parallel_protocol_runner_never_fakes_unimplemented_success():
     assert 'case_skill_coverage' in source and all(
         f'case_k{index:02d}' in source for index in range(7,12))
     assert "SERIAL_CASES={'P13','P19','P21','P27','P28','P29','P31','K08','AS01'}" in source
+    assert "'--signal=SIGSTOP'" in source and "'--signal=SIGCONT'" in source
     assert "'video.generate'" in source and "'video.edit'" in source
     assert "'audio.generate'" in source and "'model3d.transform'" in source
     assert 'REST versus gRPC, monolith versus microservices, and SQL versus NoSQL' in source

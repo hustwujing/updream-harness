@@ -1885,7 +1885,7 @@ async def case_p28(client,args):
     thread,turn=await origin(client,args,'P28',prompt)
     settings=load_platform_settings();store=core_repository(settings)
     backend=sandbox_factory.build_sandbox_registry(settings);runtime=RuntimeClient(backend=backend)
-    gap=None;execution_id='';before_pid=after_pid=0
+    gap=None;execution_id='';before_pid=after_pid=0;stopped_pid=0
     try:
         deadline=time.monotonic()+min(args.timeout,300);sandbox=None
         while time.monotonic()<deadline:
@@ -1945,7 +1945,7 @@ async def case_p29(client,args):
         if prepared.get('mode')=='draft' else prepared)
     job=committed['jobs'][0];settings=load_platform_settings();store=core_repository(settings)
     backend=sandbox_factory.build_sandbox_registry(settings);runtime=RuntimeClient(backend=backend)
-    gap=None;execution_id='';before_pid=after_pid=0
+    gap=None;execution_id='';before_pid=after_pid=0;stopped_pid=0
     try:
         deadline=time.monotonic()+min(args.timeout,300);sandbox=None
         while time.monotonic()<deadline:
@@ -1959,6 +1959,13 @@ async def case_p29(client,args):
                 receipt=json.loads(attempt.acceptance_receipt_json or '{}')
                 if receipt.get('sandbox_handle') and attempt.external_execution_id:
                     execution_id=attempt.external_execution_id
+                    if not stopped_pid:
+                        unit=service_unit(args,'job_worker')
+                        stopped_pid=int(subprocess.check_output(
+                            ['systemctl','show','-p','MainPID','--value',unit],text=True).strip() or 0)
+                        if stopped_pid<=0:raise RuntimeError('job_worker_not_running')
+                        await asyncio.to_thread(subprocess.run,['systemctl','kill','--kill-who=main',
+                            '--signal=SIGSTOP',unit],check=True)
                     if sandbox is None:
                         sandbox=await backend.get(SandboxHandle.from_mapping(receipt['sandbox_handle']))
                     status=await runtime.execution_status(sandbox,execution_id)
@@ -1967,7 +1974,8 @@ async def case_p29(client,args):
                         if pending>=2:
                             gap={'runtime_sequence':int(status['last_sequence']),
                                 'committed_sequence':int(committed_sequence),'pending':pending}
-                            before_pid,after_pid=await hard_restart_service(args,'job_worker');break
+                            before_pid,after_pid=await hard_restart_service(args,'job_worker')
+                            stopped_pid=0;break
             await asyncio.sleep(.05)
         if gap is None:raise AssertionError('child_uncommitted_stream_window_not_observed')
         final=await wait_job(client,job['id'],args.timeout)
@@ -1990,7 +1998,15 @@ async def case_p29(client,args):
             'execution_id':execution_id,'sigkill_pid':before_pid,'recovered_pid':after_pid,
             'uncommitted_gap':gap,'durable_text_batches':len(activities),
             'markers_exactly_once':True,'execution_identity_preserved':True}
-    finally:await store.close()
+    finally:
+        if stopped_pid:
+            unit=service_unit(args,'job_worker')
+            await asyncio.to_thread(subprocess.run,['systemctl','kill','--kill-who=main',
+                '--signal=SIGCONT',unit],check=False)
+            try:await hard_restart_service(args,'job_worker')
+            except Exception:await asyncio.to_thread(subprocess.run,
+                service_command(args,'job_worker','start'),check=False)
+        await store.close()
 
 
 async def case_p30(client,args):
