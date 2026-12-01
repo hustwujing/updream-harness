@@ -17,6 +17,8 @@ def test_campaign_runner_has_bounded_parallel_stop_and_resume_protocol():
             "defect.set()","progress-interval","average_seconds","running","--affected-case"):
         assert value in source
     assert "min(8,args.concurrency)" in source
+    assert 'class CampaignCaseGate' in source and 'waiting_exclusive==0' in source
+    assert "identity in EXCLUSIVE_CASES" in source
     assert 'default="deep"' in source
     assert "program_failure" in source and "non_program_failure" in source
     assert "write_report_checkpoint" in source and "os.fsync" in source
@@ -207,6 +209,31 @@ def campaign_module():
     spec=importlib.util.spec_from_file_location("real_campaign_runner",path)
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     return module
+
+
+@pytest.mark.asyncio
+async def test_campaign_exclusive_gate_drains_active_and_blocks_new_normal_cases():
+    gate=campaign_module().CampaignCaseGate();events=[]
+    first_release=__import__('asyncio').Event();exclusive_release=__import__('asyncio').Event()
+    async def normal(name,release=None):
+        async with gate.enter(False):
+            events.append(name+'-enter')
+            if release:await release.wait()
+            events.append(name+'-exit')
+    async def exclusive():
+        async with gate.enter(True):
+            events.append('exclusive-enter');await exclusive_release.wait()
+            events.append('exclusive-exit')
+    first=__import__('asyncio').create_task(normal('first',first_release))
+    await __import__('asyncio').sleep(0)
+    only=__import__('asyncio').create_task(exclusive());await __import__('asyncio').sleep(0)
+    late=__import__('asyncio').create_task(normal('late'));await __import__('asyncio').sleep(0)
+    assert events==['first-enter']
+    first_release.set();await first;await __import__('asyncio').sleep(0)
+    assert events==['first-enter','first-exit','exclusive-enter']
+    exclusive_release.set();await only;await late
+    assert events==['first-enter','first-exit','exclusive-enter','exclusive-exit',
+        'late-enter','late-exit']
 
 
 def test_image_transparency_accepts_rgba_and_palette_trns_but_not_opaque():

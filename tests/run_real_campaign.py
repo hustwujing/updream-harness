@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 import time
 import uuid
+from contextlib import asynccontextmanager
 
 import httpx
 from PIL import Image,ImageChops,ImageOps,ImageStat
@@ -50,6 +51,33 @@ INTERVENTION_ASSETS={"intervention_replace_source":["poster.png"]}
 AFTER_ARTIFACT_INTERVENTIONS={"intervention_thumbnail","intervention_new_goal",
     "intervention_chain","intervention_scope_successor","intervention_feedback"}
 INPUT_ACCEPTING={"QUEUED","RESTORING","STARTING","RUNNING","AWAITING_USER"}
+EXCLUSIVE_CASES={'P13','P19','P21','P27','P28','P29','P31','K08','AS01'}
+
+
+class CampaignCaseGate:
+    def __init__(self):
+        self.condition=asyncio.Condition();self.active=0
+        self.exclusive=False;self.waiting_exclusive=0
+
+    @asynccontextmanager
+    async def enter(self,exclusive:bool):
+        async with self.condition:
+            if exclusive:
+                self.waiting_exclusive+=1
+                try:
+                    await self.condition.wait_for(lambda:not self.exclusive and self.active==0)
+                    self.exclusive=True
+                finally:self.waiting_exclusive-=1
+            else:
+                await self.condition.wait_for(
+                    lambda:not self.exclusive and self.waiting_exclusive==0)
+                self.active+=1
+        try:yield
+        finally:
+            async with self.condition:
+                if exclusive:self.exclusive=False
+                else:self.active-=1
+                self.condition.notify_all()
 
 
 class ResilientAsyncClient(httpx.AsyncClient):
@@ -669,6 +697,7 @@ async def main():
             or prior.get(row["id"],{}).get("classification")!="success")]
     running={};results=dict(prior);started_count=[0];stop=asyncio.Event();defect=asyncio.Event()
     evolution_lock=asyncio.Lock()
+    case_gate=CampaignCaseGate()
     revision=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
     target=Path(args.report);report_lock=asyncio.Lock()
     queue=asyncio.Queue()
@@ -687,13 +716,14 @@ async def main():
                 running[identity]={"started_monotonic":started,"state":"STARTING",
                     "expected":case.get("expect",{})}
                 try:
-                    value=(await primary_case(client,case,args,running) if case["executor"]=="primary_harness"
-                        else await inherited_protocol_case(case,args,running)
-                        if case["executor"]=="inherited_protocol" else await cross_database_case(
-                            case,args,running) if case["executor"]=="cross_database"
-                        else await run_evolution(case)
-                        if case["executor"]=="evolution" else await run_supplemental(case)
-                        if case["executor"]=="supplemental" else await protocol_case(case,args,running))
+                    async with case_gate.enter(identity in EXCLUSIVE_CASES):
+                        value=(await primary_case(client,case,args,running) if case["executor"]=="primary_harness"
+                            else await inherited_protocol_case(case,args,running)
+                            if case["executor"]=="inherited_protocol" else await cross_database_case(
+                                case,args,running) if case["executor"]=="cross_database"
+                            else await run_evolution(case)
+                            if case["executor"]=="evolution" else await run_supplemental(case)
+                            if case["executor"]=="supplemental" else await protocol_case(case,args,running))
                 except Exception as exc:
                     value={"classification":"program_failure","reason":type(exc).__name__+":"+str(exc)[:500]}
                 value.update(case_id=identity,title=case["title"],elapsed_seconds=round(time.monotonic()-started,3),
