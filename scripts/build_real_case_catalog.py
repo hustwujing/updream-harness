@@ -428,6 +428,10 @@ SUPPLEMENTAL_CASES=[
         {"artifact_persisted":True,"source_absent_from_checkpoint":True,
             "native_continuation":True,"cleanup":True},
         features=("workspace_lifecycle","checkpoint","real_sandbox")),
+    supplemental("PF05","同Turn追加输入保留未收集成品",
+        {"same_turn_output_preserved":True,"followup_applied_at_safe_point":True,
+            "workspace_backup_required":False,"cleanup":True},
+        features=("workspace_lifecycle","input_ordering","artifact_delivery","real_sandbox")),
 ]
 
 

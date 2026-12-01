@@ -14,13 +14,13 @@
     "evidence_root": ".data/evidence/real-campaign",
     "forbid_case_specific_product_fixes": true
   },
-  "runnable_case_count": 205,
+  "runnable_case_count": 206,
   "business_case_count": 78,
   "inherited_protocol_case_count": 51,
   "parallel_case_count": 47,
   "cross_database_case_count": 6,
   "evolution_case_count": 18,
-  "supplemental_case_count": 5,
+  "supplemental_case_count": 6,
   "cases": [
     {
       "id": "S01",
@@ -8772,6 +8772,32 @@
       "required_features": [
         "workspace_lifecycle",
         "checkpoint",
+        "real_sandbox"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "PF05",
+      "title": "同Turn追加输入保留未收集成品",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：同Turn追加输入保留未收集成品",
+      "expect": {
+        "same_turn_output_preserved": true,
+        "followup_applied_at_safe_point": true,
+        "workspace_backup_required": false,
+        "cleanup": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "workspace_lifecycle",
+        "input_ordering",
+        "artifact_delivery",
         "real_sandbox"
       ],
       "provenance": "supplemental-gates-2026-11-30"

@@ -568,6 +568,7 @@ SUPPLEMENTAL_RUNNERS={
     "PF02":"run_real_project_file_parallel_turn.py",
     "PF03":"run_real_project_file_incremental_reuse.py",
     "PF04":"run_real_workspace_file_lifecycle.py",
+    "PF05":"run_real_same_turn_output_handoff.py",
 }
 
 
