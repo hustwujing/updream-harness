@@ -393,6 +393,19 @@ async def cleanup_created_threads(client,timeout:float)->dict:
         response=await client.post(f'api/threads/{thread_id}/stop-all')
         if response.status_code not in {200,404}:require(response)
         while time.monotonic()<deadline:
+            graph=await client.get(f'api/threads/{thread_id}/execution-graph',
+                params={'include_history':'true'})
+            if graph.status_code==404:break
+            require(graph)
+            active=[node for node in graph.json().get('nodes',[])
+                if node.get('type')=='job' and node.get('state') not in {
+                    'SUCCEEDED','FAILED','CANCELLED','BLOCKED','UNKNOWN'}]
+            turns=await client.get(f'api/threads/{thread_id}/turns');require(turns)
+            active_turns=[turn for turn in turns.json() if turn.get('state') not in {
+                'COMPLETED','FAILED','CANCELLED','WAITING_USER','PAUSED'}]
+            if not active and not active_turns:break
+            await asyncio.sleep(.5)
+        while time.monotonic()<deadline:
             response=await client.delete(f'api/threads/{thread_id}')
             if response.status_code in {204,404}:
                 cleaned.append(thread_id);break
