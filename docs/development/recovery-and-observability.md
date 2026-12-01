@@ -101,10 +101,23 @@ Runtime preparation requests that are idempotent use the configured bounded
 request policy: checkpoint restore, Runtime configure/bundle activation,
 attachment and replayable Project File upload, Project File
 reset/manifest/preserve and bounded checkpoint/artifact downloads. Defaults are
-four total attempts with 1, 2 and 4 second waits. A streaming download discards
-its partial staging file and restarts at byte zero; an object-backed upload
+four total attempts with 1, 2 and 4 second waits. A legacy whole-file or
+artifact streaming download discards its partial staging file and restarts at
+byte zero; an object-backed upload
 reopens the immutable object for every attempt. Deterministic 4xx rejection is
 not retried.
+
+Checkpoint download uses a separate immutable snapshot protocol for normal
+production limits. Runtime creates a snapshot under its private state root and
+returns an exact size and SHA-256. Host downloads 1 MiB ranges with configured
+bounded concurrency (`runtime_checkpoint_download_concurrency`, default 4),
+checks every Content-Range and snapshot digest header, then hashes the assembled
+file before publication. A failed range retries only that range after refreshing
+the provider endpoint; the whole transfer has a 900-second deadline. Snapshot
+deletion is best effort after collection, with sandbox deletion as the final
+storage boundary. A Runtime without the snapshot route retains the legacy
+whole-file path during a mixed release rollout. This protocol does not retry
+Harness execution or alter the Thread checkpoint pointer before verification.
 
 Checkpoint restore is replayable from immutable object storage. Archives up to
 8 MiB use the bounded whole-request path. Larger archives use an isolated

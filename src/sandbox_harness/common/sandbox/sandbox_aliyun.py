@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timedelta, timezone
 import hashlib
+import re
 import time
 from typing import Any, Mapping, Protocol
 import weakref
@@ -94,6 +95,7 @@ class AliyunSandboxBackend:
 
     def __init__(self, *, api_key: str, api_url: str, domain: str,
                  timeout_seconds: int, namespace: str,
+                 data_domain: str = "",
                  request_timeout_seconds: float = 60,
                  client: _AliyunClient | None = None,
                  health_transport: httpx.AsyncBaseTransport | None = None,
@@ -102,6 +104,9 @@ class AliyunSandboxBackend:
                  proxy_url:str="http://10.194.49.8:29883"):
         self.api_url = api_url.rstrip("/")
         self.domain = domain
+        if data_domain and not re.fullmatch(r"[a-z0-9-]+-vpc\.sandbox\.aliyuncs\.com",data_domain):
+            raise ValueError("aliyun_data_domain_invalid")
+        self.data_domain = data_domain
         self.timeout_seconds = timeout_seconds
         self.namespace = namespace
         self.reconciliation_attempts=max(1,reconciliation_attempts)
@@ -287,6 +292,12 @@ class AliyunSandboxBackend:
             if not isinstance(host, str) or not host:
                 raise SandboxEndpointUnavailable("Aliyun sandbox returned no endpoint",
                     provider=self.provider)
+            if self.data_domain:
+                expected_prefix=f"{port}-{sandbox.id}."
+                if not host.startswith(expected_prefix):
+                    raise SandboxEndpointUnavailable("Aliyun sandbox endpoint identity mismatch",
+                        provider=self.provider)
+                host=expected_prefix+self.data_domain
             if not isinstance(token,str) or not token:
                 raise SandboxEndpointUnavailable(
                     "Aliyun sandbox returned no authenticated traffic token",

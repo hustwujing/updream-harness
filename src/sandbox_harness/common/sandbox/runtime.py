@@ -9,6 +9,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -76,6 +77,8 @@ class RuntimeClient:
                  request_retry_backoff_multiplier: float = 2,
                  request_retry_max_delay_seconds: float = 10,
                  checkpoint_upload_concurrency:int=4,
+                 checkpoint_download_concurrency:int=4,
+                 checkpoint_download_timeout_seconds:int=900,
                  bundle_dir: Path | None = None, default_bundle_digest: str = "",
                  code_bundle_dir: Path | None = None, default_code_bundle_digest: str = "",
                  transport: httpx.AsyncBaseTransport | None = None,
@@ -90,6 +93,10 @@ class RuntimeClient:
         self.request_retry_max_delay_seconds=max(0.1,float(request_retry_max_delay_seconds))
         self.checkpoint_upload_concurrency=max(1,min(16,int(
             checkpoint_upload_concurrency)))
+        self.checkpoint_download_concurrency=max(1,min(16,int(
+            checkpoint_download_concurrency)))
+        self.checkpoint_download_timeout_seconds=max(60,min(7200,int(
+            checkpoint_download_timeout_seconds)))
         self.bundle_dir = bundle_dir
         self.default_bundle_digest = default_bundle_digest
         self.code_bundle_dir = code_bundle_dir
@@ -100,9 +107,9 @@ class RuntimeClient:
         self.staging_root = (staging_root or Path.cwd() / ".data" / "tmp" / "runtime-downloads").resolve()
         self.process_start = _process_start(os.getpid()) or "unknown"
 
-    async def _resolve_endpoint(self,sandbox:Sandbox)->None:
+    async def _resolve_endpoint(self,sandbox:Sandbox,*,force_refresh:bool=False)->None:
         if self.backend is None:return
-        force_refresh=sandbox.id in self._endpoint_refresh
+        force_refresh=force_refresh or sandbox.id in self._endpoint_refresh
         endpoint=await self.backend.endpoint(sandbox,8080,force_refresh=force_refresh)
         self._endpoint_refresh.discard(sandbox.id)
         sandbox.runtime_url=endpoint.url;sandbox.runtime_headers=dict(endpoint.headers)
@@ -745,8 +752,149 @@ class RuntimeClient:
 
     @observed("workspace.checkpoint")
     async def checkpoint(self, sandbox: Sandbox, *, maximum: int) -> StagedRuntimeObject:
-        return await self._download(sandbox, "/v1/checkpoint", maximum=maximum,
-            error_code="checkpoint_too_large")
+        if maximum <= 8 * 1024 * 1024:
+            return await self._download(sandbox, "/v1/checkpoint", maximum=maximum,
+                error_code="checkpoint_too_large")
+        snapshot_id = uuid.uuid4().hex
+        path = "/v1/checkpoint/snapshots/" + snapshot_id
+        unsupported = False
+        try:
+            async with asyncio.timeout(self.checkpoint_download_timeout_seconds):
+                try:
+                    response = await self._checkpoint_snapshot_request(sandbox, "POST", path)
+                except httpx.HTTPStatusError as exc:
+                    if exc.response.status_code == 413:
+                        raise RuntimeTransferError("checkpoint_too_large") from exc
+                    if exc.response.status_code != 404:
+                        raise
+                    unsupported = True
+                    return await self._download(sandbox, "/v1/checkpoint", maximum=maximum,
+                        error_code="checkpoint_too_large")
+                try:
+                    metadata = response.json()
+                except ValueError as exc:
+                    raise RuntimeTransferError("checkpoint_snapshot_manifest_invalid") from exc
+                if not isinstance(metadata,dict):
+                    raise RuntimeTransferError("checkpoint_snapshot_manifest_invalid")
+                size = metadata.get("size")
+                digest = metadata.get("sha256")
+                chunk_bytes = metadata.get("chunk_bytes")
+                if (metadata.get("snapshot_id") != snapshot_id or type(size) is not int
+                        or size < 0 or not re.fullmatch(r"[0-9a-f]{64}", str(digest or ""))
+                        or type(chunk_bytes) is not int or not 0 < chunk_bytes <= 1024 * 1024):
+                    raise RuntimeTransferError("checkpoint_snapshot_manifest_invalid")
+                if size > maximum:
+                    raise RuntimeTransferError("checkpoint_too_large")
+                return await self._checkpoint_snapshot_download(sandbox, path,
+                    size=size, digest=digest, chunk_bytes=chunk_bytes)
+        finally:
+            if not unsupported:
+                try:
+                    await self._checkpoint_snapshot_request(sandbox, "DELETE", path,
+                        timeout_seconds=10)
+                except Exception:
+                    event("runtime.checkpoint_snapshot.cleanup_failed",level=logging.WARNING,
+                        sandbox_id=sandbox.id,reason="snapshot_cleanup_unavailable")
+
+    async def _checkpoint_snapshot_request(self,sandbox:Sandbox,method:str,path:str,
+                                           *,timeout_seconds:int=300)->httpx.Response:
+        for attempt in range(self.request_retry_attempts):
+            await self._resolve_endpoint(sandbox,force_refresh=attempt>0)
+            try:
+                async with observed_async_client("sandbox-runtime",base_url=sandbox.runtime_url,
+                        headers={**sandbox.runtime_headers,**carrier()},
+                        timeout=httpx.Timeout(timeout_seconds,connect=min(10,timeout_seconds)),
+                        trust_env=False,transport=self.transport) as client:
+                    response=await client.request(method,path)
+                    if response.status_code in {401,403} and self.backend is not None:
+                        self._endpoint_refresh.add(sandbox.id)
+                    if response.status_code not in {401,403,408,429,500,502,503,504}:
+                        self._raise_for_status(sandbox,response)
+                        return response
+                    if attempt==self.request_retry_attempts-1:
+                        self._raise_for_status(sandbox,response)
+            except (httpx.TimeoutException,httpx.TransportError):
+                if attempt==self.request_retry_attempts-1:raise
+                if self.backend is not None:self._endpoint_refresh.add(sandbox.id)
+            await asyncio.sleep(self._request_retry_delay(attempt))
+        raise RuntimeError("checkpoint_snapshot_request_exhausted")
+
+    async def _checkpoint_snapshot_download(self,sandbox:Sandbox,path:str,*,
+                                            size:int,digest:str,chunk_bytes:int)->StagedRuntimeObject:
+        _reap_stale_downloads(self.staging_root)
+        with NamedTemporaryFile(dir=self.staging_root,
+                prefix=f".runtime-download-{os.getpid()}-{self.process_start}-",
+                delete=False) as stream:
+            temporary=Path(stream.name)
+            try:
+                os.ftruncate(stream.fileno(),size)
+                offsets=iter(range(0,size,chunk_bytes))
+
+                async def fetch(start:int)->None:
+                    end=min(start+chunk_bytes,size)-1
+                    expected_range=f"bytes {start}-{end}/{size}"
+                    for attempt in range(self.request_retry_attempts):
+                        await self._resolve_endpoint(sandbox,force_refresh=attempt>0)
+                        try:
+                            async with asyncio.timeout(60):
+                                async with observed_async_client("sandbox-runtime",
+                                        base_url=sandbox.runtime_url,
+                                        headers={**sandbox.runtime_headers,**carrier()},
+                                        timeout=httpx.Timeout(30,connect=10),trust_env=False,
+                                        transport=self.transport) as client:
+                                    async with client.stream("GET",path,headers={
+                                            "Range":f"bytes={start}-{end}"}) as response:
+                                        if response.status_code in {401,403,408,429,500,502,503,504}:
+                                            self._raise_for_status(sandbox,response)
+                                        if (response.status_code!=206
+                                                or response.headers.get("content-range")!=expected_range
+                                                or response.headers.get("x-checkpoint-sha256")!=digest):
+                                            raise RuntimeTransferError("checkpoint_snapshot_range_invalid")
+                                        body=bytearray()
+                                        async for chunk in response.aiter_raw():
+                                            if len(body)+len(chunk)>end-start+1:
+                                                raise RuntimeTransferError("checkpoint_snapshot_range_invalid")
+                                            body.extend(chunk)
+                                        if len(body)!=end-start+1:
+                                            raise RuntimeTransferError("checkpoint_snapshot_range_invalid")
+                                        written=0
+                                        while written<len(body):
+                                            count=await asyncio.to_thread(os.pwrite,stream.fileno(),
+                                                body[written:],start+written)
+                                            if count<=0:
+                                                raise RuntimeTransferError("checkpoint_snapshot_write_failed")
+                                            written+=count
+                                        return
+                        except (httpx.TimeoutException,httpx.TransportError,TimeoutError,
+                                httpx.HTTPStatusError):
+                            if attempt==self.request_retry_attempts-1:raise
+                            if self.backend is not None:self._endpoint_refresh.add(sandbox.id)
+                            await asyncio.sleep(self._request_retry_delay(attempt))
+
+                async def worker()->None:
+                    for start in offsets:
+                        await fetch(start)
+
+                tasks=[asyncio.create_task(worker()) for _ in range(
+                    min(self.checkpoint_download_concurrency,
+                        max(1,(size+chunk_bytes-1)//chunk_bytes)))]
+                try:
+                    async with asyncio.timeout(self.checkpoint_download_timeout_seconds):
+                        await asyncio.gather(*tasks)
+                except BaseException:
+                    for task in tasks:task.cancel()
+                    await asyncio.gather(*tasks,return_exceptions=True)
+                    raise
+                await asyncio.to_thread(os.fsync,stream.fileno())
+                with temporary.open("rb") as verified:
+                    actual=await asyncio.to_thread(hashlib.file_digest,verified,"sha256")
+                if actual.hexdigest()!=digest:
+                    raise RuntimeTransferError("checkpoint_snapshot_digest_mismatch")
+                return StagedRuntimeObject(path=temporary,size=size,sha256=digest,
+                    content_type="application/x-tar")
+            except BaseException:
+                temporary.unlink(missing_ok=True)
+                raise
 
     async def artifacts(self, sandbox: Sandbox, expected_batch_id: str) -> list[dict]:
         await self._resolve_endpoint(sandbox)

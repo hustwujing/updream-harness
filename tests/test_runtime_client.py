@@ -1,11 +1,12 @@
 import asyncio
+import hashlib
 import json
 
 import httpx
 import pytest
 
 from sandbox_harness.common.contracts.domain import (Harness)
-from sandbox_harness.common.sandbox.runtime import (RuntimeClient)
+from sandbox_harness.common.sandbox.runtime import (RuntimeClient, RuntimeTransferError)
 from sandbox_harness.common.sandbox.sandbox import (Sandbox)
 from sandbox_harness.common.contracts.sandbox_contracts import (SandboxEndpoint)
 from sandbox_harness.common.storage.objects import (ObjectStore, object_chunks)
@@ -15,6 +16,150 @@ def test_runtime_client_does_not_create_staging_until_a_transfer(tmp_path):
     staging=tmp_path/"runtime-downloads"
     RuntimeClient(staging_root=staging)
     assert not staging.exists()
+
+
+async def test_checkpoint_download_retries_only_interrupted_range_and_verifies_digest(tmp_path, monkeypatch):
+    payload = b"a" * (2 * 1024 * 1024 + 17)
+    digest = hashlib.sha256(payload).hexdigest()
+    snapshot_id = "b" * 32
+    requested = []
+
+    class Interrupted(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b"partial"
+            raise httpx.ReadError("stream interrupted")
+
+    class Complete(httpx.AsyncByteStream):
+        def __init__(self, body):
+            self.body = body
+
+        async def __aiter__(self):
+            yield self.body
+
+    async def no_sleep(_):
+        return None
+
+    monkeypatch.setattr('sandbox_harness.common.sandbox.runtime.uuid.uuid4',
+        lambda: type('UUID', (), {'hex': snapshot_id})())
+    monkeypatch.setattr('sandbox_harness.common.sandbox.runtime.asyncio.sleep', no_sleep)
+
+    class Backend:
+        def __init__(self):self.refreshes=[]
+        async def endpoint(self,sandbox,port,*,force_refresh=False):
+            self.refreshes.append(force_refresh)
+            return SandboxEndpoint(url="http://runtime")
+
+    def respond(request):
+        requested.append((request.method, request.url.path, request.headers.get("range")))
+        if request.method == "POST":
+            return httpx.Response(200, json={"snapshot_id": snapshot_id, "size": len(payload),
+                "sha256": digest, "chunk_bytes": 1024 * 1024})
+        if request.method == "DELETE":
+            return httpx.Response(200, json={"deleted": True})
+        range_header = request.headers["range"]
+        first, last = map(int, range_header.removeprefix("bytes=").split("-"))
+        headers = {"content-range": f"bytes {first}-{last}/{len(payload)}",
+            "x-checkpoint-sha256": digest}
+        if first == 0 and sum(row[2] == range_header for row in requested) == 1:
+            return httpx.Response(206, headers=headers, stream=Interrupted())
+        return httpx.Response(206, headers=headers,
+            stream=Complete(payload[first:last+1]))
+
+    backend=Backend()
+    runtime = RuntimeClient(backend=backend,transport=httpx.MockTransport(respond),
+        checkpoint_download_concurrency=1, request_retry_attempts=2,
+        staging_root=tmp_path / "stage")
+    sandbox = Sandbox(id="sandbox", harness=Harness.CODEX, image="image",
+        runtime_url="http://runtime", metadata={})
+    staged = await runtime.checkpoint(sandbox, maximum=4 * 1024 * 1024 * 1024)
+    try:
+        assert staged.path.read_bytes() == payload
+        assert staged.sha256 == digest
+        ranges = [row[2] for row in requested if row[0] == "GET"]
+        assert ranges.count("bytes=0-1048575") == 2
+        assert ranges.count("bytes=1048576-2097151") == 1
+        assert ranges.count("bytes=2097152-2097168") == 1
+        assert requested[-1][0] == "DELETE"
+        assert True in backend.refreshes
+    finally:
+        staged.remove()
+
+
+async def test_checkpoint_download_rejects_changed_snapshot_bytes_without_publishing(tmp_path):
+    payload = b"x" * (1024 * 1024 + 9)
+    digest = hashlib.sha256(payload).hexdigest()
+    calls = []
+
+    class Complete(httpx.AsyncByteStream):
+        def __init__(self, body):self.body=body
+        async def __aiter__(self):yield self.body
+
+    def respond(request):
+        calls.append(request.method)
+        snapshot_id=request.url.path.rsplit("/",1)[-1]
+        if request.method=="POST":
+            return httpx.Response(200,json={"snapshot_id":snapshot_id,"size":len(payload),
+                "sha256":digest,"chunk_bytes":1024*1024})
+        if request.method=="DELETE":return httpx.Response(200,json={"deleted":True})
+        first,last=map(int,request.headers["range"].removeprefix("bytes=").split("-"))
+        body=bytearray(payload[first:last+1]);body[0]=ord("y")
+        return httpx.Response(206,headers={"content-range":f"bytes {first}-{last}/{len(payload)}",
+            "x-checkpoint-sha256":digest},stream=Complete(bytes(body)))
+
+    stage=tmp_path/"stage"
+    runtime=RuntimeClient(transport=httpx.MockTransport(respond),staging_root=stage)
+    sandbox=Sandbox(id="sandbox",harness=Harness.CODEX,image="image",
+        runtime_url="http://runtime",metadata={})
+    with pytest.raises(RuntimeTransferError,match="checkpoint_snapshot_digest_mismatch"):
+        await runtime.checkpoint(sandbox,maximum=4*1024*1024*1024)
+    assert calls[-1]=="DELETE"
+    assert list(stage.glob(".runtime-download-*"))==[]
+
+
+async def test_checkpoint_download_rejects_oversize_manifest_before_any_range(tmp_path):
+    calls=[]
+    def respond(request):
+        calls.append(request.method)
+        snapshot_id=request.url.path.rsplit("/",1)[-1]
+        if request.method=="POST":return httpx.Response(200,json={
+            "snapshot_id":snapshot_id,"size":12*1024*1024,
+            "sha256":"a"*64,"chunk_bytes":1024*1024})
+        return httpx.Response(200,json={"deleted":True})
+    runtime=RuntimeClient(transport=httpx.MockTransport(respond),
+        staging_root=tmp_path/"stage")
+    sandbox=Sandbox(id="sandbox",harness=Harness.CODEX,image="image",
+        runtime_url="http://runtime",metadata={})
+    with pytest.raises(RuntimeTransferError,match="checkpoint_too_large"):
+        await runtime.checkpoint(sandbox,maximum=9*1024*1024)
+    assert calls==["POST","DELETE"]
+    assert not (tmp_path/"stage").exists()
+
+
+async def test_checkpoint_download_rejects_mismatched_range_receipt(tmp_path):
+    calls=[]
+    class Body(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b"ninebytes"
+
+    def respond(request):
+        calls.append(request.method)
+        snapshot_id=request.url.path.rsplit("/",1)[-1]
+        if request.method=="POST":return httpx.Response(200,json={
+            "snapshot_id":snapshot_id,"size":9,"sha256":hashlib.sha256(b"ninebytes").hexdigest(),
+            "chunk_bytes":1024*1024})
+        if request.method=="DELETE":return httpx.Response(200,json={"deleted":True})
+        return httpx.Response(206,headers={"content-range":"bytes 0-7/9",
+            "x-checkpoint-sha256":hashlib.sha256(b"ninebytes").hexdigest()},
+            stream=Body())
+
+    stage=tmp_path/"stage"
+    runtime=RuntimeClient(transport=httpx.MockTransport(respond),staging_root=stage)
+    sandbox=Sandbox(id="sandbox",harness=Harness.CODEX,image="image",
+        runtime_url="http://runtime",metadata={})
+    with pytest.raises(RuntimeTransferError,match="checkpoint_snapshot_range_invalid"):
+        await runtime.checkpoint(sandbox,maximum=4*1024*1024*1024)
+    assert calls==["POST","GET","DELETE"]
+    assert list(stage.glob(".runtime-download-*"))==[]
 
 
 async def test_runtime_client_acknowledges_only_the_committed_execution_sequence():

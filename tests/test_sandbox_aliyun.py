@@ -112,11 +112,12 @@ class FakeAliyunClient:
         return self.items.pop(sandbox_id, None) is not None
 
 
-def backend(client, transport=None):
+def backend(client, transport=None, *, data_domain=""):
     return AliyunSandboxBackend(
         api_key="test-key",
         api_url="https://api.cn-shanghai.sandbox.aliyuncs.com",
         domain="cn-shanghai.sandbox.aliyuncs.com",
+        data_domain=data_domain,
         timeout_seconds=600,
         namespace="ali-test",
         client=client,
@@ -302,6 +303,21 @@ async def test_aliyun_force_refresh_reconnects_for_a_new_traffic_token():
         client.traffic_token="traffic-refreshed"
         endpoint=await value.endpoint(sandbox,8080,force_refresh=True)
         assert endpoint.headers=={"e2b-traffic-access-token":"traffic-refreshed"}
+    finally:
+        await value.aclose()
+
+
+@pytest.mark.asyncio
+async def test_aliyun_private_data_domain_preserves_sandbox_identity_and_auth():
+    client=FakeAliyunClient();value=backend(client,httpx.MockTransport(health_transport),
+        data_domain="cn-shanghai-vpc.sandbox.aliyuncs.com")
+    try:
+        sandbox=await value.create(creation())
+        endpoint=await value.endpoint(sandbox,8080,force_refresh=True)
+        assert endpoint.url==(
+            f"https://8080-{sandbox.id}.cn-shanghai-vpc.sandbox.aliyuncs.com")
+        assert endpoint.headers=={"e2b-traffic-access-token":"traffic-secret"}
+        assert sandbox.handle.sandbox_id==sandbox.id
     finally:
         await value.aclose()
 

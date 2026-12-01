@@ -45,6 +45,7 @@ def test_ali_environment_regenerates_service_secrets_and_isolates_paths():
         "SANDBOX_HARNESS_ALIYUN_SANDBOX_API_KEY":"shared-aliyun-key",
         "SANDBOX_HARNESS_ALIYUN_SANDBOX_API_URL":"https://api.cn-shanghai.sandbox.aliyuncs.com",
         "SANDBOX_HARNESS_ALIYUN_SANDBOX_DOMAIN":"cn-shanghai.sandbox.aliyuncs.com",
+        "SANDBOX_HARNESS_ALIYUN_SANDBOX_DATA_DOMAIN":"cn-shanghai-vpc.sandbox.aliyuncs.com",
         "SANDBOX_HARNESS_SESSION_SIGNING_KEY":"source-session-secret",
         "SANDBOX_HARNESS_GATEWAY_SIGNING_KEY":"source-gateway-secret",
         "SANDBOX_HARNESS_DATABASE_URL":"postgresql+asyncpg://source:secret@127.0.0.1:28432/source",
@@ -73,6 +74,7 @@ def test_ali_environment_regenerates_service_secrets_and_isolates_paths():
     assert values["SANDBOX_HARNESS_OPENSANDBOX_API_KEY"]=="shared-opensandbox-key"
     assert values["SANDBOX_HARNESS_ALIYUN_SANDBOX_API_KEY"]=="shared-aliyun-key"
     assert values["SANDBOX_HARNESS_ALIYUN_SANDBOX_API_URL"].startswith("https://api.cn-shanghai")
+    assert values["SANDBOX_HARNESS_ALIYUN_SANDBOX_DATA_DOMAIN"]=="cn-shanghai-vpc.sandbox.aliyuncs.com"
     assert values["SANDBOX_HARNESS_ALIYUN_SANDBOX_GATEWAY_URL"]=="http://10.194.49.8:29882"
     assert values["SANDBOX_HARNESS_ALIYUN_SANDBOX_PROXY_URL"]=="http://10.194.49.8:29883"
     assert "sandbox-harness-platform-parallel/.data" not in "\n".join(values.values())

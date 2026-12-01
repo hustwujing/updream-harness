@@ -122,6 +122,7 @@ def build_sandbox_backend(settings:Settings)->SandboxBackend:
             raise ValueError("aliyun_sandbox_runtime_route_required")
         backend=AliyunSandboxBackend(api_key=settings.aliyun_sandbox_api_key,
             api_url=settings.aliyun_sandbox_api_url,domain=settings.aliyun_sandbox_domain,
+            data_domain=settings.aliyun_sandbox_data_domain,
             timeout_seconds=settings.sandbox_timeout_seconds,namespace=settings.namespace,
             request_timeout_seconds=settings.aliyun_sandbox_request_timeout_seconds,
             gateway_url=settings.aliyun_sandbox_gateway_url,

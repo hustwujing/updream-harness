@@ -25,6 +25,29 @@ def test_aliyun_sandbox_environment_contract(monkeypatch):
     assert settings.aliyun_sandbox_api_key=="e2b_test"
     assert settings.aliyun_sandbox_api_url=="https://api.sandbox.test"
     assert settings.aliyun_sandbox_domain=="sandbox.test"
+    assert settings.aliyun_sandbox_data_domain==""
+
+
+def test_aliyun_private_data_domain_is_explicit_and_bounded():
+    value=Settings(_env_file=None,aliyun_sandbox_data_domain=
+        "cn-shanghai-vpc.sandbox.aliyuncs.com")
+    assert value.aliyun_sandbox_data_domain.endswith("-vpc.sandbox.aliyuncs.com")
+    for domain in ("https://private.example", "evil.example", "cn-shanghai-vpc.sandbox.aliyuncs.com/path"):
+        with pytest.raises(ValueError):
+            Settings(_env_file=None,aliyun_sandbox_data_domain=domain)
+
+
+def test_checkpoint_download_concurrency_is_bounded():
+    assert Settings(_env_file=None).runtime_checkpoint_download_concurrency==4
+    assert Settings(_env_file=None).runtime_checkpoint_download_timeout_seconds==900
+    assert Settings(_env_file=None,runtime_checkpoint_download_concurrency=1
+        ).runtime_checkpoint_download_concurrency==1
+    for value in (0,17):
+        with pytest.raises(ValueError):
+            Settings(_env_file=None,runtime_checkpoint_download_concurrency=value)
+    for value in (59,7201):
+        with pytest.raises(ValueError):
+            Settings(_env_file=None,runtime_checkpoint_download_timeout_seconds=value)
 
 
 def test_public_proxy_policy_lists_load_from_json_environment(monkeypatch):

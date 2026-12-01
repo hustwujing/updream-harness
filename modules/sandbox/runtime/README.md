@@ -19,6 +19,14 @@ gap-free coverage, total length and SHA-256 before one extraction. Runtime
 startup removes abandoned staging, and sandboxes receive no object-store
 credential.
 
+Checkpoint publication freezes an immutable Runtime snapshot before downloading.
+The Host fetches bounded 1 MiB ranges with the snapshot SHA-256 and exact
+Content-Range on every response, then verifies the assembled digest before
+checkpoint commit. Interrupted ranges retry without replaying completed ranges;
+the snapshot is deleted after collection or retained only until sandbox cleanup
+if a Worker stops mid-transfer. Older Runtime releases still use the legacy
+whole-file download during a mixed-version rollout.
+
 Managed `project/assets` and `project/artifacts` expose a complete actual
 path/size/SHA-256 manifest. Runtime supports idempotent per-file upload,
 replacement and deletion so an attached sandbox can be synchronized without a

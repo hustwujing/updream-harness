@@ -23,6 +23,12 @@ def test_backend_factory_is_the_single_provider_construction_boundary(tmp_path):
     assert isinstance(aliyun,AliyunSandboxBackend) and aliyun.provider=="aliyun"
     assert not aliyun.capabilities.native_idempotency
     assert aliyun.route.gateway_url=="http://10.0.0.8:29882"
+    private=build_sandbox_backend(Settings(_env_file=None,backend="aliyun",data_root=tmp_path,
+        aliyun_sandbox_api_key="e2b_"+"1"*40,
+        aliyun_sandbox_data_domain="cn-shanghai-vpc.sandbox.aliyuncs.com",
+        aliyun_sandbox_gateway_url="http://10.0.0.8:29882",
+        aliyun_sandbox_proxy_url="http://10.0.0.8:29883"))
+    assert private.data_domain=="cn-shanghai-vpc.sandbox.aliyuncs.com"
 
 
 def test_profile_resolver_freezes_provider_ref_and_runtime_contract():

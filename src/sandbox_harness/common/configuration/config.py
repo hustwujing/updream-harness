@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     opensandbox_api_key: str = ""
     aliyun_sandbox_api_url: str = "https://api.cn-shanghai.sandbox.aliyuncs.com"
     aliyun_sandbox_domain: str = "cn-shanghai.sandbox.aliyuncs.com"
+    aliyun_sandbox_data_domain: str = Field(default="",
+        pattern=r"^$|^[a-z0-9-]+-vpc\.sandbox\.aliyuncs\.com$")
     aliyun_sandbox_api_key: str = ""
     aliyun_sandbox_request_timeout_seconds: float = Field(default=60, ge=1, le=300)
     aliyun_sandbox_gateway_url:str=""
@@ -112,6 +114,8 @@ class Settings(BaseSettings):
     runtime_request_retry_backoff_multiplier: float = Field(default=2, ge=1, le=4)
     runtime_request_retry_max_delay_seconds: float = Field(default=10, ge=0.1, le=300)
     runtime_checkpoint_upload_concurrency: int = Field(default=4, ge=1, le=16)
+    runtime_checkpoint_download_concurrency: int = Field(default=4, ge=1, le=16)
+    runtime_checkpoint_download_timeout_seconds: int = Field(default=900, ge=60, le=7200)
     runtime_project_file_concurrency: int = Field(default=2, ge=1, le=4)
     runtime_bundle_dir: Path = Path(".data/runtime-bundles")
     runtime_bundle_digest: str = Field(default="", pattern=r"^$|^[0-9a-f]{64}$")

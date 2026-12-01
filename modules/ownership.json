@@ -750,6 +750,10 @@
       "owner": "sandbox-runtime",
       "target": "src/sandbox_runtime/app.py"
     },
+    "src/sandbox_runtime/checkpoint_snapshots.py": {
+      "owner": "sandbox-runtime",
+      "target": "src/sandbox_runtime/checkpoint_snapshots.py"
+    },
     "src/sandbox_runtime/event_journal.py": {
       "owner": "sandbox-runtime",
       "target": "src/sandbox_runtime/event_journal.py"

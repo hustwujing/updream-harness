@@ -1,4 +1,5 @@
 from pathlib import Path
+import hashlib
 import json
 import sys
 import threading
@@ -591,6 +592,40 @@ def test_checkpoint_excludes_object_backed_managed_project_files(tmp_path, monke
     assert "project/src/app.py" in names
     assert not any(name.startswith("project/assets") or name.startswith("project/artifacts")
         or name.startswith("project/outputs") for name in names)
+
+
+def test_checkpoint_snapshot_is_immutable_range_readable_and_deletable(tmp_path, monkeypatch):
+    monkeypatch.setattr(runtime_app, "RUN", tmp_path / "run")
+    monkeypatch.setattr(runtime_app, "WORKSPACE", tmp_path / "workspace")
+    monkeypatch.setattr(runtime_app, "OUTPUTS", tmp_path / "workspace" / "outputs")
+    monkeypatch.setattr(runtime_app, "PERSISTENT", ("project", "state"))
+    source = tmp_path / "workspace/project/work/source.bin"
+    source.parent.mkdir(parents=True)
+    source.write_bytes(b"original" * 150000)
+    snapshot_id = "a" * 32
+    with TestClient(runtime_app.create_app()) as client:
+        first = client.post(f"/v1/checkpoint/snapshots/{snapshot_id}")
+        assert first.status_code == 200
+        metadata = first.json()
+        assert metadata["snapshot_id"] == snapshot_id
+        assert metadata["chunk_bytes"] == 1024 * 1024
+        source.write_bytes(b"changed" * 150000)
+        assert client.post(f"/v1/checkpoint/snapshots/{snapshot_id}").json() == metadata
+        chunks = []
+        for start in range(0, metadata["size"], metadata["chunk_bytes"]):
+            end = min(start + metadata["chunk_bytes"], metadata["size"]) - 1
+            response = client.get(f"/v1/checkpoint/snapshots/{snapshot_id}",
+                headers={"Range": f"bytes={start}-{end}"})
+            assert response.status_code == 206
+            assert response.headers["content-range"] == f"bytes {start}-{end}/{metadata['size']}"
+            assert response.headers["x-checkpoint-sha256"] == metadata["sha256"]
+            chunks.append(response.content)
+        assert hashlib.sha256(b"".join(chunks)).hexdigest() == metadata["sha256"]
+        with tarfile.open(fileobj=io.BytesIO(b"".join(chunks)), mode="r:") as archive:
+            assert archive.extractfile("project/work/source.bin").read() == b"original" * 150000
+        assert client.delete(f"/v1/checkpoint/snapshots/{snapshot_id}").status_code == 200
+        assert client.get(f"/v1/checkpoint/snapshots/{snapshot_id}").status_code == 404
+        assert client.post("/v1/checkpoint/snapshots/../outside").status_code in {400, 404}
 
 
 def test_checkpoint_excludes_runtime_links_and_restore_ignores_existing_links(tmp_path, monkeypatch):

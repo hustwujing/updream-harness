@@ -83,6 +83,12 @@ reject the backend before it serves a Primary Harness.
    Return authenticated endpoints and an explicit `SandboxRuntimeRoute` for
    Gateway and proxy access reachable from the sandbox. Runtime and Inspector
    use these common interfaces, including terminal/replay and private ports.
+   Ali Sandbox may set `aliyun_sandbox_data_domain` to the PrivateLink
+   `*-vpc.sandbox.aliyuncs.com` domain independently of the management API URL;
+   the adapter preserves the exact sandbox ID and traffic token while selecting
+   the private business-port host. Leave the setting empty to use the provider's
+   returned public host. Verify the private route from this host before enabling
+   it in a deployment.
    Reuse the current capability, revocation and public-network controls.
 6. **Integrate lifecycle ownership.** Reuse Pool, Scheduler, Store and the
    independent allocation dispatcher. Persist the provider/allocation/profile

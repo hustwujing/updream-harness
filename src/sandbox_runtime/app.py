@@ -43,6 +43,7 @@ from .skills import clear_materialized_skills, materialize_skills
 from .state import runtime_state_dir
 from .project_uploads import ProjectUploads, CHUNK_BYTES
 from .event_journal import ExecutionEventJournal
+from .checkpoint_snapshots import CheckpointSnapshots
 
 
 WORKSPACE = Path("/workspace")
@@ -493,6 +494,8 @@ def promote_project_outputs(baseline: dict[str, tuple[int, int]]) -> tuple[int, 
 
 def create_app() -> FastAPI:
     app = FastAPI(title="Sandbox Harness Runtime")
+    checkpoint_snapshots = CheckpointSnapshots(WORKSPACE, PERSISTENT,
+        RUN / "checkpoint-snapshots", MAX_CHECKPOINT_BYTES)
     app.add_middleware(RequestLoggingMiddleware,service="runtime")
     app.state.log_context = {}
     app.state.process = None
@@ -1686,18 +1689,35 @@ def create_app() -> FastAPI:
     @app.get("/v1/checkpoint")
     async def checkpoint():
         target = WORKSPACE / "tmp" / "checkpoint.tar"
-        def include_safe(member: tarfile.TarInfo):
-            if member.issym() or member.islnk() or member.isdev():
-                return None
-            parts = PurePosixPath(member.name).parts
-            if len(parts) >= 2 and parts[0] == "project" and parts[1] in {"assets", "artifacts", "outputs"}:
-                return None
-            return member
-        with tarfile.open(target, "w") as archive:
-            for name in PERSISTENT:
-                archive.add(WORKSPACE / name, arcname=name, recursive=True,
-                    filter=include_safe)
+        await asyncio.to_thread(checkpoint_snapshots.build_archive, target)
         return FileResponse(target, media_type="application/x-tar")
+
+    @app.post("/v1/checkpoint/snapshots/{snapshot_id}")
+    async def create_checkpoint_snapshot(snapshot_id: str):
+        try:
+            return await checkpoint_snapshots.create(snapshot_id)
+        except ValueError as exc:
+            raise HTTPException(413 if str(exc) == "checkpoint_too_large" else 409,
+                str(exc)) from None
+
+    @app.get("/v1/checkpoint/snapshots/{snapshot_id}")
+    async def read_checkpoint_snapshot(snapshot_id: str):
+        try:
+            selected = checkpoint_snapshots.get(snapshot_id)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
+        if selected is None:
+            raise HTTPException(404, "checkpoint_snapshot_missing")
+        path, manifest = selected
+        return FileResponse(path, media_type="application/x-tar",
+            headers={"X-Checkpoint-SHA256": manifest["sha256"]})
+
+    @app.delete("/v1/checkpoint/snapshots/{snapshot_id}")
+    async def delete_checkpoint_snapshot(snapshot_id: str):
+        try:
+            return {"deleted": await checkpoint_snapshots.delete(snapshot_id)}
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
 
     def fingerprint(value: TurnRequest) -> str:
         body = value.model_dump(exclude={"execution_id", "input_id", "after_sequence"})
