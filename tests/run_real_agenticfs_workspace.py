@@ -6,7 +6,6 @@ import asyncio
 import errno
 import hashlib
 import json
-import os
 from pathlib import Path
 import time
 import uuid
@@ -332,15 +331,10 @@ async def main():
     raw,_=PersistentWorkspacePolicy.load(Path(args.policy))
     policy=raw.model_copy(update={'enabled':True,'provisioning':raw.provisioning.model_copy(
         update={'retry_attempts':30,'retry_max_seconds':60})})
-    settings=Settings(_env_file=None,backend='aliyun',
-        aliyun_sandbox_api_key=os.environ['SANDBOX_HARNESS_ALIYUN_SANDBOX_API_KEY'],
-        aliyun_sandbox_api_url=os.environ['SANDBOX_HARNESS_ALIYUN_SANDBOX_API_URL'],
-        aliyun_sandbox_domain=os.environ['SANDBOX_HARNESS_ALIYUN_SANDBOX_DOMAIN'],
-        aliyun_sandbox_gateway_url='http://10.194.49.8:29882',
-        aliyun_sandbox_proxy_url='http://10.194.49.8:29883',
-        aliyun_openapi_access_key_id=os.environ['ALIBABA_CLOUD_ACCESS_KEY_ID'],
-        aliyun_openapi_access_key_secret=os.environ['ALIBABA_CLOUD_ACCESS_KEY_SECRET'],
-        aliyun_openapi_security_token=os.environ.get('ALIBABA_CLOUD_SECURITY_TOKEN',''))
+    deployed=Settings(_env_file=ROOT/'.data/config/platform.env')
+    settings=deployed.model_copy(update={'backend':'aliyun',
+        'aliyun_sandbox_gateway_url':'http://10.194.49.8:29882',
+        'aliyun_sandbox_proxy_url':'http://10.194.49.8:29883'})
     database=Path('.data/tmp')/('agenticfs-real-'+identity+'.db')
     store=CoreRepository('sqlite+aiosqlite:///'+str(database),namespace='agenticfs-real-'+identity)
     await store.initialize();provider=build_persistent_workspace_provider(settings,policy)
