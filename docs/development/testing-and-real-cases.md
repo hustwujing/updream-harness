@@ -53,7 +53,7 @@ boundary, rerun that case and the affected previously-passing cases, then resume
 the remaining matrix. Do not add case-name branches or prompt keywords to make a
 real case green. For the Ali campaign, the user-authorized workflow preserves
 unaffected successes and reruns only failed/affected cases plus unrun cases.
-Record that assessment before resuming. Complete all 206 catalog cases and any
+Record that assessment before resuming. Complete all 212 catalog cases and any
 separately requested resource cases, with each result's actual revision. This is
 `composite_verified`; run the whole matrix on one revision only when a
 `clean_run` claim or a newly agreed release requirement needs it.
@@ -62,14 +62,14 @@ Supplemental `AS01` injects deletion of host artifact staging roots after
 Worker startup and validates real Child Harness plus Controlled Operation
 collection without resubmission. Run it whenever `ArtifactGateway`, writable
 directory recovery, Child collection or Controlled collection changes. It does
-not change the frozen 206-case catalog count.
+not change the frozen 212-case catalog count.
 
 Supplemental `MC01` (`tests/run_real_model_character_progress.py`) runs one real
 Codex stream and requires multiple monotonically increasing content-free Redis
 and Execution Graph character samples before terminal completion. It then
 deletes its own Thread through the lifecycle API. Run it whenever Gateway model
 observation, Redis live model progress, Execution Graph model-round projection
-or transcript character animation changes. It does not change the 206-case
+or transcript character animation changes. It does not change the 212-case
 catalog count.
 
 Supplemental `CV01`-`CV05` (`tests/run_real_checkpoint_versions.py`) validate
@@ -77,7 +77,7 @@ the Core checkpoint version ledger on real sandboxes: normal publication,
 corrupt-archive rollback, PlatformWorker SIGKILL before activation, missing
 native-session rollback and ACTIVE plus two-SUPERSEDED retention. The runner
 must force a fresh sandbox for restore-negative cases and remove only its own
-Thread and sandbox. These cases do not change the 206-case catalog count.
+Thread and sandbox. These cases do not change the 212-case catalog count.
 
 Catalog case `PF01` (`tests/run_real_project_file_materialization_benchmark.py`)
 compares the previous serial byte-loading path with configured bounded
@@ -116,7 +116,12 @@ Catalog case `ER01` (`tests/run_real_environment_restore_stage.py`) creates one
 real Primary Turn and requires `sandbox_wait`, `environment_restore`, `harness`
 and `completed` in order before deleting its own Thread. Run it whenever Turn
 stage projection or environment-restore presentation changes. EVO13 retains the
-same assertion in the 206-case catalog.
+same assertion in the 212-case catalog.
+
+`GPU01`-`GPU06` validate real inventory, concurrent exclusion, idempotency,
+Scheduler SIGKILL recovery, cross-consumer exclusion and capacity recovery.
+Run P24 for real SAM3, K08 for the CPU/controlled mix, and K07 for the complete
+ControlledWorker plus image-inference platform path.
 
 Documentation-only updates to a verified baseline need content, source-reference
 and link checks, not another real-provider campaign or deployment. Preserve the

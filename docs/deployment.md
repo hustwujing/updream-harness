@@ -15,7 +15,7 @@ under its `.data` directory.
 
 ## Services
 
-`deploy/ali/start.sh` manages nine independent application services plus the
+`deploy/ali/start.sh` manages ten independent application services plus the
 project PostgreSQL and network units:
 
 - API
@@ -24,6 +24,7 @@ project PostgreSQL and network units:
 - JobWorker
 - AllocationWorker
 - ControlledWorker
+- GPU Scheduler
 - MediaWorker
 - SiteWorker
 - image-inference

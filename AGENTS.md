@@ -85,6 +85,10 @@ claims made by documentation.
   state events. The browser may format stable phase codes and numeric progress,
   but must not infer sandbox allocation, checkpoint restore or file transfer
   from elapsed time.
+- Local GPU allocation is owned only by the independent GPU Scheduler and its
+  database. Consumers request model capabilities, use UUID-fenced leases and
+  may not select cards or coordinate through filesystem locks. Lease expiry
+  requires node-observed process absence before reuse.
 
 ## Module Boundaries
 

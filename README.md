@@ -20,11 +20,13 @@ To add another sandbox backend, follow
 The public repository is [hustwujing/updream-harness](https://github.com/hustwujing/updream-harness)
 on branch `sandbox-harness-platform-parallel-ali`.
 
-The current modular Ali catalog contains 206 cases and is
-`composite_verified` through `0c5f174`: 206 successes, zero program failures and
+The current modular Ali catalog contains 212 cases and is
+`composite_verified`: 212 successes, zero program failures and
 zero non-program failures, with each retained result preserving its actual
 tested revision. See the
-[206-case same-Turn output handoff report](docs/test-evidence/ali-same-turn-output-206-case-report.md).
+[212-case GPU Scheduler report](docs/test-evidence/ali-gpu-scheduler-212-case-report.md).
+The [206-case same-Turn output handoff report](docs/test-evidence/ali-same-turn-output-206-case-report.md)
+remains the immediate predecessor baseline.
 The [205-case workspace lifecycle report](docs/test-evidence/ali-workspace-lifecycle-205-case-report.md)
 remains the immediate predecessor baseline.
 The [200-case retained sandbox report](docs/test-evidence/ali-retained-sandbox-200-case-report.md)
@@ -43,7 +45,7 @@ records enabling the default storage clients on all 22 Shanghai Team templates;
 it does not claim that a JuiceFS filesystem or mount is configured.
 The [live model character progress report](docs/test-evidence/ali-live-model-character-progress-report.md)
 records the Gateway/API/browser progress path and remains supplemental to the
-206-case catalog.
+212-case catalog.
 The prior
 [199-case cold restore report](docs/test-evidence/ali-cold-restore-199-case-report.md)
 remains the cold restore predecessor. The prior
@@ -64,12 +66,12 @@ after SIGKILL, generation-correct Media cancellation after JobWorker takeover,
 replayable Runtime restore, exact-once recovery of an undelivered internal completion,
 and cross-database Direct Media promotion before Primary continuation.
 
-The candidate deploys as nine independently restartable services:
+The candidate deploys as ten independently restartable services:
 API, PlatformWorker, sandbox-gateway, JobWorker, AllocationWorker, ControlledWorker,
-MediaWorker, SiteWorker and image-inference. Eight Python services resolve immutable descriptors
+MediaWorker, SiteWorker, gpu-scheduler and image-inference. Nine Python services resolve immutable descriptors
 under `.data/service-current/` and run from per-service source digests under
 `.data/service-releases/`; image-inference retains its separately materialized
-model/runtime boundary. Accounts, core execution, media and sites use four distinct
+model/runtime boundary. Accounts, core execution, media, sites and GPU scheduling use five distinct
 PostgreSQL databases and roles. Cross-domain work uses durable ordered receipts and
 a Core-coordinated lifecycle protocol. The deployed MediaWorker release is
 selected by `.data/service-current/media-worker.json`; its cancel fence discards
@@ -403,7 +405,17 @@ affected lifecycle, Gateway, Runtime, image, Skill, API or deployment boundary.
 See [architecture.md](docs/architecture.md), [client API](docs/api.md), [data model](docs/data-model.md), [product interface](docs/product-interface.md), [gateway.md](docs/gateway.md), [Runtime Skill Bundle](docs/skills.md) and [deployment.md](docs/deployment.md).
 
 Current deployment, cross-database, recovery and case evidence is consolidated
-in the [206-case Ali report](docs/test-evidence/ali-same-turn-output-206-case-report.md).
+in the [212-case Ali report](docs/test-evidence/ali-gpu-scheduler-212-case-report.md).
+
+Local GPU allocation is centralized in the loopback `gpu-scheduler` service.
+It discovers eight devices by UUID and owns exclusive, renewable reservations
+in the independent GPU database. ControlledWorker and image-inference no longer
+select cards independently; the old `.media-gpu-leases` lock directory is not
+used. Current engines remain on-demand SAM3 PyTorch and Qwen-Image-Layered
+ComfyUI/PyTorch processes. vLLM-Omni is an equal engine-adapter target at the
+Scheduler boundary, but its warm/sleep lifecycle is not deployed: the first
+vLLM-Omni release covering both current models requires the CUDA 13 release
+line, while this host has an NVIDIA 550 driver exposing CUDA 12.4.
 
 ## Runtime Toolchain
 

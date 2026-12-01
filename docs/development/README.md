@@ -15,7 +15,9 @@ Every code change requires:
 
 For the isolated Ali checkout, first verify the directory and branch described
 in [Getting started](getting-started.md). The current release baseline is the
-[206-case report](../test-evidence/ali-same-turn-output-206-case-report.md);
+[212-case report](../test-evidence/ali-gpu-scheduler-212-case-report.md);
+the [206-case report](../test-evidence/ali-same-turn-output-206-case-report.md)
+retains the preceding same-Turn output evidence;
 the [205-case report](../test-evidence/ali-workspace-lifecycle-205-case-report.md)
 retains the preceding workspace-lifecycle evidence;
 the [200-case report](../test-evidence/ali-retained-sandbox-200-case-report.md)
@@ -39,6 +41,7 @@ retains the original split-database evidence.
 | Thread, Turn, input, event, lease or database change | [State and data contracts](state-and-data-contracts.md), [Lifecycle changes](change-lifecycle.md), [Database migrations](database-migration.md) |
 | Recovery, cancellation, cleanup, pool or checkpoint change | [State and data contracts](state-and-data-contracts.md), [Recovery and observability](recovery-and-observability.md), [Lifecycle changes](change-lifecycle.md) |
 | Sandbox allocation dispatcher, admission saturation or provider quota exhaustion | [Recovery and observability](recovery-and-observability.md), [Testing and real cases](testing-and-real-cases.md), [Real capacity gate](../test-evidence/sandbox-capacity-gate.md) |
+| Local GPU policy, reservation, Controlled Operation or inference engine lifecycle | [GPU scheduling](gpu-scheduling.md), [Testing and real cases](testing-and-real-cases.md), [Deployment and collaboration](deployment-and-collaboration.md) |
 | Add or change a Harness | [Sandbox and Harness](sandbox-and-harness.md), [Adding a Harness](add-harness.md), [Skill and image lifecycle](skill-and-image-lifecycle.md) |
 | Add a model route or Provider | [Gateway, security and Providers](gateway-security-providers.md), [Adding a model Provider](add-model-provider.md), [External execution error contract](external-error-contracts.md) |
 | Add image/video/audio/3D generation | [Media Generation Design and Provider Integration Standard](media-generation.md) |

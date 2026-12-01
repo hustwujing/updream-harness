@@ -12,7 +12,7 @@ Work only in `/data/wujing02/sandbox-harness-platform-parallel-ali` on branch
 caches, logs, databases and temporary files stay below this checkout's `.data`
 tree or another explicit `/data/wujing02` path.
 
-The deployment owns four PostgreSQL databases and roles. `run-service.sh`
+The deployment owns five PostgreSQL databases and roles. `run-service.sh`
 removes the cluster administrator credential and exposes only the databases
 required by the selected service. Do not add a shared application database or
 cross-domain SQL session.
@@ -28,7 +28,7 @@ cross-domain SQL session.
 6. SIGKILL the affected service and start it through `deploy/ali/start.sh` so
    recovery is exercised rather than assumed.
 7. Verify service health and rerun the failed or affected real cases.
-8. Run the full Python gate, frontend tests/build and the 206-case catalog gate
+8. Run the full Python gate, frontend tests/build and the 212-case catalog gate
    before publication.
 
 `deploy/ali/start.sh` starts missing services. Use `deploy/ali/stop.sh` before a
