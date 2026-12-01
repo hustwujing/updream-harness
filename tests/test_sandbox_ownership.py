@@ -61,6 +61,27 @@ async def test_creation_intent_survives_restart_without_releasing_unknown_capaci
         await core.close()
 
 
+async def test_confirmed_released_handle_can_reenter_same_allocation_identity(tmp_path):
+    core,ledger,backend,thread,request=await setup_owned(tmp_path)
+    try:
+        identity=await ledger.begin_create('owner',thread.id,request)
+        sandbox=await backend.create(request)
+        await ledger.record_handle(identity,sandbox.handle)
+        await ledger.bind(identity,'owner',thread.id,
+            owner_generation=0,thread_generation=0)
+        await backend.delete(sandbox)
+        await ledger.confirm_direct_release(sandbox.handle)
+        released=await ledger.get(identity)
+        assert released['state']=='RELEASED' and released['handle'] is not None
+
+        assert await ledger.begin_create('owner',thread.id,request)==identity
+        recreated=await ledger.get(identity)
+        assert recreated['state']=='CREATING' and recreated['handle'] is None
+        with pytest.raises(RuntimeError,match='sandbox_creation_requires_reconciliation'):
+            await ledger.begin_create('owner',thread.id,request)
+    finally:await core.close()
+
+
 async def test_late_create_receipt_remains_owned_after_lifecycle_freezes_thread(tmp_path):
     from sandbox_harness.common.db.lifecycle import LifecycleProposal
     core, ledger, backend, thread, request = await setup_owned(tmp_path)

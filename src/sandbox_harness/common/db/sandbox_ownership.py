@@ -85,15 +85,25 @@ class SandboxOwnership:
             if row:
                 if row.owner_id != owner_id or row.thread_id != thread_id or row.request_digest != digest:
                     raise ValueError("sandbox_ownership_identity_conflict")
-                if row.state == "RELEASED" and not row.handle_json:
+                if (row.state == "RELEASED" and row.absent_confirmed_at is not None
+                        and row.capacity_released_at is not None):
                     version = await self.core.lifecycle.admit(db, owner_id, thread_id)
+                    timestamp=now()
                     row.state = "CREATING"
                     row.owner_generation = version.owner_generation
                     row.thread_generation = version.thread_generation
+                    row.handle_json = ""
+                    row.operation_id = ""
+                    row.claim_owner = ""
+                    row.claim_expires_at = None
+                    row.retained_until = None
+                    row.next_attempt_at = None
+                    row.attempts = 0
                     row.error_code = ""
                     row.absent_confirmed_at = None
                     row.capacity_released_at = None
-                    row.updated_at = now()
+                    row.created_at = timestamp
+                    row.updated_at = timestamp
                     return identity
                 raise RuntimeError("sandbox_creation_requires_reconciliation")
             if capacity_limit:
