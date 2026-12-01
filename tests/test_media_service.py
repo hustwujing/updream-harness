@@ -83,7 +83,8 @@ def test_media_worker_is_a_separate_service():
     assert "Markdown link" in instructions
     assert "current-Turn publication" in instructions and "verify every input path exists" in instructions
     assert "`apply_patch` is rooted at the current working directory" in instructions
-    assert "then copy the finished regular files into `/workspace/outputs`" in instructions
+    assert "Copy finished regular deliverables into `/workspace/outputs`" in instructions
+    assert "temporary directory allocated with `sandbox-file`" in instructions
     assert "setsar=1" in instructions
     assert "--append-system-prompt" in adapters
     assert '"developerInstructions"' in codex and "runtime_instructions()" in codex
