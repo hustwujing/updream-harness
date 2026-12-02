@@ -62,7 +62,7 @@ async def main():
             "application/octet-stream")
         manifest=await runtime.project_file_manifest(sandbox)
         if manifest["items"]!=[{
-                "path":"assets/existing.bin","size":len(payload),"sha256":digest}]):
+                "path":"assets/existing.bin","size":len(payload),"sha256":digest}]:
             raise AssertionError("pf07_eager_fallback_unusable")
         report={"passed":True,"revision":subprocess.check_output(
             ["git","rev-parse","HEAD"],text=True).strip(),
