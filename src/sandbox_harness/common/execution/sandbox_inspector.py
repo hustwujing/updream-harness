@@ -39,6 +39,13 @@ def websocket_endpoint_headers(headers: dict[str, str]) -> dict[str, str]:
         if key.lower() not in WEBSOCKET_HOP_HEADERS}
 
 
+def validate_preview_document(status:int,content_type:str)->None:
+    if status>=400:raise ValueError('sandbox_preview_not_ready')
+    mime=str(content_type or '').split(';',1)[0].lower()
+    if mime not in {'text/html','application/xhtml+xml'}:
+        raise ValueError('sandbox_preview_not_html')
+
+
 def _encode(value: bytes) -> str:
     return base64.urlsafe_b64encode(value).rstrip(b"=").decode()
 
@@ -701,7 +708,8 @@ class SandboxInspector:
             max_size=64 * 1024 * 1024,
             open_timeout=20, ping_interval=20, ping_timeout=20, **tls)
 
-    async def create_port_grant(self, thread_id: str, owner_id: str, port: int) -> dict:
+    async def create_port_grant(self, thread_id: str, owner_id: str, port: int, *,
+                                require_html:bool=False) -> dict:
         await self.heartbeat(thread_id,owner_id)
         if port in BLOCKED_PREVIEW_PORTS or not 1024 <= port <= 65535:
             raise ValueError("sandbox_port_not_previewable")
@@ -711,6 +719,16 @@ class SandboxInspector:
         detected = await self.runtime.inspect_ports(sandbox)
         if port not in {int(item["port"]) for item in detected.get("items", [])}:
             raise ValueError("sandbox_port_not_listening")
+        if require_html:
+            endpoint,headers=await self.pool.backend.endpoint(sandbox,port)
+            try:
+                async with observed_async_client('sandbox-preview',base_url=endpoint,
+                        headers=headers,timeout=10,trust_env=False) as client:
+                    async with client.stream('GET','/') as response:
+                        validate_preview_document(response.status_code,
+                            response.headers.get('content-type',''))
+            except httpx.HTTPError as exc:
+                raise RuntimeError('sandbox_port_unavailable') from exc
         value = await self.store.create_sandbox_port_grant(thread_id, owner_id,
             sandbox.id,sandbox.handle.to_mapping(),port,
             now() + timedelta(seconds=self.settings.sandbox_port_grant_ttl_seconds))

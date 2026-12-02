@@ -1364,9 +1364,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return await sandbox_api(inspector.terminal_ticket(thread_id, request.state.owner_id))
 
     @app.post("/api/threads/{thread_id}/sandbox/ports/{port}/grant")
-    async def sandbox_port_grant(thread_id: str, port: int, request: Request):
+    async def sandbox_port_grant(thread_id: str, port: int, request: Request,
+                                 require_html:bool=False):
         value = await sandbox_api(inspector.create_port_grant(thread_id,
-            request.state.owner_id, port))
+            request.state.owner_id, port,require_html=require_html))
         return {**value, "preview_url": f"/api/sandbox-preview/{value['id']}/"}
 
     @app.delete("/api/sandbox-preview/{grant_id}")

@@ -14,7 +14,8 @@ from sandbox_harness.common.configuration.config import (Settings)
 from sandbox_harness.common.contracts.domain import (Harness, ThreadCreate, TurnCreate, TurnState, now)
 from sandbox_harness.common.sandbox.pool import (SandboxPool)
 from sandbox_harness.common.sandbox.sandbox import (FakeSandboxBackend)
-from sandbox_harness.common.execution.sandbox_inspector import (SandboxInspector, TerminalTicketCodec, websocket_endpoint_headers)
+from sandbox_harness.common.execution.sandbox_inspector import (SandboxInspector, TerminalTicketCodec,
+    validate_preview_document,websocket_endpoint_headers)
 from test_support.legacy_store import (SandboxControlRow, Store)
 from test_support.checkpoints import (checkpoint_bytes)
 from sqlalchemy import update
@@ -25,6 +26,15 @@ from sandbox_runtime import app as runtime_app
 def handle(identity):
     return {"provider":"fake","sandbox_id":identity,"allocation_id":"allocation-"+identity,
         "profile_key":"a"*63,"revision":"revision-1"}
+
+
+def test_preview_document_requires_successful_html_root():
+    validate_preview_document(200,'text/html; charset=utf-8')
+    validate_preview_document(200,'application/xhtml+xml')
+    with pytest.raises(ValueError,match='sandbox_preview_not_html'):
+        validate_preview_document(200,'application/json')
+    with pytest.raises(ValueError,match='sandbox_preview_not_ready'):
+        validate_preview_document(503,'text/html')
 
 
 @pytest.mark.asyncio

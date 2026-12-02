@@ -73,6 +73,16 @@ def test_background_failure_requires_successful_explicit_replacement():
     assert runtime_app.unresolved_background_jobs([failed, unrelated, replacement]) == []
 
 
+def test_confirmed_stopped_service_replacement_resolves_failed_task():
+    failed=runtime_app.BackgroundJob(id="a"*32,name="bad-preview",argv=["server"],
+        cwd="/workspace/project",execution_id="execution",status="cancelled",
+        recovery_detail="background_service_misclassified")
+    replacement=runtime_app.BackgroundJob(id="b"*32,name="preview",argv=["server"],
+        cwd="/workspace/project",execution_id="execution",replaces=failed.id,
+        lifecycle="service",stop_requested=True,status="stopped")
+    assert runtime_app.unresolved_background_jobs([failed,replacement])==[]
+
+
 def test_background_replacement_targets_only_unresolved_leaves():
     root=runtime_app.BackgroundJob(id="a"*32,name="root",argv=["false"],cwd="/workspace/project",
         execution_id="execution",status="failed",returncode=1)

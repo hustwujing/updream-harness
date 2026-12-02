@@ -396,7 +396,9 @@ def unresolved_background_jobs(jobs: list[BackgroundJob]) -> list[BackgroundJob]
     def recovered(job_id: str, seen: set[str]) -> bool:
         if job_id in seen:
             return False
-        return any(child.status == "completed" or recovered(child.id, seen | {job_id})
+        return any(child.status == "completed" or (child.lifecycle=="service"
+            and child.stop_requested and child.status=="stopped")
+            or recovered(child.id, seen | {job_id})
             for child in replacements.get(job_id, []))
 
     return [job for job in jobs if job.status != "completed"
