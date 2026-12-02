@@ -9,6 +9,7 @@
     "src/sandbox_runtime/app.py",
     "src/sandbox_runtime/checkpoint_snapshots.py",
     "src/sandbox_runtime/persistent_workspace.py",
+    "src/sandbox_runtime/preview_cli.py",
     "src/sandbox_runtime/artifact_cli.py",
     "src/sandbox_runtime/background_cli.py",
     "src/sandbox_runtime/background_supervisor.py",
