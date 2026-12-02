@@ -101,3 +101,30 @@ initially blocked because an earlier direct diagnostic import had written 11
 unlisted `.pyc` files into the old Gateway release. Only those generated files
 and empty `__pycache__` directories were removed; the old release then passed
 its immutable manifest verification before rollout continued.
+
+## Durable Turn Phase UI Addendum
+
+Thread `220fa058dae9482c8bf44127b39732b4` contained four completed Turns. The
+slowest total was 10.710 seconds. Its 4,802,560-byte AgenticFS Checkpoint restore
+occupied only 0.340 seconds of the durable environment timeline; cold Sandbox
+allocation and Runtime configuration occupied 1.85 and 2.94 seconds. Redis
+retained the complete ordered phase sequence without a publish failure.
+
+The browser nevertheless could retain `restoring_checkpoint`: its generic SSE
+handler ignored the durable `state` payload and waited for a twelve-slice full
+refresh before changing the Turn. A delayed or throttled browser refresh could
+therefore leave a stale phase visible after the server had entered Project File
+preparation, Harness execution or RUNNING.
+
+The Web UI now applies durable state payloads immediately under a monotonically
+increasing Event-ID fence. Full refresh remains the authoritative reconciliation
+path but merges the latest overlay, so a slower old response cannot regress the
+phase. Other SSE kinds retain their existing handlers.
+
+- Frontend gate: 55 tests passed; production build passed.
+- Deployed browser fault test: an API route permanently returned the old
+  `restoring_checkpoint` snapshot while SSE advanced through Project Files to
+  RUNNING. The UI cleared the checkpoint label, did not regress and emitted no
+  page error.
+- API release: `910ed35a920c29446844869499598da1ef33c5208ecd10127a55c955695abde2`.
+- Web distribution: `0572ce047611786efa245bd2b3e89473e56ad4e0381098bb2c70da575f964a92`.
