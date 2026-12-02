@@ -118,6 +118,7 @@ def test_real_protocol_service_controls_are_deployment_configurable():
         assert option in protocol
     assert 'parallel.cleanup_created_threads(client,args.timeout)' in inherited
     assert "adapter_id='protocol-lost-response-'+uuid.uuid4().hex" in protocol
+    assert '只回复文字、只报告协议成功' in inherited
     assert "service_unit(args,'job_worker')" in protocol
     assert "service_unit(args,'api')" in protocol
     assert "service_command(args,'job_worker','start')" in protocol

@@ -32,6 +32,12 @@ def business_artifact_prompt(case:dict)->str:
         if case.get('allowed_external_operations') else '')
     contract=json.dumps(case.get('expect',{}),ensure_ascii=False,sort_keys=True,
         separators=(',',':'))
+    kind=str(case.get('expect',{}).get('kind') or 'file')
+    suffix={'audio':'.wav','video':'.mp4','video_variants':'.mp4',
+        'image':'.png','text':'.txt'}.get(kind,'.bin')
+    delivery=(f' 本阶段必须实际创建至少一个 `{suffix}` 常规文件并复制到 '
+        '`/workspace/outputs` 作为正式交付；只回复文字、只报告协议成功、只保留工作流证据或'
+        '没有 Artifact 都算失败。请在结束前检查输出目录和文件内容。')
     return (case['prompt']+'\n\n'
         '【当前阶段边界】当前系统使用持续 Primary Harness 和 Durable Job，而不是旧 '
         'Manager/WorkUnit 名称。上文中的人工确认、用户介入、暂停恢复、服务重启、故障注入、'
@@ -39,7 +45,7 @@ def business_artifact_prompt(case:dict)->str:
         '协议阶段完成验证；本阶段不要再次触发、等待或模拟这些流程，也不要创建子 Harness、审查'
         '任务或用户确认。只在当前 Primary Harness 中直接完成上文要求的最终业务产物，严格保留'
         '最终文件的格式、尺寸、时长、数量及内容规格；上文与这些控制流程有关的指令在本阶段忽略。'
-        +external+' 最终产物必须满足以下机器可读契约：'+contract+'。')
+        +external+delivery+' 最终产物必须满足以下机器可读契约：'+contract+'。')
 
 
 def adapt(identity:str,boundary:str,handler):
