@@ -94,10 +94,11 @@ class FakeRuntime:
     def __init__(self):
         self.files = {"project/readme.txt": "hello"}; self.injected = 0; self.fail_checkpoint=False
         self.manifest={"items":[],"truncated":False};self.preserved=[];self.materialized=[];self.legacy_manifest=False
-        self.terminals={};self.terminal_calls=[]
+        self.terminals={};self.terminal_calls=[];self.projectfs_disabled=0
     async def restore(self, sandbox, archive, *, size):
         self.restored=b''.join([chunk async for chunk in archive])
     async def reset_project_files(self, sandbox): self.materialized=[]
+    async def disable_projectfs(self,sandbox):self.projectfs_disabled+=1;return True
     async def put_project_file(self, sandbox, path, data, mime): self.materialized.append((path,data,mime))
     async def put_project_file_stream(self,sandbox,path,content,*,size,mime):
         data=b"".join([chunk async for chunk in content]);self.materialized.append((path,data,mime))
@@ -231,6 +232,7 @@ async def test_inspector_restore_takeover_terminal_port_and_release(tmp_path, mo
         assert (await inspector.status(thread.id,owner))["state"]=="live"
         control=await inspector.takeover(thread.id,owner,network_access="public")
         assert control["state"]=="user_controlled" and runtime.injected==1
+        assert runtime.projectfs_disabled>=2
         await inspector.write_file(thread.id,owner,"project/readme.txt",b"changed","text/plain")
         assert (await inspector.file(thread.id,owner,"project/readme.txt"))[0]==b"changed"
         with pytest.raises(RuntimeError,match="managed_project_file_read_only"):

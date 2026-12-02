@@ -1811,16 +1811,29 @@ def create_app() -> FastAPI:
 
     @app.post("/v1/project-files/reset")
     async def reset_project_files():
-        project_uploads.reset()
-        project = (WORKSPACE / "project").resolve()
-        for name in ("assets", "artifacts"):
-            target = project / name
-            if target.is_symlink():
-                target.unlink()
-            elif target.exists():
-                shutil.rmtree(target)
-            target.mkdir(parents=True, exist_ok=True)
-        return {"reset": True}
+        try:
+            if app.state.projectfs is not None:
+                await asyncio.to_thread(app.state.projectfs.disable)
+                app.state.projectfs=None;app.state.projectfs_identity=None
+                app.state.projectfs_reported.clear()
+            project_uploads.reset()
+            project = (WORKSPACE / "project").resolve()
+            for name in ("assets", "artifacts"):
+                target = project / name
+                if target.is_symlink():
+                    target.unlink()
+                elif target.exists():
+                    shutil.rmtree(target)
+                target.mkdir(parents=True, exist_ok=True)
+            return {"reset": True}
+        except ProjectFSError as exc:raise HTTPException(503,exc.public()) from None
+        except OSError as exc:
+            event("runtime.project_files.reset_failed",level=logging.ERROR,
+                **{"exception.type":type(exc).__name__})
+            error=projectfs_error(ProjectFSErrorCode.MOUNT_UNAVAILABLE,
+                "The sandbox could not reset the managed Project File view",
+                retryable=True)
+            raise HTTPException(503,error.public()) from None
 
     @app.get("/v1/checkpoint")
     async def checkpoint():

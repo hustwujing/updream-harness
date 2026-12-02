@@ -234,6 +234,7 @@ class SandboxInspector:
             now()+timedelta(seconds=self._duration("sandbox_control_ttl_seconds")))
 
     async def _materialize_managed(self, thread, sandbox: Sandbox) -> None:
+        await self.runtime.disable_projectfs(sandbox)
         await self.runtime.reset_project_files(sandbox)
         for value in await self.store.current_project_files(thread.id, thread.owner_id):
             size=await asyncio.to_thread(self.objects.size,value.object_ref,
