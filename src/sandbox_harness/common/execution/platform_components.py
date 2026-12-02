@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from sandbox_harness.common.catalog.catalog import HarnessCatalog
 from sandbox_harness.common.catalog.media_catalog import MediaCatalog
 from sandbox_harness.common.catalog.model_discovery import ModelDiscovery
-from sandbox_harness.common.configuration.config import Settings
+from sandbox_harness.common.configuration.config import Settings,sandbox_duration
 from sandbox_harness.common.configuration.databases import DatabaseSettings
 from sandbox_harness.common.contracts.domain import Harness
 from sandbox_harness.common.db.accounts import AccountsRepository
@@ -61,9 +61,11 @@ def build_platform_components(settings: Settings, *, execution_enabled: bool,
     if sum(targets.values())>=settings.max_sandboxes:
         raise ValueError("max_sandboxes must exceed the total warm pool target")
     pool=SandboxPool(backend,images,targets,max_sandboxes=settings.max_sandboxes,
-        profile_resolver=profile_resolver,ttl_seconds=settings.sandbox_timeout_seconds,
+        profile_resolver=profile_resolver,ttl_seconds=sandbox_duration(
+            settings,backend.provider,"sandbox_timeout_seconds"),
         ownership=core.ownership)
-    runtime=RuntimeClient(timeout_seconds=settings.sandbox_timeout_seconds,
+    runtime=RuntimeClient(timeout_seconds=sandbox_duration(
+        settings,backend.provider,"sandbox_timeout_seconds"),
         reattach_attempts=settings.runtime_stream_reattach_attempts,
         reattach_max_delay_seconds=settings.runtime_stream_reattach_max_delay_seconds,
         request_retry_attempts=settings.runtime_request_retry_attempts,

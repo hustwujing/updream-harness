@@ -6,7 +6,7 @@ import json
 from typing import Mapping
 
 from sandbox_harness.common.configuration.config import (
-    Settings,load_persistent_workspace_policy)
+    Settings,load_persistent_workspace_policy,sandbox_duration)
 from sandbox_harness.common.contracts.domain import (Harness)
 from sandbox_harness.common.sandbox.sandbox import (FakeSandboxBackend)
 from sandbox_harness.common.contracts.sandbox_contracts import (SandboxBackend, SandboxProfile)
@@ -115,7 +115,8 @@ def build_sandbox_backend(settings:Settings)->SandboxBackend:
     if settings.backend=="fake":return FakeSandboxBackend(namespace=settings.namespace)
     if settings.backend=="opensandbox":
         backend=OpenSandboxBackend(settings.opensandbox_url,settings.opensandbox_api_key,
-            settings.sandbox_timeout_seconds,settings.namespace,settings.gateway_url,
+            sandbox_duration(settings,"opensandbox","sandbox_timeout_seconds"),
+            settings.namespace,settings.gateway_url,
             settings.gateway_proxy_port)
         backend.capabilities.require_primary_runtime();return backend
     if settings.backend=="aliyun":
@@ -124,7 +125,8 @@ def build_sandbox_backend(settings:Settings)->SandboxBackend:
         backend=AliyunSandboxBackend(api_key=settings.aliyun_sandbox_api_key,
             api_url=settings.aliyun_sandbox_api_url,domain=settings.aliyun_sandbox_domain,
             data_domain=settings.aliyun_sandbox_data_domain,
-            timeout_seconds=settings.sandbox_timeout_seconds,namespace=settings.namespace,
+            timeout_seconds=sandbox_duration(settings,"aliyun","sandbox_timeout_seconds"),
+            namespace=settings.namespace,
             request_timeout_seconds=settings.aliyun_sandbox_request_timeout_seconds,
             gateway_url=settings.aliyun_sandbox_gateway_url,
             proxy_url=settings.aliyun_sandbox_proxy_url,

@@ -62,6 +62,18 @@ allocation ID, compatibility key and provider reference. The Host then rebuilds
 the complete Sandbox handle from its durable immutable creation intent; a
 Provider recovery placeholder must never replace the frozen release revision.
 
+Sandbox lifetime settings use the shared values as defaults and optional
+`aliyun_` or `opensandbox_` overrides resolved by `sandbox_duration` in
+`common/configuration/config.py`. The four fields are
+`sandbox_timeout_seconds` (provider allocation and Runtime deadline),
+`session_keepalive_seconds` (successful same-Thread retention),
+`sandbox_control_ttl_seconds` (user-control idle lease) and
+`sandbox_port_grant_ttl_seconds` (preview authorization expiry). All API,
+PlatformWorker, JobWorker and provider factories resolve from the active
+SandboxBackend provider. Changing a duration affects new leases and
+allocations after the affected service reloads; existing persisted deadlines
+remain authoritative.
+
 ## Workspace ownership
 
 ```text

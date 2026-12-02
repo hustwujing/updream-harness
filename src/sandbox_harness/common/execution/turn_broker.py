@@ -18,7 +18,7 @@ import httpx
 from sandbox_harness.common.security.capability import (CapabilityCodec)
 from sandbox_harness.common.catalog.catalog import (HarnessCatalog)
 from sandbox_harness.common.configuration.config import (
-    Settings,load_persistent_workspace_policy)
+    Settings,load_persistent_workspace_policy,sandbox_duration)
 from sandbox_harness.common.contracts.domain import (EventKind, Harness, ItemType, RuntimeResult, TERMINAL, TurnCreate, TurnState, TurnView, now)
 from sandbox_harness.common.storage.objects import (ObjectStore, object_chunks)
 from sandbox_harness.common.storage.checkpoints import (verify_checkpoint_archive)
@@ -1612,12 +1612,14 @@ class Broker:
                         keep_attached = (
                             revoked
                             and final_state in {TurnState.COMPLETED, TurnState.WAITING_USER}
-                            and self.settings.session_keepalive_seconds > 0
+                            and sandbox_duration(self.settings,self.pool.backend.provider,
+                                "session_keepalive_seconds") > 0
                         )
                         for extra in extra_sandboxes:
                             await self.pool.retire(extra)
                         await self.pool.release(sandbox, keep_attached=keep_attached,
-                            keepalive_seconds=self.settings.session_keepalive_seconds)
+                            keepalive_seconds=sandbox_duration(self.settings,
+                                self.pool.backend.provider,"session_keepalive_seconds"))
                 except Exception as exc:
                     if isinstance(exc, RuntimeError) and str(exc) == "stale_turn_lease":
                         lost_lease = True

@@ -1,4 +1,5 @@
-from sandbox_harness.common.configuration.config import (Settings, validate_service_settings)
+from sandbox_harness.common.configuration.config import (
+    Settings,sandbox_duration,validate_service_settings)
 import pytest
 from sandbox_harness.common.models.model_routes import (ModelRoutes)
 
@@ -35,6 +36,33 @@ def test_aliyun_private_data_domain_is_explicit_and_bounded():
     for domain in ("https://private.example", "evil.example", "cn-shanghai-vpc.sandbox.aliyuncs.com/path"):
         with pytest.raises(ValueError):
             Settings(_env_file=None,aliyun_sandbox_data_domain=domain)
+
+
+def test_sandbox_lifetimes_can_be_overridden_per_provider(monkeypatch):
+    monkeypatch.setenv("SANDBOX_HARNESS_ALIYUN_SANDBOX_TIMEOUT_SECONDS","7200")
+    settings=Settings(_env_file=None,aliyun_session_keepalive_seconds=0,
+        aliyun_sandbox_control_ttl_seconds=1800,
+        aliyun_sandbox_port_grant_ttl_seconds=600,
+        opensandbox_sandbox_timeout_seconds=1800,
+        opensandbox_session_keepalive_seconds=300,
+        opensandbox_sandbox_control_ttl_seconds=900,
+        opensandbox_sandbox_port_grant_ttl_seconds=120)
+    expected={
+        "aliyun":(7200,0,1800,600),
+        "opensandbox":(1800,300,900,120),
+        "fake":(3600,900,3600,3600),
+    }
+    fields=("sandbox_timeout_seconds","session_keepalive_seconds",
+        "sandbox_control_ttl_seconds","sandbox_port_grant_ttl_seconds")
+    for provider,values in expected.items():
+        assert tuple(sandbox_duration(settings,provider,field) for field in fields)==values
+    with pytest.raises(ValueError,match="sandbox_duration_field_invalid"):
+        sandbox_duration(settings,"aliyun","turn_lease_seconds")
+    for field,value in (("aliyun_sandbox_timeout_seconds",59),
+            ("opensandbox_session_keepalive_seconds",3601),
+            ("aliyun_sandbox_control_ttl_seconds",299),
+            ("opensandbox_sandbox_port_grant_ttl_seconds",86401)):
+        with pytest.raises(ValueError):Settings(_env_file=None,**{field:value})
 
 
 def test_checkpoint_download_concurrency_is_bounded():

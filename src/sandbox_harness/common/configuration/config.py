@@ -141,6 +141,14 @@ class Settings(BaseSettings):
     session_keepalive_seconds: int = Field(default=900, ge=0, le=3600)
     sandbox_control_ttl_seconds: int = Field(default=3600, ge=300, le=86400)
     sandbox_port_grant_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
+    aliyun_session_keepalive_seconds: int | None = Field(default=None, ge=0, le=3600)
+    aliyun_sandbox_control_ttl_seconds: int | None = Field(default=None, ge=300, le=86400)
+    aliyun_sandbox_port_grant_ttl_seconds: int | None = Field(default=None, ge=60, le=86400)
+    aliyun_sandbox_timeout_seconds: int | None = Field(default=None, ge=60, le=86400)
+    opensandbox_session_keepalive_seconds: int | None = Field(default=None, ge=0, le=3600)
+    opensandbox_sandbox_control_ttl_seconds: int | None = Field(default=None, ge=300, le=86400)
+    opensandbox_sandbox_port_grant_ttl_seconds: int | None = Field(default=None, ge=60, le=86400)
+    opensandbox_sandbox_timeout_seconds: int | None = Field(default=None, ge=60, le=86400)
     sandbox_terminal_ticket_seconds: int = Field(default=60, ge=10, le=300)
     sandbox_inspect_max_file_bytes: int = Field(default=2 * 1024 * 1024, ge=1024, le=16 * 1024 * 1024)
     sandbox_timeout_seconds: int = Field(default=3600, ge=60, le=86400)
@@ -270,6 +278,20 @@ class Settings(BaseSettings):
     def gateway_previous_signing_keys(self) -> dict[str, str]:
         return ({self.gateway_previous_signing_key_id:self.gateway_previous_signing_key}
             if self.gateway_previous_signing_key else {})
+
+
+_SANDBOX_DURATION_FIELDS = frozenset({
+    "sandbox_timeout_seconds", "session_keepalive_seconds",
+    "sandbox_control_ttl_seconds", "sandbox_port_grant_ttl_seconds",
+})
+
+
+def sandbox_duration(settings: Settings, provider: str, field: str) -> int:
+    """Resolve a provider override while preserving the shared configuration default."""
+    if field not in _SANDBOX_DURATION_FIELDS:
+        raise ValueError("sandbox_duration_field_invalid")
+    override = getattr(settings, f"{provider}_{field}", None)
+    return override if override is not None else getattr(settings, field)
 
 
 def load_settings() -> Settings:

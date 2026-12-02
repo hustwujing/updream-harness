@@ -35,7 +35,8 @@ from sandbox_harness.common.contracts.job_contracts import (JobGroupCreate, JobV
 from sandbox_harness.common.contracts.public_errors import public_job_result
 from sandbox_harness.common.contracts.errors import error_reference, public_exception_code
 from sandbox_harness.common.configuration.config import (
-    Settings,load_persistent_workspace_policy,load_settings,validate_service_settings)
+    Settings,load_persistent_workspace_policy,load_settings,sandbox_duration,
+    validate_service_settings)
 from sandbox_harness.common.execution.platform_components import build_platform_components
 from sandbox_harness.common.observability.observability import (
     RequestLoggingMiddleware, event, telemetry,
@@ -1509,7 +1510,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await websocket.accept()
                 async def heartbeat():
                     while True:
-                        await asyncio.sleep(max(1,settings.sandbox_control_ttl_seconds/3))
+                        await asyncio.sleep(max(1,sandbox_duration(settings,
+                            pool.backend.provider,"sandbox_control_ttl_seconds")/3))
                         await inspector.heartbeat(thread_id,owner_id)
                 heartbeat_task=asyncio.create_task(heartbeat(),name="sandbox-terminal-heartbeat")
                 try:await relay_websockets(websocket, upstream)

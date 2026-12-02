@@ -10,7 +10,7 @@ from pathlib import Path
 import signal
 import time
 
-from sandbox_harness.common.configuration.config import (Settings, load_settings)
+from sandbox_harness.common.configuration.config import (Settings, load_settings,sandbox_duration)
 from sandbox_harness.common.configuration.databases import (DatabaseSettings)
 from sandbox_harness.common.sandbox.allocation_client import (AllocationClient)
 from sandbox_harness.common.contracts.domain import (Harness)
@@ -64,7 +64,8 @@ def sandbox_pool(settings: Settings) -> SandboxPool:
     profiles=sandbox_factory.build_profile_resolver(settings,backend,releases)
     return SandboxPool(backend,{harness:releases[harness].ref for harness in Harness},
         {harness:0 for harness in Harness},max_sandboxes=settings.max_sandboxes,
-        profile_resolver=profiles,ttl_seconds=settings.sandbox_timeout_seconds)
+        profile_resolver=profiles,ttl_seconds=sandbox_duration(
+            settings,backend.provider,"sandbox_timeout_seconds"))
 
 
 async def serve(settings: Settings, *, stop_event: asyncio.Event | None = None) -> None:
@@ -73,7 +74,8 @@ async def serve(settings: Settings, *, stop_event: asyncio.Event | None = None) 
         namespace=settings.namespace,**settings.handoff_options)
     media=MediaRepository(databases["media"],**settings.handoff_options)
     pool=sandbox_pool(settings);objects=object_store(settings)
-    runtime=RuntimeClient(timeout_seconds=settings.sandbox_timeout_seconds,
+    runtime=RuntimeClient(timeout_seconds=sandbox_duration(
+        settings,pool.backend.provider,"sandbox_timeout_seconds"),
         reattach_attempts=settings.runtime_stream_reattach_attempts,
         reattach_max_delay_seconds=settings.runtime_stream_reattach_max_delay_seconds,
         request_retry_attempts=settings.runtime_request_retry_attempts,

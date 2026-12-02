@@ -14,7 +14,8 @@ import httpx
 from websockets.asyncio.client import connect as websocket_connect
 
 from sandbox_harness.common.security.capability import (CapabilityCodec)
-from sandbox_harness.common.configuration.config import (load_persistent_workspace_policy)
+from sandbox_harness.common.configuration.config import (
+    load_persistent_workspace_policy,sandbox_duration)
 from sandbox_harness.common.contracts.domain import (TERMINAL, identifier, now)
 from sandbox_harness.common.observability.observability import (event)
 from sandbox_harness.common.observability.http import (observed_async_client)
@@ -99,6 +100,9 @@ class SandboxInspector:
         self.cleanup_status = "stopped"
         self.cleanup_last_error = ""
         self.cleanup_failures = 0
+
+    def _duration(self, field: str) -> int:
+        return sandbox_duration(self.settings,self.pool.backend.provider,field)
 
     async def _workspace_mount(self,owner_id:str,*,authenticated:bool=False,ensure:bool=False,
                                include_degraded:bool=False):
@@ -227,7 +231,7 @@ class SandboxInspector:
         if not control or control["state"]!="user_controlled":return control
         if control["expires_at"]<=now():return control
         return await self.store.touch_sandbox_control(thread_id,owner_id,
-            now()+timedelta(seconds=self.settings.sandbox_control_ttl_seconds))
+            now()+timedelta(seconds=self._duration("sandbox_control_ttl_seconds")))
 
     async def _materialize_managed(self, thread, sandbox: Sandbox) -> None:
         await self.runtime.reset_project_files(sandbox)
@@ -282,7 +286,7 @@ class SandboxInspector:
                 await self.pool.release(sandbox, keep_attached=False)
                 raise
             await self.pool.release(sandbox, keep_attached=True,
-                keepalive_seconds=self.settings.session_keepalive_seconds)
+                keepalive_seconds=self._duration("session_keepalive_seconds"))
             await self.store.add_sandbox_audit(thread_id, owner_id, sandbox.id, "sandbox.restored",
                 {"checkpoint": bool(thread.checkpoint_ref)})
             event("sandbox.inspector.restored", thread_id=thread_id, sandbox_id=sandbox.id)
@@ -495,7 +499,7 @@ class SandboxInspector:
                 token, claims = self.capabilities.issue(thread_id=thread_id,
                     turn_id=thread_id, sandbox_id=sandbox.id, harness=thread.harness,
                     model=thread.model, routes=["/v1/telemetry"], network_access=network_access,
-                    ttl_seconds=self.settings.sandbox_control_ttl_seconds,
+                    ttl_seconds=self._duration("sandbox_control_ttl_seconds"),
                     max_requests=1, max_public_requests=self.settings.capability_public_request_limit,
                     token_budget=1)
                 route=self.pool.backend.runtime_route(sandbox)
@@ -515,7 +519,7 @@ class SandboxInspector:
                     await self._materialize_managed(thread, sandbox)
                 control = await self.store.begin_sandbox_control(thread_id, owner_id, sandbox.id,
                     sandbox.handle.to_mapping(),claims.nonce,
-                    now() + timedelta(seconds=self.settings.sandbox_control_ttl_seconds))
+                    now() + timedelta(seconds=self._duration("sandbox_control_ttl_seconds")))
             except Exception:
                 await self.pool.release(sandbox, keep_attached=False)
                 raise
@@ -621,7 +625,7 @@ class SandboxInspector:
                         archive.remove()
                     checkpointed = True
                     await self.pool.release(sandbox, keep_attached=True,
-                        keepalive_seconds=self.settings.session_keepalive_seconds)
+                        keepalive_seconds=self._duration("session_keepalive_seconds"))
                 except SandboxNotFound:
                     control=await self.store.advance_sandbox_release_phase(thread_id,owner_id,
                         "managed_resolved","checkpoint_unavailable");phase="checkpoint_unavailable"
@@ -677,7 +681,7 @@ class SandboxInspector:
             await self.store.set_sandbox_terminal(thread_id, owner_id, sandbox.id, session_id)
             await self.store.add_sandbox_audit(thread_id, owner_id, sandbox.id, "terminal.created")
         await self.store.touch_sandbox_control(thread_id, owner_id,
-            now() + timedelta(seconds=self.settings.sandbox_control_ttl_seconds))
+            now() + timedelta(seconds=self._duration("sandbox_control_ttl_seconds")))
         ticket = self.tickets.issue(owner_id=owner_id, thread_id=thread_id,
             sandbox_id=sandbox.id, pty_session_id=session_id,
             ttl_seconds=self.settings.sandbox_terminal_ticket_seconds)
@@ -701,7 +705,7 @@ class SandboxInspector:
         ws_url, headers = await self.runtime.terminal_endpoint(sandbox,
             value["pty_session_id"], since=max(0, since))
         await self.store.touch_sandbox_control(value["thread_id"], owner_id,
-            now() + timedelta(seconds=self.settings.sandbox_control_ttl_seconds))
+            now() + timedelta(seconds=self._duration("sandbox_control_ttl_seconds")))
         tls = ({"ssl": httpx.create_ssl_context(trust_env=False)}
             if ws_url.startswith("wss://") else {})
         return websocket_connect(ws_url, additional_headers=websocket_endpoint_headers(headers),
@@ -762,7 +766,7 @@ class SandboxInspector:
                 raise RuntimeError('sandbox_port_unavailable') from exc
         value = await self.store.create_sandbox_port_grant(thread_id, owner_id,
             sandbox.id,sandbox.handle.to_mapping(),port,
-            now() + timedelta(seconds=self.settings.sandbox_port_grant_ttl_seconds))
+            now() + timedelta(seconds=self._duration("sandbox_port_grant_ttl_seconds")))
         await self.store.add_sandbox_audit(thread_id, owner_id, sandbox.id,
             "port.preview_created", {"port": port})
         return value
