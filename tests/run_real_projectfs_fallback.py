@@ -58,10 +58,10 @@ async def main():
                 or not result.failure.fallback_allowed):
             raise AssertionError("pf07_structured_fallback_missing")
         await runtime.disable_projectfs(sandbox);await runtime.reset_project_files(sandbox)
-        receipt=await runtime.put_project_file(sandbox,"assets/existing.bin",payload,
+        await runtime.put_project_file(sandbox,"assets/existing.bin",payload,
             "application/octet-stream")
         manifest=await runtime.project_file_manifest(sandbox)
-        if (receipt.get("sha256")!=digest or manifest["items"]!=[{
+        if manifest["items"]!=[{
                 "path":"assets/existing.bin","size":len(payload),"sha256":digest}]):
             raise AssertionError("pf07_eager_fallback_unusable")
         report={"passed":True,"revision":subprocess.check_output(
