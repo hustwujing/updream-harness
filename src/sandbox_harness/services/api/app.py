@@ -46,8 +46,10 @@ from sandbox_harness.services.api.document_preview import (is_presentation, pres
 from sandbox_harness.common.catalog.media_references import (inspect_reference, resolve_media_references)
 from sandbox_harness.common.catalog.provider_preflight import (ProviderPreflight)
 from sandbox_harness.common.storage.objects import object_store
+from sandbox_harness.common.contracts.sandbox_contracts import SandboxProviderError
 import sandbox_harness.common.sandbox.sandbox_factory as sandbox_factory
 from sandbox_harness.common.execution.sandbox_inspector import (SandboxInspector, websocket_endpoint_headers)
+from sandbox_harness.common.contracts.sandbox_contracts import (SandboxProviderError)
 from sandbox_harness.common.sites.site_bundle import (safe_site_path)
 from sandbox_harness.services.api.sessions import (COOKIE, Sessions)
 
@@ -502,6 +504,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return result
         except KeyError:
             raise HTTPException(404, "Media Turn not found")
+        except SandboxProviderError as exc:
+            raise HTTPException(409, exc.error_code)
         except RuntimeError as exc:
             raise HTTPException(409, public_exception_code(exc,"request_conflict"))
 
@@ -1287,6 +1291,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return await call
         except KeyError:
             raise HTTPException(404, "Sandbox or Thread not found")
+        except SandboxProviderError as exc:
+            raise HTTPException(409, exc.error_code)
         except ValueError as exc:
             raise HTTPException(422, public_exception_code(exc,"request_invalid"))
         except RuntimeError as exc:
@@ -1368,7 +1374,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                                  require_html:bool=False):
         value = await sandbox_api(inspector.create_port_grant(thread_id,
             request.state.owner_id, port,require_html=require_html))
-        return {**value, "preview_url": f"/api/sandbox-preview/{value['id']}/"}
+        return {**value, "preview_url": f"api/sandbox-preview/{value['id']}/"}
 
     @app.delete("/api/sandbox-preview/{grant_id}")
     async def revoke_sandbox_port_grant(grant_id: str, request: Request):

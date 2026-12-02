@@ -14,6 +14,7 @@ from sandbox_harness.common.configuration.config import (Settings)
 from sandbox_harness.common.contracts.domain import (Harness, ThreadCreate, TurnCreate, TurnState, now)
 from sandbox_harness.common.sandbox.pool import (SandboxPool)
 from sandbox_harness.common.sandbox.sandbox import (FakeSandboxBackend)
+from sandbox_harness.common.contracts.sandbox_contracts import (SandboxNotFound,SandboxProviderUnavailable)
 from sandbox_harness.common.execution.sandbox_inspector import (SandboxInspector, TerminalTicketCodec,
     validate_preview_document,websocket_endpoint_headers)
 from test_support.legacy_store import (SandboxControlRow, Store)
@@ -158,7 +159,7 @@ def inspector_settings():
 
 
 @pytest.mark.asyncio
-async def test_active_turn_preview_uses_durable_sandbox_handle_and_expires_after_turn(tmp_path):
+async def test_active_turn_preview_uses_durable_sandbox_handle_and_expires_after_turn(tmp_path,monkeypatch):
     store=Store("sqlite+aiosqlite:///"+str(tmp_path/"active-preview.db"))
     await store.initialize()
     backend=FakeSandboxBackend()
@@ -172,16 +173,35 @@ async def test_active_turn_preview_uses_durable_sandbox_handle_and_expires_after
             reasoning_level="standard",title="Active preview"),profile,owner)
         turn,_,_=await store.create_turn(thread.id,TurnCreate(message="preview",
             idempotency_key="active-preview"),profile,owner)
+        with pytest.raises(RuntimeError,match="sandbox_starting"):
+            await inspector.create_port_grant(thread.id,owner,3000)
         sandbox=await backend.create(Harness.CODEX,"fake:preview")
         await store.set_turn_state(turn.id,TurnState.RUNNING,sandbox_id=sandbox.id,
             sandbox_handle_json=json.dumps(sandbox.handle.to_mapping()))
         assert (await inspector.live_sandbox(thread.id,owner)).id==sandbox.id
+        original_get=backend.get;calls=0
+        async def transient_get(handle):
+            nonlocal calls
+            calls+=1
+            if calls==1:raise SandboxNotFound('temporary lookup miss',provider='fake')
+            return await original_get(handle)
+        monkeypatch.setattr(backend,'get',transient_get)
         grant=await inspector.create_port_grant(thread.id,owner,3000)
+        assert calls==2
         _,url,_=await inspector.port_endpoint(grant["id"],owner)
         assert url.endswith("/ports/3000")
+        async def unavailable_get(handle):
+            raise SandboxProviderUnavailable('temporary provider failure',provider='fake')
+        monkeypatch.setattr(backend,'get',unavailable_get)
+        with pytest.raises(SandboxProviderUnavailable) as unavailable:
+            await inspector.create_port_grant(thread.id,owner,3000)
+        assert unavailable.value.error_code=='sandbox_provider_unavailable'
+        monkeypatch.setattr(backend,'get',original_get)
         await store.set_turn_state(turn.id,TurnState.COMPLETED)
         with pytest.raises(KeyError,match="preview_expired"):
             await inspector.port_endpoint(grant["id"],owner)
+        with pytest.raises(RuntimeError,match="sandbox_not_running"):
+            await inspector.create_port_grant(thread.id,owner,3000)
     finally:
         await store.close()
 
@@ -392,6 +412,26 @@ def test_sandbox_api_status_is_thread_owner_scoped(tmp_path):
         released=first.post(f"/api/threads/{thread['id']}/sandbox/release")
         assert released.status_code==200 and released.json()=={"released":True,"checkpointed":False}
         assert second.get(f"/api/threads/{thread['id']}/sandbox").status_code==404
+
+
+def test_sandbox_preview_grant_url_is_relative_to_application_base(tmp_path):
+    settings=Settings(data_root=tmp_path,database_url="sqlite+aiosqlite:///"+str(tmp_path/"preview-url.db"),
+        redis_url="",backend="fake",object_backend="local",model_catalog_discovery=False,
+        session_signing_key="sandbox-preview-url-secret")
+    app=create_app(settings)
+    async def grant(thread_id,owner_id,port,*,require_html=False):
+        return {"id":"a"*32,"thread_id":thread_id,"port":port}
+    async def unavailable(thread_id,owner_id,port,*,require_html=False):
+        raise SandboxProviderUnavailable('provider temporarily unavailable',provider='fake')
+    app.state.inspector.create_port_grant=unavailable
+    with TestClient(app) as client:
+        failed=client.post("/api/threads/thread/sandbox/ports/4173/grant")
+        app.state.inspector.create_port_grant=grant
+        value=client.post("/api/threads/thread/sandbox/ports/4173/grant")
+    assert failed.status_code==409
+    assert failed.json()["detail"]=="sandbox_provider_unavailable"
+    assert value.status_code==200
+    assert value.json()["preview_url"]=="api/sandbox-preview/"+"a"*32+"/"
 
 
 async def review17_environment(tmp_path,name):

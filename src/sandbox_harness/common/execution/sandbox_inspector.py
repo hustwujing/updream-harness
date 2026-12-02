@@ -19,7 +19,7 @@ from sandbox_harness.common.contracts.domain import (TERMINAL, identifier, now)
 from sandbox_harness.common.observability.observability import (event)
 from sandbox_harness.common.observability.http import (observed_async_client)
 from sandbox_harness.common.sandbox.sandbox import (Sandbox, SandboxNotFound)
-from sandbox_harness.common.contracts.sandbox_contracts import (SandboxHandle)
+from sandbox_harness.common.contracts.sandbox_contracts import (SandboxHandle,SandboxProviderError)
 from sandbox_harness.common.storage.objects import (object_chunks)
 from sandbox_harness.common.storage.checkpoints import (verify_checkpoint_archive)
 
@@ -715,7 +715,38 @@ class SandboxInspector:
             raise ValueError("sandbox_port_not_previewable")
         sandbox = await self.live_sandbox(thread_id, owner_id)
         if not sandbox:
-            raise RuntimeError("sandbox_not_running")
+            thread=await self.store.get_thread(thread_id,owner_id)
+            turn=(await self.store.get_turn_for_owner(thread.active_turn_id,owner_id)
+                if thread and thread.active_turn_id else None)
+            if not turn:
+                turns=await self.store.list_turns(thread_id,owner_id)
+                if any(value.state not in TERMINAL for value in turns):
+                    raise RuntimeError("sandbox_active_turn_unavailable")
+                raise RuntimeError("sandbox_not_running")
+            if turn.state in TERMINAL:
+                raise RuntimeError("sandbox_not_running")
+            if not turn.sandbox_handle_json or not turn.sandbox_id:
+                raise RuntimeError("sandbox_starting")
+            try:handle=SandboxHandle.from_mapping(json.loads(turn.sandbox_handle_json))
+            except (TypeError,ValueError) as exc:
+                raise RuntimeError("sandbox_handle_invalid") from exc
+            for attempt in range(4):
+                try:
+                    sandbox=await self.pool.backend.get(handle)
+                    if sandbox.id!=turn.sandbox_id:
+                        raise RuntimeError("sandbox_handle_invalid")
+                    sandbox.thread_id=thread_id;sandbox.turn_id=turn.id
+                    break
+                except SandboxProviderError as exc:
+                    event("sandbox.preview.lookup_failed",thread_id=thread_id,
+                        reason=exc.error_code)
+                    if attempt==3 or not (exc.retryable or isinstance(exc,SandboxNotFound)):
+                        raise
+                except httpx.HTTPError as exc:
+                    event("sandbox.preview.lookup_failed",thread_id=thread_id,
+                        reason=type(exc).__name__)
+                    if attempt==3:raise RuntimeError("sandbox_lookup_unavailable") from exc
+                await asyncio.sleep((.25,.5,1)[attempt])
         detected = await self.runtime.inspect_ports(sandbox)
         if port not in {int(item["port"]) for item in detected.get("items", [])}:
             raise ValueError("sandbox_port_not_listening")

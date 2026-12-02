@@ -25,7 +25,7 @@ const fs=require('node:fs');
  await page.goto(process.env.TEST_BASE_URL||'http://127.0.0.1:24767/');await page.locator('.topbar .mobile-only').click();await page.locator('.thread-select').filter({hasText:'预览协议测试'}).click();
  const card=page.locator('.conversation-controls .background-job').filter({hasText:'site-preview'});await card.waitFor();
  assert.match(await card.textContent(),/预览服务/);await card.getByRole('button',{name:'获取预览地址'}).click();
- const link=card.getByRole('link',{name:'打开预览'});await link.waitFor();assert.match(await link.getAttribute('href'),/\/api\/sandbox-preview\/grant\/$/);assert.equal(grants,1);
+ const link=card.getByRole('link',{name:'打开预览'});await link.waitFor();assert.equal(await link.getAttribute('href'),new URL('api/sandbox-preview/grant/',page.url()).toString());assert.equal(grants,1);
  const root=process.env.TEST_EVIDENCE_ROOT||'.data/evidence/browser';fs.mkdirSync(root,{recursive:true});await page.screenshot({path:`${root}/preview-control-mobile.png`,fullPage:true});
  await card.getByRole('button',{name:'停止预览'}).click();await page.waitForFunction(()=>document.querySelector('.background-job')?.innerText.includes('已停止'));assert.equal(stopped,1);
  await page.setViewportSize({width:1280,height:900});await page.screenshot({path:`${root}/preview-control-desktop.png`,fullPage:true});assert.deepEqual(errors,[]);

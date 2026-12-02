@@ -54,6 +54,13 @@ API memory.
   previewable. A grant is owner-, Thread-, Sandbox- and expiry-bound. Every
   proxy resolution revalidates the Sandbox's current Thread metadata; browser
   close/unmount revokes the grant.
+- Preview grants return an application-base-relative URL. Browser links resolve
+  from the grant ID under the current app base so a prefixed nginx/FRPC ingress
+  cannot redirect the preview to the domain root.
+- An active Turn with a durable Sandbox handle may retry a transient provider
+  lookup during grant creation. Final errors distinguish missing ownership,
+  preparation, provider-confirmed absence and provider unavailability; they do
+  not claim the Sandbox is stopped merely because a lookup failed.
 - While a Turn is active, API resolves its owner-scoped durable Sandbox handle
   to show listening ports and validate a preview grant. This uses the same
   grant and proxy path as a user-controlled Sandbox; the grant becomes invalid

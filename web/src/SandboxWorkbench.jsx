@@ -3,7 +3,7 @@ import {Box,ChevronRight,Code2,ExternalLink,File,Folder,Gauge,Maximize2,Minimize
 import {Terminal} from '@xterm/xterm';
 import {FitAddon} from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
-import {createPortGrant,createTerminalTicket,getSandbox,getSandboxManagedChanges,listSandboxAudit,listSandboxFiles,listSandboxPorts,listSandboxProcesses,readSandboxFile,releaseSandbox,restoreSandbox,revokePortGrant,stopSandboxProcess,takeoverSandbox,terminalSocketUrl,writeSandboxFile} from './api';
+import {apiUrl,createPortGrant,createTerminalTicket,getSandbox,getSandboxManagedChanges,listSandboxAudit,listSandboxFiles,listSandboxPorts,listSandboxProcesses,readSandboxFile,releaseSandbox,restoreSandbox,revokePortGrant,stopSandboxProcess,takeoverSandbox,terminalSocketUrl,writeSandboxFile} from './api';
 
 const tabs=[['overview','概览',Gauge],['files','文件',Folder],['terminal','终端',SquareTerminal],['processes','进程',Workflow],['ports','端口',ExternalLink],['audit','审计',ServerCog]];
 const states={live:'运行中',stopped:'未启动',unavailable:'连接异常'};
@@ -46,7 +46,7 @@ export default function SandboxWorkbench({thread,turn,onControlChange}){
  const editorWritable=controlled&&editor?.writable===true;
  const saveFile=()=>action('save',async()=>{await writeSandboxFile(threadId,editor.path,editor.text,editor.mime);setEditor({...editor,original:editor.text})});
  const toggleFolder=async item=>{if(expanded.includes(item.path)){setExpanded(expanded.filter(path=>path!==item.path));return}setBusy('folder');try{let children=fileChildren[item.path];if(!Object.prototype.hasOwnProperty.call(fileChildren,item.path)){children=(await listSandboxFiles(threadId,item.path,1)).items||[];setFileChildren(current=>({...current,[item.path]:children}))}setExpanded(current=>[...current,item.path])}catch(value){fail(value)}finally{setBusy('')}};
- const openPort=async port=>{setBusy('port');try{const value=await createPortGrant(threadId,port);previewRevoked.current='';setPreview({grantId:value.id,port,url:new URL(value.preview_url,document.baseURI).toString()})}catch(value){fail(value)}finally{setBusy('')}};
+ const openPort=async port=>{setBusy('port');try{const value=await createPortGrant(threadId,port);previewRevoked.current='';setPreview({grantId:value.id,port,url:apiUrl(`sandbox-preview/${value.id}/`)})}catch(value){fail(value)}finally{setBusy('')}};
  const closePreview=async()=>{if(!preview)return;setBusy('preview');try{await revokePortGrant(preview.grantId);previewRevoked.current=preview.grantId;setPreview(null)}catch(value){fail(value)}finally{setBusy('')}};
  useEffect(()=>()=>{if(preview?.grantId&&previewRevoked.current!==preview.grantId)fetch(new URL(`api/sandbox-preview/${preview.grantId}`,document.baseURI),{method:'DELETE',keepalive:true}).catch(()=>{})},[threadId,preview?.grantId]);
  const beginRelease=async()=>{setBusy('release');setError('');try{const changes=await getSandboxManagedChanges(threadId);if(changes.dirty){setManagedChanges(changes);return}await releaseSandbox(threadId);await refreshStatus();await refreshTab();onControlChange?.()}catch(value){fail(value)}finally{setBusy('')}};
