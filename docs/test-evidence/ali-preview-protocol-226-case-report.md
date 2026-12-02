@@ -3,7 +3,7 @@
 ## Result
 
 The composite report
-`.data/evidence/real-campaign/all-226-preview-46d2052.json` contains 226 unique
+`.data/evidence/real-campaign/all-226-preview-82bd7b0.json` contains 226 unique
 cases: 226 successes, zero program failures and zero non-program failures.
 Unaffected cases retain their tested revisions; the report is
 `composite_verified`.
@@ -29,6 +29,10 @@ The final static site and screenshot were valid, but both Turns ended with
 - If an ordinary task is still listening when Harness execution ends, Runtime
   cancels it immediately and returns `background_service_misclassified` rather
   than waiting for its deadline.
+- Known legacy development-server commands are rejected during their start
+  call, return a replacement target and never return a usable localhost URL.
+  Other background tasks keep their existing start path; a short-lived custom
+  listener is explicitly covered and may complete normally.
 - Runtime guidance forbids invented localhost, wildcard or provider endpoint
   URLs and routes directory sites through the site publication contract.
 
@@ -42,20 +46,21 @@ Authoritative code:
 
 ## Verification
 
-- Full Python gate: 1761 passed, 23 skipped, zero failed in 367.24 seconds.
+- Full Python gate: 1762 passed, 23 skipped, zero failed in 377.74 seconds.
 - Focused Runtime/Host: 148 passed.
 - Frontend: 49/49; production build passed.
 - Playwright: owner URL creation and out-of-band stop passed at 390x844 and
   1280x900 with zero page errors.
 - `PV01`: real Ali preview returned HTTP 200, stopped normally and completed in
-  34.056 seconds.
+  36.331 seconds.
 - `PV02`: a real misclassified listener was cancelled and returned the expected
-  error in 18.572 seconds; cleanup completed.
+  error in 18.856 seconds; its failed tool receipt and public transcript contain
+  no internal localhost/wildcard URL; cleanup completed.
 
 ## Deployment
 
 - Runtime Code Bundle:
-  `5ee9a6a6d903f7be9098b5b4dcc1c74304c86e69f4cf13c223c6f15277c6bc52`.
+  `0604c43ed4b44cb2ee27c42be2eb2d66991a412302ac0a145f3d0a8bdb3e211f`.
 - Web distribution:
   `6a96ab096dcccf7a9a071d2e09e151dc05faa247410e6870b1e8df9cc2c569a5`.
 - API: `e4c67848ceee7b1fcc8d0247c587f3df0e02f1d9945e38c4220b30445acdf7ba`.
