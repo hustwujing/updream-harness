@@ -1079,8 +1079,10 @@ class Broker:
                 receipt=await self.runtime.acknowledge_projectfs_publish(
                     sandbox,item["publish_id"],digest)
                 event("workspace.projectfs.version_published",turn_id=turn_id,
-                    project_file_id=value.id,bytes=staged.size,created=created,
-                    checkout_cleaned=receipt.get("checkout_cleaned") is True)
+                    file_id=value.id,bytes=staged.size,
+                    outcome="created" if created else "reused",
+                    reason=("checkout_cleaned" if receipt.get("checkout_cleaned") is True
+                        else "checkout_retained"))
                 total+=staged.size;published+=1
             finally:staged.remove()
         return published

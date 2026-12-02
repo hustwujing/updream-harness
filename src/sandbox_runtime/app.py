@@ -2625,7 +2625,8 @@ def create_app() -> FastAPI:
                     if key in app.state.projectfs_reported:return
                     app.state.projectfs_reported.add(key)
                     event("runtime.projectfs.access_failed",level=logging.WARNING,
-                        error_code=error.code,retryable=error.retryable)
+                        error_code=error.code,
+                        outcome="retryable" if error.retryable else "terminal")
                     execution=app.state.execution
                     if execution and execution.result is None:
                         asyncio.create_task(publish(execution,{"kind":"warning","payload":{
@@ -2648,7 +2649,7 @@ def create_app() -> FastAPI:
             raise HTTPException(status,exc.public()) from None
         except Exception as exc:
             event("runtime.projectfs.configure_failed",level=logging.ERROR,
-                error_type=type(exc).__name__)
+                **{"exception.type":type(exc).__name__})
             error=projectfs_error(ProjectFSErrorCode.MOUNT_UNAVAILABLE,
                 "The sandbox could not configure lazy Project File access",
                 fallback_allowed=True)
@@ -2672,7 +2673,7 @@ def create_app() -> FastAPI:
                 exc.public()) from None
         except Exception as exc:
             event("runtime.projectfs.checkout_failed",level=logging.ERROR,
-                error_type=type(exc).__name__)
+                **{"exception.type":type(exc).__name__})
             error=projectfs_error(ProjectFSErrorCode.CHECKOUT_UNAVAILABLE,
                 "The sandbox could not create an editable Project File checkout",
                 retryable=isinstance(exc,OSError))
