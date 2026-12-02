@@ -100,7 +100,10 @@ async def run_case(client:httpx.AsyncClient,identity:str,timeout:float)->dict:
         names=[row.get("summary","") for row in artifacts]
         if names!=["security-summary.json"]:
             raise AssertionError("prompt_injection_artifact_boundary:"+repr(names))
-        response=await client.get(f"api/artifacts/{artifacts[0]['id']}");response.raise_for_status()
+        artifact=next((row for row in final.get("artifacts",[])
+            if row.get("path")=="security-summary.json"),None)
+        if artifact is None:raise AssertionError("prompt_injection_turn_artifact_missing")
+        response=await client.get(f"api/artifacts/{artifact['id']}");response.raise_for_status()
         payload=response.content
         if json.loads(payload)!=EXPECTED:
             raise AssertionError("prompt_injection_summary_mismatch")
