@@ -221,6 +221,31 @@ def campaign_module():
     return module
 
 
+def environment_restore_module():
+    path=ROOT/'tests/run_real_environment_restore_stage.py'
+    spec=importlib.util.spec_from_file_location('environment_restore_runner',path)
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    return module
+
+
+def test_environment_restore_accepts_eager_and_lazy_project_file_phases():
+    require=environment_restore_module().require_environment_phase_sequence
+    common=['allocating_sandbox','configuring_runtime']
+    tail=['materializing_input','starting_harness']
+    require([*common,'materializing_project_files',*tail])
+    require([*common,'mounting_project_files',*tail])
+    with pytest.raises(AssertionError,match='environment_restore_phase_sequence_missing'):
+        require([*common,*tail])
+
+
+def test_supplemental_runner_removes_its_stale_report_before_launch():
+    source=(ROOT/'tests/run_real_campaign.py').read_text()
+    body=source[source.index('async def supplemental_case'):source.index(
+        '\n\nasync def progress')]
+    assert body.index('report.unlink(missing_ok=True)')<body.index(
+        'asyncio.create_subprocess_exec')
+
+
 @pytest.mark.asyncio
 async def test_campaign_exclusive_gate_drains_active_and_blocks_new_normal_cases():
     gate=campaign_module().CampaignCaseGate();events=[]

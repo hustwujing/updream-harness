@@ -16,6 +16,19 @@ import httpx
 TERMINAL={"COMPLETED","WAITING_USER","FAILED","CANCELLED","PAUSED"}
 
 
+def require_environment_phase_sequence(phases:list[str])->None:
+    candidates=(
+        ["allocating_sandbox","configuring_runtime","materializing_project_files",
+            "materializing_input","starting_harness"],
+        ["allocating_sandbox","configuring_runtime","mounting_project_files",
+            "materializing_input","starting_harness"],
+    )
+    for required in candidates:
+        positions=[phases.index(value) if value in phases else -1 for value in required]
+        if positions==sorted(positions) and all(value>=0 for value in positions):return
+    raise AssertionError("environment_restore_phase_sequence_missing:"+repr(phases))
+
+
 async def remove_thread(client,thread_id):
     for _ in range(240):
         response=await client.delete(f"api/threads/{thread_id}")
@@ -69,12 +82,7 @@ async def main():
             for event in history.json():
                 phase=(event.get("payload") or {}).get("environment_phase")
                 if phase and (not phases or phases[-1]!=phase):phases.append(phase)
-            required_phases=["allocating_sandbox","configuring_runtime",
-                "materializing_project_files","materializing_input","starting_harness"]
-            phase_positions=[phases.index(value) if value in phases else -1
-                for value in required_phases]
-            if phase_positions!=sorted(phase_positions) or any(value<0 for value in phase_positions):
-                raise AssertionError("environment_restore_phase_sequence_missing:"+repr(phases))
+            require_environment_phase_sequence(phases)
             report={"passed":True,"revision":subprocess.check_output(
                 ["git","rev-parse","HEAD"],text=True).strip(),
                 "started_at":datetime.now(timezone.utc).isoformat(),"thread_id":thread_id,

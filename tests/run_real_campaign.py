@@ -665,6 +665,7 @@ AGENTICFS_RUNNER="run_real_agenticfs_workspace.py"
 
 async def supplemental_case(case,args,running):
     report=Path(args.report).parent/(case["id"]+".json")
+    report.unlink(missing_ok=True)
     script=(GPU_RUNNER if case["id"].startswith("GPU") else AGENTICFS_RUNNER
         if case["id"].startswith("AFS") else SUPPLEMENTAL_RUNNERS[case["id"]])
     command=[str(ROOT/".venv/bin/python"),str(ROOT/"tests"/script),"--report",str(report)]
