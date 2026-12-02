@@ -10,7 +10,9 @@ character totals received from the API's live model-progress projection.
 The top bar renders durable environment preparation phases: sandbox allocation,
 Runtime configuration, checkpoint restore, and managed-file verification,
 reuse, update, add and delete with bounded file/byte progress. It does not infer
-these phases from elapsed time.
+these phases from elapsed time. Durable `state` SSE events update the matching
+Turn immediately under a monotonic event-ID fence; background refresh merges
+that overlay so a slower stale response cannot regress the visible phase.
 
 - Build: `npm --prefix web run build`
 - Artifact: `web/dist` with a configured distribution digest

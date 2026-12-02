@@ -1,0 +1,44 @@
+const terminalStages={COMPLETED:'completed',WAITING_USER:'blocked',FAILED:'blocked',
+ CANCELLED:'cancelled',PAUSED:'blocked'};
+const environmentFields=['environment_phase','environment_current','environment_total',
+ 'environment_bytes_current','environment_bytes_total'];
+
+function applyPayload(turn,payload){
+ let next={...turn};
+ if(typeof payload?.environment_phase==='string'&&payload.environment_phase){
+  next.environment_phase=payload.environment_phase;
+  for(const key of environmentFields.slice(1)){
+   if(Number.isFinite(Number(payload[key])))next[key]=Number(payload[key]);
+  }
+  next.execution_stage=payload.environment_phase==='allocating_sandbox'
+   ?'sandbox_wait':'environment_restore';
+  if(next.state==='QUEUED')next.state=payload.environment_phase==='allocating_sandbox'
+   ?'RESTORING':'STARTING';
+ }
+ if(typeof payload?.state==='string'&&payload.state){
+  next.state=payload.state;
+  next.execution_stage=payload.state==='QUEUED'?'queued':payload.state==='RESTORING'
+   ?'sandbox_wait':payload.state==='STARTING'?'environment_restore':payload.state==='RUNNING'
+   ?'harness':terminalStages[payload.state]||next.execution_stage;
+  if(!['RESTORING','STARTING'].includes(payload.state)){
+   for(const key of environmentFields)delete next[key];
+  }
+ }
+ return next;
+}
+
+export function recordTurnStateEvent(overlays,value){
+ if(!value||typeof value.turn_id!=='string'||!value.turn_id||
+   !Number.isInteger(value.sequence)||value.sequence<1||
+   !value.payload||typeof value.payload!=='object')return overlays;
+ const current=overlays.get(value.turn_id);
+ if(current&&current.sequence>=value.sequence)return overlays;
+ const next=new Map(overlays);next.set(value.turn_id,{sequence:value.sequence,payload:value.payload});
+ return next;
+}
+
+export function mergeTurnStateEvents(turns,overlays){
+ return turns.map(turn=>{
+  const event=overlays.get(turn.id);return event?applyPayload(turn,event.payload):turn;
+ });
+}

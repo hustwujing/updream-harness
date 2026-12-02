@@ -74,6 +74,12 @@ must not depend on Redis.
   Turn serialization, sandbox allocation, Runtime setup, checkpoint restore,
   Project File synchronization or Harness start. It switches to animated
   response/public counters only after a positive observed count.
+- Durable `state` SSE payloads update the matching Turn immediately, fenced by
+  monotonically increasing Event IDs. The ordinary multi-slice refresh still
+  reconciles PostgreSQL state, but merges the newest state overlay so an older
+  in-flight response cannot leave `restoring_checkpoint` visible after Project
+  File preparation, Harness start or a terminal state. Other SSE event kinds
+  retain their existing refresh/overlay paths.
 - Only active Items animate. Terminal Items retain a fixed elapsed duration.
 - Turn execution stage distinguishes `sandbox_wait` (provider allocation) from
   `environment_restore` (Runtime configuration, checkpoint restore and managed

@@ -6,6 +6,9 @@
 - Render preparation only from API phase codes and numeric progress. Never infer
   provider waiting, checkpoint work or Project File synchronization from time or
   local browser state.
+- Apply durable Turn `state` SSE payloads immediately with monotonic event-ID
+  fencing. Background refresh remains authoritative convergence and must merge
+  the latest overlay so an older in-flight response cannot regress the phase.
 - Animate only observed cumulative model response/public character totals. Render
   public text normally and never infer or expose non-public model content.
 - Show durable queue/environment phase text before the first model character;
