@@ -64,7 +64,13 @@ interaction, then confirms `sandbox-preview` readiness, explicit service stop,
 Turn completion and cleanup. Pair it with the listening-task fail-fast unit gate
 when Runtime preview/background lifecycle changes.
 The prior 212-case report remains historical evidence under its original revision;
-the current completed baseline is the 225-case AgenticFS report.
+the current completed baseline is the 226-case preview protocol report.
+
+`PV02` extends the catalog from 225 to 226 cases. It deliberately starts a real
+Ali listening process as an ordinary task and requires Runtime to terminate it
+with `background_service_misclassified` in under two minutes. The persisted
+warning and cancelled background receipt must survive sandbox release, and the
+test Thread must be deleted.
 
 `AFS01`-`AFS12` extend the catalog from 213 to 225 cases. They verify real Ali
 AgenticSpace/Access Point/Volume provisioning, mounted permissions and bytes,
