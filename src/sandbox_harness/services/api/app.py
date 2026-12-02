@@ -1411,18 +1411,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await client.aclose()
             raise HTTPException(502, "Sandbox port is unavailable")
         content_type = upstream.headers.get("content-type", "application/octet-stream")
-        prefix = f"/api/sandbox-preview/{grant_id}/"
+        prefix = cookie_path(request).rstrip("/") + f"/api/sandbox-preview/{grant_id}/"
         if request.method != "HEAD" and content_type.startswith(("text/html", "text/css")):
             data = await upstream.aread(); await upstream.aclose(); await client.aclose()
             if len(data) > 8 * 1024 * 1024:
                 raise HTTPException(413, "Sandbox preview document is too large")
             text = data.decode(errors="replace")
             if content_type.startswith("text/html"):
-                base = f'<base href="{prefix}">'
-                text = text.replace("<head>", "<head>" + base, 1) if "<head>" in text else base + text
                 for attribute in ("src", "href", "action"):
                     text = text.replace(f'{attribute}="/', f'{attribute}="{prefix}')
                     text = text.replace(f"{attribute}='/", f"{attribute}='{prefix}")
+                base = f'<base href="{prefix}">'
+                text = text.replace("<head>", "<head>" + base, 1) if "<head>" in text else base + text
             else:
                 text = text.replace("url(/", f"url({prefix}")
             headers = filtered_proxy_headers(upstream.headers, request_headers=False)

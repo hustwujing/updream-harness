@@ -68,6 +68,8 @@ async def main():
             if not job or not interaction:raise TimeoutError("preview_not_ready")
             grant_response=await client.post(f"api/threads/{thread_id}/sandbox/ports/8765/grant")
             grant_response.raise_for_status();grant=grant_response.json()
+            if grant["preview_url"]!=f"api/sandbox-preview/{grant['id']}/":
+                raise AssertionError("preview_url_not_application_relative")
             preview=await client.get(grant["preview_url"])
             preview.raise_for_status()
             if "text/html" not in preview.headers.get("content-type",""):

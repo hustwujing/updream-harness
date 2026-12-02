@@ -434,6 +434,35 @@ def test_sandbox_preview_grant_url_is_relative_to_application_base(tmp_path):
     assert value.json()["preview_url"]=="api/sandbox-preview/"+"a"*32+"/"
 
 
+def test_sandbox_preview_rewrites_assets_under_forwarded_application_prefix(tmp_path,monkeypatch):
+    settings=Settings(data_root=tmp_path,database_url="sqlite+aiosqlite:///"+str(tmp_path/"preview-assets.db"),
+        redis_url="",backend="fake",object_backend="local",model_catalog_discovery=False,
+        session_signing_key="sandbox-preview-assets-secret")
+    app=create_app(settings)
+    async def endpoint(grant_id,owner_id):
+        return {"id":grant_id},"http://preview.test/",{}
+    app.state.inspector.port_endpoint=endpoint
+    def upstream(request):
+        if request.url.path.endswith('/style.css'):
+            return httpx.Response(200,headers={"content-type":"text/css"},
+                text='body{background:url(/logo.png)}')
+        return httpx.Response(200,headers={"content-type":"text/html"},
+            text='<html><head></head><body><script src="/assets/app.js"></script></body></html>')
+    monkeypatch.setattr('sandbox_harness.services.api.app.observed_async_client',
+        lambda *args,**kwargs:httpx.AsyncClient(transport=httpx.MockTransport(upstream)))
+    with TestClient(app) as client:
+        response=client.get('/api/sandbox-preview/'+'a'*32+'/',
+            headers={'x-forwarded-prefix':'/sandbox-harness-platform-parallel-ali'})
+        stylesheet=client.get('/api/sandbox-preview/'+'a'*32+'/style.css',
+            headers={'x-forwarded-prefix':'/sandbox-harness-platform-parallel-ali'})
+    assert response.status_code==200
+    prefix='/sandbox-harness-platform-parallel-ali/api/sandbox-preview/'+'a'*32+'/'
+    assert f'<base href="{prefix}">' in response.text
+    assert f'src="{prefix}assets/app.js"' in response.text
+    assert stylesheet.status_code==200
+    assert f'url({prefix}logo.png)' in stylesheet.text
+
+
 async def review17_environment(tmp_path,name):
     store=Store("sqlite+aiosqlite:///"+str(tmp_path/(name+".db")));await store.initialize()
     backend=FakeSandboxBackend();pool=SandboxPool(backend,
