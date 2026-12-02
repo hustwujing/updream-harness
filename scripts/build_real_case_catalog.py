@@ -437,6 +437,10 @@ SUPPLEMENTAL_CASES=[
             "turn_terminal":"COMPLETED","cleanup":True},
         features=("live_preview","sandbox_port_grant","interaction",
             "background_service","real_sandbox")),
+    supplemental("PV02","错误监听Task快速终止且不阻塞Turn",
+        {"error_code":"background_service_misclassified","fail_fast":True,
+            "background_status":"cancelled","cleanup":True},
+        features=("live_preview","background_task","fail_fast","real_sandbox")),
 ]
 
 GPU_CASES=[supplemental(f"GPU{index:02d}",title,expect,

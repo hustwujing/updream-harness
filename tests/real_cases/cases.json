@@ -14,13 +14,13 @@
     "evidence_root": ".data/evidence/real-campaign",
     "forbid_case_specific_product_fixes": true
   },
-  "runnable_case_count": 225,
+  "runnable_case_count": 226,
   "business_case_count": 78,
   "inherited_protocol_case_count": 51,
   "parallel_case_count": 47,
   "cross_database_case_count": 6,
   "evolution_case_count": 18,
-  "supplemental_case_count": 25,
+  "supplemental_case_count": 26,
   "cases": [
     {
       "id": "S01",
@@ -8826,6 +8826,32 @@
         "sandbox_port_grant",
         "interaction",
         "background_service",
+        "real_sandbox"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "PV02",
+      "title": "错误监听Task快速终止且不阻塞Turn",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：错误监听Task快速终止且不阻塞Turn",
+      "expect": {
+        "error_code": "background_service_misclassified",
+        "fail_fast": true,
+        "background_status": "cancelled",
+        "cleanup": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "live_preview",
+        "background_task",
+        "fail_fast",
         "real_sandbox"
       ],
       "provenance": "supplemental-gates-2026-11-30"
