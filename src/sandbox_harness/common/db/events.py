@@ -284,6 +284,7 @@ class EventsTransactions:
         allowed={"allocating_sandbox","retiring_sandbox","configuring_runtime","restoring_checkpoint",
             "verifying_project_files","reusing_project_files","updating_project_files",
             "adding_project_files","deleting_project_files","materializing_project_files",
+            "mounting_project_files",
             "materializing_input","starting_harness"}
         if (phase not in allowed or min(current,total,bytes_current,bytes_total)<0
                 or current>total or bytes_current>bytes_total):

@@ -44,6 +44,15 @@ is not evidence that a newly changed boundary passed on current code.
 
 ## Iteration and release
 
+In this repository, “全量真机测试” names the persistent campaign workflow: run
+the complete current catalog; on a program failure or a clearly actionable
+non-program failure, diagnose and deploy immediately without waiting for other
+running cases to drain, and treat their survival as restart-recovery evidence.
+Rerun the failed case and only already-completed cases whose contracts intersect
+the fix, preserve unaffected successes at their actual revisions, then resume
+all unrun cases. Completion requires a per-case report containing state,
+revision, duration, failure classification, fix and retest evidence.
+
 Run focused tests after each coherent fix. Do not rerun the complete suite after
 every small edit. Before a release, run the full Python suite and frontend build
 when shared contracts, lifecycle, Gateway, Runtime or deployment changed.

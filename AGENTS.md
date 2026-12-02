@@ -170,6 +170,12 @@ claims made by documentation.
 - After a defect, rerun the failed case and cases that cross the changed
   contract. Preserve unaffected successes with their actual revision; do not
   repeat unrelated real cases solely to manufacture a single-revision report.
+- “全量真机测试” means: run the entire current real-case catalog, immediately
+  fix and restart on program failures or clearly actionable non-program failures
+  without draining unrelated running cases, use those cases as recovery evidence,
+  rerun only the failed case plus previously completed cases affected by the
+  changed contract, then continue every unrun case. The final report records
+  each case's status, revision, duration, classification, repair and retest.
 - A Runtime Code/Content Bundle rollout is incomplete until API freezes the new
   digest for new Turns, every Runtime-creating Worker has reloaded it, and real
   Runtime telemetry reports that exact `service.version`.

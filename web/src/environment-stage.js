@@ -9,6 +9,7 @@ const labels={
  adding_project_files:'新增项目文件',
  deleting_project_files:'删除项目文件',
  materializing_project_files:'准备项目文件',
+ mounting_project_files:'挂载按需项目文件',
  materializing_input:'准备本轮输入',
  starting_harness:'启动 Harness',
 };
@@ -27,7 +28,7 @@ export function environmentStageLabel(turn){
  const current=Number(turn.environment_current||0),total=Number(turn.environment_total||0),
   byteCurrent=Number(turn.environment_bytes_current||0),byteTotal=Number(turn.environment_bytes_total||0);
  if(['reusing_project_files','updating_project_files','adding_project_files',
-  'deleting_project_files','materializing_project_files'].includes(turn.environment_phase)&&total>0){
+  'deleting_project_files','materializing_project_files','mounting_project_files'].includes(turn.environment_phase)&&total>0){
   const size=byteTotal>0?` · ${bytes(byteCurrent)}/${bytes(byteTotal)}`:'';
   return `${label} ${current}/${total}${size}`;
  }

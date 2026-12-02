@@ -16,6 +16,11 @@ describe('environment stage detail',()=>{
    environment_total:1,environment_bytes_current:8*1024*1024,
    environment_bytes_total:8*1024*1024}))
    .toBe('更新项目文件 1/1 · 8.0 MiB/8.0 MiB');
+  expect(environmentStageLabel({execution_stage:'environment_restore',
+   environment_phase:'mounting_project_files',environment_current:1,
+   environment_total:3,environment_bytes_current:1024,
+   environment_bytes_total:4096}))
+   .toBe('挂载按需项目文件 1/3 · 1.0 KiB/4.0 KiB');
  });
  it('does not override non-environment stages',()=>{
   expect(environmentStageLabel({execution_stage:'harness',
