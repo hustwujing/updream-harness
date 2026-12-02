@@ -34,6 +34,9 @@ class RedisEventBus:
     def turn_ready_key(self)->str:
         return self.prefix+"ready:turn"
 
+    def job_ready_key(self)->str:
+        return self.prefix+"ready:job"
+
     async def latest_turn_ready_id(self)->str:
         try:
             async with asyncio.timeout(REDIS_IO_TIMEOUT):
@@ -76,6 +79,49 @@ class RedisEventBus:
             log_event("redis.turn_ready.wait_failed",level=logging.WARNING,exc=exc,
                 reason="database_replay_fallback")
         return cursor,turn_ids
+
+    async def latest_job_ready_id(self)->str:
+        try:
+            async with asyncio.timeout(REDIS_IO_TIMEOUT):
+                rows=await self.redis.xrevrange(self.job_ready_key(),count=1)
+            self.available=True
+            return rows[0][0] if rows else "0-0"
+        except (RedisError,TimeoutError) as exc:
+            self.available=False
+            log_event("redis.job_ready.cursor_failed",level=logging.WARNING,exc=exc,
+                reason="database_replay_fallback")
+            return "0-0"
+
+    async def publish_job_ready(self,job_id:str)->None:
+        try:
+            async with asyncio.timeout(REDIS_IO_TIMEOUT), self.redis.pipeline(transaction=True) as pipeline:
+                pipeline.xadd(self.job_ready_key(),{"job_id":job_id},maxlen=10_000,
+                    approximate=True)
+                pipeline.expire(self.job_ready_key(),86400)
+                await pipeline.execute()
+            self.available=True
+        except (RedisError,TimeoutError) as exc:
+            self.available=False
+            log_event("redis.job_ready.publish_failed",level=logging.WARNING,exc=exc,
+                job_id=job_id,reason="database_replay_fallback")
+
+    async def wait_job_ready(self,after:str,block_ms:int=15_000)->tuple[str,list[str]]:
+        cursor=after;job_ids=[]
+        try:
+            block_ms=max(1,min(block_ms,15_000))
+            async with asyncio.timeout(block_ms/1000+REDIS_IO_TIMEOUT):
+                rows=await self.redis.xread({self.job_ready_key():after},count=100,block=block_ms)
+            for _,entries in rows:
+                for entry_id,fields in entries:
+                    cursor=entry_id
+                    job_id=fields.get("job_id","")
+                    if job_id:job_ids.append(job_id)
+            self.available=True
+        except (RedisError,TimeoutError) as exc:
+            self.available=False
+            log_event("redis.job_ready.wait_failed",level=logging.WARNING,exc=exc,
+                reason="database_replay_fallback")
+        return cursor,job_ids
 
     async def initialize(self) -> None:
         try:

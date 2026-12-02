@@ -6954,7 +6954,8 @@
         "compiled_jobs": 2,
         "metadata_required": false,
         "child_harnesses": 2,
-        "continuation_count": 1
+        "continuation_count": 1,
+        "max_job_claim_seconds": 2
       },
       "content_checks": [],
       "hook": null,

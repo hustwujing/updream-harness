@@ -24,7 +24,7 @@ class JobWorker:
     def __init__(self, store, adapters: dict[str, JobAdapter], *, node_id: str,
                  concurrency: int = 4, lease_seconds: int = 60, worker_id: str = "",
                  poll_seconds: float = 1.0, review_dispatcher=None, recovery_concurrency: int = 1,
-                 owner_concurrency: int = 4):
+                 owner_concurrency: int = 4, claim_poll_seconds: float = 15):
         self.store = store
         self.adapters = dict(adapters)
         self.node_id = node_id
@@ -34,7 +34,10 @@ class JobWorker:
         self.lease_seconds = lease_seconds
         self.worker_id = worker_id or "job-worker-" + uuid.uuid4().hex
         self.poll_seconds = poll_seconds
+        self.claim_poll_seconds=max(1,float(claim_poll_seconds))
         self.stop_event = asyncio.Event()
+        self.ready_queue=asyncio.Queue(maxsize=1)
+        self.ready_task=None
         self.review_dispatcher = review_dispatcher
 
     async def _collect_result(self,adapter,context,external_id,status):
@@ -83,8 +86,13 @@ class JobWorker:
         recoveries: set[asyncio.Task] = set()
         cleanup=None
         failure=None
+        cursor=(await self.store.events.latest_job_ready_id()
+            if getattr(self.store,"events",None) else "0-0")
+        if getattr(self.store,"events",None):
+            self.ready_task=asyncio.create_task(self._ready_loop(cursor),name='job-ready-loop')
         try:
             while not self.stop_event.is_set():
+                if self.ready_task and self.ready_task.done():await self.ready_task
                 completed={task for task in tasks|recoveries if task.done()}
                 for task in completed:await task
                 tasks-=completed;recoveries-=completed
@@ -109,12 +117,21 @@ class JobWorker:
                     tasks.update(asyncio.create_task(self._process_isolated(attempt),
                         name='job-'+attempt.job_id) for attempt in attempts)
                 if not attempts:
-                    try:await asyncio.wait_for(self.stop_event.wait(),timeout=0.5)
-                    except asyncio.TimeoutError:pass
+                    stop_wait=asyncio.create_task(self.stop_event.wait())
+                    ready_wait=asyncio.create_task(self.ready_queue.get())
+                    local={stop_wait,ready_wait};active=set(tasks|recoveries)
+                    await asyncio.wait(active|local,timeout=self.claim_poll_seconds,
+                        return_when=asyncio.FIRST_COMPLETED)
+                    for task in local:
+                        if not task.done():task.cancel()
+                    await asyncio.gather(*local,return_exceptions=True)
         except BaseException as exc:
             failure=exc
         finally:
             self.stop_event.set()
+            if self.ready_task:
+                self.ready_task.cancel()
+                await asyncio.gather(self.ready_task,return_exceptions=True)
             owned=list(tasks|recoveries)+([cleanup] if cleanup else [])
             joined=asyncio.gather(*owned,return_exceptions=True)
             while True:
@@ -126,6 +143,11 @@ class JobWorker:
             for result in results:
                 if isinstance(result,BaseException):failure=failure or result
         if failure:raise failure
+
+    async def _ready_loop(self,cursor:str)->None:
+        while True:
+            cursor,job_ids=await self.store.events.wait_job_ready(cursor)
+            if job_ids and self.ready_queue.empty():self.ready_queue.put_nowait(True)
 
     async def _process_isolated(self,attempt,*,continuous=True,recovery_only=False)->None:
         with operation('job.worker.claim',new_trace=True,job_id=attempt.job_id,

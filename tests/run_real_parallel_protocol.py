@@ -1550,6 +1550,8 @@ async def case_p21(client,args):
 
 async def case_p22(client,args):
     from sandbox_runtime.job_cli import compile_delegation
+    from sqlalchemy import select
+    from test_support.legacy_store import (JobAttemptRow,JobRow)
 
     thread,turn=await origin(client,args,'P22')
     catalog=require(await client.get('api/catalog/execution')).json()
@@ -1565,9 +1567,24 @@ async def case_p22(client,args):
     _,continuations=await wait_continuations(client,thread['id'],maximum=1)
     if len(jobs)!=2 or not continuations:
         raise AssertionError('compact delegation did not close through one durable continuation')
+    store=core_repository(load_platform_settings())
+    try:
+        job_ids=[value['id'] for value in prepared['jobs']]
+        async with store.connections() as db:
+            rows=list((await db.execute(select(JobRow).where(JobRow.id.in_(job_ids)))).scalars())
+            attempts=list((await db.execute(select(JobAttemptRow).where(
+                JobAttemptRow.job_id.in_(job_ids),JobAttemptRow.generation==1))).scalars())
+        created={row.id:row.created_at for row in rows}
+        claim_seconds=[(attempt.started_at-created[attempt.job_id]).total_seconds()
+            for attempt in attempts if attempt.job_id in created]
+    finally:await store.close()
+    if len(claim_seconds)!=2 or max(claim_seconds)>=2:
+        raise AssertionError('job_ready_wakeup_too_slow:'+repr(claim_seconds))
     return {'classification':'success','group_id':prepared['group']['id'],
         'compiled_jobs':len(jobs),'metadata_required':False,'child_harnesses':2,
-        'continuation_count':len(continuations)}
+        'continuation_count':len(continuations),
+        'job_claim_seconds':[round(value,3) for value in sorted(claim_seconds)],
+        'max_job_claim_seconds':round(max(claim_seconds),3)}
 
 
 async def case_p23(client,args):

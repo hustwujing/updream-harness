@@ -50,6 +50,18 @@ def test_checkpoint_download_concurrency_is_bounded():
             Settings(_env_file=None,runtime_checkpoint_download_timeout_seconds=value)
 
 
+def test_job_claim_fallback_poll_is_configurable_and_defaults_to_fifteen_seconds():
+    settings=Settings(_env_file=None)
+    assert settings.job_claim_poll_seconds==15
+    assert settings.job_status_poll_seconds==1
+    assert settings.job_allocation_poll_seconds==1
+    assert Settings(_env_file=None,job_claim_poll_seconds=30).job_claim_poll_seconds==30
+    for field,values in (("job_claim_poll_seconds",(0,301)),
+            ("job_status_poll_seconds",(0,61)),("job_allocation_poll_seconds",(0,61))):
+        for value in values:
+            with pytest.raises(ValueError):Settings(_env_file=None,**{field:value})
+
+
 def test_public_proxy_policy_lists_load_from_json_environment(monkeypatch):
     monkeypatch.setenv("SANDBOX_HARNESS_PUBLIC_PROXY_ALLOWLIST", '["example.com","*.example.net"]')
     monkeypatch.setenv("SANDBOX_HARNESS_PUBLIC_PROXY_DENYLIST", '["blocked.example.com","203.0.113.0/24"]')

@@ -58,7 +58,7 @@ def test_real_case_catalog_is_reproducible_complete_and_parallel_specific():
     compact=next(row for row in catalog["cases"] if row["id"]=="P22")
     assert compact["executor"]=="parallel_protocol"
     assert compact["expect"]=={"compiled_jobs":2,"metadata_required":False,
-        "child_harnesses":2,"continuation_count":1}
+        "child_harnesses":2,"continuation_count":1,"max_job_claim_seconds":2}
     autonomous=next(row for row in catalog["cases"] if row["id"]=="P23")
     assert autonomous['expect']['primary_delegated'] and autonomous['expect']['attempts_overlapped']
     complex_cases={row['id']:row for row in catalog['cases'] if row['id'] in {'P25','P26','P27'}}

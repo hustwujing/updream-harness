@@ -25,6 +25,7 @@ class MediaRenderOperationAdapter(SandboxAllocationOwner,BaseJobAdapter):
         self.objects=objects;self.settings=settings;self.token_factory=token_factory
         self.profile_resolver=profile_resolver;self.sessions={}
         self.allocation_client=allocation_client
+        self.allocation_poll_seconds=settings.job_allocation_poll_seconds
         self.artifacts=ArtifactGateway(store,objects,settings.data_root/'tmp'/'operation-job-artifacts',
             maximum_bytes=settings.max_artifact_bytes)
 

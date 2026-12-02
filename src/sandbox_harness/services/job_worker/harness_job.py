@@ -318,6 +318,7 @@ class SandboxChildBackend(SandboxAllocationOwner):
         self.pool=pool;self.runtime=runtime;self.store=store;self.objects=objects
         self.settings=settings;self.token_factory=token_factory;self.profile_resolver=profile_resolver
         self.allocation_client=allocation_client
+        self.allocation_poll_seconds=settings.job_allocation_poll_seconds
         self.sessions={}
         self.collectors={}
         self.artifact_gateway=ArtifactGateway(store,objects,

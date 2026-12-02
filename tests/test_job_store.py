@@ -37,6 +37,13 @@ def test_job_database_lock_order_is_explicit_and_stable():
 
 async def test_draft_confirm_is_atomic_idempotent_and_group_is_immutable(tmp_path):
     store = await make_store(tmp_path)
+    class Events:
+        def __init__(self):self.jobs=[]
+        async def publish_job_ready(self,job_id):
+            assert await store.get_job(job_id) is not None
+            self.jobs.append(job_id)
+        async def close(self):pass
+    store.events=Events()
     try:
         draft_value = JobGroupDraftCreate(
             thread_id="a" * 32,
@@ -56,10 +63,28 @@ async def test_draft_confirm_is_atomic_idempotent_and_group_is_immutable(tmp_pat
         assert all(job.state == JobState.CREATED for job in jobs)
         same_group, same_jobs = await store.confirm_job_group_draft(draft.id, "owner")
         assert same_group.id == group.id and [job.id for job in same_jobs] == [job.id for job in jobs]
+        assert store.events.jobs==[job.id for job in jobs]*2
         with pytest.raises(RuntimeError, match="draft_not_editable"):
             await store.reject_job_group_draft(draft.id, "owner")
     finally:
         await store.close()
+
+
+async def test_direct_group_commit_publishes_every_job_after_commit(tmp_path):
+    store=await make_store(tmp_path)
+    class Events:
+        def __init__(self):self.jobs=[]
+        async def publish_job_ready(self,job_id):
+            assert (await store.get_job(job_id)).state==JobState.CREATED
+            self.jobs.append(job_id)
+        async def close(self):pass
+    store.events=Events()
+    try:
+        _,jobs=await store.create_job_group('owner',JobGroupCreate(thread_id='a'*32,
+            origin_turn_id='b'*32,idempotency_key='ready-notification',
+            jobs=[request('one'),request('two')]))
+        assert store.events.jobs==[job.id for job in jobs]
+    finally:await store.close()
 
 
 async def test_draft_reject_and_expire_create_no_jobs(tmp_path):

@@ -132,8 +132,10 @@ async def serve(settings: Settings, *, stop_event: asyncio.Event | None = None) 
         "audio.process":render_adapter,"media.concat_sequence":render_adapter,
         "image.decompose":decompose_adapter},node_id=settings.job_node_id,
         concurrency=settings.job_worker_concurrency,lease_seconds=settings.job_lease_seconds,
+        poll_seconds=settings.job_status_poll_seconds,
         recovery_concurrency=settings.job_recovery_concurrency,
         owner_concurrency=settings.job_owner_concurrency,
+        claim_poll_seconds=settings.job_claim_poll_seconds,
         review_dispatcher=dispatch_policy_review)
     profiles=resolved_node_profiles(resolver,pool.backend)
     cpu_total=max(1,min(os.cpu_count() or 1,settings.job_node_cpu_limit))

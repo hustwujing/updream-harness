@@ -9,6 +9,12 @@ from .models import (AuthorizationSnapshotRow, BudgetAccountRow, BudgetLedgerRow
 
 
 class JobGroupsTransactions:
+    async def _publish_job_ready(self,jobs:list[JobView])->None:
+        if not self.events:return
+        for job in jobs:
+            if job.state in {JobState.CREATED,JobState.QUEUED,JobState.WAITING_EXTERNAL}:
+                await self.events.publish_job_ready(job.id)
+
     async def create_job_group_draft(self, owner_id: str,
                                      value: JobGroupDraftCreate) -> tuple[JobGroupDraftView, bool]:
         value.validate_member_limit()
@@ -271,12 +277,15 @@ class JobGroupsTransactions:
             async with self.connections.begin() as db:
                 await self._admit_new_work(db, owner_id, value.thread_id)
                 group, jobs = await self._create_job_group_locked(db, owner_id, value)
-                return self.job_group_view(group), [self.job_view(job) for job in jobs]
+                result=(self.job_group_view(group),[self.job_view(job) for job in jobs])
+        await self._publish_job_ready(result[1])
+        return result
 
 
     async def confirm_job_group_draft(self, draft_id: str,
                                       owner_id: str) -> tuple[JobGroupView, list[JobView]]:
         expired = False
+        result=None
         async with self.job_lock(f"draft:{draft_id}"):
             async with self.connections.begin() as db:
                 await self._admit_job_draft(db, owner_id, draft_id)
@@ -290,11 +299,11 @@ class JobGroupsTransactions:
                     group = await db.get(JobGroupRow, draft.confirmed_group_id)
                     jobs = (await db.execute(select(JobRow).where(JobRow.group_id == group.id)
                         .order_by(JobRow.created_at, JobRow.local_job_id))).scalars().all()
-                    return self.job_group_view(group), [self.job_view(job) for job in jobs]
-                if draft.state not in {JobGroupDraftState.DRAFT.value,
+                    result=(self.job_group_view(group),[self.job_view(job) for job in jobs])
+                elif draft.state not in {JobGroupDraftState.DRAFT.value,
                                        JobGroupDraftState.AWAITING_CONFIRMATION.value}:
                     raise RuntimeError("draft_not_editable")
-                if utc_datetime(draft.expires_at) <= now():
+                elif utc_datetime(draft.expires_at) <= now():
                     draft.state = JobGroupDraftState.EXPIRED.value
                     draft.updated_at = now()
                     expired = True
@@ -309,7 +318,10 @@ class JobGroupsTransactions:
                     draft.confirmed_group_id = group.id
                     draft.updated_at = now()
                     await db.flush()
-                    return self.job_group_view(group), [self.job_view(job) for job in jobs]
+                    result=(self.job_group_view(group),[self.job_view(job) for job in jobs])
+        if result:
+            await self._publish_job_ready(result[1])
+            return result
         if expired:
             raise RuntimeError("draft_expired")
         raise RuntimeError("draft_confirmation_failed")

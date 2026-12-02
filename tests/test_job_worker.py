@@ -1,3 +1,6 @@
+import asyncio
+from types import SimpleNamespace
+
 from sandbox_harness.common.contracts.domain import (identifier)
 from sandbox_harness.common.execution.job_adapters import (AdapterStatus, AdapterSubmission, BaseJobAdapter, PreAcceptFailure, SubmissionOutcomeUnknown)
 from sandbox_harness.common.contracts.job_contracts import (JobGroupCreate, JobKind, JobRequest, JobState)
@@ -30,6 +33,45 @@ class FakeAdapter(BaseJobAdapter):
     async def cleanup(self,context,external_execution_id):self.cleanup_calls+=1
 
 
+async def test_job_ready_notification_bypasses_fifteen_second_claim_fallback():
+    class Events:
+        def __init__(self):self.rows=[];self.changed=asyncio.Condition()
+        async def latest_job_ready_id(self):return str(len(self.rows))+"-0"
+        async def wait_job_ready(self,after,block_ms=15_000):
+            index=int(after.split('-',1)[0])
+            async with self.changed:
+                await self.changed.wait_for(lambda:len(self.rows)>index)
+                rows=self.rows[index:]
+            return str(index+len(rows))+"-0",rows
+        async def publish(self,job_id):
+            async with self.changed:
+                self.rows.append(job_id);self.changed.notify_all()
+    class Store:
+        def __init__(self):
+            self.events=Events();self.ready=False;self.claimed=False
+            self.initial_scan=asyncio.Event()
+        async def claim_available_jobs(self,*args,accepted_only=False,**kwargs):
+            if accepted_only:return []
+            self.initial_scan.set()
+            if self.ready and not self.claimed:
+                self.claimed=True
+                return [SimpleNamespace(job_id='job',generation=1)]
+            return []
+    claimed=asyncio.Event();store=Store()
+    class Worker(JobWorker):
+        async def run_cleanup_once(self,limit=100):return 0
+        async def _process_isolated(self,attempt,**kwargs):claimed.set()
+    worker=Worker(store,{},node_id='node',claim_poll_seconds=15)
+    task=asyncio.create_task(worker.run())
+    try:
+        await asyncio.wait_for(store.initial_scan.wait(),1)
+        store.ready=True;await store.events.publish('job')
+        await asyncio.wait_for(claimed.wait(),1)
+        assert store.claimed and worker.claim_poll_seconds==15
+    finally:
+        worker.stop_event.set();await asyncio.wait_for(task,2)
+
+
 async def test_full_worker_keeps_cleanup_progressing(tmp_path):
     import asyncio
     store,_,job=await setup(tmp_path,request('waiting'))
@@ -40,7 +82,8 @@ async def test_full_worker_keeps_cleanup_progressing(tmp_path):
             raise PreAcceptFailure('capacity',infrastructure=True,retryable=True,
                 retry_class='capacity_wait',retry_after_seconds=.02)
         async def cleanup(self,context,external_execution_id):cleaned.set()
-    worker=JobWorker(store,{'fake':Adapter([])},node_id='node',concurrency=1)
+    worker=JobWorker(store,{'fake':Adapter([])},node_id='node',concurrency=1,
+        claim_poll_seconds=.01)
     task=asyncio.create_task(worker.run())
     try:
         await asyncio.wait_for(waiting.wait(),2)
@@ -69,7 +112,8 @@ async def test_full_worker_recovers_accepted_execution_without_resubmission(tmp_
         async def status(self,context,external_execution_id):
             assert external_execution_id=='accepted-external'
             recovered.set();return AdapterStatus(True,JobState.SUCCEEDED,{'ok':True})
-    worker=JobWorker(store,{'fake':Adapter([])},node_id='node',concurrency=1)
+    worker=JobWorker(store,{'fake':Adapter([])},node_id='node',concurrency=1,
+        claim_poll_seconds=.01)
     _,jobs=await store.create_job_group('owner',JobGroupCreate(thread_id='b'*32,
         origin_turn_id='c'*32,idempotency_key='accepted-before-restart',jobs=[request('accepted')]))
     old=await store.claim_job(jobs[0].id,'old','node',30)

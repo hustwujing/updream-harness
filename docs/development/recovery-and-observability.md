@@ -168,6 +168,14 @@ reconciliation so a Turn committed during that boundary is neither skipped nor
 replayed. Redis failure, truncation or restart must not lose work; the configured
 periodic `recoverable_turns()` scan remains active as the durable fallback.
 
+The same non-authoritative pattern applies to committed Jobs through the Redis
+`ready:job` stream. `create_job_group` and confirmed drafts publish only after
+their transaction commits; JobWorkers then compete through `claim_available_jobs`
+and its PostgreSQL lease fence. The database fallback interval is independently
+configured by `job_claim_poll_seconds` (15 seconds by default). It must not be
+reused for accepted external status polling or Sandbox allocation
+reconciliation, which have separate bounded settings.
+
 Runtime assigns every normalized event a monotonic sequence and appends it to a
 private segmented execution journal before publication. Primary and Child
 consumers retain only an in-memory aggregation window, publish bounded live text
