@@ -103,6 +103,7 @@ def test_parallel_protocol_runner_never_fakes_unimplemented_success():
     assert "'audio.generate'" in source and "'model3d.transform'" in source
     assert 'REST versus gRPC, monolith versus microservices, and SQL versus NoSQL' in source
     campaign=(ROOT/"tests/run_real_campaign.py").read_text()
+    assert 'cleanup_primary_thread(client,thread_id,args.timeout)' in campaign
     assert '"--harness",args.harness' in campaign
     assert '"--model",args.model' in campaign
 

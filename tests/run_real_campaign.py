@@ -463,7 +463,7 @@ async def settle_media_workflow(client,thread_id,initial_final,running,identity,
     raise TimeoutError("media_workflow_timeout")
 
 
-async def primary_case(client,case,args,running):
+async def _primary_case(client,case,args,running):
     attachments=[await upload(client,args.asset_root/name) for name in case.get("assets",[])]
     response=await client.post("api/threads",json={"harness":args.harness,"model":args.model,
         "reasoning_level":args.reasoning,"title":case["id"]+" "+case["title"]})
@@ -515,6 +515,51 @@ async def primary_case(client,case,args,running):
         "artifact_validation":validation,"validation_errors":validation_errors,
         "job_failures":[{'id':row.get('id'),'state':row.get('state'),
             'error_code':(row.get('result') or {}).get('error_code','')} for row in job_failures]}
+
+
+async def cleanup_primary_thread(client,thread_id,timeout):
+    deadline=time.monotonic()+min(max(timeout,30),300)
+    response=await client.post(f"api/threads/{thread_id}/stop-all")
+    if response.status_code not in {200,404}:response.raise_for_status()
+    while time.monotonic()<deadline:
+        turns=await client.get(f"api/threads/{thread_id}/turns")
+        if turns.status_code==404:return {"requested":True,"deleted":True}
+        turns.raise_for_status()
+        active=[row for row in turns.json() if row.get("state") not in {
+            "COMPLETED","FAILED","CANCELLED","WAITING_USER","PAUSED"}]
+        if not active:break
+        await asyncio.sleep(.5)
+    while time.monotonic()<deadline:
+        response=await client.delete(f"api/threads/{thread_id}")
+        if response.status_code in {204,404}:return {"requested":True,"deleted":True}
+        if response.status_code==409:
+            status=await client.get(f"api/threads/{thread_id}/sandbox")
+            if status.is_success and status.json().get("control_state") in {
+                    "user_controlled","expired","releasing"}:
+                released=await client.post(f"api/threads/{thread_id}/sandbox/release",json={
+                    "managed_action":"discard","allow_checkpoint_loss":True})
+                if released.status_code not in {200,404,409}:released.raise_for_status()
+            await asyncio.sleep(.5);continue
+        response.raise_for_status();operation=response.json()["operation_id"]
+        while time.monotonic()<deadline:
+            status=await client.get(f"api/lifecycle/{operation}");status.raise_for_status()
+            state=status.json()["state"]
+            if state=="completed":return {"requested":True,"deleted":True}
+            if state=="refused":raise RuntimeError("campaign_thread_cleanup_refused:"+thread_id)
+            await asyncio.sleep(.5)
+        break
+    raise TimeoutError("campaign_thread_cleanup_timeout:"+thread_id)
+
+
+async def primary_case(client,case,args,running):
+    result=None;failure=None
+    try:result=await _primary_case(client,case,args,running)
+    except BaseException as exc:failure=exc
+    thread_id=str(running.get(case["id"],{}).get("thread_id") or "")
+    cleanup=await cleanup_primary_thread(client,thread_id,args.timeout) if thread_id else {
+        "requested":False,"deleted":False}
+    if failure is not None:raise failure
+    return {**result,"cleanup":cleanup}
 
 
 async def protocol_case(case,args,running):
