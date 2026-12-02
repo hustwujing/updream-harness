@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {environmentStageLabel,queuedStageLabel} from './environment-stage';
+import {environmentStageLabel,preModelStageLabel,queuedStageLabel} from './environment-stage';
 
 describe('environment stage detail',()=>{
  it('shows checkpoint bytes and managed file progress',()=>{
@@ -25,7 +25,15 @@ describe('environment stage detail',()=>{
   expect(queuedStageLabel({id:'next',execution_stage:'queued'},
    {id:'active',execution_stage:'harness'})).toBe('等待前一轮完成');
   expect(queuedStageLabel({id:'only',execution_stage:'queued'},
-   {id:'only',execution_stage:'queued'})).toBe('排队中');
+   {id:'only',execution_stage:'queued'})).toBe('排队等待沙箱');
   expect(queuedStageLabel({id:'run',execution_stage:'harness'},null)).toBe('');
+ });
+ it('uses factual preparation before the first model characters',()=>{
+  expect(preModelStageLabel({state:'RESTORING',execution_stage:'sandbox_wait',
+   environment_phase:'allocating_sandbox'})).toBe('领取并启动沙箱');
+  expect(preModelStageLabel({state:'STARTING',execution_stage:'environment_restore',
+   environment_phase:'configuring_runtime'})).toBe('准备 Runtime');
+  expect(preModelStageLabel({state:'RUNNING',execution_stage:'harness'}))
+   .toBe('等待模型响应');
  });
 });

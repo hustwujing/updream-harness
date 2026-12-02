@@ -432,6 +432,8 @@ body[data-network-access="restricted"] .topbar>div:nth-child(2)>span::after{cont
 .model-health-note {padding:8px 14px 0;color:#796544;font-size:11px;line-height:1.5}
 .agent-character-progress{display:block;min-height:18px;margin:-5px 0 8px 39px;color:#777b75;font-size:10px;font-variant-numeric:tabular-nums;line-height:1.5;white-space:normal}
 .agent-character-progress strong{display:inline-block;min-width:2.8ch;color:#4f745d;font-size:11px;font-weight:650;text-align:right}
+.agent-environment-progress{display:flex;align-items:center;gap:6px;color:#666b65}
+.agent-environment-progress svg{flex:none;animation:spin 1s linear infinite}
 .activity-row small.activity-model-progress{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.5;font-variant-numeric:tabular-nums}
 .activity-model-progress strong{display:inline-block;min-width:2.8ch;color:#4f745d;text-align:right}
 

@@ -1,6 +1,6 @@
 const labels={
- allocating_sandbox:'分配沙箱',
- configuring_runtime:'配置 Runtime',
+ allocating_sandbox:'领取并启动沙箱',
+ configuring_runtime:'准备 Runtime',
  restoring_checkpoint:'恢复 Checkpoint',
  verifying_project_files:'核对项目文件',
  reusing_project_files:'复用项目文件',
@@ -37,5 +37,15 @@ export function environmentStageLabel(turn){
 
 export function queuedStageLabel(turn,activeTurn){
  if(turn?.execution_stage!=='queued')return '';
- return activeTurn&&activeTurn.id!==turn.id?'等待前一轮完成':'排队中';
+ return activeTurn&&activeTurn.id!==turn.id?'等待前一轮完成':'排队等待沙箱';
+}
+
+export function preModelStageLabel(turn,activeTurn){
+ const factual=environmentStageLabel(turn)||queuedStageLabel(turn,activeTurn);
+ if(factual)return factual;
+ return ({sandbox_wait:'等待沙箱',environment_restore:'准备运行环境',
+  recovery:'恢复执行',harness:'等待模型响应',provider:'等待外部服务',
+  collection:'收集成果'})[turn?.execution_stage]||
+  ({QUEUED:'排队等待沙箱',RESTORING:'领取并启动沙箱',STARTING:'准备运行环境',
+   RUNNING:'等待模型响应'})[turn?.state]||'准备执行';
 }

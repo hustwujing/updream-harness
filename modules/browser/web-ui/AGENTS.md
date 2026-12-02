@@ -8,6 +8,8 @@
   local browser state.
 - Animate only observed cumulative model response/public character totals. Render
   public text normally and never infer or expose non-public model content.
+- Show durable queue/environment phase text before the first model character;
+  never render a long-lived zero-character generation placeholder.
 - Preview links must come from owner-scoped port grants. Keep open/stop controls
   visible outside the Sandbox inspector while a preview service is active.
 - Keep generated assets and browser caches under `.data`.

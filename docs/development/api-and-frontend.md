@@ -69,6 +69,11 @@ must not depend on Redis.
   leave Gateway; only their cumulative contribution to the response total does. The durable progress
   interval remains independently configurable, Redis loss falls back to that
   database baseline, and neither path may delay or fail a model response.
+- Before the first observed model character, the main transcript shows the same
+  factual queue/environment phase as the Turn projection: `排队等待沙箱`, prior
+  Turn serialization, sandbox allocation, Runtime setup, checkpoint restore,
+  Project File synchronization or Harness start. It switches to animated
+  response/public counters only after a positive observed count.
 - Only active Items animate. Terminal Items retain a fixed elapsed duration.
 - Turn execution stage distinguishes `sandbox_wait` (provider allocation) from
   `environment_restore` (Runtime configuration, checkpoint restore and managed

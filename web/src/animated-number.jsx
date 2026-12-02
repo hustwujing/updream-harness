@@ -1,8 +1,8 @@
 import React,{useEffect,useRef,useState} from 'react';
 
 
-export function useAnimatedNumber(identity,target,duration=350){
- const value=Math.max(0,Number(target||0)),[display,setDisplay]=useState(value),current=useRef(value),key=useRef(identity);
+export function useAnimatedNumber(identity,target,duration=350,initialValue=null){
+ const value=Math.max(0,Number(target||0)),initial=initialValue==null?value:Math.max(0,Number(initialValue||0)),[display,setDisplay]=useState(initial),current=useRef(initial),key=useRef(identity);
  useEffect(()=>{const reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   if(key.current!==identity||reduced){key.current=identity;current.current=value;setDisplay(value);return}
   const start=current.current,change=value-start;if(!change)return;const began=performance.now();let frame=0;
@@ -22,10 +22,10 @@ export function UnicodeCharacterCount({identity,text,count:providedCount,classNa
  </small>
 }
 
-export function ModelCharacterCount({identity,responseCount,outputCount,className='',label='正在生成'}){
+export function ModelCharacterCount({identity,responseCount,outputCount,className='',label='正在生成',animateFromZero=false}){
  const output=Math.max(0,Number(outputCount||0)),response=Math.max(output,Number(responseCount||0));
- const receivedDisplay=useAnimatedNumber(`${identity}:received`,response,500);
- const outputDisplay=useAnimatedNumber(`${identity}:output`,output,500);
+ const receivedDisplay=useAnimatedNumber(`${identity}:received`,response,500,animateFromZero?0:null);
+ const outputDisplay=useAnimatedNumber(`${identity}:output`,output,500,animateFromZero?0:null);
  return <small className={className} data-response-character-count={Math.round(receivedDisplay)}
   data-character-count={Math.round(outputDisplay)}>{label} · 已接收 <strong>{Math.round(receivedDisplay).toLocaleString()}</strong> 字符 · 正文 <strong>{Math.round(outputDisplay).toLocaleString()}</strong> 字符</small>
 }
