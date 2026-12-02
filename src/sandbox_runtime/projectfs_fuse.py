@@ -33,12 +33,13 @@ class ProjectFSFuseOperations:
     def getattr(self,path,fh=None):
         if path=="/" or self._children(path):
             return {"st_mode":stat.S_IFDIR|0o555,"st_nlink":2,"st_size":0,
-                "st_mtime_ns":0,"st_ctime_ns":0,"st_atime_ns":0}
+                "st_mtime":0,"st_ctime":0,"st_atime":0}
         try:value=self.projectfs.getattr(self._project_path(path))
         except FileNotFoundError:raise OSError(ENOENT,"projectfs_not_found") from None
         return {"st_mode":value["mode"],"st_nlink":1,"st_size":value["size"],
-            "st_mtime_ns":value["mtime_ns"],"st_ctime_ns":value["mtime_ns"],
-            "st_atime_ns":value["mtime_ns"]}
+            "st_mtime":value["mtime_ns"]/1_000_000_000,
+            "st_ctime":value["mtime_ns"]/1_000_000_000,
+            "st_atime":value["mtime_ns"]/1_000_000_000}
 
     def readdir(self,path,fh):
         children=self._children(path)

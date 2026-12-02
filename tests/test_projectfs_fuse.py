@@ -24,7 +24,9 @@ def test_fuse_adapter_lists_without_hydration_and_reads_with_offsets(tmp_path):
     fs=filesystem(tmp_path);ops=ProjectFSFuseOperations(fs,"assets")
     assert ops.readdir("/",None)==[".","..","a.bin","nested"]
     assert ops.readdir("/nested",None)==[".","..","b.bin"]
-    assert ops.getattr("/a.bin")["st_size"]==6
+    attributes=ops.getattr("/a.bin")
+    assert attributes["st_size"]==6 and "st_mtime" in attributes
+    assert not any(key.endswith("_ns") for key in attributes)
     assert not list((tmp_path/"cache"/"objects").glob("*/*"))
     handle=ops.open("/a.bin",os.O_RDONLY)
     assert ops.read("/a.bin",3,2,handle)==b"cde";assert ops.release("/a.bin",handle)==0

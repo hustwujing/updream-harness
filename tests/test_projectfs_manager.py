@@ -38,3 +38,14 @@ def test_manager_rejects_nonempty_mount_target(tmp_path):
     with pytest.raises(ProjectFSError,match="projectfs_mount_unavailable") as failure:
         manager.configure("turn",1,[])
     assert failure.value.fallback_allowed is True
+
+
+def test_mountinfo_detects_a_mount_even_when_stat_cannot(monkeypatch,tmp_path):
+    target=tmp_path/"workspace/project/assets";target.mkdir(parents=True)
+    monkeypatch.setattr("sandbox_runtime.projectfs_manager.os.path.ismount",lambda _path:False)
+    class MountInfo:
+        def read_text(self):return f"1 0 0:1 / {target} rw - fuse projectfs rw\n"
+    original=Path
+    monkeypatch.setattr("sandbox_runtime.projectfs_manager.Path",
+        lambda value:MountInfo() if str(value)=="/proc/self/mountinfo" else original(value))
+    assert ProjectFSManager._is_mount(target) is True

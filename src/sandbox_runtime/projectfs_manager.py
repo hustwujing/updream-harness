@@ -81,17 +81,26 @@ class GatewayProjectFileFetcher:
 
 class ProjectFSManager:
     def __init__(self,workspace:Path,*,maximum_cache_bytes:int,fetch,
-                 mount_function=fuse_mount,is_mount=os.path.ismount,unmount=None,
+                 mount_function=fuse_mount,is_mount=None,unmount=None,
                  mount_timeout_seconds:float=10,report_error=None):
         self.workspace=Path(workspace).resolve();self.cache=ProjectFSCache(
             self.workspace/"tmp"/"projectfs-cache",maximum_bytes=maximum_cache_bytes,
             boundary=self.workspace)
         self.projectfs=ProjectFS(self.cache,self.workspace/"project"/"work",fetch,
             report_error=report_error)
-        self.mount_function=mount_function;self.is_mount=is_mount
+        self.mount_function=mount_function;self.is_mount=is_mount or self._is_mount
         self.unmount=unmount or self._unmount;self.mount_timeout_seconds=max(1,mount_timeout_seconds)
         self.targets={role:self.workspace/"project"/role for role in ("assets","artifacts")}
         self._threads={};self._errors={};self._lock=threading.RLock()
+
+    @staticmethod
+    def _is_mount(path:Path)->bool:
+        if os.path.ismount(path):return True
+        target=str(Path(path).resolve()).replace(" ","\\040")
+        try:
+            return any(line.split()[4]==target for line in Path(
+                "/proc/self/mountinfo").read_text().splitlines() if len(line.split())>4)
+        except OSError:return False
 
     @staticmethod
     def _unmount(path:Path)->None:
@@ -144,8 +153,12 @@ class ProjectFSManager:
     def configure(self,turn_id:str,generation:int,entries:list[dict])->dict:
         manifest=ProjectFSManifest.parse(turn_id,generation,entries)
         try:self._ensure_mounts()
-        except ProjectFSError:
-            self._stop_mounts(strict=True);raise
+        except BaseException as exc:
+            self._stop_mounts(strict=True)
+            if isinstance(exc,ProjectFSError):raise
+            raise projectfs_error(ProjectFSErrorCode.MOUNT_UNAVAILABLE,
+                "The sandbox could not mount the Project File filesystem",
+                fallback_allowed=True) from exc
         self.projectfs.activate(manifest)
         return {"mounted":True,"turn_id":turn_id,"generation":generation,"files":len(entries),
             "bytes":sum(entry.size for entry in manifest.entries.values())}
