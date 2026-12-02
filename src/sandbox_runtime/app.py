@@ -46,6 +46,7 @@ from .event_journal import ExecutionEventJournal
 from .checkpoint_snapshots import CheckpointSnapshots
 from .persistent_workspace import PersistentWorkspaceMirror
 from .projectfs_manager import GatewayProjectFileFetcher,ProjectFSManager
+from .projectfs_publish import ProjectFSPublishStore
 from sandbox_harness.common.contracts.projectfs import (ProjectFSError,
     ProjectFSErrorCode,projectfs_error)
 
@@ -228,6 +229,14 @@ class ProjectFSConfigure(BaseModel):
         le=64*1024*1024*1024)
     fetch_timeout_seconds:int=Field(default=300,ge=10,le=3600)
     mount_timeout_seconds:int=Field(default=10,ge=1,le=120)
+
+
+class ProjectFSPublishRequest(BaseModel):
+    source:str=Field(pattern=r"^(assets|artifacts)/[^/].*$",max_length=2000)
+
+
+class ProjectFSAcknowledge(BaseModel):
+    sha256:str=Field(pattern=r"^[0-9a-f]{64}$")
 
 
 class ArtifactSourceCleanup(BaseModel):
@@ -568,6 +577,9 @@ def create_app() -> FastAPI:
     app.state.background_job_max_seconds = 3600.0
     app.state.pty = PtyManager(WORKSPACE)
     app.state.projectfs = None
+    app.state.projectfs_publishes=ProjectFSPublishStore(
+        WORKSPACE/"state"/"projectfs-publishes",WORKSPACE/"project"/"work",
+        maximum_bytes=4*1024*1024*1024)
     app.state.projectfs_identity = None
     app.state.projectfs_reported = set()
     jobs_root = WORKSPACE / "state" / "background-jobs"
@@ -2626,6 +2638,7 @@ def create_app() -> FastAPI:
                 report_error=report_projectfs_error)
         app.state.projectfs_identity=(value.turn_id,value.generation)
         app.state.projectfs_reported.clear()
+        app.state.projectfs_publishes.maximum_bytes=value.cache_max_bytes
         try:
             return await asyncio.to_thread(app.state.projectfs.configure,
                 value.turn_id,value.generation,value.entries)
@@ -2679,6 +2692,51 @@ def create_app() -> FastAPI:
     async def projectfs_status():
         if app.state.projectfs is None:return {"active":False}
         return app.state.projectfs.status()
+
+    @app.post("/v1/workspace/files/publish")
+    async def publish_workspace_file(value:ProjectFSPublishRequest):
+        if app.state.projectfs is None:
+            error=projectfs_error(ProjectFSErrorCode.NOT_CONFIGURED,
+                "Lazy Project File access is not active in this sandbox")
+            raise HTTPException(409,error.public())
+        try:return await asyncio.to_thread(app.state.projectfs_publishes.publish,
+            app.state.projectfs.projectfs,value.source,os.environ.get("HARNESS_TURN_ID", ""))
+        except FileNotFoundError:
+            error=projectfs_error(ProjectFSErrorCode.FILE_NOT_FOUND,
+                "The requested Project File is not present in this Turn")
+            raise HTTPException(404,error.public()) from None
+        except ProjectFSError as exc:
+            raise HTTPException(503 if exc.retryable or exc.code=="projectfs_publish_unavailable"
+                else 409,exc.public()) from None
+
+    @app.post("/v1/projectfs/seal")
+    async def seal_projectfs():
+        if app.state.projectfs is None:return {"items":[]}
+        try:items=await asyncio.to_thread(app.state.projectfs_publishes.seal,
+            app.state.projectfs.projectfs,os.environ.get("HARNESS_TURN_ID", ""))
+        except ProjectFSError as exc:
+            raise HTTPException(503 if exc.retryable or exc.code=="projectfs_publish_unavailable"
+                else 409,exc.public()) from None
+        return {"items":items}
+
+    @app.get("/v1/projectfs/publishes")
+    async def projectfs_publishes():
+        try:return {"items":await asyncio.to_thread(app.state.projectfs_publishes.records)}
+        except ProjectFSError as exc:raise HTTPException(503,exc.public()) from None
+
+    @app.get("/v1/projectfs/publishes/{publish_id}/content")
+    async def projectfs_publish_content(publish_id:str):
+        try:path,item=await asyncio.to_thread(app.state.projectfs_publishes.content,publish_id)
+        except FileNotFoundError:raise HTTPException(404,"projectfs_publish_not_found") from None
+        return FileResponse(path,media_type=item.mime,headers={
+            "X-Updream-Project-File-Sha256":item.sha256,
+            "Content-Length":str(item.size)})
+
+    @app.post("/v1/projectfs/publishes/{publish_id}/ack")
+    async def acknowledge_projectfs_publish(publish_id:str,value:ProjectFSAcknowledge):
+        try:return await asyncio.to_thread(app.state.projectfs_publishes.acknowledge,
+            publish_id,value.sha256,app.state.projectfs.projectfs if app.state.projectfs else None)
+        except ProjectFSError as exc:raise HTTPException(409,exc.public()) from None
 
     @app.post("/v1/artifacts/cleanup-source")
     async def cleanup_artifact_source(value:ArtifactSourceCleanup):

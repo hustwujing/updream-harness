@@ -48,11 +48,14 @@ def main(argv:list[str]|None=None)->int:
     checkout.add_argument("--source",required=True)
     checkout.add_argument("--role",choices=["editable"],default="editable")
     checkout.add_argument("--name",required=True)
+    publish=commands.add_parser("publish")
+    publish.add_argument("--source",required=True)
     args=parser.parse_args(argv)
     try:
         value=(call("/allocate",{"role":args.role,"name":args.name})
             if args.command=="allocate" else call("/checkout",{
                 "source":args.source,"name":args.name}) if args.command=="checkout" else
+            call("/publish",{"source":args.source}) if args.command=="publish" else
             call("/deliver",{"source":args.source,"name":args.name,
                 "cleanup_source":args.cleanup_source}))
     except FileCLIError as exc:

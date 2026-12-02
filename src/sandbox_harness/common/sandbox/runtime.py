@@ -590,6 +590,52 @@ class RuntimeClient:
                 "The Runtime returned an invalid Project File status receipt")
         return value
 
+    async def seal_projectfs(self,sandbox:Sandbox)->list[dict]:
+        await self._resolve_endpoint(sandbox)
+        async with observed_async_client('sandbox-runtime',base_url=sandbox.runtime_url,
+                headers={**sandbox.runtime_headers,**carrier()},timeout=300,
+                trust_env=False,transport=self.transport) as client:
+            response=await self._request_with_startup_retry(client,"POST","/v1/projectfs/seal")
+        if response.status_code==404:return []
+        self._raise_for_status(sandbox,response);value=response.json()
+        if not isinstance(value,dict) or not isinstance(value.get("items"),list):
+            raise projectfs_error(ProjectFSErrorCode.PUBLISH_UNAVAILABLE,
+                "The Runtime returned an invalid Project File seal receipt")
+        return value["items"]
+
+    async def projectfs_publishes(self,sandbox:Sandbox)->list[dict]:
+        await self._resolve_endpoint(sandbox)
+        async with observed_async_client('sandbox-runtime',base_url=sandbox.runtime_url,
+                headers={**sandbox.runtime_headers,**carrier()},timeout=60,
+                trust_env=False,transport=self.transport) as client:
+            response=await self._request_with_startup_retry(client,"GET","/v1/projectfs/publishes")
+        if response.status_code==404:return []
+        self._raise_for_status(sandbox,response);value=response.json()
+        if not isinstance(value,dict) or not isinstance(value.get("items"),list):
+            raise projectfs_error(ProjectFSErrorCode.PUBLISH_UNAVAILABLE,
+                "The Runtime returned an invalid staged Project File manifest")
+        return value["items"]
+
+    async def projectfs_publish_content(self,sandbox:Sandbox,publish_id:str,*,
+                                        maximum:int)->StagedRuntimeObject:
+        return await self._download(sandbox,
+            f"/v1/projectfs/publishes/{publish_id}/content",maximum=maximum,
+            error_code="projectfs_publish_too_large")
+
+    async def acknowledge_projectfs_publish(self,sandbox:Sandbox,publish_id:str,
+                                            digest:str)->dict:
+        await self._resolve_endpoint(sandbox)
+        async with observed_async_client('sandbox-runtime',base_url=sandbox.runtime_url,
+                headers={**sandbox.runtime_headers,**carrier()},timeout=60,
+                trust_env=False,transport=self.transport) as client:
+            response=await self._request_with_startup_retry(client,"POST",
+                f"/v1/projectfs/publishes/{publish_id}/ack",json={"sha256":digest})
+        self._raise_for_status(sandbox,response);value=response.json()
+        if not isinstance(value,dict) or value.get("acknowledged") is not True:
+            raise projectfs_error(ProjectFSErrorCode.PUBLISH_UNAVAILABLE,
+                "The Runtime returned an invalid Project File acknowledgement")
+        return value
+
     async def project_file_manifest(self, sandbox: Sandbox) -> dict:
         await self._resolve_endpoint(sandbox)
         async with observed_async_client('sandbox-runtime',base_url=sandbox.runtime_url,

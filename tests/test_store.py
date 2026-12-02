@@ -643,6 +643,29 @@ async def test_project_files_keep_versions_and_return_only_the_current_content(t
             lease_owner="snapshot-worker", recovery_generation=claimed.recovery_generation)
         assert frozen_again[0].project_file_id == restored.id
         assert (await store.current_project_files(thread.id, owner))[0].id == newer.id
+        published,created=await store.publish_project_file_version(thread.id,turn.id,
+            publish_id="a"*32,source_turn_id=turn.id,path="assets/edited.txt",
+            source_type="upload",sha256="6"*64,size=6,mime="text/plain",
+            object_ref="sha256:"+"6"*64,lease_owner="snapshot-worker",
+            recovery_generation=claimed.recovery_generation)
+        replay,replay_created=await store.publish_project_file_version(thread.id,turn.id,
+            publish_id="a"*32,source_turn_id=turn.id,path="assets/edited.txt",
+            source_type="upload",sha256="6"*64,size=6,mime="text/plain",
+            object_ref="sha256:"+"6"*64,lease_owner="snapshot-worker",
+            recovery_generation=claimed.recovery_generation)
+        next_version,next_created=await store.publish_project_file_version(thread.id,turn.id,
+            publish_id="b"*32,source_turn_id=turn.id,path="assets/edited.txt",
+            source_type="upload",sha256="7"*64,size=7,mime="text/plain",
+            object_ref="sha256:"+"7"*64,lease_owner="snapshot-worker",
+            recovery_generation=claimed.recovery_generation)
+        assert created and not replay_created and next_created
+        assert replay.id==published.id and next_version.version==published.version+1
+        with pytest.raises(ValueError,match="identity_conflict"):
+            await store.publish_project_file_version(thread.id,turn.id,
+                publish_id="a"*32,source_turn_id=turn.id,path="assets/edited.txt",
+                source_type="upload",sha256="8"*64,size=8,mime="text/plain",
+                object_ref="sha256:"+"8"*64,lease_owner="snapshot-worker",
+                recovery_generation=claimed.recovery_generation)
         restored_history, restored_created = await store.restore_project_file_version(restored.id, owner)
         assert restored_created and restored_history.version == 5 and restored_history.sha256 == "2" * 64
         same, same_created = await store.restore_project_file_version(restored.id, owner)

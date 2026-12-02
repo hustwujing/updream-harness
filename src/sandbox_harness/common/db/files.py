@@ -1,6 +1,7 @@
 """Files persistence; transaction boundaries are preserved."""
 from __future__ import annotations
 import json
+import re
 from sqlalchemy import (select, update)
 from sqlalchemy.ext.asyncio import (AsyncSession)
 from sqlalchemy.dialects.postgresql import (insert as postgresql_insert)
@@ -178,6 +179,37 @@ class FilesTransactions:
                 source_type=source_type, source_turn_id=source_turn_id, sha256=sha256,
                 size=size, mime=mime, object_ref=object_ref)
         return self.project_file_view(row), created
+
+
+    async def publish_project_file_version(self,thread_id:str,authority_turn_id:str,*,
+            publish_id:str,source_turn_id:str,path:str,source_type:str,sha256:str,size:int,
+            mime:str,object_ref:str,lease_owner:str,recovery_generation:int)->tuple[ProjectFile,bool]:
+        if (not re.fullmatch(r"[0-9a-f]{32}",publish_id)
+                or not valid_project_file_path(path,source_type)):
+            raise ValueError("projectfs_publish_identity_invalid")
+        async with self.connections.begin() as db:
+            await self.require_lease(db,authority_turn_id,lease_owner,recovery_generation)
+            authority=await db.get(TurnRow,authority_turn_id,with_for_update=True)
+            if not authority or authority.thread_id!=thread_id:raise KeyError("turn_not_found")
+            existing=await db.get(ProjectFileRow,publish_id,with_for_update=True)
+            if existing:
+                expected=(thread_id,path,source_type,source_turn_id,sha256,size,mime,object_ref)
+                actual=(existing.thread_id,existing.path,existing.source_type,
+                    existing.source_turn_id,existing.sha256,existing.size,existing.mime,
+                    existing.object_ref)
+                if actual!=expected:raise ValueError("projectfs_publish_identity_conflict")
+                return self.project_file_view(existing),False
+            latest=(await db.execute(select(ProjectFileRow).where(
+                ProjectFileRow.thread_id==thread_id,ProjectFileRow.path==path).order_by(
+                ProjectFileRow.version.desc()).limit(1).with_for_update())).scalar_one_or_none()
+            if latest and latest.sha256==sha256 and not latest.deleted:
+                return self.project_file_view(latest),False
+            row=ProjectFileRow(id=publish_id,thread_id=thread_id,path=path,
+                version=(latest.version+1 if latest else 1),source_type=source_type,
+                source_turn_id=source_turn_id,sha256=sha256,size=size,mime=mime,
+                object_ref=object_ref,created_at=now())
+            db.add(row)
+        return self.project_file_view(row),True
 
 
     async def current_project_files(self, thread_id: str, owner_id: str | None = None) -> list[ProjectFile]:

@@ -230,6 +230,42 @@ def test_runtime_projectfs_endpoints_return_structured_receipts_and_errors(tmp_p
         "retryable":False,"fallback_allowed":True}
 
 
+def test_runtime_projectfs_publish_endpoints_preserve_version_until_exact_ack(tmp_path,monkeypatch):
+    from types import SimpleNamespace
+    from sandbox_runtime.projectfs import ProjectFS,ProjectFSCache,ProjectFSManifest
+    monkeypatch.setattr(runtime_app,"RUN",tmp_path/"run")
+    monkeypatch.setattr(runtime_app,"WORKSPACE",tmp_path/"workspace")
+    monkeypatch.setattr(runtime_app,"OUTPUTS",tmp_path/"workspace"/"outputs")
+    monkeypatch.setattr(runtime_app,"PERSISTENT",("project","state"));turn="b"*32
+    monkeypatch.setenv("HARNESS_TURN_ID",turn)
+    data=b"base";digest=hashlib.sha256(data).hexdigest()
+    def fetch(entry,target):target.write_bytes(data)
+    fs=ProjectFS(ProjectFSCache(tmp_path/"cache",maximum_bytes=1024,boundary=tmp_path),
+        tmp_path/"workspace/project/work",fetch)
+    fs.activate(ProjectFSManifest.parse(turn,1,[{"id":"file","path":"assets/a.txt",
+        "object_ref":"sha256:"+digest,"sha256":digest,"size":4,"mime":"text/plain",
+        "version":1}]))
+    checkout=fs.checkout("assets/a.txt","a"*32,"a.txt")
+    Path(checkout.work_path).write_bytes(b"edited")
+    app=runtime_app.create_app()
+    class Manager:
+        projectfs=fs
+        def stop(self):pass
+    app.state.projectfs=Manager()
+    with TestClient(app) as client:
+        published=client.post("/v1/workspace/files/publish",json={"source":"assets/a.txt"})
+        identity=published.json()["publish_id"]
+        listed=client.get("/v1/projectfs/publishes")
+        content=client.get(f"/v1/projectfs/publishes/{identity}/content")
+        wrong=client.post(f"/v1/projectfs/publishes/{identity}/ack",json={"sha256":"0"*64})
+        acknowledged=client.post(f"/v1/projectfs/publishes/{identity}/ack",
+            json={"sha256":published.json()["sha256"]})
+    assert published.status_code==200 and listed.json()["items"][0]["publish_id"]==identity
+    assert content.content==b"edited" and wrong.status_code==409
+    assert acknowledged.json()["checkout_cleaned"] is True
+    assert not Path(checkout.work_path).exists()
+
+
 def test_controlled_media_operation_runs_in_authorized_runtime_profile(tmp_path,monkeypatch):
     monkeypatch.setattr(runtime_app,'RUN',tmp_path/'run')
     monkeypatch.setattr(runtime_app,'WORKSPACE',tmp_path/'workspace')

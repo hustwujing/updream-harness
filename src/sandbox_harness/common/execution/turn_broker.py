@@ -8,6 +8,7 @@ import hashlib
 import json
 import logging
 import mimetypes
+import re
 from pathlib import PurePosixPath
 from collections import defaultdict,OrderedDict
 from contextlib import asynccontextmanager
@@ -23,7 +24,8 @@ from sandbox_harness.common.contracts.domain import (EventKind, Harness, ItemTyp
 from sandbox_harness.common.storage.objects import (ObjectStore, object_chunks)
 from sandbox_harness.common.storage.checkpoints import (verify_checkpoint_archive)
 from sandbox_harness.common.contracts.errors import (public_failure)
-from sandbox_harness.common.contracts.projectfs import ProjectFSError
+from sandbox_harness.common.contracts.projectfs import (ProjectFSError,
+    ProjectFSErrorCode,projectfs_error)
 from sandbox_harness.common.sandbox.pool import (SandboxPool)
 from sandbox_harness.common.sandbox.renewal import SandboxRenewal
 from sandbox_harness.common.sandbox.runtime import (
@@ -1024,6 +1026,65 @@ class Broker:
         return bool(getattr(self.settings,"runtime_projectfs_enabled",False)
             and getattr(self.pool.backend.capabilities,"lazy_project_files_fuse",False))
 
+    def _projectfs_provider_capable(self)->bool:
+        return bool(getattr(self.pool.backend.capabilities,"lazy_project_files_fuse",False))
+
+    @observed("workspace.projectfs.publish")
+    async def _collect_projectfs_publishes(self,sandbox,thread_id:str,turn_id:str,*,
+                                           seal:bool)->int:
+        if not self._projectfs_provider_capable():return 0
+        if seal:await self.runtime.seal_projectfs(sandbox)
+        items=await self.runtime.projectfs_publishes(sandbox);published=0;total=0
+        if len(items)>10_000:
+            raise projectfs_error(ProjectFSErrorCode.PUBLISH_UNAVAILABLE,
+                "The Runtime returned too many staged Project File versions")
+        identities=set();sequences=set();validated=[]
+        for item in items:
+            path=str(item.get("source_path") or "") if isinstance(item,dict) else ""
+            pure=PurePosixPath(path);identity=str(item.get("publish_id") or "") if isinstance(item,dict) else ""
+            sequence=item.get("sequence") if isinstance(item,dict) else None
+            if (not isinstance(item,dict) or not re.fullmatch(r"[0-9a-f]{32}",identity)
+                    or identity in identities or sequence in sequences
+                    or pure.is_absolute() or ".." in pure.parts or len(pure.parts)<2
+                    or pure.parts[0] not in {"assets","artifacts"} or len(path)>1000
+                    or not re.fullmatch(r"[0-9a-f]{64}",str(item.get("sha256") or ""))
+                    or not isinstance(item.get("size"),int) or item["size"]<0
+                    or not isinstance(sequence,int) or sequence<1
+                    or not re.fullmatch(r"[0-9a-f]{32}",str(item.get("turn_id") or ""))
+                    or len(str(item.get("mime") or ""))>255):
+                raise projectfs_error(ProjectFSErrorCode.PUBLISH_UNAVAILABLE,
+                    "The Runtime returned an invalid staged Project File version")
+            identities.add(identity);sequences.add(sequence);validated.append(item)
+        for item in sorted(validated,key=lambda value:value["sequence"]):
+            remaining=self.settings.runtime_projectfs_cache_max_bytes-total
+            if item["size"]>remaining:
+                raise projectfs_error(ProjectFSErrorCode.PUBLISH_UNAVAILABLE,
+                    "Staged Project File versions exceed the configured byte limit")
+            staged=await self.runtime.projectfs_publish_content(sandbox,item["publish_id"],
+                maximum=remaining)
+            try:
+                if staged.size!=item["size"] or staged.sha256!=item["sha256"]:
+                    raise projectfs_error(ProjectFSErrorCode.OBJECT_IDENTITY_MISMATCH,
+                        "A staged Project File version did not match its publication receipt")
+                object_ref,digest=await asyncio.to_thread(self.objects.put_file,staged.path,
+                    digest=staged.sha256,size=staged.size)
+                path=item["source_path"];source_type=(
+                    "upload" if path.startswith("assets/") else "artifact")
+                value,created=await self.store.publish_project_file_version(thread_id,turn_id,
+                    publish_id=item["publish_id"],source_turn_id=item["turn_id"],path=path,
+                    source_type=source_type,sha256=digest,size=staged.size,
+                    mime=str(item.get("mime") or mimetypes.guess_type(path)[0]
+                        or "application/octet-stream"),object_ref=object_ref,
+                    lease_owner=self.instance_id,recovery_generation=self.leases.get(turn_id))
+                receipt=await self.runtime.acknowledge_projectfs_publish(
+                    sandbox,item["publish_id"],digest)
+                event("workspace.projectfs.version_published",turn_id=turn_id,
+                    project_file_id=value.id,bytes=staged.size,created=created,
+                    checkout_cleaned=receipt.get("checkout_cleaned") is True)
+                total+=staged.size;published+=1
+            finally:staged.remove()
+        return published
+
     @observed("workspace.projectfs.configure")
     async def _prepare_turn_project_files(self,sandbox,files,*,turn_id:str,
                                           generation:int)->dict:
@@ -1119,6 +1180,8 @@ class Broker:
             await self.store.mark_turn_artifacts_partial(turn_id, lease_owner=self.instance_id,
                 recovery_generation=generation)
         try:
+            await self._collect_projectfs_publishes(sandbox,thread_id,turn_id,
+                seal=not partial)
             total = 0; runtime_artifacts = await self.runtime.artifacts(sandbox, turn_id)
             site_roots = {PurePosixPath(item["path"]).parent.as_posix()
                 for item in runtime_artifacts if PurePosixPath(item["path"]).name.lower() == "index.html"}
@@ -1468,6 +1531,7 @@ class Broker:
                                         'Checkpoint rollback completed before Harness input') from exc
                             raise failure from exc
                     workspace_restore_confirmed=True
+                    await self._collect_projectfs_publishes(sandbox,thread.id,turn.id,seal=False)
                     await self._register_project_attachments(thread.id, turn.id, turn.attachments)
                     project_files = await self.store.freeze_turn_project_files(turn.id, thread.id,
                         lease_owner=self.instance_id, recovery_generation=generation)

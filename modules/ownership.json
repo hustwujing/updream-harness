@@ -862,6 +862,10 @@
       "owner": "sandbox-runtime",
       "target": "src/sandbox_runtime/projectfs_manager.py"
     },
+    "src/sandbox_runtime/projectfs_publish.py": {
+      "owner": "sandbox-runtime",
+      "target": "src/sandbox_runtime/projectfs_publish.py"
+    },
     "src/sandbox_runtime/pty_service.py": {
       "owner": "sandbox-runtime",
       "target": "src/sandbox_runtime/pty_service.py"

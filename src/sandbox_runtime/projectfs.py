@@ -302,3 +302,35 @@ class ProjectFS:
                 "overlay":True}
         return {"size":entry.size,"mode":stat.S_IFREG|0o444,"mtime_ns":0,"overlay":False}
 
+    def checkout_for(self,path:str)->tuple[ProjectFileEntry,Checkout]:
+        entry=self.entry(path)
+        with self._lock:checkout=self._overlays.get(entry.path)
+        if checkout is None:
+            raise projectfs_error(ProjectFSErrorCode.PUBLISH_INVALID,
+                "The Project File must be checked out before it can be published")
+        return entry,checkout
+
+    def checkout_sources(self)->list[str]:
+        with self._lock:return sorted(self._overlays)
+
+    def finalize_checkout(self,path:str,digest:str)->bool:
+        entry,checkout=self.checkout_for(path);target=Path(checkout.work_path)
+        try:
+            if not target.is_file() or target.is_symlink():return False
+            with target.open("rb") as stream:
+                if hashlib.file_digest(stream,"sha256").hexdigest()!=digest:return False
+            target.unlink();
+            try:target.parent.rmdir()
+            except OSError:pass
+        except OSError:return False
+        with self._lock:
+            if self._overlays.get(entry.path)==checkout:self._overlays.pop(entry.path,None)
+        self.invalidate(entry.path);return True
+
+    def discard_checkout(self,path:str,checkout_id:str)->None:
+        entry=self.entry(path)
+        with self._lock:
+            checkout=self._overlays.get(entry.path)
+            if checkout and checkout.checkout_id==checkout_id:self._overlays.pop(entry.path,None)
+        self.invalidate(entry.path)
+

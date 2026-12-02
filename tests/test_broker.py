@@ -200,6 +200,44 @@ async def test_lazy_project_file_fallback_requires_explicit_structured_permissio
         "cause_code":"projectfs_mount_unavailable","detail":"FUSE is unavailable"}]
 
 
+async def test_projectfs_publish_collection_is_ordered_verified_and_acknowledged(tmp_path):
+    objects=ObjectStore(tmp_path/"objects");payloads=[b"version-two",b"version-three"]
+    rows=[{"publish_id":character*32,"sequence":index+1,"turn_id":"c"*32,
+        "source_path":"assets/a.txt","sha256":hashlib.sha256(payload).hexdigest(),
+        "size":len(payload),"mime":"text/plain"}
+        for index,(character,payload) in enumerate(zip("ab",payloads))]
+    class Backend:
+        capabilities=SandboxCapabilities(native_idempotency=True,scoped_inventory=True,
+            arbitrary_ports=True,ttl_renewal=True,authenticated_runtime_http=True,
+            delete_convergence=True,pause_resume=False,lazy_project_files_fuse=True)
+    class PublishRuntime:
+        sealed=0;acks=[]
+        async def seal_projectfs(self,sandbox):self.sealed+=1;return []
+        async def projectfs_publishes(self,sandbox):return rows
+        async def projectfs_publish_content(self,sandbox,publish_id,*,maximum):
+            payload=payloads[0 if publish_id.startswith("a") else 1]
+            assert len(payload)<=maximum;return Runtime.stage(payload)
+        async def acknowledge_projectfs_publish(self,sandbox,publish_id,digest):
+            self.acks.append((publish_id,digest));return {"acknowledged":True,
+                "checkout_cleaned":publish_id.startswith("b")}
+    class Store:
+        versions=[]
+        async def publish_project_file_version(self,thread_id,authority_turn_id,**kwargs):
+            self.versions.append((thread_id,authority_turn_id,kwargs))
+            return SimpleNamespace(id=kwargs["publish_id"]),True
+    broker=object.__new__(Broker);broker.pool=SimpleNamespace(backend=Backend())
+    broker.runtime=PublishRuntime();broker.store=Store();broker.objects=objects
+    broker.instance_id="worker";broker.leases={"turn":9}
+    broker.settings=Settings(_env_file=None,data_root=tmp_path,backend="fake",
+        runtime_projectfs_cache_max_bytes=64*1024*1024)
+    count=await broker._collect_projectfs_publishes(SimpleNamespace(id="sandbox"),
+        "thread","turn",seal=True)
+    assert count==2 and broker.runtime.sealed==1
+    assert [value[2]["publish_id"] for value in broker.store.versions]==["a"*32,"b"*32]
+    assert [value[0] for value in broker.runtime.acks]==["a"*32,"b"*32]
+    assert all(objects.size("sha256:"+row["sha256"],maximum=100)==row["size"] for row in rows)
+
+
 async def test_reused_sandbox_synchronizes_project_files_by_individual_identity(tmp_path):
     objects=ObjectStore(tmp_path/'objects');values=[];payloads={}
     for index in range(3):

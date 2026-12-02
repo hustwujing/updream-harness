@@ -18,6 +18,8 @@ class ProjectFSErrorCode(StrEnum):
     CACHE_CAPACITY_EXCEEDED="projectfs_cache_capacity_exceeded"
     CHECKOUT_INVALID="projectfs_checkout_invalid"
     CHECKOUT_UNAVAILABLE="projectfs_checkout_unavailable"
+    PUBLISH_INVALID="projectfs_publish_invalid"
+    PUBLISH_UNAVAILABLE="projectfs_publish_unavailable"
     NOT_CONFIGURED="projectfs_not_configured"
     FILE_NOT_FOUND="projectfs_file_not_found"
 

@@ -358,6 +358,36 @@ async def test_runtime_projectfs_rejects_nonfallback_and_malformed_failures():
     assert malformed.value.fallback_allowed is False
 
 
+async def test_runtime_client_collects_and_acknowledges_projectfs_versions(tmp_path):
+    payload=b"edited-version";digest=hashlib.sha256(payload).hexdigest();requests=[]
+    class Body(httpx.AsyncByteStream):
+        async def __aiter__(self):yield payload
+    row={"publish_id":"a"*32,"sequence":1,"turn_id":"turn",
+        "source_path":"assets/a.txt","sha256":digest,"size":len(payload),"mime":"text/plain"}
+    async def respond(request):
+        requests.append((request.method,request.url.path))
+        if request.url.path=="/v1/projectfs/seal":return httpx.Response(200,json={"items":[row]})
+        if request.url.path=="/v1/projectfs/publishes":return httpx.Response(200,json={"items":[row]})
+        if request.url.path.endswith("/content"):
+            return httpx.Response(200,stream=Body(),headers={"content-length":str(len(payload)),
+                "x-updream-project-file-sha256":digest})
+        return httpx.Response(200,json={"acknowledged":True,"absent":False,
+            "checkout_cleaned":True})
+    runtime=RuntimeClient(transport=httpx.MockTransport(respond),staging_root=tmp_path/"stage")
+    sandbox=Sandbox(id="sandbox",harness=Harness.CODEX,image="image",
+        runtime_url="http://runtime",metadata={})
+    assert await runtime.seal_projectfs(sandbox)==[row]
+    assert await runtime.projectfs_publishes(sandbox)==[row]
+    staged=await runtime.projectfs_publish_content(sandbox,row["publish_id"],maximum=1024)
+    try:assert staged.path.read_bytes()==payload and staged.sha256==digest
+    finally:staged.remove()
+    assert (await runtime.acknowledge_projectfs_publish(sandbox,row["publish_id"],digest)
+        )["checkout_cleaned"] is True
+    assert requests==[("POST","/v1/projectfs/seal"),("GET","/v1/projectfs/publishes"),
+        ("GET",f"/v1/projectfs/publishes/{'a'*32}/content"),
+        ("POST",f"/v1/projectfs/publishes/{'a'*32}/ack")]
+
+
 async def test_runtime_client_rejects_outputs_from_another_turn_batch():
     runtime=RuntimeClient(transport=httpx.MockTransport(lambda request:httpx.Response(200,
         json={"batch_id":"old-turn","items":[{"path":"stale.txt"}]})))
