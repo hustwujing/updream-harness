@@ -20,9 +20,9 @@ To add another sandbox backend, follow
 The public repository is [hustwujing/updream-harness](https://github.com/hustwujing/updream-harness)
 on branch `sandbox-harness-platform-parallel-ali`.
 
-The current modular Ali catalog contains 231 cases. It includes the prior 227
-cases plus `PI01`-`PI03` for native Harness instruction isolation and `QW01`
-for immediate API-to-PlatformWorker Turn wake-up. The published
+The current modular Ali catalog contains 234 cases. It includes the prior 231
+cases plus `PF06`-`PF08` for lazy ProjectFS read/checkout/publication, structured
+eager fallback and Worker-takeover idempotency. The latest published
 `composite_verified` baseline is 231 successes, zero
 program failures and zero non-program failures. Unaffected results retain their
 actual tested revision. See the
@@ -342,31 +342,56 @@ Runtime UID/GID remain fixed at `10001`; the passwd username is configurable at
 image build time with `SANDBOX_HARNESS_SANDBOX_USERNAME` and defaults to
 `updream`. Changing the display name does not change checkpoint ownership.
 
-Uploaded Turn attachments are versioned as managed project assets and exported outputs are versioned as managed project artifacts. Their immutable objects remain in object storage and are materialized under `/workspace/project/assets` and `/workspace/project/artifacts` after every checkpoint restore. They therefore survive a new Sandbox or a different Worker without retaining historical `inbox` or `outputs` directories.
+Uploaded Turn attachments are versioned as managed project assets and exported outputs are versioned as managed project artifacts. Their immutable objects remain in object storage and are exposed under `/workspace/project/assets` and `/workspace/project/artifacts` after every checkpoint restore. They therefore survive a new Sandbox or a different Worker without retaining historical `inbox` or `outputs` directories.
 
 Each Turn freezes an immutable ProjectFile snapshot before materialization. A
 replacement uploaded while that Turn runs is available to the next Turn but
 cannot change the current execution's inputs. Object size and SHA-256 are
-verified before every materialization. `/workspace/outputs` carries a hidden
+verified before every transfer. `/workspace/outputs` carries a hidden
 Turn batch identity; the Broker rejects stale output from another Turn.
 Materializing a managed project file larger than 4 MiB uses bounded chunks.
 Transient failures retry the same chunk; complete size and SHA-256 verification
 precedes atomic publication. A newer write or managed-file reset fences an
 unfinished upload, and replaying a commit receipt never republishes old bytes.
 Smaller uploads retain the single-request protocol and their own temporary file.
-Independent Project Files stream from object storage with configurable bounded
+Providers that declare `SandboxCapabilities.lazy_project_files_fuse` mount the
+frozen manifest read-only through ProjectFS. Directory listing and `stat` do not
+download bytes; first open fetches the complete immutable file through the
+Turn-scoped Gateway, verifies size/SHA-256 and stores it in the bounded
+`/workspace/tmp/projectfs-cache`. Seek and mmap then use that local copy. A
+retained sandbox reuses matching cache objects. `sandbox-file checkout` creates
+an editable copy under `project/work/checkouts`; subsequent opens through the
+original managed path transparently read that work copy for the current Turn,
+while writes to the mounted path remain `EROFS`.
+
+`sandbox-file publish` freezes an ordered checkout version. Broker verifies and
+stores the bytes in CAS, commits the Runtime-generated `publish_id` idempotently
+under the active Turn lease, then sends the exact SHA-256 ACK that permits
+staging/checkout cleanup. A lost ACK repeats collection without creating a
+duplicate database version. Unacknowledged versions are checkpointed and are
+collected before the next Turn freezes its manifest. Successful Turn sealing
+also stages the latest changed checkout, so an edited but not explicitly
+published work copy is not silently lost.
+
+Providers without the FUSE capability retain eager synchronization. Independent Project Files stream from object storage with configurable bounded
 file-level concurrency (`SANDBOX_HARNESS_RUNTIME_PROJECT_FILE_CONCURRENCY`,
 default 2); one batch never exceeds the Runtime's four active uploads or 2 GiB
 aggregate staging budget.
-On an attached sandbox, Runtime hashes the complete managed manifest and applies
+On an attached eager sandbox, Runtime hashes the complete managed manifest and applies
 an exact per-path diff: unchanged files are reused without BOSS reads or Runtime
 uploads, modified paths are atomically replaced, new paths are added and stale
 paths are deleted individually. Full reset is reserved for a fresh sandbox or
 an unsafe/truncated manifest.
-Real PF03 evidence measured a retained unchanged four-file snapshot at 104.3 ms
+Historical PF03 eager evidence measured a retained unchanged four-file snapshot at 104.3 ms
 with zero object reads/uploads versus 697.6 ms for its initial full materialization;
 one later Turn independently reused two paths, updated one, added one and deleted
 one without reset-all.
+ProjectFS is controlled by `SANDBOX_HARNESS_RUNTIME_PROJECTFS_ENABLED`,
+`..._CACHE_MAX_BYTES`, `..._FETCH_TIMEOUT_SECONDS`,
+`..._MOUNT_TIMEOUT_SECONDS` and `..._EAGER_FALLBACK_ENABLED`. Fallback is used
+only for a structured failure that explicitly permits it; manifest, identity or
+authorization failures remain fail-closed.
+
 Harnesses declare new file lifetime with `sandbox-file`: temporary intermediates
 are allocated below `/workspace/tmp`, editable sources below `project/work`, and
 deliveries below `/workspace/outputs`. `deliver --cleanup-source` records intent;

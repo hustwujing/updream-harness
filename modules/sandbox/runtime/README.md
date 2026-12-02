@@ -34,7 +34,14 @@ any mismatch and lets Host use CAS. ENOSPC/EDQUOT prunes only superseded verifie
 mirrors and retries once. Runtime never provisions cloud storage and receives no
 storage credential. Child mode rejects persistent workspace configuration.
 
-Managed `project/assets` and `project/artifacts` expose a complete actual
+On a provider with lazy ProjectFS capability, managed `project/assets` and
+`project/artifacts` are read-only FUSE mounts over the frozen Turn manifest.
+Metadata calls are byte-free; first open verifies the complete object into a
+bounded cache outside checkpoints. Explicit checkout creates a controlled work
+copy and overlays later reads. Ordered publish snapshots remain durable until
+Host commits their CAS/database versions and returns an exact digest ACK.
+
+In eager mode, managed `project/assets` and `project/artifacts` expose a complete actual
 path/size/SHA-256 manifest. Runtime supports idempotent per-file upload,
 replacement and deletion so an attached sandbox can be synchronized without a
 directory reset. Manifest truncation and any symlink/path anomaly are explicit;
@@ -44,6 +51,8 @@ the Host then chooses the safe full-reset path.
 temporary, editable or delivery paths and can copy a completed work file into
 the current output batch with a deferred cleanup intent. Runtime deletes a work
 source only after Host returns the matching persisted Artifact SHA-256 receipt.
+It also owns ProjectFS checkout and publish; Harnesses never write the mount or
+invent a checkout path.
 The output marker identifies the Host Turn. Multiple native executions created
 while draining that Turn's appended inputs preserve the same output batch; a
 new Turn marker clears it.

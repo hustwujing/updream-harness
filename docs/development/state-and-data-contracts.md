@@ -164,18 +164,29 @@ Old Runtimes lacking this protocol fail explicitly for large files, with no
 oversized fallback. This does not change checkpoint or attachment transport.
 `tests/test_project_uploads.py` covers transport, resource, cancellation, path
 and overlapping-write boundaries.
-Host materialization streams immutable objects into this protocol with bounded
+For providers without lazy filesystem capability, Host materialization streams immutable objects into this protocol with bounded
 file-level concurrency. `runtime_project_file_concurrency` defaults to two and
 is limited to the Runtime's four active writers; each scheduled batch also
 respects its 2 GiB aggregate declared-byte limit. A failed member cancels the
 remaining batch, and the next fenced Turn may safely retry the immutable files.
-For an attached sandbox, the Runtime hashes every regular managed file and
+For an attached eager sandbox, the Runtime hashes every regular managed file and
 returns one complete manifest. The Host compares the desired frozen snapshot by
 path, size and SHA-256: unchanged files perform no object read or upload;
 modified and new paths upload individually; paths absent from the desired
 snapshot use the idempotent single-file delete endpoint. A fresh sandbox, a
 truncated manifest or any symlink/path anomaly uses full reset. Ordinary add,
 update and delete are never implemented as reset-all fallback.
+Providers declaring `lazy_project_files_fuse` instead receive the exact frozen
+Turn manifest. Runtime mounts `project/assets` and `project/artifacts` read-only;
+metadata operations do not fetch content, first open verifies a complete
+Gateway stream into a bounded content-addressed cache, and cache data stays out
+of checkpoints. `sandbox-file checkout` installs a same-Turn read overlay while
+preserving already-open descriptors. Ordered publish snapshots use Runtime
+`publish_id` as database idempotency identity. Broker persists each immutable
+object and version under its current lease before exact ACK cleanup. Pending
+publish snapshots enter the checkpoint and are drained before a later Turn
+freezes its manifest. A structured mount failure may use eager synchronization
+only when both the failure and configuration allow fallback.
 `ArtifactGateway` detects MIME from content before enforcing the frozen output
 contract. Matroska/WebM detection reads only the bounded EBML header and its
 DocType element (RFC 8794); filenames, declared MIME and text inside an unrelated

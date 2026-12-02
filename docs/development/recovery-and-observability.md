@@ -130,7 +130,7 @@ conflicting replay is rejected and commit requires gap-free coverage. Runtime
 replacement invalidates unfinished staging. Setting concurrency to 1 preserves
 the serial rollback path.
 
-Managed Project Files use a separate configurable file-level limit
+Eager Managed Project Files use a separate configurable file-level limit
 (`runtime_project_file_concurrency`, default 2, range 1-4). Each file streams
 from immutable object storage through its existing replayable upload protocol;
 the Host never holds several complete large files in memory. Batch admission
@@ -141,6 +141,15 @@ re-hashes managed files; Host diffs the complete path/size/SHA-256 map against
 the frozen Turn snapshot. Each add, update and delete is independently
 idempotent. Manifest truncation, symlink/path anomalies or read failure fall
 back to reset; normal snapshot differences do not.
+When the backend declares `lazy_project_files_fuse`, Broker sends the frozen
+manifest instead of eager bytes. Runtime reports mount/configuration through
+stable `ProjectFSFailure` fields; only `fallback_allowed=true` plus the deployment
+switch permits eager fallback. A first-open fetch failure is published as a
+bounded Runtime warning with its stable code and remains visible to the Harness
+as an errno; raw URL, token and transport detail stays internal. Ordered
+checkout publish snapshots are ACKed only after CAS verification and a
+lease-fenced idempotent database version. Worker loss before ACK leaves the
+snapshot in Runtime state/checkpoint for the replacement Worker.
 
 A fresh sandbox may write a new Thread checkpoint only after the previous
 workspace restore is confirmed. A transport or archive restore failure skips

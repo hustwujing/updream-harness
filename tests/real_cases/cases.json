@@ -14,13 +14,13 @@
     "evidence_root": ".data/evidence/real-campaign",
     "forbid_case_specific_product_fixes": true
   },
-  "runnable_case_count": 231,
+  "runnable_case_count": 234,
   "business_case_count": 78,
   "inherited_protocol_case_count": 51,
   "parallel_case_count": 47,
   "cross_database_case_count": 6,
   "evolution_case_count": 18,
-  "supplemental_case_count": 31,
+  "supplemental_case_count": 34,
   "cases": [
     {
       "id": "S01",
@@ -8730,13 +8730,13 @@
     },
     {
       "id": "PF03",
-      "title": "保留沙箱Project File逐路径差量同步",
+      "title": "保留沙箱ProjectFS冻结清单与缓存复用",
       "complexity": "supplemental_real_gate",
       "assets": [],
-      "prompt": "验证独立真机合同：保留沙箱Project File逐路径差量同步",
+      "prompt": "验证独立真机合同：保留沙箱ProjectFS冻结清单与缓存复用",
       "expect": {
-        "zero_upload_reuse": true,
-        "add_update_delete_reuse": true,
+        "lazy_manifest_reuse": true,
+        "add_update_delete_manifest": true,
         "cleanup": true
       },
       "content_checks": [],
@@ -8799,6 +8799,87 @@
         "workspace_lifecycle",
         "input_ordering",
         "artifact_delivery",
+        "real_sandbox"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "PF06",
+      "title": "ProjectFS按需读取、checkout覆盖与版本发布",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：ProjectFS按需读取、checkout覆盖与版本发布",
+      "expect": {
+        "stat_zero_download": true,
+        "first_open_one_download": true,
+        "checkout_overlay": true,
+        "version_published": true,
+        "next_turn_latest": true,
+        "cleanup": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "projectfs",
+        "lazy_project_files",
+        "retained_sandbox",
+        "real_sandbox"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "PF07",
+      "title": "ProjectFS挂载拒绝的结构化eager回退",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：ProjectFS挂载拒绝的结构化eager回退",
+      "expect": {
+        "stable_error": "projectfs_mount_unavailable",
+        "fallback_allowed": true,
+        "eager_manifest_exact": true,
+        "cleanup": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "projectfs",
+        "structured_errors",
+        "eager_fallback",
+        "real_sandbox"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "PF08",
+      "title": "ProjectFS版本暂存后的PlatformWorker接管",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：ProjectFS版本暂存后的PlatformWorker接管",
+      "expect": {
+        "worker_restarted": true,
+        "turn_recovered": true,
+        "published_once": true,
+        "version_history_exact": true,
+        "cleanup": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "projectfs",
+        "worker_recovery",
+        "idempotent_publish",
         "real_sandbox"
       ],
       "provenance": "supplemental-gates-2026-11-30"

@@ -13,6 +13,10 @@
 - Manifest every regular managed file by path, size and SHA-256. Keep per-file
   delete idempotent and path-confined; report unsafe/truncated inventories so
   the Host cannot mistake an omitted symlink or partial scan for reusable state.
+- Keep lazy ProjectFS provider-neutral. Mount only a frozen Host manifest,
+  download on first open into the bounded disposable cache, keep mounts
+  read-only and require explicit checkout. Persist ordered publish snapshots
+  until exact Host SHA-256 ACK; never treat an HTTP/FUSE error as success.
 - Treat `sandbox-file --cleanup-source` as intent, never immediate deletion.
   Require the Host's matching output/source digest receipt, preserve a changed
   source and make a lost cleanup reply idempotent.

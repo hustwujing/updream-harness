@@ -108,6 +108,15 @@ longer needed for editing. Runtime copies atomically to the current output batch
 and defers deletion until Host returns the digest-bound durable publication
 receipt; cleanup precedes the final checkpoint.
 
+On a backend that truthfully declares `lazy_project_files_fuse`, managed assets
+and artifacts are a read-only frozen FUSE view. Harnesses must call
+`sandbox-file checkout` before editing and write only the returned work path.
+New opens through the original path see the checkout overlay; existing file
+descriptors keep immutable bytes. `sandbox-file publish` stages an ordered
+version and never means “database committed” until Host returns the exact
+digest ACK. Providers without this capability receive the same frozen snapshot
+through eager synchronization; Harness instructions do not branch by vendor.
+
 Reproducible verification scripts, decoded buffers, debug renders, comparison
 outputs and diagnostic files are temporary by default and must use the path
 returned by `sandbox-file allocate --role temporary`. They do not enter the

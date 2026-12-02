@@ -601,6 +601,9 @@ SUPPLEMENTAL_RUNNERS={
     "PF03":"run_real_project_file_incremental_reuse.py",
     "PF04":"run_real_workspace_file_lifecycle.py",
     "PF05":"run_real_same_turn_output_handoff.py",
+    "PF06":"run_real_projectfs_lazy_checkout.py",
+    "PF07":"run_real_projectfs_fallback.py",
+    "PF08":"run_real_projectfs_publish_recovery.py",
     "PV01":"run_real_background_service_stop.py",
     "PV02":"run_real_preview_misclassification.py",
     "PV03":"run_real_preview_replacement.py",
@@ -620,6 +623,7 @@ async def supplemental_case(case,args,running):
         if case["id"].startswith("AFS") else SUPPLEMENTAL_RUNNERS[case["id"]])
     command=[str(ROOT/".venv/bin/python"),str(ROOT/"tests"/script),"--report",str(report)]
     if case["id"].startswith(("GPU","AFS","PI")):command.extend(["--case",case["id"]])
+    if case["id"]=="PF08":command.extend(["--platform-worker-unit",args.platform_worker_unit])
     if case["id"].startswith("AFS"):command.extend(["--base-url",args.base_url])
     elif not case["id"].startswith("GPU") and case["id"]!="PF01":
         command.extend(["--base-url",args.base_url])

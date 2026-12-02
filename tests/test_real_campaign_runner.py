@@ -39,9 +39,9 @@ def test_real_case_catalog_includes_every_inherited_d_case_with_provenance():
             if case['id'].startswith('PV') else case['id'][0])
         groups[prefix].append(case)
     assert {key:len(value) for key,value in groups.items()}=={
-        'S':31,'C':30,'R':17,'D':51,'P':30,'K':17,'XDB':6,'EVO':18,'ER':1,'PF':5,
+        'S':31,'C':30,'R':17,'D':51,'P':30,'K':17,'XDB':6,'EVO':18,'ER':1,'PF':8,
         'PV':3,'PI':3,'QW':1,'GPU':6,'AFS':12}
-    assert len(catalog['cases'])==231 and catalog['runnable_case_count']==231
+    assert len(catalog['cases'])==234 and catalog['runnable_case_count']==234
     assert not catalog['superseded_cases']
     assert [case['id'] for case in groups['XDB']]==[
         f'XDB{index:02d}' for index in range(1,7)]
@@ -90,7 +90,8 @@ def test_parallel_protocol_runner_never_fakes_unimplemented_success():
     assert 'protocol.cleanup_created_threads(client,args.timeout)' in evolution
     for name in ('run_real_project_file_materialization_benchmark.py',
             'run_real_project_file_parallel_turn.py','run_real_project_file_incremental_reuse.py',
-            'run_real_workspace_file_lifecycle.py'):
+            'run_real_workspace_file_lifecycle.py','run_real_projectfs_lazy_checkout.py',
+            'run_real_projectfs_fallback.py','run_real_projectfs_publish_recovery.py'):
         assert 'load_platform_settings()' in (ROOT/'tests'/name).read_text()
     assert source.count("_,continuations=await wait_continuations(client,thread['id'],maximum=1)")==5
     assert all(f"'K{index:02d}'" in source for index in range(1,18))
@@ -133,7 +134,7 @@ def test_campaign_routes_supplemental_cases_to_real_runners():
     campaign=(ROOT/'tests/run_real_campaign.py').read_text()
     assert 'async def supplemental_case(' in campaign
     assert 'case["executor"]=="supplemental"' in campaign
-    for identity in ('ER01','PF01','PF02','PF03','PF04','PF05'):
+    for identity in ('ER01','PF01','PF02','PF03','PF04','PF05','PF06','PF07','PF08'):
         assert f'"{identity}"' in campaign
     for identity in ('PI01','PI02','PI03'):
         assert f'"{identity}"' in campaign

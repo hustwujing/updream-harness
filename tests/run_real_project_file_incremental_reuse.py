@@ -94,10 +94,10 @@ async def main():
             if second["state"]!="COMPLETED" or second["sandbox_id"]!=first["sandbox_id"]:
                 raise AssertionError("retained_sandbox_not_reused")
             second_phases=await phases(client,second["id"])
-            if "reusing_project_files" not in second_phases or any(value in second_phases for value in
+            if "mounting_project_files" not in second_phases or any(value in second_phases for value in
                     ("materializing_project_files","updating_project_files","adding_project_files",
-                     "deleting_project_files")):
-                raise AssertionError("unchanged_snapshot_was_not_zero_upload:"+repr(second_phases))
+                     "deleting_project_files","reusing_project_files")):
+                raise AssertionError("unchanged_snapshot_was_not_lazy:"+repr(second_phases))
 
             await upload("assets/file-1.bin",1,2)
             await upload("assets/file-added.bin",9,1)
@@ -107,10 +107,10 @@ async def main():
             if third["state"]!="COMPLETED" or third["sandbox_id"]!=first["sandbox_id"]:
                 raise AssertionError("incremental_turn_failed")
             third_phases=await phases(client,third["id"])
-            required={"reusing_project_files","updating_project_files",
-                "adding_project_files","deleting_project_files"}
-            if not required.issubset(third_phases) or "materializing_project_files" in third_phases:
-                raise AssertionError("incremental_phase_set_invalid:"+repr(third_phases))
+            if "mounting_project_files" not in third_phases or any(value in third_phases for value in
+                    ("materializing_project_files","updating_project_files","adding_project_files",
+                     "deleting_project_files","reusing_project_files")):
+                raise AssertionError("lazy_manifest_phase_set_invalid:"+repr(third_phases))
             items=await client.get(f"api/threads/{thread_id}/items");items.raise_for_status()
             if not any(row.get("turn_id")==third["id"] and "PF03-DIFF-OK" in row.get("summary","")
                     for row in items.json() if row.get("type")=="agent_message"):

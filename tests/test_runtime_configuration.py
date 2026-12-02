@@ -46,6 +46,7 @@ def test_runtime_guidance_has_network_and_browser_fallbacks():
     assert "sandbox-file allocate --role delivery --name final.ext" in runtime_app.RUNTIME_GUIDANCE
     assert "sandbox-file deliver" in RUNTIME_INSTRUCTIONS and "--cleanup-source" in RUNTIME_INSTRUCTIONS
     assert "sandbox-file checkout --source assets/" in RUNTIME_INSTRUCTIONS
+    assert "sandbox-file publish --source assets/" in RUNTIME_INSTRUCTIONS
     assert "new reads through the original managed path" in RUNTIME_INSTRUCTIONS
 
 

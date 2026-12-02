@@ -144,11 +144,10 @@ success through the deployed PlatformWorker. It removes its Thread and unique
 synthetic objects. Run it with PF01 before releasing materialization changes.
 
 Catalog case `PF03` (`tests/run_real_project_file_incremental_reuse.py`) runs
-three adjacent Turns on one retained real Ali sandbox. The second Turn requires
-all unchanged managed files to be reused with zero upload phases. Before the
-third Turn it modifies one path, adds one path and deletes another; the final
-event history must contain separate reuse, update, add and delete phases, and
-the Harness verifies every resulting SHA-256 inside the sandbox.
+three adjacent Turns on one retained real Ali sandbox. Each Turn must configure
+the frozen lazy manifest without eager materialize/add/update/delete phases.
+Before the third Turn it modifies one path, adds one path and deletes another;
+the Harness verifies every resulting SHA-256 through the mounted view.
 
 Catalog case `PF04` (`tests/run_real_workspace_file_lifecycle.py`) uses the
 real `sandbox-file` CLI in a Primary Harness. It allocates editable work,
@@ -161,6 +160,22 @@ delivery with no editable backup, appends user input while the first native
 execution remains active, and requires the same Turn's second execution to
 observe and deliver the original output. It verifies safe-point input status,
 execution identity, exact bytes and lifecycle cleanup.
+
+Catalog case `PF06` (`tests/run_real_projectfs_lazy_checkout.py`) verifies on a
+real Ali sandbox that `stat` performs zero downloads, first open hydrates exactly
+one cache object, checkout redirects new reads without making the mount writable,
+explicit publish creates the next database version, and an adjacent retained
+Turn reads that exact version.
+
+Catalog case `PF07` (`tests/run_real_projectfs_fallback.py`) creates a real Ali
+Runtime with a deliberately non-empty mount target. It requires the common
+`projectfs_mount_unavailable` envelope with `fallback_allowed=true`, unmounts
+any partial state and proves the provider-neutral eager protocol remains usable.
+
+Catalog case `PF08` (`tests/run_real_projectfs_publish_recovery.py`) stages one
+checkout version, SIGKILLs PlatformWorker before terminal collection and
+requires the replacement Worker to reattach the same execution, publish exactly
+one database version and retain an exact two-version history.
 
 Catalog case `ER01` (`tests/run_real_environment_restore_stage.py`) creates one
 real Primary Turn and requires `sandbox_wait`, `environment_restore`, `harness`

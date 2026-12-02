@@ -18,8 +18,8 @@ def test_real_case_catalog_is_reproducible_complete_and_parallel_specific():
     assert catalog["parallel_case_count"]==47
     assert catalog["cross_database_case_count"]==6
     assert catalog["evolution_case_count"]==18
-    assert catalog["supplemental_case_count"]==31
-    assert catalog["runnable_case_count"]==231
+    assert catalog["supplemental_case_count"]==34
+    assert catalog["runnable_case_count"]==234
     assert len(catalog["cases"])==catalog["runnable_case_count"]
     assert len({row["id"] for row in catalog["cases"]})==len(catalog["cases"])
     assert catalog["superseded_cases"]==[]
@@ -35,7 +35,7 @@ def test_real_case_catalog_is_reproducible_complete_and_parallel_specific():
     assert [row["id"] for row in catalog["cases"] if row["id"].startswith("EVO")]==[
         f"EVO{value:02d}" for value in range(1,19)]
     assert [row["id"] for row in catalog["cases"] if row["executor"]=="supplemental"]==[
-        "ER01","PF01","PF02","PF03","PF04","PF05",
+        "ER01","PF01","PF02","PF03","PF04","PF05","PF06","PF07","PF08",
         "PV01","PV02","PV03","PI01","PI02","PI03","QW01",
         "GPU01","GPU02","GPU03","GPU04","GPU05","GPU06",
         *(f"AFS{value:02d}" for value in range(1,13))]

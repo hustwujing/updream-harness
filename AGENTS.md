@@ -94,11 +94,17 @@ claims made by documentation.
   never deletes immediately. Host must first persist and SHA-256-verify the
   Artifact and Project File, then return an exact output/source receipt before
   Runtime removes the unchanged work copy. Cleanup failure retains the source.
-- Attached-sandbox managed files are synchronized from one complete Runtime
-  manifest. Equal path/size/SHA-256 identities perform no object read or upload;
-  add, update and delete use independent idempotent operations. Normal snapshot
-  differences must not degrade to reset-all. Full reset is reserved for a fresh
-  sandbox or an unsafe, truncated or unavailable manifest.
+- Lazy Project File access is selected only by the provider-neutral
+  `SandboxCapabilities.lazy_project_files_fuse` contract. Capable sandboxes mount
+  the frozen Turn manifest read-only: listing/stat performs no object read, first
+  open verifies the complete size/SHA-256 into a bounded disposable cache, and
+  explicit checkout overlays only new opens in that Turn. Providers without the
+  capability use eager synchronization; common workers contain no vendor branch.
+- A checkout publish stages immutable ordered versions. Host verifies and stores
+  each object, commits its `publish_id` idempotently under the active Turn lease,
+  and only then ACKs cleanup. Unacknowledged versions survive checkpoint/restart.
+  Attached eager sandboxes still use exact manifest add/update/delete; normal
+  differences never degrade to reset-all.
 - User-visible environment preparation is projected from lease-fenced durable
   state events. The browser may format stable phase codes and numeric progress,
   but must not infer sandbox allocation, checkpoint restore or file transfer
