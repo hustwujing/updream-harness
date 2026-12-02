@@ -46,9 +46,9 @@ Authoritative code:
 
 ## Verification
 
-- Full Python gate: 1764 passed, 23 skipped, zero failed in 384.14 seconds.
-- Focused Runtime/Host: 144 passed.
-- Frontend: 51/51; production build passed.
+- Full Python gate: 1765 passed, 23 skipped, zero failed in 422.71 seconds.
+- Focused Runtime/Host: 144 passed; final Inspector/API slice: 58 passed.
+- Frontend: 52/52; production build passed.
 - Playwright: owner URL creation and out-of-band stop passed at 390x844 and
   1280x900 with zero page errors.
 - `PV01`: real Ali preview returned HTTP 200, stopped normally and completed in
@@ -61,14 +61,17 @@ Authoritative code:
   the Turn completed and no internal URL entered public text.
 - Deployed mobile Playwright showed `准备 Runtime` instead of a long-lived zero
   counter, then observed the first response/public counts animate from zero.
+- Prefixed-ingress Playwright verified that preview links remain below
+  `/sandbox-harness-platform-parallel-ali/` rather than resolving to the domain
+  root JSON API.
 
 ## Deployment
 
 - Runtime Code Bundle:
   `222c1d6bcedb9779d20c38a0361af6368f05e00b557d39adae58eb01d28bc9b7`.
 - Web distribution:
-  `6744e851d4f321ed7b58e0055564939c4f6f65faedb1ae6da914907eddbb25fb`.
-- API: `8fc0d1bd1e39327d44df0a4faaec0883765d42c5e5a198c81fd3192dcd584299`.
+  `7667a8a2acac5966009dd9bdf171cdb7ee6cc9bc2402fd53ff8e1c78376b0d4d`.
+- API: `127e770c629dee9cd457d5f5b433d0cc79e2efc8fd3f75cdf9620847ef1e3620`.
 - PlatformWorker:
   `52ea3d66045f3a2d9071c5c25a2eef96c61a48c9ac7b7759597cb3ce5d148e7a`.
 - JobWorker:
