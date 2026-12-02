@@ -441,6 +441,12 @@ SUPPLEMENTAL_CASES=[
         {"error_code":"background_service_misclassified","fail_fast":True,
             "background_status":"cancelled","cleanup":True},
         features=("live_preview","background_task","fail_fast","real_sandbox")),
+    supplemental("PV03","旧预览命令纠正为授权HTML服务并正常收敛",
+        {"replacement_started":True,"external_preview_http":200,
+            "preview_content_type":"text/html","background_status":"stopped",
+            "turn_terminal":"COMPLETED","internal_url_exposed":False,"cleanup":True},
+        features=("live_preview","replacement","sandbox_port_grant","html_boundary",
+            "background_service","real_sandbox")),
 ]
 
 GPU_CASES=[supplemental(f"GPU{index:02d}",title,expect,

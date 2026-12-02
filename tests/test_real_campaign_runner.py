@@ -38,8 +38,8 @@ def test_real_case_catalog_includes_every_inherited_d_case_with_provenance():
         groups[prefix].append(case)
     assert {key:len(value) for key,value in groups.items()}=={
         'S':31,'C':30,'R':17,'D':51,'P':30,'K':17,'XDB':6,'EVO':18,'ER':1,'PF':5,
-        'PV':2,'GPU':6,'AFS':12}
-    assert len(catalog['cases'])==226 and catalog['runnable_case_count']==226
+        'PV':3,'GPU':6,'AFS':12}
+    assert len(catalog['cases'])==227 and catalog['runnable_case_count']==227
     assert not catalog['superseded_cases']
     assert [case['id'] for case in groups['XDB']]==[
         f'XDB{index:02d}' for index in range(1,7)]

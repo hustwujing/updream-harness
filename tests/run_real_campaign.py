@@ -603,6 +603,7 @@ SUPPLEMENTAL_RUNNERS={
     "PF05":"run_real_same_turn_output_handoff.py",
     "PV01":"run_real_background_service_stop.py",
     "PV02":"run_real_preview_misclassification.py",
+    "PV03":"run_real_preview_replacement.py",
 }
 
 GPU_RUNNER="run_real_gpu_scheduler.py"
