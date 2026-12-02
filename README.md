@@ -23,11 +23,13 @@ on branch `sandbox-harness-platform-parallel-ali`.
 The current modular Ali catalog contains 234 cases. It includes the prior 231
 cases plus `PF06`-`PF08` for lazy ProjectFS read/checkout/publication, structured
 eager fallback and Worker-takeover idempotency. The latest published
-`composite_verified` baseline is 231 successes, zero
+`composite_verified` baseline is 234 successes, zero
 program failures and zero non-program failures. Unaffected results retain their
 actual tested revision. See the
-[231-case Harness security and Turn wake-up report](docs/test-evidence/ali-harness-security-wakeup-231-case-report.md)
+[234-case ProjectFS and recovery report](docs/test-evidence/ali-projectfs-recovery-234-case-report.md)
 for the current result, defect audit and release identities. The
+[231-case Harness security and Turn wake-up report](docs/test-evidence/ali-harness-security-wakeup-231-case-report.md)
+remains the retained predecessor. The
 [227-case preview protocol report](docs/test-evidence/ali-preview-protocol-227-case-report.md)
 remains the retained predecessor. The
 [225-case AgenticFS report](docs/test-evidence/ali-agenticfs-225-case-report.md)
@@ -466,7 +468,7 @@ See [architecture.md](docs/architecture.md), [client API](docs/api.md), [data mo
 
 The latest completed deployment, cross-database, recovery and case evidence is
 consolidated in the
-[231-case Ali report](docs/test-evidence/ali-harness-security-wakeup-231-case-report.md).
+[234-case Ali report](docs/test-evidence/ali-projectfs-recovery-234-case-report.md).
 
 Local GPU allocation is centralized in the loopback `gpu-scheduler` service.
 It discovers eight devices by UUID and owns exclusive, renewable reservations

@@ -62,7 +62,7 @@ boundary, rerun that case and the affected previously-passing cases, then resume
 the remaining matrix. Do not add case-name branches or prompt keywords to make a
 real case green. For the Ali campaign, the user-authorized workflow preserves
 unaffected successes and reruns only failed/affected cases plus unrun cases.
-Record that assessment before resuming. Complete all 225 catalog cases and any
+Record that assessment before resuming. Complete all 234 catalog cases and any
 separately requested resource cases, with each result's actual revision. This is
 `composite_verified`; run the whole matrix on one revision only when a
 `clean_run` claim or a newly agreed release requirement needs it.
@@ -185,6 +185,13 @@ Catalog case `PF08` (`tests/run_real_projectfs_publish_recovery.py`) stages one
 checkout version, SIGKILLs PlatformWorker before terminal collection and
 requires the replacement Worker to reattach the same execution, publish exactly
 one database version and retain an exact two-version history.
+
+Direct real-provider probes that create a Sandbox without a durable Core
+ownership row must use a probe-only provider namespace, as PF01 and PF07 do, or
+register the same durable ownership contract as production. Otherwise a real
+PlatformWorker restart may correctly classify the test object as an orphan and
+delete it. Product cases with durable ownership remain in the shared deployment
+so that restart recovery is still exercised.
 
 Catalog case `ER01` (`tests/run_real_environment_restore_stage.py`) creates one
 real Primary Turn and requires `sandbox_wait`, `environment_restore`, `harness`

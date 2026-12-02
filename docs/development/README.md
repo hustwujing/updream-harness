@@ -16,7 +16,9 @@ Every code change requires:
 For the isolated Ali checkout, first verify the directory and branch described
 in [Getting started](getting-started.md). The runnable catalog contains 234
 cases. The latest completed release baseline is the
-[231-case report](../test-evidence/ali-harness-security-wakeup-231-case-report.md);
+[234-case report](../test-evidence/ali-projectfs-recovery-234-case-report.md);
+the [231-case report](../test-evidence/ali-harness-security-wakeup-231-case-report.md)
+retains the preceding Harness-security and wake-up evidence;
 the [227-case report](../test-evidence/ali-preview-protocol-227-case-report.md)
 retains the preceding preview-protocol evidence;
 the [225-case report](../test-evidence/ali-agenticfs-225-case-report.md)
