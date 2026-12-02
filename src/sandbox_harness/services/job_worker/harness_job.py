@@ -7,6 +7,7 @@ import json
 from pathlib import Path, PurePosixPath
 import time
 from typing import Any, Awaitable, Callable, Protocol
+from weakref import WeakValueDictionary
 
 from sandbox_harness.common.storage.files import (staged_file_chunks)
 from sandbox_harness.common.contracts.domain import (Harness, valid_attachment_name)
@@ -20,6 +21,7 @@ from sandbox_harness.common.scheduling.scheduler import (ResourceRequest, Schedu
 from sandbox_harness.common.sandbox.sandbox import (Sandbox, SandboxCapacityUnavailable, SandboxNotFound, SandboxRateLimited)
 from sandbox_harness.common.contracts.sandbox_contracts import (SandboxCreateOutcomeUnknown, SandboxEndpointUnavailable, SandboxHandle, SandboxProfile, SandboxProfileUnavailable, SandboxProviderUnavailable)
 from sandbox_harness.common.sandbox.sandbox_factory import (SandboxProfileResolver)
+from sandbox_harness.common.sandbox.renewal import SandboxRenewal
 from sandbox_harness.common.storage.objects import (object_chunks)
 from sandbox_harness.common.catalog.profiles import (ProviderRelease)
 from sandbox_harness.common.observability.http import (observed_async_client)
@@ -97,6 +99,12 @@ class JobGrantFactory:
 class HarnessJobAdapter(BaseJobAdapter):
     def __init__(self, scheduler: Scheduler, backend: ChildExecutionBackend):
         self.scheduler=scheduler;self.backend=backend
+        self.renew_interval_seconds=getattr(backend,"renew_interval_seconds",10)
+
+    async def renew_active(self, job_id: str) -> None:
+        renew=getattr(self.backend,"renew_active",None)
+        if renew:
+            await renew(job_id)
 
     async def preflight(self,context:JobExecutionContext)->None:
         try:
@@ -319,7 +327,11 @@ class SandboxChildBackend(SandboxAllocationOwner):
         self.settings=settings;self.token_factory=token_factory;self.profile_resolver=profile_resolver
         self.allocation_client=allocation_client
         self.allocation_poll_seconds=settings.job_allocation_poll_seconds
+        self.renew_interval_seconds=SandboxRenewal(settings,
+            getattr(getattr(pool,"backend",None),"provider",settings.backend)).interval
         self.sessions={}
+        self.renewal={}
+        self.renewal_locks=WeakValueDictionary()
         self.collectors={}
         self.artifact_gateway=ArtifactGateway(store,objects,
             settings.data_root/'tmp'/'child-job-artifacts',maximum_bytes=settings.max_artifact_bytes)
@@ -355,6 +367,24 @@ class SandboxChildBackend(SandboxAllocationOwner):
             turn_id=context.job.id,expected_profile=candidate.profile)
         self.sessions[context.job.id]=adopted;return adopted
 
+    async def renew_active(self, job_id: str) -> None:
+        lock=self.renewal_locks.setdefault(job_id,asyncio.Lock())
+        async with lock:
+            sandbox=self.sessions.get(job_id)
+            if sandbox is None:
+                return
+            policy=self.renewal.setdefault(job_id,SandboxRenewal(self.settings,sandbox.provider))
+            await policy.check(self.pool.backend,sandbox)
+
+    async def release_prepared_allocation(self,sandbox,receipt):
+        job_id=sandbox.turn_id
+        lock=self.renewal_locks.setdefault(job_id,asyncio.Lock())
+        async with lock:
+            if self.sessions.get(job_id) is sandbox:
+                self.sessions.pop(job_id,None)
+            self.renewal.pop(job_id,None)
+            await super().release_prepared_allocation(sandbox,receipt)
+
     @staticmethod
     def _preparation_failure(exc:Exception)->PreAcceptFailure:
         retryable=isinstance(exc,(httpx.TimeoutException,httpx.TransportError))
@@ -381,6 +411,7 @@ class SandboxChildBackend(SandboxAllocationOwner):
             raise ValueError('child_input_exceeds_reserved_disk')
         execution_id=context.job.id+':'+str(context.generation)
         sandbox,allocation=await self.acquire_allocation(context,reservation,execution_id)
+        self.sessions[context.job.id]=sandbox
         try:
             token,claims=await self.token_factory(context,reservation,sandbox.id)
             allocation["capability_nonce"]=claims.nonce
@@ -744,17 +775,21 @@ class SandboxChildBackend(SandboxAllocationOwner):
                         'X-Updream-Turn-Id':context.job.origin_turn_id,
                         'X-Updream-Sandbox-Id':sandbox.id if sandbox else identity})
                 response.raise_for_status()
-        if sandbox:
-            retire=getattr(self.pool,'retire',None)
-            if retire:
-                await retire(sandbox)
-                if await self.pool.retirement_pending(sandbox):
-                    raise SandboxProviderUnavailable('Allocation deletion is pending',
-                        provider=sandbox.handle.provider)
-            else:await self.pool.release(sandbox,keep_attached=False)
+        lock=self.renewal_locks.setdefault(context.job.id,asyncio.Lock())
+        async with lock:
+            cached=self.sessions.get(context.job.id)
+            if cached and sandbox and cached.handle==sandbox.handle:
+                self.sessions.pop(context.job.id,None)
+                self.renewal.pop(context.job.id,None)
+            if sandbox:
+                retire=getattr(self.pool,'retire',None)
+                if retire:
+                    await retire(sandbox)
+                    if await self.pool.retirement_pending(sandbox):
+                        raise SandboxProviderUnavailable('Allocation deletion is pending',
+                            provider=sandbox.handle.provider)
+                else:await self.pool.release(sandbox,keep_attached=False)
         if self.allocation_client and identity:await self.allocation_client.released(receipt)
-        cached=self.sessions.get(context.job.id)
-        if cached and sandbox and cached.handle==sandbox.handle:self.sessions.pop(context.job.id,None)
 
 
 # Temporary import compatibility for external real-case scripts.

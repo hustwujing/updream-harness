@@ -176,13 +176,28 @@ class JobWorker:
 
     async def process(self, attempt, *, continuous: bool = False, recovery_only: bool = False) -> None:
         lost=asyncio.Event();owner=asyncio.current_task()
+        job=await self.store.get_job(attempt.job_id)
+        adapter=self.adapters.get(job.adapter) if job else None
+        renew_active=getattr(adapter,"renew_active",None)
+        renewal_interval=max(.1,float(getattr(adapter,"renew_interval_seconds",
+            min(10,max(1,self.lease_seconds/3)))))
         async def heartbeat():
             while True:
                 await asyncio.sleep(max(.1,self.lease_seconds/3))
                 if not await self.store.renew_job_lease(attempt.job_id,self.worker_id,
                         attempt.generation,self.lease_seconds):
                     lost.set();owner.cancel();return
+        async def provider_heartbeat():
+            while True:
+                await asyncio.sleep(renewal_interval)
+                if lost.is_set():return
+                try:
+                    await renew_active(attempt.job_id)
+                except Exception as exc:
+                    event('sandbox.renew.failed',level=30,job_id=attempt.job_id,exc=exc)
         task=asyncio.create_task(heartbeat(),name="job-heartbeat-"+attempt.job_id)
+        provider_task=(asyncio.create_task(provider_heartbeat(),name="job-sandbox-renew-"+attempt.job_id)
+            if renew_active else None)
         try:
             await self._process_claimed(attempt,continuous=continuous,recovery_only=recovery_only)
         except asyncio.CancelledError:
@@ -191,6 +206,9 @@ class JobWorker:
                 generation=attempt.generation)
         finally:
             task.cancel();await asyncio.gather(task,return_exceptions=True)
+            if provider_task:
+                provider_task.cancel()
+                await asyncio.gather(provider_task,return_exceptions=True)
         await self.run_cleanup_once(limit=1)
 
     @staticmethod

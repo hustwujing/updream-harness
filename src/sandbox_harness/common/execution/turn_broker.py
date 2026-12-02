@@ -24,6 +24,7 @@ from sandbox_harness.common.storage.objects import (ObjectStore, object_chunks)
 from sandbox_harness.common.storage.checkpoints import (verify_checkpoint_archive)
 from sandbox_harness.common.contracts.errors import (public_failure)
 from sandbox_harness.common.sandbox.pool import (SandboxPool)
+from sandbox_harness.common.sandbox.renewal import SandboxRenewal
 from sandbox_harness.common.sandbox.runtime import (
     RuntimeClient,RuntimeStreamInterrupted,RuntimeTransferError)
 from sandbox_harness.common.sandbox.sandbox import (SandboxNotFound)
@@ -109,6 +110,8 @@ class Broker:
         self.instance_id = "broker-" + __import__("uuid").uuid4().hex
         self.leases: dict[str, int] = {}
         self.heartbeats: dict[str, asyncio.Task] = {}
+        self._provider_renew_locks: dict[str, asyncio.Lock] = {}
+        self._provider_renew_stopped: set[str] = set()
         self.cancellation_handlers: set[str] = set()
         self.recovery_task: asyncio.Task | None = None
         self.ready_task: asyncio.Task | None = None
@@ -360,7 +363,8 @@ class Broker:
                         await self.store.append_event(turn.id, EventKind.WARNING, {
                             "code": "recovery_capability_revoke_failed", "detail": type(exc).__name__})
                 for sandbox in await self._turn_inventory(claimed):
-                    await self.pool.retire(sandbox)
+                    await self.pool.retire(sandbox,turn_lease=(turn.id,self.instance_id,
+                        claimed.recovery_generation))
                 target = TurnState(claimed.pending_final_state)
                 await self.store.append_event(turn.id, EventKind.WARNING, {"code": "turn_cleanup_recovered",
                     "generation": claimed.recovery_generation, "final_state": target.value})
@@ -387,7 +391,8 @@ class Broker:
                 return
             if claimed.state in {TurnState.RESTORING, TurnState.STARTING}:
                 for sandbox in await self._turn_inventory(claimed):
-                    await self.pool.retire(sandbox)
+                    await self.pool.retire(sandbox,turn_lease=(turn.id,self.instance_id,
+                        claimed.recovery_generation))
                 await self.store.append_event(turn.id, EventKind.WARNING, {
                     "code": "turn_recovered_before_harness_start", "generation": claimed.recovery_generation})
                 await self._state(turn.id, TurnState.QUEUED, sandbox_id=""); self._schedule(turn.id); return
@@ -407,7 +412,8 @@ class Broker:
                     selected=candidates[0]
                     for duplicate in matches:
                         if duplicate.id!=selected.id:
-                            await self.pool.retire(duplicate)
+                            await self.pool.retire(duplicate,turn_lease=(turn.id,self.instance_id,
+                                claimed.recovery_generation))
                     await self.store.append_event(turn.id, EventKind.WARNING, {"code": "turn_runtime_reattached",
                         "generation": claimed.recovery_generation, "runtime_sequence": claimed.runtime_sequence})
                     event("turn.runtime.reattached",turn_id=turn.id,thread_id=turn.thread_id,generation=claimed.recovery_generation,runtime_sequence=claimed.runtime_sequence)
@@ -425,7 +431,8 @@ class Broker:
                     self.leases.pop(turn.id,None)
                     return
                 for sandbox in matches:
-                    await self.pool.retire(sandbox)
+                    await self.pool.retire(sandbox,turn_lease=(turn.id,self.instance_id,
+                        claimed.recovery_generation))
             await self.store.append_event(turn.id, EventKind.ERROR, {"code": "turn_interrupted_during_harness_execution",
                 "detail": "The previous broker lease expired after Harness execution began; automatic replay was suppressed.",
                 "generation": claimed.recovery_generation})
@@ -695,40 +702,91 @@ class Broker:
             bytes_current=bytes_current,bytes_total=bytes_total,
             lease_owner=self.instance_id,recovery_generation=generation)
 
-    async def _heartbeat(self, turn_id: str, generation: int) -> None:
+    async def _acquire_for_turn(self, thread, turn, workspace):
+        waiting=False
         while True:
-            await asyncio.sleep(self.settings.turn_heartbeat_seconds)
-            renewed = await self._database_call(self.store.renew_turn_lease(
-                turn_id, self.instance_id, generation, self.settings.turn_lease_seconds,
-            ))
-            if not renewed:
-                event("turn.lease.lost",level=logging.WARNING,turn_id=turn_id,generation=generation)
-                task = self.tasks.get(turn_id)
-                task = task or self.reconciliation_tasks.get(turn_id)
-                if task and not task.cancelling() and turn_id not in self.cancellation_handlers:
-                    task.cancel()
-                return
-            turn = await self._database_call(self.store.get_turn(turn_id))
-            sandbox = self.active_sandboxes.get(turn_id)
-            if sandbox and turn and turn.state != TurnState.CLEANING:
+            try:
+                sandbox=await self.pool.acquire(
+                    thread_id=thread.id,turn_id=turn.id,harness=turn.harness,
+                    environment={},image=turn.runtime_image_digest or
+                    self.settings.image_for(turn.harness.value),
+                    ownership_owner_id=thread.owner_id,workspace=workspace)
+                if waiting:
+                    await self._environment_phase(turn.id,"allocating_sandbox")
+                return sandbox
+            except (RuntimeError, ValueError) as exc:
+                if (str(exc) not in {"sandbox_retained_cleanup_claimed",
+                        "sandbox_ownership_binding_conflict",
+                        "sandbox_creation_requires_reconciliation"}
+                        or not self.pool.ownership
+                        or not await self.pool.ownership.thread_cleanup_pending(
+                            thread.owner_id, thread.id)):
+                    raise
+                if not waiting:
+                    await self._environment_phase(turn.id,"retiring_sandbox")
+                    waiting=True
+                current = await self.store.get_turn(turn.id)
+                if current and current.cancel_requested:
+                    raise asyncio.CancelledError()
+                await asyncio.sleep(0.5)
+
+    async def _heartbeat(self, turn_id: str, generation: int) -> None:
+        renewal = SandboxRenewal(self.settings, self.pool.backend.provider)
+        async def provider_loop():
+            while True:
+                await asyncio.sleep(renewal.interval)
                 try:
-                    await self.pool.backend.renew(sandbox)
-                except SandboxNotFound:
-                    event("sandbox.renew.not_found",level=logging.ERROR,turn_id=turn_id,sandbox_id=sandbox.id)
+                    if not await self._database_call(self.store.owns_turn_lease(
+                            turn_id,self.instance_id,generation)):
+                        return
+                    turn=await self._database_call(self.store.get_turn(turn_id))
+                except Exception as exc:
+                    event("sandbox.renew.lease_check_failed",level=logging.WARNING,
+                        turn_id=turn_id,exc=exc)
+                    continue
+                sandbox=self.active_sandboxes.get(turn_id)
+                if not sandbox or not turn or turn.state==TurnState.CLEANING:
+                    continue
+                lock=self._provider_renew_locks.setdefault(turn_id,asyncio.Lock())
+                async with lock:
+                    if turn_id in self._provider_renew_stopped:
+                        continue
+                    try:
+                        await renewal.check(self.pool.backend,sandbox,force_check=True)
+                    except SandboxNotFound:
+                        event("sandbox.renew.not_found",level=logging.ERROR,
+                            turn_id=turn_id,sandbox_id=sandbox.id)
+                        task=self.tasks.get(turn_id) or self.reconciliation_tasks.get(turn_id)
+                        if task and not task.cancelling() and turn_id not in self.cancellation_handlers:
+                            task.cancel()
+                        return
+                    except Exception as exc:
+                        event("sandbox.renew.failed",level=logging.WARNING,turn_id=turn_id,
+                            sandbox_id=sandbox.id,exc=exc)
+        provider_task=asyncio.create_task(provider_loop(),name="turn-provider-renew-"+turn_id)
+        try:
+            while True:
+                await asyncio.sleep(self.settings.turn_heartbeat_seconds)
+                renewed = await self._database_call(self.store.renew_turn_lease(
+                    turn_id, self.instance_id, generation, self.settings.turn_lease_seconds,
+                ))
+                if not renewed:
+                    event("turn.lease.lost",level=logging.WARNING,turn_id=turn_id,generation=generation)
                     task = self.tasks.get(turn_id)
                     task = task or self.reconciliation_tasks.get(turn_id)
                     if task and not task.cancelling() and turn_id not in self.cancellation_handlers:
                         task.cancel()
                     return
-                except Exception as exc:
-                    event("sandbox.renew.failed",level=logging.WARNING,turn_id=turn_id,
-                        sandbox_id=sandbox.id,exc=exc)
-            task = self.tasks.get(turn_id)
-            task = task or self.reconciliation_tasks.get(turn_id)
-            if (turn and turn.cancel_requested and turn.state != TurnState.CLEANING
-                    and turn_id not in self.cancellation_handlers
-                    and task and not task.cancelling()):
-                task.cancel()
+                turn = await self._database_call(self.store.get_turn(turn_id))
+                task = self.tasks.get(turn_id)
+                task = task or self.reconciliation_tasks.get(turn_id)
+                if (turn and turn.cancel_requested and turn.state != TurnState.CLEANING
+                        and turn_id not in self.cancellation_handlers
+                        and task and not task.cancelling()):
+                    task.cancel()
+        finally:
+            provider_task.cancel()
+            await asyncio.gather(provider_task,return_exceptions=True)
 
     @staticmethod
     async def _database_call(operation):
@@ -1241,7 +1299,8 @@ class Broker:
                     selected,status = candidates[0]
                     for duplicate in matches:
                         if duplicate.id != selected.id:
-                            await self.pool.retire(duplicate)
+                                await self.pool.retire(duplicate,turn_lease=(turn.id,self.instance_id,
+                                    generation))
                     sandbox = await self.pool.adopt(selected,thread_id=thread.id,turn_id=turn.id,
                         expected_profile=self._sandbox_profile_for_turn(turn),
                         ownership_owner_id=thread.owner_id,workspace=recovery_workspace)
@@ -1267,15 +1326,7 @@ class Broker:
                             outcome='started')
                     await self._state(turn.id, TurnState.RESTORING)
                     await self._environment_phase(turn.id,"allocating_sandbox")
-                    sandbox = await self.pool.acquire(
-                        thread_id=thread.id,
-                        turn_id=turn.id,
-                        harness=turn.harness,
-                        environment={},
-                        image=turn.runtime_image_digest or self.settings.image_for(turn.harness.value),
-                        ownership_owner_id=thread.owner_id,
-                        workspace=workspace,
-                    )
+                    sandbox = await self._acquire_for_turn(thread,turn,workspace)
                     workspace=self._sandbox_workspace(sandbox,workspace)
                     token, claims = self.codec.issue(
                         thread_id=thread.id,
@@ -1565,9 +1616,20 @@ class Broker:
                     self.leases.pop(turn_id, None)
                     self.tasks.pop(turn.id, None)
                     return
+                if (sandbox is None and not lost_lease and not turn.runtime_execution_id
+                        and self.pool.ownership):
+                    try:
+                        await self.pool.ownership.abandon_unstarted_binding(
+                            thread.owner_id,thread.id,turn.id,self.instance_id,generation)
+                    except RuntimeError as exc:
+                        if str(exc)!="stale_turn_lease":
+                            raise
                 try:
                     cleaning = await self.store.begin_turn_cleanup(turn.id, final_state, error_code=error_code,
                         error_detail=error_detail, owner=self.instance_id, generation=generation)
+                    lock=self._provider_renew_locks.setdefault(turn.id,asyncio.Lock())
+                    async with lock:
+                        self._provider_renew_stopped.add(turn.id)
                     final_state = TurnState(cleaning.pending_final_state)
                     error_code, error_detail = cleaning.error_code, cleaning.error_detail
                     await self.store.fail_unapplied_inputs(turn.id,
@@ -1670,6 +1732,8 @@ class Broker:
                 heartbeat.cancel()
                 await asyncio.gather(heartbeat, return_exceptions=True)
                 self.heartbeats.pop(turn_id, None)
+                self._provider_renew_locks.pop(turn_id,None)
+                self._provider_renew_stopped.discard(turn_id)
                 self.cancellation_handlers.discard(turn_id)
                 self.active_sandboxes.pop(turn_id, None)
                 self.leases.pop(turn_id, None)

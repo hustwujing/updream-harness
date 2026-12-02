@@ -287,3 +287,13 @@ These are real-provider cases even though SP01 uses a fault transport: the
 transport forwards the request to OpenSandbox and drops only the successful
 response. No case may delete an ID that was not recorded by its own ownership
 tracker.
+
+For Ali retained sandbox renewal and reclamation changes, run AP06-AP09 in
+`tests/run_real_aliyun_sandbox_provider_protocol.py`. AP06 confirms the
+configured renewal extends the provider-reported expiry. AP07 holds a real
+renewal after durable rebind and proves cleanup cannot claim that sandbox.
+AP08 claims deletion first and proves Broker allocation waits, then receives a
+different real sandbox after confirmed absence. AP09 holds a real delete while
+the cleanup claim expires; neither rebind nor the stale cleanup generation may
+commit, and a new claim completes the deletion. AP07-AP09 use one isolated
+provider namespace and Core database per case and assert final provider absence.

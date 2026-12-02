@@ -11,7 +11,7 @@ from sandbox_harness.common.catalog.catalog import (HarnessCatalog)
 from sandbox_harness.common.configuration.config import (Settings)
 from sandbox_harness.common.contracts.domain import (Harness, ThreadCreate, TurnCreate)
 from sandbox_harness.common.storage.objects import (ObjectStore)
-from sandbox_harness.common.sandbox.sandbox import (Sandbox, SandboxCapacityUnavailable, SandboxNotFound)
+from sandbox_harness.common.sandbox.sandbox import (Sandbox, SandboxCapacityUnavailable, SandboxNotFound, FakeSandboxBackend)
 from sandbox_harness.common.contracts.sandbox_contracts import (SandboxRuntimeRoute)
 from sandbox_harness.common.scheduling.scheduler import (NodeInventory, Scheduler)
 from sandbox_harness.common.sandbox.runtime import (StagedRuntimeObject)
@@ -35,6 +35,77 @@ def sandbox_receipt(sandbox,**extra):
 def missing_receipt(identity):
     return {"sandbox_id":identity,"sandbox_handle":{"provider":"fake","sandbox_id":identity,
         "allocation_id":"job-allocation","profile_key":"a"*63,"revision":"revision-1"}}
+
+
+async def test_child_sandbox_renews_when_provider_ttl_crosses_configured_threshold(tmp_path):
+    from datetime import timedelta
+    from sandbox_harness.common.contracts.domain import now
+    backend=FakeSandboxBackend()
+    sandbox=await backend.create(Harness.CODEX,"image")
+    settings=Settings(_env_file=None,backend="fake",data_root=tmp_path,
+        sandbox_renew_interval_seconds=1,sandbox_renew_before_expiry_seconds=1800)
+    child=SandboxChildBackend(pool=SimpleNamespace(backend=backend),runtime=None,
+        store=None,objects=None,settings=settings,token_factory=None)
+    child.sessions["job"]=sandbox
+    await child.renew_active("job")
+    assert backend.renewed==[]
+    sandbox.expires_at=now()+timedelta(seconds=1)
+    child.renewal["job"].next_check=0
+    await child.renew_active("job")
+    assert backend.renewed==[sandbox.id]
+    await child.renew_active("job")
+    assert backend.renewed==[sandbox.id]
+
+
+async def test_job_worker_runs_sandbox_renewal_while_job_lease_is_held():
+    renewed=asyncio.Event()
+    class Store:
+        async def get_job(self,job_id):return SimpleNamespace(adapter="child-harness")
+        async def renew_job_lease(self,*args):return True
+    class Adapter:
+        async def renew_active(self,job_id):renewed.set()
+    worker=JobWorker(Store(),{"child-harness":Adapter()},node_id="node",lease_seconds=3)
+    async def run_claimed(*args,**kwargs):await renewed.wait()
+    async def cleanup(*args,**kwargs):return 0
+    worker._process_claimed=run_claimed
+    worker.run_cleanup_once=cleanup
+    await asyncio.wait_for(worker.process(SimpleNamespace(job_id="job",generation=1)),3)
+    assert renewed.is_set()
+
+
+async def test_child_preparation_cleanup_waits_for_inflight_ttl_renewal(tmp_path):
+    from datetime import timedelta
+    from sandbox_harness.common.contracts.domain import now
+    backend=FakeSandboxBackend()
+    sandbox=await backend.create(Harness.CODEX,"image")
+    sandbox.turn_id="job";sandbox.expires_at=now()+timedelta(seconds=1)
+    started=asyncio.Event();finish=asyncio.Event();deleted=asyncio.Event()
+    original=backend.renew
+    async def delayed(value,*,force=False):
+        started.set()
+        await finish.wait()
+        return await original(value,force=force)
+    backend.renew=delayed
+    class Pool:
+        async def retire(self,value):
+            deleted.set()
+            await backend.delete(value)
+        async def retirement_pending(self,value):return False
+    pool=Pool();pool.backend=backend
+    child=SandboxChildBackend(pool=pool,runtime=None,store=None,objects=None,
+        settings=Settings(_env_file=None,backend="fake",data_root=tmp_path),token_factory=None)
+    child.sessions["job"]=sandbox
+    renewing=asyncio.create_task(child.renew_active("job"))
+    try:
+        await asyncio.wait_for(started.wait(),2)
+        cleaning=asyncio.create_task(child.release_prepared_allocation(sandbox,{}))
+        await asyncio.sleep(.05)
+        assert not deleted.is_set()
+        finish.set()
+        await asyncio.wait_for(asyncio.gather(renewing,cleaning),2)
+        assert deleted.is_set() and sandbox.id not in backend.items
+    finally:
+        finish.set()
 
 
 class Backend:

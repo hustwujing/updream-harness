@@ -30,6 +30,8 @@ describe('environment stage detail',()=>{
  });
  it('uses factual preparation before the first model characters',()=>{
   expect(preModelStageLabel({state:'RESTORING',execution_stage:'sandbox_wait',
+   environment_phase:'retiring_sandbox'})).toBe('等待旧沙箱回收');
+  expect(preModelStageLabel({state:'RESTORING',execution_stage:'sandbox_wait',
    environment_phase:'allocating_sandbox'})).toBe('领取并启动沙箱');
   expect(preModelStageLabel({state:'STARTING',execution_stage:'environment_restore',
    environment_phase:'configuring_runtime'})).toBe('准备 Runtime');

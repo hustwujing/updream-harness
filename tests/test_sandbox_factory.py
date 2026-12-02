@@ -1,5 +1,6 @@
 import httpx
 import pytest
+from datetime import datetime, timedelta, timezone
 
 from sandbox_harness.common.configuration.config import (Settings)
 from sandbox_harness.common.contracts.domain import (Harness)
@@ -181,6 +182,7 @@ async def test_failed_warm_bind_retires_the_popped_sandbox():
     pool=SandboxPool(backend,{h:"template" for h in Harness},
         {Harness.CODEX:1,Harness.CLAUDE:0,Harness.DEEPSEEK:0},profile_resolver=resolver)
     await pool.fill();warm=(await pool.managed_sandbox_ids()).pop()
+    pool._warm[Harness.CODEX][0].expires_at=datetime.now(timezone.utc)+timedelta(seconds=1)
     with pytest.raises(SandboxProviderUnavailable):
         await pool.acquire(thread_id="thread",turn_id="turn",harness=Harness.CODEX,
             environment={})

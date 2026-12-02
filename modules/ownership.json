@@ -486,6 +486,10 @@
       "owner": "common/sandbox",
       "target": "src/sandbox_harness/common/sandbox/pool.py"
     },
+    "src/sandbox_harness/common/sandbox/renewal.py": {
+      "owner": "common/sandbox",
+      "target": "src/sandbox_harness/common/sandbox/renewal.py"
+    },
     "src/sandbox_harness/common/sandbox/runtime.py": {
       "owner": "common/sandbox",
       "target": "src/sandbox_harness/common/sandbox/runtime.py"

@@ -1,5 +1,6 @@
 const labels={
  allocating_sandbox:'领取并启动沙箱',
+ retiring_sandbox:'等待旧沙箱回收',
  configuring_runtime:'准备 Runtime',
  restoring_checkpoint:'恢复 Checkpoint',
  verifying_project_files:'核对项目文件',

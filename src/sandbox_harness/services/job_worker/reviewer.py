@@ -6,7 +6,11 @@ from sandbox_harness.common.jobs.review import (ReviewTrigger, ReviewVerdictKind
 
 
 class ReviewerJobAdapter:
-    def __init__(self,delegate,store=None):self.delegate=delegate;self.store=store
+    def __init__(self,delegate,store=None):
+        self.delegate=delegate;self.store=store
+        self.renew_interval_seconds=getattr(delegate,"renew_interval_seconds",10)
+    async def renew_active(self, job_id: str) -> None:
+        await self.delegate.renew_active(job_id)
     async def preflight(self,context:JobExecutionContext)->None:
         await self.delegate.preflight(context)
     async def submit(self,context:JobExecutionContext)->AdapterSubmission:return await self.delegate.submit(context)

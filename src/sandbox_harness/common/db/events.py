@@ -281,7 +281,7 @@ class EventsTransactions:
     async def set_turn_environment_phase(self,turn_id:str,phase:str,*,current:int=0,
             total:int=0,bytes_current:int=0,bytes_total:int=0,
             lease_owner:str,recovery_generation:int)->Event:
-        allowed={"allocating_sandbox","configuring_runtime","restoring_checkpoint",
+        allowed={"allocating_sandbox","retiring_sandbox","configuring_runtime","restoring_checkpoint",
             "verifying_project_files","reusing_project_files","updating_project_files",
             "adding_project_files","deleting_project_files","materializing_project_files",
             "materializing_input","starting_harness"}

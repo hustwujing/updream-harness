@@ -2,6 +2,7 @@ import asyncio
 from dataclasses import replace
 import json
 import time
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -396,6 +397,7 @@ async def test_attached_claim_update_failure_preserves_expiry_idle_and_capacity_
         max_sandboxes=1)
     sandbox=await pool.acquire(thread_id='thread',turn_id='one',harness=Harness.CLAUDE,environment={})
     await pool.release(sandbox,keep_attached=True,keepalive_seconds=60)
+    sandbox.expires_at=datetime.now(timezone.utc)+timedelta(seconds=1)
     expiry=pool._expiry['thread'];idle=pool._idle_since['thread']
     with pytest.raises(RuntimeError,match='temporary claim failure'):
         await pool.acquire(thread_id='thread',turn_id='two',harness=Harness.CLAUDE,environment={})
@@ -424,6 +426,7 @@ async def test_cancellation_during_attached_claim_update_keeps_expiry_tracking()
     backend=Backend();pool=SandboxPool(backend,{h:'' for h in Harness},{h:0 for h in Harness})
     sandbox=await pool.acquire(thread_id='thread',turn_id='one',harness=Harness.CLAUDE,environment={})
     await pool.release(sandbox,keep_attached=True,keepalive_seconds=60);backend.block=True
+    sandbox.expires_at=datetime.now(timezone.utc)+timedelta(seconds=1)
     task=asyncio.create_task(pool.acquire(thread_id='thread',turn_id='two',
         harness=Harness.CLAUDE,environment={}))
     await backend.entered.wait();task.cancel();await asyncio.gather(task,return_exceptions=True)

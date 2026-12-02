@@ -63,6 +63,8 @@ def build_platform_components(settings: Settings, *, execution_enabled: bool,
     pool=SandboxPool(backend,images,targets,max_sandboxes=settings.max_sandboxes,
         profile_resolver=profile_resolver,ttl_seconds=sandbox_duration(
             settings,backend.provider,"sandbox_timeout_seconds"),
+        renew_before_expiry_seconds=sandbox_duration(
+            settings,backend.provider,"sandbox_renew_before_expiry_seconds"),
         ownership=core.ownership)
     runtime=RuntimeClient(timeout_seconds=sandbox_duration(
         settings,backend.provider,"sandbox_timeout_seconds"),

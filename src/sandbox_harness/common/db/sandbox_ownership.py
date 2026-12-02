@@ -11,11 +11,11 @@ from datetime import timedelta
 
 from sqlalchemy import func, or_, select
 
-from sandbox_harness.common.contracts.domain import now
+from sandbox_harness.common.contracts.domain import TERMINAL, TurnState, now
 from sandbox_harness.common.contracts.sandbox_contracts import SandboxHandle
 from sandbox_harness.common.sandbox.allocation_identity import encode_request
 from .domain_database import DomainLifecycle, DomainScope
-from .models import ThreadRow, canonical_digest, canonical_json, utc_datetime
+from .models import ThreadRow, TurnRow, canonical_digest, canonical_json, utc_datetime
 from .ownership_models import SandboxOwnershipRow
 
 
@@ -80,6 +80,37 @@ class SandboxOwnership:
                 raise RuntimeError("sandbox_thread_profile_conflict")
             return self._view(row)
 
+    async def thread_cleanup_pending(self, owner_id: str, thread_id: str) -> bool:
+        async with self.core.connections() as db:
+            return await db.scalar(select(SandboxOwnershipRow.id).where(
+                SandboxOwnershipRow.namespace == self.namespace,
+                SandboxOwnershipRow.owner_id == owner_id,
+                SandboxOwnershipRow.thread_id == thread_id,
+                SandboxOwnershipRow.operation_id == "",
+                SandboxOwnershipRow.state.in_(["DELETE_PENDING", "ABSENT"])).limit(1)) is not None
+
+    async def abandon_unstarted_binding(self, owner_id: str, thread_id: str, turn_id: str,
+                                        lease_owner: str, generation: int) -> None:
+        """Retire a binding if its Turn ended before receiving a sandbox handle."""
+        async with self.core.transaction() as db:
+            row=await db.scalar(select(SandboxOwnershipRow).where(
+                SandboxOwnershipRow.namespace==self.namespace,
+                SandboxOwnershipRow.owner_id==owner_id,
+                SandboxOwnershipRow.thread_id==thread_id,
+                SandboxOwnershipRow.state=="LIVE",
+                SandboxOwnershipRow.operation_id=="").with_for_update())
+            turn=await db.get(TurnRow,turn_id,with_for_update=True)
+            if (turn is None or turn.thread_id!=thread_id or turn.lease_owner!=lease_owner
+                    or turn.recovery_generation!=generation or turn.lease_expires_at is None
+                    or utc_datetime(turn.lease_expires_at)<=now()
+                    or turn.runtime_execution_id):
+                raise RuntimeError("stale_turn_lease")
+            if row:
+                row.state="DELETE_PENDING"
+                row.retained_until=None
+                row.next_attempt_at=None
+                row.updated_at=now()
+
     async def begin_create(self, owner_id, thread_id, request, *, capacity_limit: int = 0):
         if capacity_limit < 0:
             raise ValueError("sandbox_ownership_capacity_invalid")
@@ -130,7 +161,7 @@ class SandboxOwnership:
             if await db.scalar(select(SandboxOwnershipRow.id).where(
                     SandboxOwnershipRow.namespace == self.namespace,
                     SandboxOwnershipRow.thread_id == thread_id,
-                    SandboxOwnershipRow.state.in_(["CREATING", "ALLOCATED"])).limit(1)):
+                    SandboxOwnershipRow.state.in_(["CREATING", "ALLOCATED", "DELETE_PENDING", "ABSENT"])).limit(1)):
                 raise RuntimeError("sandbox_creation_requires_reconciliation")
             db.add(SandboxOwnershipRow(id=identity, namespace=self.namespace, provider=request.profile.provider,
                 allocation_id=request.allocation_id, owner_id=owner_id, thread_id=thread_id,
@@ -184,6 +215,9 @@ class SandboxOwnership:
         async with self.core.transaction() as db:
             version = await self.core.lifecycle.admit(db, owner_id, thread_id)
             row = await db.get(SandboxOwnershipRow, identity, with_for_update=True)
+            if (row is not None and row.claim_owner and row.claim_expires_at is not None
+                    and utc_datetime(row.claim_expires_at) > now()):
+                raise RuntimeError("sandbox_retained_cleanup_claimed")
             if (row is None or row.namespace != self.namespace or row.owner_id != owner_id
                     or row.thread_id != thread_id or not row.handle_json
                     or row.state not in {"ALLOCATED", "LIVE", "RETAINED"}):
@@ -198,6 +232,9 @@ class SandboxOwnership:
             version = await self.core.lifecycle.admit(db, owner_id, thread_id,
                 owner_generation=owner_generation, generation=thread_generation)
             row = await db.get(SandboxOwnershipRow, identity, with_for_update=True)
+            if (row is not None and row.claim_owner and row.claim_expires_at is not None
+                    and utc_datetime(row.claim_expires_at) > now()):
+                raise RuntimeError("sandbox_retained_cleanup_claimed")
             if (row is None or row.namespace != self.namespace or row.owner_id != owner_id
                     or row.thread_id != thread_id or not row.handle_json
                     or row.state not in {"ALLOCATED", "LIVE", "RETAINED"}):
@@ -205,9 +242,6 @@ class SandboxOwnership:
             if (row.owner_generation != version.owner_generation
                     or row.thread_generation != version.thread_generation):
                 raise RuntimeError("sandbox_ownership_generation_stale")
-            if (row.claim_owner and row.claim_expires_at is not None
-                    and utc_datetime(row.claim_expires_at) > now()):
-                raise RuntimeError("sandbox_retained_cleanup_claimed")
             row.state = "LIVE"
             row.retained_until = None
             row.next_attempt_at = None
@@ -234,7 +268,8 @@ class SandboxOwnership:
             row.updated_at = timestamp
             return row.retained_until
 
-    async def mark_delete_pending(self, handle: SandboxHandle):
+    async def mark_delete_pending(self, handle: SandboxHandle, *,
+                                  turn_lease: tuple[str,str,int] | None = None):
         identity = self.identity(handle.provider, handle.allocation_id)
         async with self.core.transaction() as db:
             row = await db.get(SandboxOwnershipRow, identity, with_for_update=True)
@@ -245,10 +280,36 @@ class SandboxOwnership:
             if (row.claim_owner and row.claim_expires_at is not None
                     and utc_datetime(row.claim_expires_at) > now()):
                 raise RuntimeError("sandbox_retained_cleanup_claimed")
+            if row.state == "LIVE":
+                thread=await db.get(ThreadRow,row.thread_id)
+                active=(await db.get(TurnRow,thread.active_turn_id,with_for_update=True)
+                    if thread and thread.active_turn_id else None)
+                if (active and active.state not in
+                        {TurnState.CLEANING.value,*(state.value for state in TERMINAL)}):
+                    if (turn_lease is None or turn_lease!=(active.id,active.lease_owner,
+                            active.recovery_generation) or active.lease_expires_at is None
+                            or utc_datetime(active.lease_expires_at)<=now()):
+                        raise RuntimeError("sandbox_active_turn")
             if row.state != "RELEASED":
                 row.state = "DELETE_PENDING"
                 row.retained_until = None
                 row.updated_at = now()
+            return True
+
+    async def mark_retained_delete_pending(self, handle: SandboxHandle) -> bool:
+        """Claim an idle attachment for capacity eviction before provider I/O."""
+        identity = self.identity(handle.provider, handle.allocation_id)
+        async with self.core.transaction() as db:
+            row = await db.get(SandboxOwnershipRow, identity, with_for_update=True)
+            if (row is None or row.namespace != self.namespace
+                    or row.handle_json != canonical_json(handle.to_mapping())
+                    or row.state != "RETAINED"
+                    or (row.claim_owner and row.claim_expires_at is not None
+                        and utc_datetime(row.claim_expires_at) > now())):
+                return False
+            row.state = "DELETE_PENDING"
+            row.retained_until = None
+            row.updated_at = now()
             return True
 
     async def confirm_direct_release(self, handle: SandboxHandle):
@@ -346,6 +407,8 @@ class SandboxOwnership:
                     (SandboxOwnershipRow.state == "RETAINED")
                     & SandboxOwnershipRow.retained_until.is_not(None)
                     & (SandboxOwnershipRow.retained_until <= timestamp),
+                    (SandboxOwnershipRow.state == "DELETE_PENDING")
+                    & (SandboxOwnershipRow.operation_id == ""),
                     (SandboxOwnershipRow.state == "ABSENT")
                     & (SandboxOwnershipRow.operation_id == "")
                     & SandboxOwnershipRow.capacity_released_at.is_(None),
@@ -357,6 +420,9 @@ class SandboxOwnership:
                 .order_by(SandboxOwnershipRow.created_at).limit(limit).with_for_update(
                     of=SandboxOwnershipRow, skip_locked=True))).all()
             for row in rows:
+                if row.state == "RETAINED":
+                    row.state = "DELETE_PENDING"
+                    row.retained_until = None
                 row.claim_owner, row.claim_generation = owner, row.claim_generation + 1
                 row.claim_expires_at = timestamp + timedelta(seconds=lease_seconds)
                 row.updated_at = timestamp
@@ -375,7 +441,7 @@ class SandboxOwnership:
             row = await self._claimed(db, identity, owner, generation)
             if not row.handle_json:
                 raise RuntimeError("sandbox_absence_not_proven")
-            if row.state not in {"DELETE_PENDING", "RETAINED", "ABSENT"}:
+            if row.state not in {"DELETE_PENDING", "ABSENT"}:
                 raise RuntimeError("sandbox_cleanup_state_conflict")
             row.state, row.absent_confirmed_at, row.updated_at = "ABSENT", row.absent_confirmed_at or now(), now()
             row.retained_until = None

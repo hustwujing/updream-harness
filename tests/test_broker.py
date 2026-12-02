@@ -680,7 +680,7 @@ async def test_broker_shutdown_does_not_cancel_pause_checkpoint_a_second_time(tm
 async def test_turn_heartbeat_renews_active_sandbox_expiration(tmp_path):
     settings = Settings(data_root=tmp_path, database_url="sqlite+aiosqlite:///" + str(tmp_path / "heartbeat.db"),
         backend="fake", gateway_signing_key="k" * 32, gateway_url="http://127.0.0.1:9",
-        turn_heartbeat_seconds=2, turn_lease_seconds=10)
+        turn_heartbeat_seconds=2, turn_lease_seconds=10,sandbox_renew_interval_seconds=1)
     store = Store(settings.database_url); await store.initialize(); objects = ObjectStore(tmp_path / "objects")
     backend = FakeSandboxBackend(); pool = SandboxPool(backend, {h: "" for h in Harness}, {h: 0 for h in Harness})
     catalog = HarnessCatalog(); runtime=Runtime(); broker = Broker(settings, store, objects, pool, runtime, catalog)
@@ -692,6 +692,7 @@ async def test_turn_heartbeat_renews_active_sandbox_expiration(tmp_path):
             TurnCreate(message="long task", idempotency_key="heartbeat-turn-key"), profile, owner)
         claimed = await store.claim_turn(turn.id, broker.instance_id, settings.turn_lease_seconds)
         sandbox = await backend.create(Harness.CODEX, "", {"sandbox-harness.io/turn": turn.id}, {})
+        sandbox.expires_at=now()+timedelta(seconds=1)
         broker.active_sandboxes[turn.id] = sandbox
         heartbeat = asyncio.create_task(broker._heartbeat(turn.id, claimed.recovery_generation))
         for _ in range(50):
@@ -702,6 +703,76 @@ async def test_turn_heartbeat_renews_active_sandbox_expiration(tmp_path):
         assert backend.renewed
     finally:
         await pool.close(); await store.close()
+
+
+async def test_provider_renewal_does_not_block_turn_lease_or_overtake_cleanup():
+    started=asyncio.Event();finish=asyncio.Event();lease_checks=[]
+    backend=FakeSandboxBackend()
+    sandbox=await backend.create(Harness.CODEX,"image")
+    sandbox.expires_at=now()+timedelta(seconds=1)
+    original=backend.renew
+    async def delayed(value,*,force=False):
+        started.set()
+        await finish.wait()
+        return await original(value,force=force)
+    backend.renew=delayed
+    async def renew_lease(*args):
+        lease_checks.append(True)
+        return True
+    async def get_turn(*args):
+        return SimpleNamespace(state=TurnState.RUNNING,cancel_requested=False)
+    async def owns_lease(*args):return True
+    broker=object.__new__(Broker)
+    broker.settings=Settings(backend="fake",turn_heartbeat_seconds=2,turn_lease_seconds=10,
+        sandbox_renew_interval_seconds=1)
+    broker.pool=SimpleNamespace(backend=backend)
+    broker.store=SimpleNamespace(renew_turn_lease=renew_lease,get_turn=get_turn,
+        owns_turn_lease=owns_lease)
+    broker.instance_id="worker";broker.tasks={};broker.reconciliation_tasks={}
+    broker.cancellation_handlers=set();broker.active_sandboxes={"turn":sandbox}
+    broker._provider_renew_locks={};broker._provider_renew_stopped=set()
+    heartbeat=asyncio.create_task(broker._heartbeat("turn",1))
+    try:
+        await asyncio.wait_for(started.wait(),3)
+        async def stop_provider_renewal():
+            async with broker._provider_renew_locks["turn"]:
+                broker._provider_renew_stopped.add("turn")
+        stopping=asyncio.create_task(stop_provider_renewal())
+        await asyncio.sleep(3.2)
+        assert len(lease_checks)>=2
+        assert not stopping.done()
+        finish.set()
+        await asyncio.wait_for(stopping,2)
+    finally:
+        finish.set()
+        heartbeat.cancel()
+        await asyncio.gather(heartbeat,return_exceptions=True)
+
+
+async def test_turn_waits_for_retained_sandbox_deletion_before_reacquiring():
+    calls=[]
+    sandbox=object()
+    async def acquire(**kwargs):
+        calls.append("acquire")
+        if calls.count("acquire")==1:
+            raise RuntimeError("sandbox_retained_cleanup_claimed")
+        return sandbox
+    async def pending(owner_id,thread_id):
+        return True
+    async def current(turn_id):
+        return SimpleNamespace(cancel_requested=False)
+    broker=object.__new__(Broker)
+    broker.settings=Settings(backend="fake")
+    broker.pool=SimpleNamespace(ownership=SimpleNamespace(thread_cleanup_pending=pending),
+        acquire=acquire)
+    broker.store=SimpleNamespace(get_turn=current)
+    async def phase(turn_id,value):
+        calls.append(value)
+    broker._environment_phase=phase
+    turn=SimpleNamespace(id="turn",harness=Harness.CODEX,runtime_image_digest="")
+    thread=SimpleNamespace(id="thread",owner_id="owner")
+    assert await broker._acquire_for_turn(thread,turn,None) is sandbox
+    assert calls==["acquire","retiring_sandbox","acquire","allocating_sandbox"]
 
 
 async def test_broker_runs_harness_and_persists_transcript_checkpoint_and_artifact(tmp_path):

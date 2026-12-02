@@ -65,7 +65,9 @@ def sandbox_pool(settings: Settings) -> SandboxPool:
     return SandboxPool(backend,{harness:releases[harness].ref for harness in Harness},
         {harness:0 for harness in Harness},max_sandboxes=settings.max_sandboxes,
         profile_resolver=profiles,ttl_seconds=sandbox_duration(
-            settings,backend.provider,"sandbox_timeout_seconds"))
+            settings,backend.provider,"sandbox_timeout_seconds"),
+        renew_before_expiry_seconds=sandbox_duration(
+            settings,backend.provider,"sandbox_renew_before_expiry_seconds"))
 
 
 async def serve(settings: Settings, *, stop_event: asyncio.Event | None = None) -> None:

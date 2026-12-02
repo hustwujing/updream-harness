@@ -65,6 +65,25 @@ def test_sandbox_lifetimes_can_be_overridden_per_provider(monkeypatch):
         with pytest.raises(ValueError):Settings(_env_file=None,**{field:value})
 
 
+def test_sandbox_renewal_timing_is_provider_specific_and_validated():
+    settings=Settings(_env_file=None,backend="fake",aliyun_sandbox_timeout_seconds=1800,
+        aliyun_sandbox_renew_interval_seconds=120,
+        aliyun_sandbox_renew_before_expiry_seconds=600)
+    assert (sandbox_duration(settings,"aliyun","sandbox_renew_interval_seconds"),
+        sandbox_duration(settings,"aliyun","sandbox_renew_before_expiry_seconds"))==(120,600)
+    assert (sandbox_duration(settings,"opensandbox","sandbox_renew_interval_seconds"),
+        sandbox_duration(settings,"opensandbox","sandbox_renew_before_expiry_seconds"))==(300,1800)
+    validate_service_settings(settings)
+    for values in (
+        {"sandbox_renew_interval_seconds":1800},
+        {"aliyun_sandbox_renew_interval_seconds":900},
+        {"aliyun_sandbox_renew_before_expiry_seconds":1800},
+    ):
+        with pytest.raises(ValueError,match="sandbox_renew_timing_invalid"):
+            validate_service_settings(Settings(_env_file=None,backend="fake",
+                aliyun_sandbox_timeout_seconds=1800,**values))
+
+
 def test_checkpoint_download_concurrency_is_bounded():
     assert Settings(_env_file=None).runtime_checkpoint_download_concurrency==4
     assert Settings(_env_file=None).runtime_checkpoint_download_timeout_seconds==900

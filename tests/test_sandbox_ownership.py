@@ -4,9 +4,10 @@ import pytest
 from sqlalchemy import func,select,update
 
 from sandbox_harness.common.catalog.catalog import HarnessCatalog
-from sandbox_harness.common.contracts.domain import Harness, ThreadCreate, now
+from sandbox_harness.common.contracts.domain import Harness, ThreadCreate, TurnCreate, now
 from sandbox_harness.common.contracts.sandbox_contracts import SandboxCreateRequest
 from sandbox_harness.common.sandbox.sandbox import FakeSandboxBackend
+from sandbox_harness.common.contracts.sandbox_contracts import SandboxCapacityUnavailable
 
 
 async def setup_owned(tmp_path):
@@ -457,15 +458,167 @@ async def test_expired_retention_claim_fences_same_thread_rebind(tmp_path):
             await session.execute(update(SandboxOwnershipRow).where(SandboxOwnershipRow.id == identity)
                 .values(retained_until=now() - timedelta(seconds=1)))
         claim = (await ledger.claim_retained_cleanup("cleaner"))[0]
+        assert (await ledger.get(identity))["state"] == "DELETE_PENDING"
+        renewals=len(backend.renewed)
         with pytest.raises(RuntimeError, match="sandbox_retained_cleanup_claimed"):
             await pool.acquire(thread_id=thread.id, turn_id="second", harness=Harness.CODEX,
                 environment={}, ownership_owner_id="owner")
+        assert len(backend.renewed)==renewals
+        async with core.transaction() as session:
+            await session.execute(update(SandboxOwnershipRow).where(SandboxOwnershipRow.id == identity)
+                .values(claim_expires_at=now() - timedelta(seconds=1)))
+        with pytest.raises(ValueError, match="sandbox_ownership_binding_conflict"):
+            await pool.acquire(thread_id=thread.id, turn_id="second", harness=Harness.CODEX,
+                environment={}, ownership_owner_id="owner")
+        assert len(backend.renewed)==renewals
+        claim = (await ledger.claim_retained_cleanup("replacement-cleaner"))[0]
         await backend.delete(sandbox)
-        await ledger.confirm_absent(identity, "cleaner", claim["claim_generation"])
+        await ledger.confirm_absent(identity, "replacement-cleaner", claim["claim_generation"])
         await pool.forget_absent_allocation(sandbox.handle.provider, sandbox.handle.allocation_id)
-        await ledger.confirm_capacity_released(identity, "cleaner", claim["claim_generation"])
+        await ledger.confirm_capacity_released(identity, "replacement-cleaner", claim["claim_generation"])
     finally:
         await pool.close(preserve_sandbox_keys={pool.sandbox_key(sandbox)} if 'sandbox' in locals() else set())
+        await core.close()
+
+
+async def test_rebind_wins_before_expired_retention_cleanup_even_during_provider_renew(tmp_path,monkeypatch):
+    import asyncio
+    from sandbox_harness.common.db.ownership_models import SandboxOwnershipRow
+    from sandbox_harness.common.sandbox.pool import SandboxPool
+    core, ledger, backend, thread, _ = await setup_owned(tmp_path)
+    pool = SandboxPool(backend, {h: "image" for h in Harness}, {h: 0 for h in Harness},
+                       max_sandboxes=1, ownership=ledger)
+    started=asyncio.Event();finish=asyncio.Event()
+    try:
+        sandbox=await pool.acquire(thread_id=thread.id,turn_id="first",harness=Harness.CODEX,
+            environment={},ownership_owner_id="owner")
+        identity=ledger.identity(sandbox.handle.provider,sandbox.handle.allocation_id)
+        await pool.release(sandbox,keep_attached=True,keepalive_seconds=60)
+        sandbox.expires_at=now()+timedelta(seconds=1)
+        async with core.transaction() as session:
+            await session.execute(update(SandboxOwnershipRow).where(SandboxOwnershipRow.id==identity)
+                .values(retained_until=now()-timedelta(seconds=1)))
+        original=backend.renew
+        async def delayed_renew(value,*,force=False):
+            started.set()
+            await finish.wait()
+            return await original(value,force=force)
+        monkeypatch.setattr(backend,"renew",delayed_renew)
+        acquiring=asyncio.create_task(pool.acquire(thread_id=thread.id,turn_id="second",
+            harness=Harness.CODEX,environment={},ownership_owner_id="owner"))
+        await asyncio.wait_for(started.wait(),2)
+        assert (await ledger.get(identity))["state"]=="LIVE"
+        assert await ledger.claim_retained_cleanup("cleaner")==[]
+        finish.set()
+        assert await asyncio.wait_for(acquiring,2) is sandbox
+    finally:
+        finish.set()
+        await pool.close()
+        await core.close()
+
+
+async def test_unstarted_bound_sandbox_is_retired_under_current_turn_lease(tmp_path):
+    core,ledger,backend,thread,request=await setup_owned(tmp_path)
+    try:
+        profile=HarnessCatalog().resolve("codex","gpt-5.6","standard")
+        turn,_,_=await core.create_turn(thread.id,TurnCreate(message="continue",
+            idempotency_key="renew-cancel"),profile,"owner")
+        claimed=await core.claim_turn(turn.id,"worker",30)
+        identity=await ledger.begin_create("owner",thread.id,request)
+        sandbox=await backend.create(request)
+        await ledger.record_handle(identity,sandbox.handle)
+        await ledger.bind(identity,"owner",thread.id,owner_generation=0,thread_generation=0)
+        with pytest.raises(RuntimeError,match="stale_turn_lease"):
+            await ledger.abandon_unstarted_binding("owner",thread.id,turn.id,
+                "old-worker",claimed.recovery_generation)
+        assert (await ledger.get(identity))["state"]=="LIVE"
+        await ledger.abandon_unstarted_binding("owner",thread.id,turn.id,
+            "worker",claimed.recovery_generation)
+        assert (await ledger.get(identity))["state"]=="DELETE_PENDING"
+        assert len(await ledger.claim_retained_cleanup("cleaner"))==1
+    finally:
+        await core.close()
+
+
+async def test_direct_delete_cannot_overtake_live_turn_rebind_without_its_lease(tmp_path):
+    core,ledger,backend,thread,request=await setup_owned(tmp_path)
+    try:
+        profile=HarnessCatalog().resolve("codex","gpt-5.6","standard")
+        turn,_,_=await core.create_turn(thread.id,TurnCreate(message="continue",
+            idempotency_key="delete-versus-rebind"),profile,"owner")
+        claimed=await core.claim_turn(turn.id,"worker",30)
+        identity=await ledger.begin_create("owner",thread.id,request)
+        sandbox=await backend.create(request)
+        await ledger.record_handle(identity,sandbox.handle)
+        await ledger.bind(identity,"owner",thread.id,owner_generation=0,thread_generation=0)
+        with pytest.raises(RuntimeError,match="sandbox_active_turn"):
+            await ledger.mark_delete_pending(sandbox.handle)
+        with pytest.raises(RuntimeError,match="sandbox_active_turn"):
+            await ledger.mark_delete_pending(sandbox.handle,
+                turn_lease=(turn.id,"old-worker",claimed.recovery_generation))
+        assert (await ledger.get(identity))["state"]=="LIVE"
+        await ledger.mark_delete_pending(sandbox.handle,
+            turn_lease=(turn.id,"worker",claimed.recovery_generation))
+        assert (await ledger.get(identity))["state"]=="DELETE_PENDING"
+    finally:
+        await core.close()
+
+
+async def test_idle_retention_stops_before_known_provider_expiry(tmp_path):
+    from sandbox_harness.common.db.models import utc_datetime
+    from sandbox_harness.common.sandbox.pool import SandboxPool
+    core,ledger,backend,thread,_=await setup_owned(tmp_path)
+    pool=SandboxPool(backend,{h:"image" for h in Harness},{h:0 for h in Harness},
+        max_sandboxes=1,ownership=ledger,ttl_seconds=3600)
+    try:
+        sandbox=await pool.acquire(thread_id=thread.id,turn_id="first",
+            harness=Harness.CODEX,environment={},ownership_owner_id="owner")
+        sandbox.expires_at=now()+timedelta(seconds=90)
+        await pool.release(sandbox,keep_attached=True,keepalive_seconds=900)
+        row=await ledger.get(ledger.identity(sandbox.handle.provider,sandbox.handle.allocation_id))
+        assert row["state"]=="RETAINED"
+        assert 0<(utc_datetime(row["retained_until"])-now()).total_seconds()<31
+    finally:
+        await pool.close()
+        await core.close()
+
+
+async def test_capacity_eviction_cannot_delete_sandbox_after_rebind_wins(tmp_path,monkeypatch):
+    import asyncio
+    from sandbox_harness.common.sandbox.pool import SandboxPool
+    core,ledger,backend,thread,_=await setup_owned(tmp_path)
+    pool=SandboxPool(backend,{h:"image" for h in Harness},{h:0 for h in Harness},
+        max_sandboxes=1,ownership=ledger)
+    started=asyncio.Event();finish=asyncio.Event()
+    try:
+        profile=HarnessCatalog().resolve("codex","gpt-5.6","standard")
+        other=await core.create_thread(ThreadCreate(harness=Harness.CODEX,
+            model=profile.model,title="other"),profile,"owner")
+        sandbox=await pool.acquire(thread_id=thread.id,turn_id="first",
+            harness=Harness.CODEX,environment={},ownership_owner_id="owner")
+        identity=ledger.identity(sandbox.handle.provider,sandbox.handle.allocation_id)
+        await pool.release(sandbox,keep_attached=True,keepalive_seconds=60)
+        sandbox.expires_at=now()+timedelta(seconds=1)
+        original=backend.renew
+        async def delayed(value,*,force=False):
+            started.set()
+            await finish.wait()
+            return await original(value,force=force)
+        monkeypatch.setattr(backend,"renew",delayed)
+        rebinding=asyncio.create_task(pool.acquire(thread_id=thread.id,turn_id="second",
+            harness=Harness.CODEX,environment={},ownership_owner_id="owner"))
+        await asyncio.wait_for(started.wait(),2)
+        with pytest.raises(SandboxCapacityUnavailable):
+            await pool.acquire(thread_id=other.id,turn_id="other",
+                harness=Harness.CODEX,environment={},ownership_owner_id="owner",
+                wait_for_capacity=False)
+        assert (await ledger.get(identity))["state"]=="LIVE"
+        assert sandbox.id in backend.items
+        finish.set()
+        assert await asyncio.wait_for(rebinding,2) is sandbox
+    finally:
+        finish.set()
+        await pool.close()
         await core.close()
 
 

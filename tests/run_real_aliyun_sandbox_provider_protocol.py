@@ -3,21 +3,31 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from datetime import datetime,timezone
+from contextlib import asynccontextmanager
+from dataclasses import replace
+from datetime import datetime,timedelta,timezone
 import json
 import os
 from pathlib import Path
 import subprocess
 import time
+from types import SimpleNamespace
 import uuid
 
 import httpx
 from dotenv import dotenv_values
+from sqlalchemy import update
 
-from sandbox_harness.common.configuration.config import (load_settings)
-from sandbox_harness.common.contracts.domain import (Harness)
+from sandbox_harness.common.catalog.catalog import HarnessCatalog
+from sandbox_harness.common.configuration.config import (load_settings,sandbox_duration)
+from sandbox_harness.common.contracts.domain import (Harness,ThreadCreate,now)
 from sandbox_harness.common.contracts.sandbox_contracts import (SandboxCreateRequest, SandboxNotFound, SandboxScope)
+from sandbox_harness.common.db.core import CoreRepository
+from sandbox_harness.common.db.ownership_models import SandboxOwnershipRow
+from sandbox_harness.common.execution.turn_broker import Broker
+from sandbox_harness.common.sandbox.pool import SandboxPool
 from sandbox_harness.common.sandbox.sandbox_factory import (build_profile_resolver, build_sandbox_backend, primary_provider_releases)
+from sandbox_harness.common.sandbox.renewal import SandboxRenewal
 
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -137,8 +147,205 @@ async def case_repeated_delete(settings,run_id):
         await backend.aclose()
 
 
+async def case_configured_ttl_renewal(settings,run_id):
+    backend=build_sandbox_backend(settings);sandbox=None
+    try:
+        request=replace(creation(settings,backend,"AP06",run_id),
+            ttl_seconds=min(120,max(30,settings.sandbox_timeout_seconds//4)))
+        sandbox=await backend.create(request)
+        before=sandbox.expires_at
+        policy=SandboxRenewal(settings,"aliyun")
+        if not await policy.check(backend,sandbox,force_check=True):
+            raise AssertionError("short_sandbox_ttl_did_not_trigger_renewal")
+        refreshed=None
+        for _ in range(6):
+            refreshed=await backend.get(sandbox.handle)
+            if before is not None and refreshed.expires_at is not None and refreshed.expires_at>before:
+                break
+            await asyncio.sleep(.5)
+        else:raise AssertionError("provider_ttl_was_not_extended")
+        return {"sandbox_id":sandbox.id,"configured_threshold_seconds":policy.threshold,
+            "provider_ttl_extended":True}
+    finally:
+        if sandbox is not None:await backend.delete(sandbox)
+        await backend.aclose()
+
+
+@asynccontextmanager
+async def retained_probe(settings,case_id,run_id):
+    namespace=f"ali-renew-{case_id.lower()}-{run_id}"
+    scoped=settings.model_copy(update={"namespace":namespace})
+    backend=build_sandbox_backend(scoped)
+    database=ROOT/".data"/"tmp"/f"ali-renew-{case_id.lower()}-{run_id}.db"
+    database.parent.mkdir(parents=True,exist_ok=True)
+    core=CoreRepository("sqlite+aiosqlite:///"+str(database),namespace=namespace)
+    await core.initialize()
+    releases=primary_provider_releases(scoped,"aliyun")
+    resolver=build_profile_resolver(scoped,backend,releases)
+    pool=SandboxPool(backend,{item:releases[item].ref for item in Harness},
+        {item:0 for item in Harness},max_sandboxes=2,profile_resolver=resolver,
+        ttl_seconds=min(600,scoped.sandbox_timeout_seconds),ownership=core.ownership,
+        renew_before_expiry_seconds=sandbox_duration(scoped,"aliyun",
+            "sandbox_renew_before_expiry_seconds"))
+    catalog=HarnessCatalog()
+    profile=catalog.resolve("codex","gpt-5.6","standard")
+    thread=await core.create_thread(ThreadCreate(harness=Harness.CODEX,
+        model=profile.model,title=case_id),profile,"owner")
+    try:
+        yield scoped,backend,core,pool,thread
+    finally:
+        try:
+            await pool.close()
+            for sandbox in await backend.list_owned(SandboxScope(namespace)):
+                await backend.delete(sandbox)
+        finally:
+            await core.close()
+            await backend.aclose()
+
+
+async def expire_retention(core,identity):
+    async with core.transaction() as db:
+        await db.execute(update(SandboxOwnershipRow).where(
+            SandboxOwnershipRow.id==identity).values(retained_until=now()-timedelta(seconds=1)))
+
+
+async def case_rebind_wins_cleanup(settings,run_id):
+    async with retained_probe(settings,"AP07",run_id) as (_,backend,core,pool,thread):
+        sandbox=await pool.acquire(thread_id=thread.id,turn_id="first",harness=Harness.CODEX,
+            environment={},ownership_owner_id="owner")
+        identity=core.ownership.identity(sandbox.handle.provider,sandbox.handle.allocation_id)
+        await pool.release(sandbox,keep_attached=True,keepalive_seconds=60)
+        await expire_retention(core,identity)
+        sandbox.expires_at=now()+timedelta(seconds=1)
+        entered=asyncio.Event();proceed=asyncio.Event();original=backend.renew
+        async def delayed(value,*,force=False):
+            entered.set()
+            await proceed.wait()
+            return await original(value,force=force)
+        backend.renew=delayed
+        acquiring=asyncio.create_task(pool.acquire(thread_id=thread.id,turn_id="second",
+            harness=Harness.CODEX,environment={},ownership_owner_id="owner"))
+        try:
+            await asyncio.wait_for(entered.wait(),30)
+            if (await core.ownership.get(identity))["state"]!="LIVE":
+                raise AssertionError("rebind_did_not_claim_live_ownership")
+            if await core.ownership.claim_retained_cleanup("late-cleaner"):
+                raise AssertionError("cleanup_claimed_live_sandbox")
+            proceed.set()
+            rebound=await asyncio.wait_for(acquiring,60)
+            if rebound.id!=sandbox.id or (await backend.get(rebound.handle)).id!=sandbox.id:
+                raise AssertionError("rebind_lost_provider_sandbox")
+            await pool.release(rebound,keep_attached=False)
+            if not await owned_absent(backend,sandbox.id):
+                raise AssertionError("rebound_sandbox_cleanup_failed")
+            return {"sandbox_id":sandbox.id,"rebind_won":True,"cleanup_claims":0}
+        finally:
+            proceed.set()
+            if not acquiring.done():acquiring.cancel()
+            await asyncio.gather(acquiring,return_exceptions=True)
+            backend.renew=original
+
+
+async def case_cleanup_wins_rebind(settings,run_id):
+    async with retained_probe(settings,"AP08",run_id) as (scoped,backend,core,pool,thread):
+        sandbox=await pool.acquire(thread_id=thread.id,turn_id="first",harness=Harness.CODEX,
+            environment={},ownership_owner_id="owner")
+        identity=core.ownership.identity(sandbox.handle.provider,sandbox.handle.allocation_id)
+        await pool.release(sandbox,keep_attached=True,keepalive_seconds=60)
+        await expire_retention(core,identity)
+        claim=(await core.ownership.claim_retained_cleanup("cleaner"))[0]
+        if (await core.ownership.get(identity))["state"]!="DELETE_PENDING":
+            raise AssertionError("cleanup_not_persisted_before_delete")
+        broker=object.__new__(Broker)
+        broker.settings=scoped;broker.pool=pool;broker.store=core
+        phases=[]
+        async def phase(_,value):phases.append(value)
+        broker._environment_phase=phase
+        turn=SimpleNamespace(id="probe-turn",harness=Harness.CODEX,
+            runtime_image_digest=pool.images[Harness.CODEX])
+        acquiring=asyncio.create_task(broker._acquire_for_turn(thread,turn,None))
+        try:
+            for _ in range(100):
+                if "retiring_sandbox" in phases:break
+                await asyncio.sleep(.05)
+            else:raise AssertionError("turn_did_not_wait_for_cleanup")
+            await backend.delete(sandbox)
+            await core.ownership.confirm_absent(identity,"cleaner",claim["claim_generation"])
+            await pool.forget_absent_allocation(sandbox.handle.provider,sandbox.handle.allocation_id)
+            await core.ownership.confirm_capacity_released(identity,"cleaner",claim["claim_generation"])
+            replacement=await asyncio.wait_for(acquiring,90)
+            if replacement.id==sandbox.id or phases!=["retiring_sandbox","allocating_sandbox"]:
+                raise AssertionError("turn_did_not_resume_with_fresh_sandbox")
+            await pool.release(replacement,keep_attached=False)
+            if (not await owned_absent(backend,sandbox.id)
+                    or not await owned_absent(backend,replacement.id)):
+                raise AssertionError("cleanup_winner_left_provider_sandbox")
+            return {"old_sandbox_id":sandbox.id,"replacement_sandbox_id":replacement.id,
+                "waited_for_cleanup":True}
+        finally:
+            if not acquiring.done():acquiring.cancel()
+            await asyncio.gather(acquiring,return_exceptions=True)
+
+
+async def case_expired_cleanup_lease_cannot_rebind(settings,run_id):
+    async with retained_probe(settings,"AP09",run_id) as (_,backend,core,pool,thread):
+        sandbox=await pool.acquire(thread_id=thread.id,turn_id="first",harness=Harness.CODEX,
+            environment={},ownership_owner_id="owner")
+        identity=core.ownership.identity(sandbox.handle.provider,sandbox.handle.allocation_id)
+        await pool.release(sandbox,keep_attached=True,keepalive_seconds=60)
+        await expire_retention(core,identity)
+        claim=(await core.ownership.claim_retained_cleanup("first-cleaner"))[0]
+        entered=asyncio.Event();proceed=asyncio.Event();original=backend.delete
+        async def delayed(value):
+            entered.set()
+            await proceed.wait()
+            return await original(value)
+        backend.delete=delayed
+        deleting=asyncio.create_task(backend.delete(sandbox))
+        try:
+            await asyncio.wait_for(entered.wait(),30)
+            async with core.transaction() as db:
+                await db.execute(update(SandboxOwnershipRow).where(
+                    SandboxOwnershipRow.id==identity).values(
+                    claim_expires_at=now()-timedelta(seconds=1)))
+            try:
+                await pool.acquire(thread_id=thread.id,turn_id="second",harness=Harness.CODEX,
+                    environment={},ownership_owner_id="owner")
+            except ValueError as exc:
+                if str(exc)!="sandbox_ownership_binding_conflict":raise
+            else:raise AssertionError("expired_cleanup_lease_rebound_deleting_sandbox")
+            proceed.set()
+            await asyncio.wait_for(deleting,60)
+            try:
+                await core.ownership.confirm_absent(identity,"first-cleaner",claim["claim_generation"])
+            except RuntimeError as exc:
+                if str(exc)!="stale_sandbox_cleanup_claim":raise
+            else:raise AssertionError("stale_cleanup_owner_committed_absence")
+            successor=(await core.ownership.claim_retained_cleanup("second-cleaner"))[0]
+            await core.ownership.confirm_absent(identity,"second-cleaner",successor["claim_generation"])
+            await pool.forget_absent_allocation(sandbox.handle.provider,sandbox.handle.allocation_id)
+            await core.ownership.confirm_capacity_released(identity,"second-cleaner",
+                successor["claim_generation"])
+            fresh=await pool.acquire(thread_id=thread.id,turn_id="third",harness=Harness.CODEX,
+                environment={},ownership_owner_id="owner")
+            if fresh.id==sandbox.id:raise AssertionError("fresh_turn_reused_deleted_sandbox")
+            await pool.release(fresh,keep_attached=False)
+            if (not await owned_absent(backend,sandbox.id)
+                    or not await owned_absent(backend,fresh.id)):
+                raise AssertionError("expired_lease_case_left_provider_sandbox")
+            return {"old_sandbox_id":sandbox.id,"fresh_sandbox_id":fresh.id,
+                "stale_cleanup_fenced":True}
+        finally:
+            proceed.set()
+            if not deleting.done():deleting.cancel()
+            await asyncio.gather(deleting,return_exceptions=True)
+            backend.delete=original
+
+
 CASES={"AP01":case_repeated_allocation,"AP02":case_lost_create_response,
-    "AP03":case_external_delete,"AP04":case_endpoint_refresh,"AP05":case_repeated_delete}
+    "AP03":case_external_delete,"AP04":case_endpoint_refresh,"AP05":case_repeated_delete,
+    "AP06":case_configured_ttl_renewal,"AP07":case_rebind_wins_cleanup,
+    "AP08":case_cleanup_wins_rebind,"AP09":case_expired_cleanup_lease_cannot_rebind}
 
 
 async def run(args)->dict:
@@ -146,6 +353,8 @@ async def run(args)->dict:
     unknown=set(selected)-set(CASES)
     if unknown:raise ValueError("unknown_aliyun_provider_cases:"+",".join(sorted(unknown)))
     revision=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
+    worktree_dirty=bool(subprocess.check_output(["git","status","--porcelain"],
+        cwd=ROOT,text=True).strip())
     run_id=uuid.uuid4().hex[:20];results={};passed=True
     for identity in selected:
         started=time.monotonic()
@@ -154,7 +363,8 @@ async def run(args)->dict:
             passed=False;evidence={"error":type(exc).__name__,"detail":str(exc)}
         results[identity]={"passed":"error" not in evidence,
             "elapsed_seconds":round(time.monotonic()-started,3),"evidence":evidence}
-    return {"schema_version":1,"run_id":run_id,"revision":revision,"provider":"aliyun",
+    return {"schema_version":1,"run_id":run_id,"revision":revision,
+        "worktree_dirty":worktree_dirty,"provider":"aliyun",
         "timestamp":datetime.now(timezone.utc).isoformat(),"passed":passed,"cases":results}
 
 

@@ -145,13 +145,19 @@ class Settings(BaseSettings):
     aliyun_sandbox_control_ttl_seconds: int | None = Field(default=None, ge=300, le=86400)
     aliyun_sandbox_port_grant_ttl_seconds: int | None = Field(default=None, ge=60, le=86400)
     aliyun_sandbox_timeout_seconds: int | None = Field(default=None, ge=60, le=86400)
+    aliyun_sandbox_renew_interval_seconds: int | None = Field(default=None, ge=1, le=43200)
+    aliyun_sandbox_renew_before_expiry_seconds: int | None = Field(default=None, ge=2, le=86399)
     opensandbox_session_keepalive_seconds: int | None = Field(default=None, ge=0, le=3600)
     opensandbox_sandbox_control_ttl_seconds: int | None = Field(default=None, ge=300, le=86400)
     opensandbox_sandbox_port_grant_ttl_seconds: int | None = Field(default=None, ge=60, le=86400)
     opensandbox_sandbox_timeout_seconds: int | None = Field(default=None, ge=60, le=86400)
+    opensandbox_sandbox_renew_interval_seconds: int | None = Field(default=None, ge=1, le=43200)
+    opensandbox_sandbox_renew_before_expiry_seconds: int | None = Field(default=None, ge=2, le=86399)
     sandbox_terminal_ticket_seconds: int = Field(default=60, ge=10, le=300)
     sandbox_inspect_max_file_bytes: int = Field(default=2 * 1024 * 1024, ge=1024, le=16 * 1024 * 1024)
     sandbox_timeout_seconds: int = Field(default=3600, ge=60, le=86400)
+    sandbox_renew_interval_seconds: int | None = Field(default=None, ge=1, le=43200)
+    sandbox_renew_before_expiry_seconds: int | None = Field(default=None, ge=2, le=86399)
     sandbox_username: str = Field(default="updream", pattern=r"^[a-z_][a-z0-9_-]{1,31}$")
     turn_lease_seconds: int = Field(default=30, ge=10, le=300)
     turn_heartbeat_seconds: int = Field(default=10, ge=2, le=60)
@@ -283,6 +289,7 @@ class Settings(BaseSettings):
 _SANDBOX_DURATION_FIELDS = frozenset({
     "sandbox_timeout_seconds", "session_keepalive_seconds",
     "sandbox_control_ttl_seconds", "sandbox_port_grant_ttl_seconds",
+    "sandbox_renew_interval_seconds", "sandbox_renew_before_expiry_seconds",
 })
 
 
@@ -291,7 +298,17 @@ def sandbox_duration(settings: Settings, provider: str, field: str) -> int:
     if field not in _SANDBOX_DURATION_FIELDS:
         raise ValueError("sandbox_duration_field_invalid")
     override = getattr(settings, f"{provider}_{field}", None)
-    return override if override is not None else getattr(settings, field)
+    if override is not None:
+        return override
+    shared = getattr(settings, field)
+    if shared is not None:
+        return shared
+    ttl = sandbox_duration(settings, provider, "sandbox_timeout_seconds")
+    if field == "sandbox_renew_interval_seconds":
+        return max(1, min(300, ttl // 4))
+    if field == "sandbox_renew_before_expiry_seconds":
+        return max(2, ttl // 2)
+    raise ValueError("sandbox_duration_field_invalid")
 
 
 def load_settings() -> Settings:
@@ -316,6 +333,12 @@ def load_persistent_workspace_policy(value:Settings):
 
 def validate_service_settings(value: Settings) -> None:
     load_persistent_workspace_policy(value)
+    for provider in ("fake", "aliyun", "opensandbox"):
+        ttl = sandbox_duration(value, provider, "sandbox_timeout_seconds")
+        interval = sandbox_duration(value, provider, "sandbox_renew_interval_seconds")
+        threshold = sandbox_duration(value, provider, "sandbox_renew_before_expiry_seconds")
+        if not 0 < interval < threshold < ttl:
+            raise ValueError("sandbox_renew_timing_invalid")
     if value.gateway_previous_signing_key and len(value.gateway_previous_signing_key)<16:
         raise ValueError("Previous gateway signing key is too short")
     if (value.gateway_previous_signing_key

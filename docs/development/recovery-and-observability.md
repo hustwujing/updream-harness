@@ -297,11 +297,14 @@ matches instead of failing/replaying the Turn. Cancellation deletes every match
 regardless of health. A replacement process must `adopt` the selected Sandbox
 before using Pool release semantics.
 
-Warm and attached sandboxes retain the expiration timestamp from their
-original creation unless explicitly renewed. Every bind must renew a full
-Sandbox TTL, and the active Turn lease heartbeat must continue renewing long
-executions. A reused sandbox must never inherit only the warm pool instance's
-remaining lifetime.
+Warm and attached sandboxes retain their provider expiration timestamp unless
+explicitly renewed. Rebinding first claims durable ownership, then renews when
+the remaining TTL is below the configured provider threshold. Primary Turn and
+Child/Reviewer Job leases drive periodic TTL checks while their sandbox is
+active. Retained idle sandboxes have no active renewal loop; their retention
+deadline is capped by the known provider expiration. Expired retained cleanup
+commits DELETE_PENDING before provider deletion, and an incoming Turn waits for
+confirmed absence before allocating a replacement and restoring its checkpoint.
 
 Warm-pool health is not automatically optional. A failed convergence attempt is
 `degraded` only when the Pool still contains a verified ready warm or attached

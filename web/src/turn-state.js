@@ -10,9 +10,9 @@ function applyPayload(turn,payload){
   for(const key of environmentFields.slice(1)){
    if(Number.isFinite(Number(payload[key])))next[key]=Number(payload[key]);
   }
-  next.execution_stage=payload.environment_phase==='allocating_sandbox'
+  next.execution_stage=['allocating_sandbox','retiring_sandbox'].includes(payload.environment_phase)
    ?'sandbox_wait':'environment_restore';
-  if(next.state==='QUEUED')next.state=payload.environment_phase==='allocating_sandbox'
+  if(next.state==='QUEUED')next.state=['allocating_sandbox','retiring_sandbox'].includes(payload.environment_phase)
    ?'RESTORING':'STARTING';
  }
  if(typeof payload?.state==='string'&&payload.state){

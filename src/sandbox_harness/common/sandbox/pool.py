@@ -15,6 +15,7 @@ from sandbox_harness.common.sandbox.sandbox import (Sandbox, SandboxBackend, San
 from sandbox_harness.common.contracts.sandbox_contracts import (SandboxCreateOutcomeUnknown, SandboxCreateRequest, SandboxCapacityUnavailable, SandboxHandle, SandboxProfile, SandboxScope, SandboxState)
 from sandbox_harness.common.sandbox.sandbox_factory import (SandboxProfileResolver)
 from sandbox_harness.common.sandbox.allocation_identity import (decode_request)
+from sandbox_harness.common.sandbox.renewal import SandboxRenewal
 
 
 logger = logging.getLogger(__name__)
@@ -23,7 +24,8 @@ logger = logging.getLogger(__name__)
 class SandboxPool:
     def __init__(self, backend: SandboxBackend, images: dict[Harness, str], targets: dict[Harness, int], *,
                  max_sandboxes: int | None = None, profile_resolver:SandboxProfileResolver|None=None,
-                 ttl_seconds:int=3600, ownership=None):
+                 ttl_seconds:int=3600, ownership=None,
+                 renew_before_expiry_seconds:int|None=None):
         self.backend = backend
         self.images = images
         self.targets = targets
@@ -32,6 +34,8 @@ class SandboxPool:
             runtime_contract="sandbox-harness-runtime/v1",runtime_bundle_digest="legacy",
             runtime_code_bundle_digest="legacy")
         self.ttl_seconds=ttl_seconds
+        self.renew_before_expiry_seconds=(renew_before_expiry_seconds
+            if renew_before_expiry_seconds is not None else max(2,ttl_seconds//2))
         self.ownership=ownership
         # Only callers with a durable, lease-fenced cleanup owner opt in.
         self._pending_allocations:dict[tuple[str,str],tuple[str,SandboxProfile]]={}
@@ -258,6 +262,18 @@ class SandboxPool:
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
 
+    async def _reconcile_released_local(self) -> None:
+        if not self.ownership:
+            return
+        async with self._lock:
+            handles={value.handle for value in self._attached.values()}
+            handles.update(value.handle for value,_ in self._retiring.values())
+        for handle in handles:
+            identity=self.ownership.identity(handle.provider,handle.allocation_id)
+            row=await self.ownership.get(identity)
+            if row and row["state"]=="RELEASED":
+                await self.forget_absent_allocation(handle.provider,handle.allocation_id)
+
     async def execution_available(self) -> bool:
         async with self._lock:
             values=list(self._attached.values())+[sandbox for rows in self._warm.values()
@@ -277,7 +293,8 @@ class SandboxPool:
                 continue
         return available
 
-    async def retire(self, sandbox: Sandbox) -> None:
+    async def retire(self, sandbox: Sandbox, *,
+                     turn_lease: tuple[str,str,int] | None = None) -> None:
         key=self.sandbox_key(sandbox)
         expiry = None
         user_slot = False
@@ -315,7 +332,7 @@ class SandboxPool:
         if expiry:
             expiry.cancel()
         if delete_owner:
-            await self._perform_tracked_delete(sandbox)
+            await self._perform_tracked_delete(sandbox,turn_lease=turn_lease)
 
     async def get_attached(self, thread_id: str) -> Sandbox | None:
         async with self._lock:
@@ -334,11 +351,12 @@ class SandboxPool:
         if delete_owner:
             await self._perform_tracked_delete(sandbox)
 
-    async def _perform_tracked_delete(self,sandbox:Sandbox)->None:
+    async def _perform_tracked_delete(self,sandbox:Sandbox,*,
+                                      turn_lease: tuple[str,str,int] | None = None)->None:
         key=self.sandbox_key(sandbox)
         try:
             if self.ownership:
-                await self.ownership.mark_delete_pending(sandbox.handle)
+                await self.ownership.mark_delete_pending(sandbox.handle,turn_lease=turn_lease)
             try:
                 await self.backend.delete(sandbox)
             except SandboxNotFound:
@@ -399,22 +417,32 @@ class SandboxPool:
         task.add_done_callback(lambda value: logger.exception("Warm sandbox refill failed", exc_info=value.exception())
             if not value.cancelled() and value.exception() else None)
 
+    async def _verify_existing(self,sandbox:Sandbox)->None:
+        current=await self.backend.get(sandbox.handle)
+        for name in ("expires_at","expires_at_monotonic","health_state","health_error",
+                     "state","runtime_url","runtime_headers","runtime_endpoint_refresh_at_monotonic"):
+            setattr(sandbox,name,getattr(current,name))
+
     async def _bind(self,sandbox:Sandbox,*,thread_id:str,turn_id:str)->Sandbox:
-        sandbox=await self.backend.renew(sandbox,force=True)
+        remaining=SandboxRenewal.remaining(sandbox)
+        if remaining is None or remaining<=self.renew_before_expiry_seconds:
+            sandbox=await self.backend.renew(sandbox,force=True)
         sandbox.warm=False;sandbox.thread_id=thread_id;sandbox.turn_id=turn_id
         return sandbox
 
     async def _reserve_user_slot(self,*,wait_for_capacity:bool=True) -> None:
         while True:
-            evict=None;evict_expiry=None;waiter=None
+            evict=None;evict_thread=None;evict_expiry=None;waiter=None
             async with self._lock:
                 if self._closed:
                     raise RuntimeError("sandbox_pool_closed")
                 if self._user_slots.locked() and self._idle_since:
                     evict_thread=min(self._idle_since,key=self._idle_since.get)
-                    evict=self._attached.pop(evict_thread,None)
-                    self._idle_since.pop(evict_thread,None)
-                    evict_expiry=self._expiry.pop(evict_thread,None)
+                    evict=(self._attached.get(evict_thread) if self.ownership
+                        else self._attached.pop(evict_thread,None))
+                    if not self.ownership:
+                        self._idle_since.pop(evict_thread,None)
+                        evict_expiry=self._expiry.pop(evict_thread,None)
                 elif not self._user_slots.locked():
                     await self._user_slots.acquire()
                     return
@@ -427,9 +455,35 @@ class SandboxPool:
                 evict_expiry.cancel()
                 await asyncio.gather(evict_expiry,return_exceptions=True)
             if evict:
-                await self._delete_tracked(evict)
+                if self.ownership:
+                    if not await self.ownership.mark_retained_delete_pending(evict.handle):
+                        async with self._lock:
+                            if self._attached.get(evict_thread) is evict:
+                                self._idle_since.pop(evict_thread,None)
+                        await asyncio.sleep(0)
+                        continue
+                    async with self._lock:
+                        if self._attached.get(evict_thread) is evict:
+                            self._attached.pop(evict_thread,None)
+                            self._idle_since.pop(evict_thread,None)
+                            evict_expiry=self._expiry.pop(evict_thread,None)
+                    if evict_expiry:
+                        evict_expiry.cancel()
+                        await asyncio.gather(evict_expiry,return_exceptions=True)
+                try:
+                    await self._delete_tracked(evict)
+                except RuntimeError as exc:
+                    if str(exc)!="sandbox_retained_cleanup_claimed":
+                        raise
             elif waiter:
-                await waiter
+                if self.ownership:
+                    try:
+                        await asyncio.wait_for(waiter,timeout=1)
+                    except asyncio.TimeoutError:
+                        pass
+                    await self._reconcile_released_local()
+                else:
+                    await waiter
 
     @observed("sandbox.acquire")
     async def acquire(self, *, thread_id: str, turn_id: str, harness: Harness,
@@ -470,14 +524,15 @@ class SandboxPool:
                 try:
                     identity=""
                     authorization=None
+                    await self._verify_existing(attached)
                     if self.ownership:
                         identity=self.ownership.identity(attached.handle.provider,attached.handle.allocation_id)
                         authorization=await self.ownership.authorization(identity,ownership_owner_id,thread_id)
-                    await self._bind(attached,thread_id=thread_id,turn_id=turn_id)
                     if authorization:
                         await self.ownership.bind(identity,ownership_owner_id,thread_id,
                             owner_generation=authorization.owner_generation,
                             thread_generation=authorization.thread_generation)
+                    await self._bind(attached,thread_id=thread_id,turn_id=turn_id)
                     async with self._lock:
                         expiry = self._expiry.pop(thread_id, None)
                         self._idle_since.pop(thread_id, None)
@@ -531,13 +586,14 @@ class SandboxPool:
                         if sandbox is None:
                             raise SandboxCreateOutcomeUnknown(
                                 "Sandbox creation requires reconciliation",provider=desired_profile.provider)
+                        await self._verify_existing(sandbox)
                         await self.ownership.record_handle(existing["id"],sandbox.handle)
                         authorization=await self.ownership.authorization(
                             existing["id"],ownership_owner_id,thread_id)
-                        await self._bind(sandbox,thread_id=thread_id,turn_id=turn_id)
                         await self.ownership.bind(existing["id"],ownership_owner_id,thread_id,
                             owner_generation=authorization.owner_generation,
                             thread_generation=authorization.thread_generation)
+                        await self._bind(sandbox,thread_id=thread_id,turn_id=turn_id)
                         sandbox.thread_id=thread_id;sandbox.turn_id=turn_id;sandbox.reused=False
                         async with self._lock:
                             if self._closed:raise RuntimeError("sandbox_pool_closed")
@@ -582,6 +638,7 @@ class SandboxPool:
                     # Pristine warm instances do not contain a user token. Runtime injection
                     # happens through its control endpoint after ownership is frozen.
                     try:
+                        await self._verify_existing(sandbox)
                         identity=""
                         authorization=None
                         if self.ownership:
@@ -594,11 +651,11 @@ class SandboxPool:
                                 identity,ownership_owner_id,thread_id)
                             async with self._lock:
                                 self._pending_allocations[pending_key]=(thread_id,sandbox.profile)
-                        await self._bind(sandbox,thread_id=thread_id,turn_id=turn_id)
                         if authorization:
                             await self.ownership.bind(identity,ownership_owner_id,thread_id,
                                 owner_generation=authorization.owner_generation,
                                 thread_generation=authorization.thread_generation)
+                        await self._bind(sandbox,thread_id=thread_id,turn_id=turn_id)
                         sandbox.warm = False
                     except SandboxNotFound:
                         sandbox=await self._create_for_owner(SandboxCreateRequest(harness=harness,
@@ -692,11 +749,12 @@ class SandboxPool:
                         provider=sandbox.handle.provider)
             if not pending and not retained:await self._reserve_user_slot()
             try:
-                await self._bind(sandbox,thread_id=thread_id,turn_id=turn_id)
+                await self._verify_existing(sandbox)
                 if self.ownership:
                     await self.ownership.bind(identity,ownership_owner_id,thread_id,
                         owner_generation=authorization.owner_generation,
                         thread_generation=authorization.thread_generation)
+                await self._bind(sandbox,thread_id=thread_id,turn_id=turn_id)
                 sandbox.thread_id = thread_id
                 sandbox.turn_id = turn_id
                 sandbox.warm = False
@@ -721,7 +779,11 @@ class SandboxPool:
                     return
                 if keep_attached:
                     if self.ownership:
-                        await self.ownership.mark_retained(sandbox.handle, keepalive_seconds)
+                        remaining=SandboxRenewal.remaining(sandbox)
+                        margin=max(1,min(60,self.ttl_seconds//10))
+                        effective=(min(keepalive_seconds,max(0,int(remaining-margin)))
+                            if remaining is not None else 0)
+                        await self.ownership.mark_retained(sandbox.handle, effective)
                     self._attached[sandbox.thread_id] = sandbox
                     previous = self._expiry.pop(sandbox.thread_id, None)
                     if previous:

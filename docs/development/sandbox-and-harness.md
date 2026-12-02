@@ -74,6 +74,17 @@ SandboxBackend provider. Changing a duration affects new leases and
 allocations after the affected service reloads; existing persisted deadlines
 remain authoritative.
 
+Provider TTL checks use `sandbox_renew_interval_seconds` and
+`sandbox_renew_before_expiry_seconds`, with optional `aliyun_` and
+`opensandbox_` overrides. Omitted values derive from the selected provider TTL:
+the interval is at most 300 seconds and one quarter of TTL, and the threshold
+is half of TTL. Startup requires `0 < interval < threshold < TTL` for every
+configured provider. Primary Turns and Child/Reviewer Jobs check while their
+execution lease is held. An idle retained sandbox is not renewed in the
+background; its retention deadline is capped by its known provider expiry with
+a safety margin. Rebinding checks the remaining TTL after durable ownership is
+claimed and renews only when it is at or below the configured threshold.
+
 ## Workspace ownership
 
 ```text
