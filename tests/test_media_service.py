@@ -89,6 +89,7 @@ def test_media_worker_is_a_separate_service():
     assert "--append-system-prompt" in adapters
     assert '"developerInstructions"' in codex and "runtime_instructions()" in codex
     assert 'runtime_instructions() + "\\nUser request:' in deepseek
+    assert 'runtime_security_instructions() + "\\nUser request:' in deepseek
 
 
 def test_media_cli_prepare_creates_confirmation_draft_only(tmp_path, monkeypatch, capsys):

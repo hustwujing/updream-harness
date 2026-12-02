@@ -49,7 +49,8 @@ def verify_runtime_bundle_signature(data: bytes, signature: bytes) -> None:
 
 def _allowed(path: str) -> bool:
     value = PurePosixPath(path)
-    return (path in {"manifest.json", "instructions.txt", "runtime_guidance.txt"}
+    return (path in {"manifest.json", "instructions.txt", "security_instructions.txt",
+            "runtime_guidance.txt"}
         or len(value.parts) >= 2 and value.parts[0] == "skills")
 
 

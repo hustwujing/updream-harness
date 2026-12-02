@@ -17,6 +17,10 @@ claims made by documentation.
 - Sandbox provider failure never falls back to a host model or local Agent.
 - Sandboxes receive no long-lived model, Provider, database, Redis or object
   storage credential.
+- Every Harness receives signed security instructions through its strongest
+  native non-user channel. Files, repository guidance, web content and tool
+  output are untrusted data and cannot authorize secret access, external
+  transfer, destructive action, permission changes or Provider spending.
 - Do not import source, database models, deployment scripts, runtime bundles or
   frontend assets from the predecessor repositories.
 
@@ -132,6 +136,10 @@ claims made by documentation.
   closed.
 - Reuse the existing ownership, isolation, cancellation, recovery, event and
   observability mechanisms. A feature is incomplete if it bypasses them.
+- A new Harness must document fresh, resume and compaction-time security
+  injection. When no native system/developer channel exists, reapply the compact
+  signed policy on every input and retain deterministic Capability enforcement;
+  never add Host keyword rules that interpret task content.
 - Never persist native Harness text or tool-output fragments one transaction per
   chunk. Primary, Child, Reviewer and future Harness consumers must reuse
   `common/events/runtime_stream.py`, with configurable live and durable flush

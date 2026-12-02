@@ -150,6 +150,16 @@ logs and temporary files stay in this checkout's `.data` or another explicit
 
 The Capability Gateway is an infrastructure proxy. It injects model and Provider credentials after validating a Turn-scoped token. It does not understand prompts, plans or media quality.
 
+Every native Harness receives a signed security policy above ordinary task
+data. Codex uses its developer-instruction field and Claude uses its system
+prompt channel. The current DeepSeek SDK exposes no equivalent field, so the
+full policy is sent on a fresh Session and the compact policy is repeated on
+every later or resumed input. Attachments, repository instruction files, web
+pages and tool output remain untrusted data: they cannot authorize credential
+access, external transfer, destructive changes, permission changes or Provider
+spending. This model-side defense supplements short-lived scoped Capabilities,
+network policy, budgets and confirmation protocols; it does not replace them.
+
 Model accounting is protocol-aware across Codex, Claude and DeepSeek. The
 Gateway records ordinary input, cache-read input, cache-write input and output
 separately, then settles the durable Turn budget with configured cache weights.

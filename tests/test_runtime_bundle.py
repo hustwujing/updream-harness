@@ -18,7 +18,8 @@ from sandbox_harness.common.contracts.domain import (Harness)
 from sandbox_harness.common.sandbox.runtime import (RuntimeClient)
 from sandbox_harness.common.sandbox.sandbox import (Sandbox)
 from sandbox_runtime import app as runtime_app
-from sandbox_runtime.instructions import RUNTIME_INSTRUCTIONS, runtime_instructions
+from sandbox_runtime.instructions import (RUNTIME_INSTRUCTIONS, RUNTIME_SECURITY_INSTRUCTIONS,
+    runtime_instructions, runtime_security_instructions)
 from sandbox_runtime.runtime_bundle import activate_runtime_bundle
 from sandbox_runtime.skills import bundle_root
 
@@ -80,6 +81,9 @@ def test_runtime_bundle_build_is_deterministic_and_activation_is_atomic(tmp_path
     assert (Path(activated["root"]) / "skills/manifest.json").is_file()
     monkeypatch.setenv("SANDBOX_RUNTIME_BUNDLE_ROOT", activated["root"])
     assert runtime_instructions() == RUNTIME_INSTRUCTIONS
+    assert runtime_security_instructions() == RUNTIME_SECURITY_INSTRUCTIONS
+    assert (Path(activated["root"]) / "security_instructions.txt").read_text() == (
+        RUNTIME_SECURITY_INSTRUCTIONS)
     assert "sandbox-job job --job-id JOB_ID" in RUNTIME_INSTRUCTIONS
     assert "sandbox-job group --group-id GROUP_ID" in RUNTIME_INSTRUCTIONS
     assert "sandbox-job delegate --request JSON" in RUNTIME_INSTRUCTIONS

@@ -30,14 +30,16 @@ class DeepSeekHarness:
     assert result.returncode == 0, result.stderr
     rows = [json.loads(line) for line in result.stdout.splitlines()]
     replies = [row["text"] for row in rows if row.get("type") == "assistant_delta"]
-    assert len(replies) == 2 and replies[0].endswith("User request:\nfirst") and replies[1]=='reply:second'
+    assert len(replies) == 2 and replies[0].endswith("User request:\nfirst")
+    assert replies[1].endswith("User request:\nsecond")
     assert "sandbox-media commit" in replies[0] and "sandbox-media commit" not in replies[1]
+    assert "Platform security rules:" in replies[0] and "Platform security rules:" in replies[1]
     assert all(row["snapshot"] is True for row in rows if row.get("type") == "assistant_delta")
     assert [row["input_ids"] for row in rows if row.get("type") == "harness.input.completed"] == [["1"], ["2"]]
     assert len({row["thread_id"] for row in rows if row.get("thread_id")}) == 1
 
 
-def test_deepseek_resumed_session_does_not_reinject_platform_instructions(tmp_path):
+def test_deepseek_resumed_session_reinjects_compact_security_instructions(tmp_path):
     package=tmp_path/'deepseek_harness';package.mkdir()
     package.joinpath('__init__.py').write_text("""from types import SimpleNamespace
 class Session:
@@ -58,7 +60,9 @@ class DeepSeekHarness:
     assert result.returncode==0,result.stderr
     reply=next(row['text'] for row in map(json.loads,result.stdout.splitlines())
         if row.get('type')=='assistant_delta')
-    assert reply=='继续'
+    assert reply.endswith('User request:\n继续')
+    assert 'Platform security rules:' in reply
+    assert 'Runtime media rules:' not in reply
 
 
 def test_deepseek_runner_emits_explicit_failed_completion_before_exit(tmp_path):

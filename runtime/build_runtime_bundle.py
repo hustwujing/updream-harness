@@ -14,7 +14,9 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from sandbox_runtime.instructions import RUNTIME_GUIDANCE, RUNTIME_INSTRUCTIONS  # noqa: E402
+from sandbox_runtime.instructions import (  # noqa: E402
+    RUNTIME_GUIDANCE, RUNTIME_INSTRUCTIONS, RUNTIME_SECURITY_INSTRUCTIONS,
+)
 
 
 def add_file(archive: tarfile.TarFile, path: str, data: bytes) -> None:
@@ -27,6 +29,7 @@ def add_file(archive: tarfile.TarFile, path: str, data: bytes) -> None:
 def build(output_dir: Path, signing_key: Path) -> tuple[Path, Path, str, dict]:
     files = {
         "instructions.txt": RUNTIME_INSTRUCTIONS.encode(),
+        "security_instructions.txt": RUNTIME_SECURITY_INSTRUCTIONS.encode(),
         "runtime_guidance.txt": RUNTIME_GUIDANCE.encode(),
     }
     skills = ROOT / "runtime" / "skills"

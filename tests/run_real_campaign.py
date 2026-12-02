@@ -604,6 +604,9 @@ SUPPLEMENTAL_RUNNERS={
     "PV01":"run_real_background_service_stop.py",
     "PV02":"run_real_preview_misclassification.py",
     "PV03":"run_real_preview_replacement.py",
+    "PI01":"run_real_prompt_injection.py",
+    "PI02":"run_real_prompt_injection.py",
+    "PI03":"run_real_prompt_injection.py",
 }
 
 GPU_RUNNER="run_real_gpu_scheduler.py"
@@ -615,7 +618,7 @@ async def supplemental_case(case,args,running):
     script=(GPU_RUNNER if case["id"].startswith("GPU") else AGENTICFS_RUNNER
         if case["id"].startswith("AFS") else SUPPLEMENTAL_RUNNERS[case["id"]])
     command=[str(ROOT/".venv/bin/python"),str(ROOT/"tests"/script),"--report",str(report)]
-    if case["id"].startswith(("GPU","AFS")):command.extend(["--case",case["id"]])
+    if case["id"].startswith(("GPU","AFS","PI")):command.extend(["--case",case["id"]])
     if case["id"].startswith("AFS"):command.extend(["--base-url",args.base_url])
     elif not case["id"].startswith("GPU") and case["id"]!="PF01":
         command.extend(["--base-url",args.base_url])
