@@ -103,6 +103,15 @@ def test_job_claim_fallback_poll_is_configurable_and_defaults_to_fifteen_seconds
     assert settings.job_status_poll_seconds==1
     assert settings.job_allocation_poll_seconds==1
     assert Settings(_env_file=None,job_claim_poll_seconds=30).job_claim_poll_seconds==30
+
+
+def test_sandbox_cleanup_retry_interval_is_configurable_and_bounded():
+    assert Settings(_env_file=None).sandbox_cleanup_retry_seconds==1
+    assert Settings(_env_file=None,sandbox_cleanup_retry_seconds=.25
+        ).sandbox_cleanup_retry_seconds==.25
+    for value in (.01,61):
+        with pytest.raises(ValueError):Settings(_env_file=None,
+            sandbox_cleanup_retry_seconds=value)
     for field,values in (("job_claim_poll_seconds",(0,301)),
             ("job_status_poll_seconds",(0,61)),("job_allocation_poll_seconds",(0,61))):
         for value in values:

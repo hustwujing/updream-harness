@@ -67,7 +67,8 @@ def sandbox_pool(settings: Settings) -> SandboxPool:
         profile_resolver=profiles,ttl_seconds=sandbox_duration(
             settings,backend.provider,"sandbox_timeout_seconds"),
         renew_before_expiry_seconds=sandbox_duration(
-            settings,backend.provider,"sandbox_renew_before_expiry_seconds"))
+            settings,backend.provider,"sandbox_renew_before_expiry_seconds"),
+        cleanup_retry_seconds=settings.sandbox_cleanup_retry_seconds)
 
 
 async def serve(settings: Settings, *, stop_event: asyncio.Event | None = None) -> None:

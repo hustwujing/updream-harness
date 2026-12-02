@@ -25,7 +25,8 @@ class SandboxPool:
     def __init__(self, backend: SandboxBackend, images: dict[Harness, str], targets: dict[Harness, int], *,
                  max_sandboxes: int | None = None, profile_resolver:SandboxProfileResolver|None=None,
                  ttl_seconds:int=3600, ownership=None,
-                 renew_before_expiry_seconds:int|None=None):
+                 renew_before_expiry_seconds:int|None=None,
+                 cleanup_retry_seconds:float=1):
         self.backend = backend
         self.images = images
         self.targets = targets
@@ -37,6 +38,7 @@ class SandboxPool:
         self.renew_before_expiry_seconds=(renew_before_expiry_seconds
             if renew_before_expiry_seconds is not None else max(2,ttl_seconds//2))
         self.ownership=ownership
+        self.cleanup_retry_seconds=max(.1,float(cleanup_retry_seconds))
         # Only callers with a durable, lease-fenced cleanup owner opt in.
         self._pending_allocations:dict[tuple[str,str],tuple[str,SandboxProfile]]={}
         self._retained_allocations:dict[tuple[str,str],str]={}
@@ -436,7 +438,8 @@ class SandboxPool:
             async with self._lock:
                 if self._closed:
                     raise RuntimeError("sandbox_pool_closed")
-                if self._user_slots.locked() and self._idle_since:
+                cleanup_pending=any(user_slot for _,user_slot in self._retiring.values())
+                if self._user_slots.locked() and self._idle_since and not cleanup_pending:
                     evict_thread=min(self._idle_since,key=self._idle_since.get)
                     evict=(self._attached.get(evict_thread) if self.ownership
                         else self._attached.pop(evict_thread,None))
@@ -472,18 +475,23 @@ class SandboxPool:
                         await asyncio.gather(evict_expiry,return_exceptions=True)
                 try:
                     await self._delete_tracked(evict)
-                except RuntimeError as exc:
-                    if str(exc)!="sandbox_retained_cleanup_claimed":
-                        raise
+                except Exception as exc:
+                    if isinstance(exc,RuntimeError) and str(exc)=="sandbox_retained_cleanup_claimed":
+                        continue
+                    event("sandbox.eviction.cleanup_wait",level=logging.WARNING,
+                        sandbox_id=evict.id,error_code=getattr(exc,"error_code",type(exc).__name__))
+                    try:await asyncio.wait_for(self._capacity_changed.wait(),
+                        timeout=self.cleanup_retry_seconds)
+                    except asyncio.TimeoutError:pass
+                    await self.retry_deletions()
             elif waiter:
+                try:
+                    await asyncio.wait_for(waiter,timeout=self.cleanup_retry_seconds)
+                except asyncio.TimeoutError:
+                    pass
+                await self.retry_deletions()
                 if self.ownership:
-                    try:
-                        await asyncio.wait_for(waiter,timeout=1)
-                    except asyncio.TimeoutError:
-                        pass
                     await self._reconcile_released_local()
-                else:
-                    await waiter
 
     @observed("sandbox.acquire")
     async def acquire(self, *, thread_id: str, turn_id: str, harness: Harness,

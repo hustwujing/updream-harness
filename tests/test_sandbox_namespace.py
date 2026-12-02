@@ -386,6 +386,34 @@ async def test_reacquiring_attached_sandbox_cancels_expiration():
     await pool.close()
 
 
+async def test_capacity_eviction_waits_for_failed_cleanup_instead_of_failing_user_turn():
+    class Backend(FakeSandboxBackend):
+        fail_delete=True;delete_calls=0
+        async def delete(self,sandbox):
+            self.delete_calls+=1
+            if self.fail_delete:raise RuntimeError('temporary provider deletion failure')
+            await super().delete(sandbox)
+    backend=Backend();pool=SandboxPool(backend,{h:'' for h in Harness},{h:0 for h in Harness},
+        max_sandboxes=1,cleanup_retry_seconds=.01)
+    first=await pool.acquire(thread_id='first',turn_id='one',harness=Harness.CODEX,environment={})
+    await pool.release(first,keep_attached=True,keepalive_seconds=60)
+    waiting=asyncio.create_task(pool.acquire(thread_id='second',turn_id='two',
+        harness=Harness.CODEX,environment={}))
+    try:
+        for _ in range(100):
+            if backend.delete_calls:break
+            await asyncio.sleep(.001)
+        assert backend.delete_calls and not waiting.done()
+        assert len(pool._retiring)==1 and pool._user_slots._value==0
+        backend.fail_delete=False
+        second=await asyncio.wait_for(waiting,.5)
+        assert first.id not in backend.items and second.id in backend.items
+        await pool.release(second,keep_attached=False)
+    finally:
+        if not waiting.done():waiting.cancel();await asyncio.gather(waiting,return_exceptions=True)
+        await pool.close()
+
+
 async def test_attached_claim_update_failure_preserves_expiry_idle_and_capacity_for_retry():
     class Backend(FakeSandboxBackend):
         fail=True

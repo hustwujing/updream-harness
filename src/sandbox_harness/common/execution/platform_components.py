@@ -65,6 +65,7 @@ def build_platform_components(settings: Settings, *, execution_enabled: bool,
             settings,backend.provider,"sandbox_timeout_seconds"),
         renew_before_expiry_seconds=sandbox_duration(
             settings,backend.provider,"sandbox_renew_before_expiry_seconds"),
+        cleanup_retry_seconds=settings.sandbox_cleanup_retry_seconds,
         ownership=core.ownership)
     runtime=RuntimeClient(timeout_seconds=sandbox_duration(
         settings,backend.provider,"sandbox_timeout_seconds"),
