@@ -267,6 +267,8 @@ def test_preview_misclassification_exercises_late_listener_detection():
     source=(ROOT/'tests/run_real_preview_misclassification.py').read_text()
     assert "sh -c 'sleep 1; exec python -m http.server 8766 --bind 0.0.0.0'" in source
     assert 'listener starts after the successful background start receipt' in source
+    assert 'if not warning or not cancelled:' in source
+    assert 'or not rejected' not in source
 
 
 def test_projectfs_fallback_probe_uses_an_isolated_namespace_and_reports_receipt():

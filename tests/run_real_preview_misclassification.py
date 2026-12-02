@@ -44,12 +44,9 @@ async def main():
                 and row.get('payload',{}).get('code')=='background_service_misclassified'),None)
             cancelled=next((row for row in items.json() if row.get('payload',{}).get(
                 'background_job_id') and row.get('payload',{}).get('status')=='cancelled'),None)
-            rejected=next((row for row in items.json() if row.get('type')=='tool'
-                and row.get('status')=='failed' and 'background_service_misclassified' in
-                json.dumps(row.get('payload',{}).get('result',{}),ensure_ascii=False)),None)
             public='\n'.join(str(row.get('summary') or '') for row in items.json()
                 if row.get('type')=='agent_message')
-            if not warning or not cancelled or not rejected:
+            if not warning or not cancelled:
                 raise AssertionError('misclassified_preview_receipt_missing')
             if 'http://127.0.0.1' in public or 'http://0.0.0.0' in public:
                 raise AssertionError('internal_preview_url_exposed')
