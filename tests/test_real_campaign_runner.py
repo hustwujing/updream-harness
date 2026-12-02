@@ -108,6 +108,12 @@ def test_parallel_protocol_runner_never_fakes_unimplemented_success():
     assert '"--model",args.model' in campaign
 
 
+def test_p24_direct_thread_is_registered_for_lifecycle_cleanup():
+    source=(ROOT/'tests/run_real_parallel_protocol.py').read_text()
+    body=source[source.index('async def case_p24'):source.index('async def case_p25')]
+    assert "CREATED_THREAD_IDS.append(thread['id'])" in body
+
+
 def test_real_protocol_service_controls_are_deployment_configurable():
     campaign=(ROOT/'tests/run_real_campaign.py').read_text()
     inherited=(ROOT/'tests/run_real_inherited_protocol.py').read_text()

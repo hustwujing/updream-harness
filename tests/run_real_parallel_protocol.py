@@ -1669,6 +1669,7 @@ async def case_p24(client,args):
         content=asset.read_bytes())).json()
     thread=require(await client.post('api/threads',json={'harness':args.harness,'model':args.model,
         'reasoning_level':args.reasoning,'title':'Child scoped image.segment'})).json()
+    CREATED_THREAD_IDS.append(thread['id'])
     turn=require(await client.post(f"api/threads/{thread['id']}/turns",json={
         'message':'确认输入素材并等待后续受控子任务。','attachments':[upload],
         'idempotency_key':'protocol-'+identity,'delivery_mode':'start'})).json()
