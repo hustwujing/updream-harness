@@ -29,4 +29,6 @@
 - Keep reproducible intermediate files under Runtime-allocated temporary roots.
   Reserve checkpointed `project/work` for source or non-reproducible state that
   must survive a later Turn.
+- Preview processes use the dedicated service/readiness contract and expose only
+  their port. Host owns user URLs and stop controls; listening tasks fail fast.
 - Complete with bundle-closure and real sandbox restore/command tests.

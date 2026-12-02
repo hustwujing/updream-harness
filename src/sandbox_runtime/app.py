@@ -284,6 +284,7 @@ class BackgroundJobCreate(BaseModel):
     replaces: str = Field(default="", pattern=r"^$|^[0-9a-f]{32}$")
     timeout_seconds: float = Field(default=1200, ge=.1, le=86400)
     terminate_grace_seconds: float = Field(default=2, ge=.01, le=10)
+    preview_port: int = Field(default=0, ge=0, le=65535)
 
 
 class NativeInteractionCreate(BaseModel):
@@ -301,6 +302,7 @@ class BackgroundJob:
     cwd: str
     execution_id: str
     lifecycle: str = "task"
+    preview_port: int = 0
     stop_requested: bool = False
     replaces: str = ""
     status: str = "running"
@@ -325,6 +327,7 @@ class BackgroundJob:
     def public(self, *, log_tail: str = "") -> dict:
         return {"id": self.id, "name": self.name, "argv": self.argv, "cwd": self.cwd,
             "execution_id": self.execution_id, "lifecycle": self.lifecycle,
+            "preview_port":self.preview_port,
             "status": self.status, "pid": self.pid,
             "returncode": self.returncode, "created_at": self.created_at,
             "completed_at": self.completed_at, "replaces": self.replaces,
@@ -893,6 +896,25 @@ def create_app() -> FastAPI:
     async def wait_background(execution: Execution) -> list[BackgroundJob]:
         jobs = [job for job in app.state.background_jobs.values()
             if job.execution_id == execution.id and job.status in {"running", "cancelling"}]
+        misclassified=[]
+        for job in jobs:
+            if job.lifecycle!="task" or job.status!="running":continue
+            try:
+                root=psutil.Process(job.pid);processes=[root,*root.children(recursive=True)]
+                ports=sorted({connection.laddr.port for process in processes
+                    for connection in process.net_connections(kind="inet")
+                    if connection.status==psutil.CONN_LISTEN and connection.laddr
+                    and connection.laddr.port>=1024})
+            except (psutil.Error,OSError):ports=[]
+            if ports:misclassified.append((job,ports))
+        for job,ports in misclassified:
+            job.recovery_detail="background_service_misclassified"
+            await publish(execution,{"kind":"warning","payload":{
+                "code":"background_service_misclassified",
+                "background_job_id":job.id,"ports":ports[:16]}})
+            await cancel_job(job)
+        if misclassified:return [job for job in app.state.background_jobs.values()
+            if job.execution_id==execution.id]
         if jobs:
             await publish(execution, {"kind": "step_progress", "payload": {
                 "name": "等待后台任务", "jobs": [job.id for job in jobs],
@@ -1002,7 +1024,9 @@ def create_app() -> FastAPI:
                             "status": "failed" if failed else "completed",
                             "native_thread_id": execution.native_thread_id,
                             "error_code": (normalize_error_code(native.get("error_code")) if native.get("error_code") else (
-                                "background_job_failed" if unresolved
+                                "background_service_misclassified" if any(
+                                    job.recovery_detail=="background_service_misclassified"
+                                    for job in unresolved) else "background_job_failed" if unresolved
                                 else "harness_failed")) if failed else "",
                             "error_detail": str(detail)[:4000] if failed else "",
                             "input_ids": execution.completed_input_ids,
@@ -1034,7 +1058,10 @@ def create_app() -> FastAPI:
                 "status": "completed" if code == 0 and not background_failed else "failed",
                 "native_thread_id": execution.native_thread_id,
                 "error_code": "" if code == 0 and not background_failed else (
-                    "background_job_failed" if background_failed else "harness_exit"),
+                    "background_service_misclassified" if any(
+                        job.recovery_detail=="background_service_misclassified"
+                        for job in unresolved) else "background_job_failed"
+                    if background_failed else "harness_exit"),
                 "error_detail": "" if code == 0 and not background_failed else (
                     background_failure_detail(unresolved,{job.id:job_log_tail(job) for job in unresolved})
                     if background_failed else f"Harness exited with {code}"),
@@ -1337,6 +1364,10 @@ def create_app() -> FastAPI:
         file_cli.write_text("#!/bin/sh\nexec \""+sys.executable+
             "\" -m sandbox_runtime.file_cli \"$@\"\n")
         file_cli.chmod(0o700)
+        preview_cli=local_bin/"sandbox-preview"
+        preview_cli.write_text("#!/bin/sh\nexec \""+sys.executable+
+            "\" -m sandbox_runtime.preview_cli \"$@\"\n")
+        preview_cli.chmod(0o700)
         shell_environment=runtime_home/'.sandbox-harness-env'
         shell_environment.write_text('export PATH="'+str(local_bin)+':$PATH"\n')
         shell_environment.chmod(0o600)
@@ -2030,6 +2061,13 @@ def create_app() -> FastAPI:
         if not cwd.is_relative_to(project) or not cwd.is_dir():
             background_problem(422,"background_cwd_invalid",
                 "Background job cwd must be an existing directory inside /workspace/project")
+        if value.preview_port and value.lifecycle!="service":
+            background_problem(422,"background_preview_requires_service",
+                "A preview port requires lifecycle=service",
+                allowed_actions=["start_preview"])
+        if value.preview_port and value.preview_port<1024:
+            background_problem(422,"background_preview_port_invalid",
+                "Preview port must be between 1024 and 65535")
         async with app.state.write_lock:
             execution = app.state.execution
             if execution is None or execution.result is not None or not execution.accepting_inputs:
@@ -2058,6 +2096,7 @@ def create_app() -> FastAPI:
             job = BackgroundJob(id=identity, name=value.name, argv=value.argv, cwd=str(cwd),
                 execution_id=execution.id, lifecycle=value.lifecycle,
                 replaces=value.replaces, status="starting",
+                preview_port=value.preview_port,
                 log_path=str(jobs_root / (identity + ".log")),
                 supervisor_receipt=str(jobs_root/(identity+'.supervisor.json')),
                 timeout_seconds=timeout_seconds,
@@ -2100,7 +2139,8 @@ def create_app() -> FastAPI:
                     execution_id=job.execution_id)
                 await publish(execution,{"kind":"step_started","payload":{
                     "name":"后台任务 · "+job.name,"background_job_id":job.id,
-                    "pid":job.pid,"replaces":job.replaces}})
+                    "pid":job.pid,"replaces":job.replaces,
+                    "lifecycle":job.lifecycle,"preview_port":job.preview_port}})
                 return job.public()
             except BaseException as exc:
                 if process and process.returncode is None:

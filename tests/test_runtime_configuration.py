@@ -10,6 +10,7 @@ import logging
 import tarfile
 import wave
 import subprocess
+import socket
 
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -27,8 +28,8 @@ def test_runtime_guidance_has_network_and_browser_fallbacks():
     assert "current Turn's publication directory" in runtime_app.RUNTIME_GUIDANCE
     assert "--replaces FAILED_JOB_ID" in runtime_app.RUNTIME_GUIDANCE
     assert "sandbox-background wait JOB_ID" in runtime_app.RUNTIME_GUIDANCE
-    assert "sandbox-background start --service" in runtime_app.RUNTIME_GUIDANCE
-    assert "sandbox-background stop JOB_ID" in runtime_app.RUNTIME_GUIDANCE
+    assert "sandbox-preview start" in runtime_app.RUNTIME_GUIDANCE
+    assert "sandbox-preview stop JOB_ID" in runtime_app.RUNTIME_GUIDANCE
     assert "Crossing a Turn, Runtime, Sandbox, or machine boundary" in runtime_app.RUNTIME_GUIDANCE
     assert "host Durable Job and Continuation" in runtime_app.RUNTIME_GUIDANCE
     assert "different name or command" in runtime_app.RUNTIME_GUIDANCE
@@ -140,6 +141,9 @@ def test_runtime_configuration_freezes_turn_harness_and_model(tmp_path, monkeypa
     assert (tmp_path / "run" / "capability-token").read_text() == "x" * 32
     launcher=tmp_path/"workspace/state/home/.local/bin/sandbox-file"
     assert launcher.stat().st_mode & 0o100 and "sandbox_runtime.file_cli" in launcher.read_text()
+    preview_launcher=launcher.with_name('sandbox-preview')
+    assert preview_launcher.stat().st_mode & 0o100
+    assert 'sandbox_runtime.preview_cli' in preview_launcher.read_text()
     assert str(launcher.parent) in runtime_app.os.environ["PATH"].split(":")
     assert runtime_app.os.environ['BASH_ENV']==str(
         tmp_path/'workspace/state/home/.sandbox-harness-env')
@@ -148,6 +152,9 @@ def test_runtime_configuration_freezes_turn_harness_and_model(tmp_path, monkeypa
     discovered=subprocess.run(['/bin/bash','-lc','command -v sandbox-file'],
         env=shell_environment,capture_output=True,text=True)
     assert discovered.returncode==0 and discovered.stdout.strip()==str(launcher)
+    discovered=subprocess.run(['/bin/bash','-lc','command -v sandbox-preview'],
+        env=shell_environment,capture_output=True,text=True)
+    assert discovered.returncode==0 and discovered.stdout.strip()==str(preview_launcher)
     assert any((Path(directory)/"python").exists()
         for directory in runtime_app.os.environ["PATH"].split(":"))
 
@@ -775,8 +782,9 @@ def test_runtime_explicit_service_stop_completes_turn_and_survives_reload(tmp_pa
             time.sleep(.01)
         started=client.post("/v1/background-jobs",json={"name":"preview",
             "lifecycle":"service","argv":[sys.executable,"-c","import time;time.sleep(60)"],
-            "cwd":str(tmp_path/"workspace/project")})
+            "cwd":str(tmp_path/"workspace/project"),"preview_port":4173})
         assert started.status_code==200
+        assert started.json()["preview_port"]==4173
         job_id=started.json()["id"]
         assert client.post(f"/v1/background-jobs/{job_id}/stop").json()["status"]=="stopped"
         stopped=client.post(f"/v1/background-jobs/{job_id}/stop")
@@ -807,6 +815,20 @@ def test_runtime_stop_rejects_ordinary_background_task(tmp_path,monkeypatch):
     assert not task.stop_requested
 
 
+def test_runtime_preview_port_requires_service_and_is_public(tmp_path,monkeypatch):
+    monkeypatch.setattr(runtime_app,"RUN",tmp_path/"run")
+    monkeypatch.setattr(runtime_app,"WORKSPACE",tmp_path/"workspace")
+    monkeypatch.setattr(runtime_app,"OUTPUTS",tmp_path/"workspace/outputs")
+    app=runtime_app.create_app()
+    (tmp_path/"workspace/project").mkdir(parents=True,exist_ok=True)
+    with TestClient(app) as client:
+        rejected=client.post('/v1/background-jobs',json={'name':'preview',
+            'argv':[sys.executable,'-c','pass'],'cwd':str(tmp_path/'workspace/project'),
+            'preview_port':4173})
+    assert rejected.status_code==422
+    assert rejected.json()['detail']['code']=='background_preview_requires_service'
+
+
 def test_runtime_background_failure_exposes_name_exit_code_and_log_tail(tmp_path,monkeypatch):
     monkeypatch.setattr(runtime_app,"RUN",tmp_path/'run')
     monkeypatch.setattr(runtime_app,"WORKSPACE",tmp_path/'workspace')
@@ -833,6 +855,39 @@ def test_runtime_background_failure_exposes_name_exit_code_and_log_tail(tmp_path
     detail=json.loads(terminal['error_detail'])['background_jobs'][0]
     assert detail['name']=='frontend-preview' and detail['status']=='failed'
     assert detail['returncode']==7 and 'renderer exploded' in detail['log_tail']
+
+
+def test_runtime_fails_fast_when_task_is_really_a_listening_service(tmp_path,monkeypatch):
+    monkeypatch.setattr(runtime_app,"RUN",tmp_path/'run')
+    monkeypatch.setattr(runtime_app,"WORKSPACE",tmp_path/'workspace')
+    monkeypatch.setattr(runtime_app,"OUTPUTS",tmp_path/'workspace/outputs')
+    runner=tmp_path/'harness.py';runner.write_text("import json,sys,time\nv=json.loads(sys.stdin.readline());time.sleep(.5)\nprint(json.dumps({'type':'harness.input.completed','input_ids':[v['id']]}),flush=True)\n")
+    monkeypatch.setattr(runtime_app,"command",lambda *args,**kwargs:HarnessCommand(
+        [sys.executable,str(runner)],{},streaming_input=True,control_input=True,
+        batched_completion=True))
+    with socket.socket() as probe:
+        probe.bind(('127.0.0.1',0));port=probe.getsockname()[1]
+    app=runtime_app.create_app();result={}
+    with TestClient(app) as client:
+        client.post('/v1/configure',json={'capability_token':'x'*32,
+            'gateway_url':'http://gateway:28600','harness':'codex','model':'model',
+            'proxy_url':'http://172.31.0.1:28601'})
+        thread=threading.Thread(target=lambda:result.setdefault('response',client.post(
+            '/v1/turns',json={'message':'first','execution_id':'misclassified-service',
+                'input_id':'input-one'})))
+        thread.start()
+        for _ in range(100):
+            if app.state.execution:break
+            time.sleep(.01)
+        started=client.post('/v1/background-jobs',json={'name':'bad-preview',
+            'argv':[sys.executable,'-m','http.server',str(port),'--bind','0.0.0.0'],
+            'cwd':str(tmp_path/'workspace/project'),'timeout_seconds':60})
+        assert started.status_code==200;thread.join(timeout=5)
+    assert not thread.is_alive()
+    terminal=json.loads(result['response'].text.splitlines()[-1])['result']
+    assert terminal['status']=='failed'
+    assert terminal['error_code']=='background_service_misclassified'
+    assert app.state.background_jobs[started.json()['id']].status=='cancelled'
 
 
 def test_runtime_generic_interaction_blocks_any_harness_until_user_response(tmp_path, monkeypatch):

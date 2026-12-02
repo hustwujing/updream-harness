@@ -55,10 +55,13 @@ raw capability values remain filtered. Verification must execute command
 discovery through Codex's real command shell, not only inspect Runtime's
 `os.environ`.
 
-Temporary preview servers start with `sandbox-background start --service` and
-end with `sandbox-background stop JOB_ID`. Only a declared service with a
+Temporary preview servers start with `sandbox-preview start --port PORT` and
+end with `sandbox-preview stop JOB_ID`. The CLI verifies HTTP readiness and a
+public listener. Only a declared service with a
 persisted stop request and supervisor-confirmed exit resolves as `stopped`;
 ordinary cancellation and unexpected service exit remain failures.
 For a user-facing live preview, the Harness waits on a `sandbox-interact`
 preview-complete question while the service runs, then stops it after the user
 responds. The browser uses the existing owner-scoped port grant and proxy.
+A misclassified listening task is terminated at Harness completion and fails
+fast instead of holding the Turn until timeout.

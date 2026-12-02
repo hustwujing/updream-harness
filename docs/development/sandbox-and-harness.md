@@ -158,11 +158,16 @@ snapshot.
 - Commands run synchronously unless same-Sandbox concurrency has a concrete
   benefit. `sandbox-background start` always has a deadline and is consumed by
   one `sandbox-background wait`; an observation timeout does not cancel it.
-- Temporary preview servers declare `sandbox-background start --service` and
-  finish through `sandbox-background stop JOB_ID`. Runtime persists the stop
+- Temporary preview servers use `sandbox-preview start --port PORT` and finish
+  through `sandbox-preview stop JOB_ID`. The CLI declares the service, verifies
+  a public listener and HTTP readiness, and exposes only a port identity. Host
+  creates the owner-scoped browser URL. Runtime persists the stop
   intent and requires a supervisor-confirmed exit before treating `stopped` as
   resolved. An unexpected exit, timeout or ordinary cancellation remains a
   background failure and fails the Turn unless explicitly replaced.
+- A task that is still listening on a port when Harness execution ends is a
+  deterministic declaration error. Runtime terminates it and returns
+  `background_service_misclassified`; it never waits for the task deadline.
 - Sandbox-local background work remains bound to the active execution and is
   terminalized as interrupted on Runtime/Sandbox recovery. Anything crossing a
   Turn, Runtime, Sandbox or machine uses the host Durable Job and Continuation

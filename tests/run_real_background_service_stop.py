@@ -38,11 +38,11 @@ async def main():
                 "reasoning_level":"standard","title":"Preview service stop gate"})
             response.raise_for_status();thread_id=response.json()["id"]
             prompt=("Run exactly these steps in order. Start a temporary preview service with "
-                "`sandbox-background start --service --name preview --timeout 3600 -- python -m http.server "
+                "`sandbox-preview start --name preview --port 8765 --timeout 3600 -- python -m http.server "
                 "8765 --bind 0.0.0.0`. Save the job ID from its JSON output. "
                 "Ask `sandbox-interact question --prompt 'Preview ready for inspection' "
                 "--question inspected='Was preview checked?' --option yes` and wait for its answer. "
-                "After the answer, run `sandbox-background stop JOB_ID` using the saved ID, "
+                "After the answer, run `sandbox-preview stop JOB_ID` using the saved ID, "
                 "verify JSON status `stopped`, and reply briefly. Do not leave the server running.")
             response=await client.post(f"api/threads/{thread_id}/turns",json={"message":prompt,
                 "attachments":[],"idempotency_key":"service-stop-"+uuid.uuid4().hex,
@@ -53,7 +53,8 @@ async def main():
                 jobs=await client.get(f"api/turns/{turn_id}/background-jobs")
                 jobs.raise_for_status()
                 job=next((item for item in jobs.json() if item.get("name")=="preview"
-                    and item.get("status")=="running"),None)
+                    and item.get("status")=="running" and item.get("lifecycle")=="service"
+                    and item.get("preview_port")==8765),None)
                 interactions=await client.get(f"api/threads/{thread_id}/interactions")
                 interactions.raise_for_status()
                 interaction=next((item for item in interactions.json()

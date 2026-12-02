@@ -482,6 +482,14 @@ contract.
 
 Runtime boundary handling: execution creation and stdin submission are serialized. An input ID is bound to its original body; a replay returns the existing execution and conflicting content is rejected before attachment metadata changes. Streaming Harnesses must acknowledge their pending inputs: EOF alone is not success. Protocol failures and cancellation quiesce the Harness process group and supervised background jobs before publishing a terminal result; jobs ignoring SIGTERM are killed after a bounded grace period.
 
+User-facing development servers use `sandbox-preview`, which starts a declared
+service, requires a `0.0.0.0`/`::` listener and waits for an HTTP 2xx/3xx
+readiness response. The browser creates the usable URL through an owner-scoped
+port grant and exposes an out-of-band stop control. Raw localhost/provider URLs
+are never presented as user links. If an ordinary background task is still
+listening when the Harness finishes, Runtime terminates it immediately with
+`background_service_misclassified` instead of blocking the Turn until timeout.
+
 Codex `thread/resume` rejection is reported as `native_session_unavailable` with
 explicit non-replay guidance. Runtime preserves a stable Runner error when the
 process exits without a completion receipt instead of replacing it with the

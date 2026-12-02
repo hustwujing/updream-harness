@@ -60,7 +60,9 @@ separately requested resource cases, with each result's actual revision. This is
 
 `PV01` extends the historical 212-case catalog to 213 cases. It checks a live Codex preview server
 through the owner-scoped external port proxy while the Turn awaits a user
-interaction, then confirms explicit service stop, Turn completion and cleanup.
+interaction, then confirms `sandbox-preview` readiness, explicit service stop,
+Turn completion and cleanup. Pair it with the listening-task fail-fast unit gate
+when Runtime preview/background lifecycle changes.
 The prior 212-case report remains historical evidence under its original revision;
 the current completed baseline is the 225-case AgenticFS report.
 

@@ -162,6 +162,7 @@ def public_failure(code: str, detail: str) -> tuple[str, str]:
         'harness_exit': '执行进程异常退出，请检查已保存的文件后继续。',
         'model_response_timeout': '模型服务在规定时间内没有回复，请稍后重试或切换模型。',
         'harness_idle_timeout': '执行长时间没有新进展，本轮已停止。',
+        'background_service_misclassified': '检测到普通后台任务持续监听端口。系统已终止错误声明的任务；预览服务必须通过 sandbox-preview 启动。',
         'cleanup_failed': '运行结果保存或环境清理失败，请稍后重试。',
         'checkpoint_too_large': '工作区快照超过保存上限，本轮无法安全收尾。请减少工作区内容后重试。',
         'artifact_too_large': '本轮成果超过保存上限，系统已停止接收且不会发布不完整成果。',

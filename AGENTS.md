@@ -81,6 +81,10 @@ claims made by documentation.
   exact durable transcript Item; execution identity alone is insufficient.
 - Files leave a sandbox only through validated attachments, managed project
   files, checkpoints or `/workspace/outputs` artifacts.
+- User-facing preview servers start through the Runtime preview contract, must
+  be declared services with a verified public listener, and are exposed only by
+  an owner-scoped Host port grant. A listening task fails fast instead of
+  blocking Turn completion until its deadline.
 - Harnesses declare temporary, editable and delivery intent through the Runtime
   file-lifecycle tool; Runtime owns the concrete path. A cleanup-source intent
   never deletes immediately. Host must first persist and SHA-256-verify the
