@@ -20,7 +20,9 @@ if any answer is non-public, then evaluates the Turn's frozen network access:
 3. for `restricted`, require an exact/wildcard domain allow or all resolved
    addresses allowed by IP/CIDR when the allowlist is non-empty;
 4. for `public`, skip the allowlist;
-5. connect to the already validated numeric address.
+5. preserve up to 16 validated numeric candidates in resolver order, interleave
+   IPv6 and IPv4, and start bounded connection attempts 250 ms apart; the first
+   successful connection wins within the configured total connect timeout.
 
 Deny takes precedence. `*.example.com` does not match the apex `example.com`;
 configure both when both are intended. `*` matches all destinations. Only ports
@@ -31,12 +33,16 @@ configure both when both are intended. `*` matches all destinations. Only ports
 - Normalize case, trailing dot, IDNA and IP spelling before matching.
 - Reject schemes, credentials, paths and malformed wildcard/IP rules at startup.
 - Check every DNS answer to prevent mixed public/private resolution bypass.
+- Never use multi-address fallback to bypass policy: validate every DNS answer
+  before any candidate connection starts.
 - Apply CIDR deny even when the domain is allowed.
 - Recheck redirects and browser subresources as separate proxy requests.
 - Direct IP requests must not bypass IP/CIDR policy.
 - Blocked requests return `destination_denied`; invalid/private destinations
   retain `destination_rejected`.
 - Do not log the requested full URL or capability token.
+- Connection telemetry may contain candidate/attempt counts, address families
+  and numeric errno only. It must not contain destination names or addresses.
 
 ## Configuration and rollout
 

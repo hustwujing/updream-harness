@@ -3,6 +3,10 @@
 Host capability gateway used by sandbox Runtime processes. It validates scoped
 capabilities, routes model/provider traffic, serves the public proxy and ingests telemetry.
 
+The public proxy validates every DNS answer against the frozen Turn policy,
+then races the validated IPv6/IPv4 candidates with a bounded stagger inside one
+configured connect timeout. Logs retain only safe family/count/errno dimensions.
+
 - Entry: `sandbox_harness.services.sandbox_gateway.gateway:run`
 - Databases: core, media and sites through `GatewayRepositories`
 - Units: `sandbox-gateway-aliyun` or `sandbox-gateway-opensandbox`

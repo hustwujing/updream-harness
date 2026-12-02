@@ -480,7 +480,12 @@ allowlist restricts anonymous Turns. Turn submissions from any authenticated
 account may reach every otherwise-valid public HTTP/S destination; the
 denylist, private-address rejection, 80/443 port limit, request budget and
 capability revocation still apply. curl, Requests, Chromium and Playwright use
-the same authenticated proxy. See [gateway.md](docs/gateway.md) for the complete
+the same authenticated proxy. Gateway validates every DNS answer before any
+connection starts, then interleaves the validated IPv6/IPv4 candidates at
+250 ms intervals within one bounded connect timeout. A failed address family
+therefore does not discard another safe DNS answer. Telemetry records only
+candidate/attempt counts, address families and numeric socket errno, never the
+destination name or address. See [gateway.md](docs/gateway.md) for the complete
 contract.
 
 Runtime boundary handling: execution creation and stdin submission are serialized. An input ID is bound to its original body; a replay returns the existing execution and conflicting content is rejected before attachment metadata changes. Streaming Harnesses must acknowledge their pending inputs: EOF alone is not success. Protocol failures and cancellation quiesce the Harness process group and supervised background jobs before publishing a terminal result; jobs ignoring SIGTERM are killed after a bounded grace period.

@@ -23,7 +23,69 @@ async def test_public_proxy_connect_failure_is_wrapped_with_safe_dimensions(monk
             await connect_public('8.8.8.8',443,.01)
         assert error.value.exception_type==type(failure).__name__
         assert error.value.address_family=='ipv4'
+        assert error.value.attempts==1 and error.value.candidate_count==1
         assert 'private.example' not in str(error.value)
+
+
+async def test_public_proxy_falls_back_across_address_families_with_safe_telemetry(monkeypatch):
+    import asyncio,errno
+    import sandbox_harness.services.sandbox_gateway.public_proxy as proxy_module
+    from sandbox_harness.services.sandbox_gateway.public_proxy import connect_public
+    events=[];attempted=[]
+    class Writer:
+        def close(self):pass
+        async def wait_closed(self):pass
+    async def connect(address,port):
+        attempted.append(address)
+        if ':' in address:raise OSError(errno.ENETUNREACH,'private.example')
+        return object(),Writer()
+    monkeypatch.setattr(asyncio,'open_connection',connect)
+    monkeypatch.setattr(proxy_module,'event',lambda name,**fields:events.append((name,fields)))
+    reader,writer=await connect_public(['2001:4860:4860::8888','8.8.8.8'],443,1)
+    assert reader is not None and writer is not None
+    assert attempted==['2001:4860:4860::8888','8.8.8.8']
+    name,fields=events[0]
+    assert name=='public_proxy.connect_recovered'
+    assert fields=={'attempt_count':2,'candidate_count':2,'address_family':'ipv4',
+        'attempted_families':'ipv6,ipv4','failed_families':'ipv6'}
+    assert 'private.example' not in repr(events)
+
+
+async def test_public_proxy_staggers_a_second_family_when_first_hangs(monkeypatch):
+    import asyncio,time
+    from sandbox_harness.services.sandbox_gateway.public_proxy import connect_public
+    cancelled=asyncio.Event()
+    class Writer:
+        def close(self):pass
+        async def wait_closed(self):pass
+    async def connect(address,port):
+        if ':' in address:
+            try:await asyncio.Future()
+            except asyncio.CancelledError:
+                cancelled.set();raise
+        return object(),Writer()
+    monkeypatch.setattr(asyncio,'open_connection',connect)
+    started=time.monotonic()
+    await connect_public(['2001:4860:4860::8888','8.8.8.8'],443,2)
+    elapsed=time.monotonic()-started
+    assert .20<=elapsed<1
+    assert cancelled.is_set()
+
+
+async def test_public_proxy_reports_all_failed_candidates_without_targets(monkeypatch):
+    import asyncio,errno
+    from sandbox_harness.services.sandbox_gateway.public_proxy import (PublicProxyConnectError,connect_public)
+    async def connect(address,port):
+        if ':' in address:raise OSError(errno.ENETUNREACH,'ipv6-target.example')
+        raise ConnectionRefusedError(errno.ECONNREFUSED,'ipv4-target.example')
+    monkeypatch.setattr(asyncio,'open_connection',connect)
+    with pytest.raises(PublicProxyConnectError) as error:
+        await connect_public(['2001:4860:4860::8888','8.8.8.8'],443,1)
+    assert error.value.address_family=='mixed'
+    assert error.value.attempts==2 and error.value.candidate_count==2
+    assert error.value.failed_families=='ipv6,ipv4'
+    assert error.value.errno_value==errno.ECONNREFUSED
+    assert 'target.example' not in str(error.value)
 
 
 async def test_public_proxy_connect_and_unexpected_failures_keep_distinct_severity(monkeypatch):
@@ -264,10 +326,13 @@ async def test_resolver_checks_all_answers_against_address_policy(monkeypatch):
     class Loop:
         async def getaddrinfo(self,host,port,type):
             assert host == 'allowed.example' and port == 443 and type == socket.SOCK_STREAM
-            return [(socket.AF_INET,socket.SOCK_STREAM,6,'',('8.8.8.8',443)),
+            return [(socket.AF_INET6,socket.SOCK_STREAM,6,'',('2001:4860:4860::8888',443,0,0)),
+                (socket.AF_INET6,socket.SOCK_STREAM,6,'',('2606:4700:4700::1111',443,0,0)),
+                (socket.AF_INET,socket.SOCK_STREAM,6,'',('8.8.8.8',443)),
                 (socket.AF_INET,socket.SOCK_STREAM,6,'',('1.1.1.9',443))]
     monkeypatch.setattr(asyncio,'get_running_loop',lambda:Loop())
-    assert await resolve_public('ALLOWED.EXAMPLE.',443,DestinationPolicy(['allowed.example'],[])) == '1.1.1.9'
+    assert await resolve_public('ALLOWED.EXAMPLE.',443,DestinationPolicy(['allowed.example'],[])) == [
+        '2001:4860:4860::8888','8.8.8.8','2606:4700:4700::1111','1.1.1.9']
     with pytest.raises(DestinationDenied):
         await resolve_public('allowed.example',443,DestinationPolicy(['allowed.example'],['1.1.1.0/24']))
 

@@ -15,6 +15,8 @@ from urllib.parse import urlsplit
 
 MAX_HEADER = 64 * 1024
 ALLOWED_PORTS = {80, 443}
+CONNECT_ATTEMPT_DELAY_SECONDS = 0.25
+MAX_RESOLVED_ADDRESSES = 16
 HEADER_NAME = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 
 
@@ -31,10 +33,26 @@ class ProxyBodyTimeout(TimeoutError):
 
 
 class PublicProxyConnectError(ConnectionError):
-    def __init__(self,exception_type:str,address_family:str):
+    def __init__(self,exception_type:str,address_family:str,*,attempts:int=1,
+                 candidate_count:int=1,errno_value:int|None=None,
+                 failed_families:str=""):
         super().__init__("public proxy connect failed")
         self.exception_type=exception_type
         self.address_family=address_family
+        self.attempts=attempts
+        self.candidate_count=candidate_count
+        self.errno_value=errno_value
+        self.failed_families=failed_families or address_family
+
+
+@dataclass(frozen=True)
+class ConnectAttempt:
+    index: int
+    family: str
+    reader: asyncio.StreamReader | None = None
+    writer: asyncio.StreamWriter | None = None
+    exception_type: str = ""
+    errno_value: int | None = None
 
 
 
@@ -110,27 +128,89 @@ async def reject(writer: asyncio.StreamWriter, status: int, code: str) -> None:
 
 
 
-async def resolve_public(host: str, port: int, policy: DestinationPolicy | None = None) -> str:
+def interleave_addresses(values:list[str])->list[str]:
+    unique=[];seen=set()
+    for value in values:
+        if value not in seen:
+            seen.add(value);unique.append(value)
+    if not unique:return []
+    first=ipaddress.ip_address(unique[0]).version
+    families={4:[],6:[]}
+    for value in unique:families[ipaddress.ip_address(value).version].append(value)
+    ordered=[]
+    while families[4] or families[6]:
+        for family in (first,6 if first==4 else 4):
+            if families[family]:ordered.append(families[family].pop(0))
+    return ordered
+
+
+async def resolve_public(host: str, port: int, policy: DestinationPolicy | None = None) -> list[str]:
     if port not in ALLOWED_PORTS:
         raise ValueError("Proxy destination port is not allowed")
     host = normalize_host(host)
     rows = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    addresses = {row[4][0] for row in rows}
+    ordered=interleave_addresses([row[4][0] for row in rows])
+    addresses=set(ordered)
     if not addresses or any(not public_address(address) for address in addresses):
         raise ValueError("Proxy destination is not public")
     (policy or DestinationPolicy()).check(host, addresses)
-    return sorted(addresses)[0]
+    return ordered[:MAX_RESOLVED_ADDRESSES]
 
 
-async def connect_public(address:str,port:int,timeout:float):
+async def connect_public(addresses:str|list[str],port:int,timeout:float):
+    values=[addresses] if isinstance(addresses,str) else list(addresses)
+    if not values:raise PublicProxyConnectError('OSError','unknown',candidate_count=0)
+    started=set()
+    def family(address):
+        try:return 'ipv6' if ipaddress.ip_address(address).version==6 else 'ipv4'
+        except ValueError:return 'unknown'
+    async def attempt(index,address):
+        if index:await asyncio.sleep(index*CONNECT_ATTEMPT_DELAY_SECONDS)
+        started.add(index)
+        address_family=family(address)
+        try:
+            reader,writer=await asyncio.open_connection(address,port)
+            return ConnectAttempt(index,address_family,reader,writer)
+        except (OSError,TimeoutError) as exc:
+            return ConnectAttempt(index,address_family,exception_type=type(exc).__name__,
+                errno_value=getattr(exc,'errno',None))
+    tasks=[asyncio.create_task(attempt(index,address),name='public-connect-'+str(index))
+        for index,address in enumerate(values)]
+    winner:ConnectAttempt|None=None
     try:
-        family='ipv6' if ipaddress.ip_address(address).version==6 else 'ipv4'
-    except ValueError:
-        family='unknown'
-    try:
-        return await asyncio.wait_for(asyncio.open_connection(address,port),timeout=timeout)
-    except (OSError,TimeoutError) as exc:
-        raise PublicProxyConnectError(type(exc).__name__,family) from None
+        async with asyncio.timeout(timeout):
+            for completed in asyncio.as_completed(tasks):
+                result=await completed
+                if result.writer is not None:
+                    winner=result
+                    break
+    except TimeoutError:pass
+    finally:
+        for task in tasks:
+            if not task.done():task.cancel()
+        results=await asyncio.gather(*tasks,return_exceptions=True)
+        for result in results:
+            if isinstance(result,ConnectAttempt) and result.writer is not None and result is not winner:
+                result.writer.close()
+                try:await result.writer.wait_closed()
+                except (ConnectionError,TimeoutError):pass
+    attempts=[result for result in results if isinstance(result,ConnectAttempt)]
+    failures=sorted((result for result in attempts if result.exception_type),key=lambda item:item.index)
+    if winner is not None:
+        if len(started)>1:
+            event('public_proxy.connect_recovered',attempt_count=len(started),
+                candidate_count=len(values),address_family=winner.family,
+                attempted_families=','.join(dict.fromkeys(family(values[index]) for index in sorted(started))),
+                failed_families=','.join(dict.fromkeys(result.family for result in failures)))
+        return winner.reader,winner.writer
+    families=[family(value) for value in values]
+    last=failures[-1] if failures else ConnectAttempt(0,families[0],
+        exception_type='TimeoutError')
+    failed_families=','.join(dict.fromkeys(result.family for result in failures))
+    raise PublicProxyConnectError(last.exception_type,
+        families[0] if len(set(families))==1 else 'mixed',attempts=max(1,len(started)),
+        candidate_count=len(values),errno_value=last.errno_value,
+        failed_families=failed_families or ','.join(dict.fromkeys(families))) from None
 
 
 async def relay(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -239,9 +319,9 @@ async def handle_proxy(reader: asyncio.StreamReader, writer: asyncio.StreamWrite
             if not separator or not host:
                 raise ValueError("Invalid CONNECT target")
             port = int(port_text)
-            address = await resolve_public(host, port, request_policy)
+            addresses = await resolve_public(host, port, request_policy)
             failure_stage='connect'
-            upstream_reader, upstream_writer = await connect_public(address,port,connect_timeout)
+            upstream_reader, upstream_writer = await connect_public(addresses,port,connect_timeout)
             failure_stage='relay'
             writer.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
             await writer.drain()
@@ -255,9 +335,9 @@ async def handle_proxy(reader: asyncio.StreamReader, writer: asyncio.StreamWrite
         canonical_host=normalize_host(parsed.hostname)
         if "host" in header_map and parse_authority(header_map["host"],80)!=(canonical_host,port):
             raise DestinationDenied("Proxy Host conflicts with absolute URL")
-        address = await resolve_public(parsed.hostname, port, request_policy)
+        addresses = await resolve_public(parsed.hostname, port, request_policy)
         failure_stage='connect'
-        upstream_reader, upstream_writer = await connect_public(address,port,connect_timeout)
+        upstream_reader, upstream_writer = await connect_public(addresses,port,connect_timeout)
         failure_stage='relay'
         path = parsed.path or "/"
         if parsed.query:
@@ -297,7 +377,11 @@ async def handle_proxy(reader: asyncio.StreamReader, writer: asyncio.StreamWrite
             await reject(writer,status,code)
     except PublicProxyConnectError as exc:
         event("public_proxy.unreachable",level=logging.WARNING,failure_stage="connect",
-            error_code=exc.exception_type,address_family=exc.address_family,**log_context)
+            error_code=exc.exception_type,address_family=exc.address_family,
+            attempt_count=exc.attempts,candidate_count=exc.candidate_count,
+            failed_families=exc.failed_families,
+            **({'socket_errno':exc.errno_value} if exc.errno_value is not None else {}),
+            **log_context)
         if not writer.is_closing():
             await reject(writer,502,"destination_unreachable")
     except Exception as exc:

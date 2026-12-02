@@ -7,12 +7,13 @@ from typing import Mapping
 
 
 BUSINESS_FIELDS = frozenset({
-    "address_family", "allocation_id", "ark", "artifact_id", "attempt", "binding_id", "broker_id", "capacity_limit",
+    "address_family", "allocation_id", "ark", "artifact_id", "attempt", "attempt_count",
+    "attempted_families", "binding_id", "broker_id", "candidate_count", "capacity_limit",
     "bundle_version", "bytes", "cache_read_input_tokens", "cache_write_input_tokens",
     "cancelled", "capture_mode", "capture_session", "checkpointed", "count",
     "discovered_count", "disk_errors", "dropped_count", "duration_ms", "elapsed_seconds",
     "error_code", "execution_id", "exit_code", "expired", "expired_checkpoint_count", "export_failures", "external_execution_id",
-    "failure_origin", "failure_stage", "failures", "file_count", "file_id", "files", "final_state",
+    "failed_families", "failure_origin", "failure_stage", "failures", "file_count", "file_id", "files", "final_state",
     "first_output_ms", "generation", "gap_count", "group_count", "group_id", "harness",
     "header_ms", "healthy_count", "ingress", "input_id", "input_tokens", "interaction_id",
     "image_digest", "item_id", "job_count", "job_id", "keep_attached", "kind",
@@ -25,7 +26,7 @@ BUSINESS_FIELDS = frozenset({
     "retained_from", "retry_attempt", "retry_count", "retry_seconds", "reused",
     "returncode", "runtime_bundle_digest", "runtime_sequence", "sandbox_id", "schema_event_name", "skill_count", "source",
     "source_event_id", "source_instance", "source_service", "source_span_id", "source_trace_id",
-    "state", "state_after", "state_before", "thread_generation", "thread_id", "tool_id", "tool_name", "turn_id",
+    "socket_errno", "state", "state_after", "state_before", "thread_generation", "thread_id", "tool_id", "tool_name", "turn_id",
     "stderr_tail",
     "unknown_field_count", "unknown_fields", "upstream_request_id", "usage_source",
     "violation_kind", "worker_id",
