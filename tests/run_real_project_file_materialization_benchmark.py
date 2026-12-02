@@ -28,6 +28,10 @@ from sandbox_harness.common.storage.objects import object_store
 ROOT=Path(__file__).resolve().parents[1]
 
 
+def benchmark_namespace(identity:str)->str:
+    return 'pfbench-'+hashlib.sha256(identity.encode()).hexdigest()[:20]
+
+
 def request(settings,backend,identity):
     releases=primary_provider_releases(settings,"aliyun");release=releases[Harness.CODEX]
     profile=build_profile_resolver(settings,backend,releases).resolve(
@@ -48,7 +52,9 @@ async def main():
         raise ValueError("benchmark_shape_invalid")
     settings=load_platform_settings()
     if settings.backend!="aliyun":raise ValueError("aliyun_backend_required")
-    identity="pfbench-"+uuid.uuid4().hex;backend=build_sandbox_backend(settings)
+    identity="pfbench-"+uuid.uuid4().hex
+    settings=settings.model_copy(update={"namespace":benchmark_namespace(identity)})
+    backend=build_sandbox_backend(settings)
     objects=object_store(settings);runtime=RuntimeClient(
         timeout_seconds=settings.sandbox_timeout_seconds,
         request_retry_attempts=settings.runtime_request_retry_attempts,

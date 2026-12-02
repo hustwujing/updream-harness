@@ -228,6 +228,13 @@ def environment_restore_module():
     return module
 
 
+def project_file_benchmark_module():
+    path=ROOT/'tests/run_real_project_file_materialization_benchmark.py'
+    spec=importlib.util.spec_from_file_location('project_file_benchmark_runner',path)
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    return module
+
+
 def test_environment_restore_accepts_eager_and_lazy_project_file_phases():
     require=environment_restore_module().require_environment_phase_sequence
     common=['allocating_sandbox','configuring_runtime']
@@ -244,6 +251,16 @@ def test_supplemental_runner_removes_its_stale_report_before_launch():
         '\n\nasync def progress')]
     assert body.index('report.unlink(missing_ok=True)')<body.index(
         'asyncio.create_subprocess_exec')
+
+
+def test_project_file_benchmark_uses_an_orphan_cleanup_isolated_namespace():
+    module=project_file_benchmark_module()
+    first=module.benchmark_namespace('pfbench-one')
+    second=module.benchmark_namespace('pfbench-two')
+    assert first.startswith('pfbench-') and first!=second
+    assert len(first)<=63
+    source=(ROOT/'tests/run_real_project_file_materialization_benchmark.py').read_text()
+    assert 'settings.model_copy(update={"namespace":benchmark_namespace(identity)})' in source
 
 
 @pytest.mark.asyncio
