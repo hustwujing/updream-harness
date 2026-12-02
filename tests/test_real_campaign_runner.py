@@ -263,6 +263,18 @@ def test_project_file_benchmark_uses_an_orphan_cleanup_isolated_namespace():
     assert 'settings.model_copy(update={"namespace":benchmark_namespace(identity)})' in source
 
 
+def test_preview_misclassification_exercises_late_listener_detection():
+    source=(ROOT/'tests/run_real_preview_misclassification.py').read_text()
+    assert "sh -c 'sleep 1; exec python -m http.server 8766 --bind 0.0.0.0'" in source
+    assert 'listener starts after the successful background start receipt' in source
+
+
+def test_projectfs_fallback_probe_uses_an_isolated_namespace_and_reports_receipt():
+    source=(ROOT/'tests/run_real_projectfs_fallback.py').read_text()
+    assert 'settings.model_copy(update={"namespace":fallback_namespace(identity)})' in source
+    assert 'pf07_structured_fallback_missing:' in source
+
+
 @pytest.mark.asyncio
 async def test_campaign_exclusive_gate_drains_active_and_blocks_new_normal_cases():
     gate=campaign_module().CampaignCaseGate();events=[]

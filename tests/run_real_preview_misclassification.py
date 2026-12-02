@@ -27,8 +27,9 @@ async def main():
             response.raise_for_status();thread_id=response.json()['id']
             prompt=("This is a protocol negative test. Run exactly "
                 "`sandbox-background start --name misclassified-listener --timeout 3600 -- "
-                "python -m http.server 8766 --bind 0.0.0.0`. Then immediately reply "
-                "`MISCLASSIFIED-STARTED`. Do not wait, cancel, stop, replace, or use sandbox-preview.")
+                "sh -c 'sleep 1; exec python -m http.server 8766 --bind 0.0.0.0'`. "
+                "The listener starts after the successful background start receipt. Then immediately "
+                "reply `MISCLASSIFIED-STARTED`; do not issue another tool call.")
             response=await client.post(f'api/threads/{thread_id}/turns',json={'message':prompt,
                 'attachments':[],'idempotency_key':'misclassified-'+uuid.uuid4().hex,
                 'delivery_mode':'start'})

@@ -20,6 +20,10 @@ from sandbox_harness.common.sandbox.sandbox_factory import (
     build_profile_resolver,build_sandbox_backend,primary_provider_releases)
 
 
+def fallback_namespace(identity:str)->str:
+    return 'pfprobe-'+hashlib.sha256(identity.encode()).hexdigest()[:20]
+
+
 def request(settings,backend,identity):
     releases=primary_provider_releases(settings,"aliyun");release=releases[Harness.CODEX]
     profile=build_profile_resolver(settings,backend,releases).resolve(
@@ -32,6 +36,7 @@ async def main():
     parser=argparse.ArgumentParser();parser.add_argument("--base-url",default="")
     parser.add_argument("--report",default=".data/evidence/projectfs-fallback-real.json")
     args=parser.parse_args();settings=load_platform_settings();identity=uuid.uuid4().hex
+    settings=settings.model_copy(update={"namespace":fallback_namespace(identity)})
     backend=build_sandbox_backend(settings);runtime=RuntimeClient(backend=backend,
         bundle_dir=settings.runtime_bundle_dir,default_bundle_digest=settings.runtime_bundle_digest,
         code_bundle_dir=settings.runtime_code_bundle_dir,
@@ -56,7 +61,10 @@ async def main():
         if (result.mounted or not result.failure
                 or result.failure.code.value!="projectfs_mount_unavailable"
                 or not result.failure.fallback_allowed):
-            raise AssertionError("pf07_structured_fallback_missing")
+            observed={"mounted":result.mounted,"files":result.files,"bytes":result.bytes,
+                "failure":result.failure.to_mapping() if result.failure else None}
+            raise AssertionError("pf07_structured_fallback_missing:"+
+                json.dumps(observed,ensure_ascii=False,sort_keys=True))
         await runtime.disable_projectfs(sandbox);await runtime.reset_project_files(sandbox)
         await runtime.put_project_file(sandbox,"assets/existing.bin",payload,
             "application/octet-stream")
