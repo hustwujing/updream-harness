@@ -1,4 +1,4 @@
-from errno import ENOENT,ENOTDIR,EROFS
+from errno import ENOENT,ENOSYS,ENOTDIR,EROFS
 import hashlib
 import os
 
@@ -22,7 +22,7 @@ def filesystem(tmp_path):
 
 def test_fuse_adapter_lists_without_hydration_and_reads_with_offsets(tmp_path):
     fs=filesystem(tmp_path);ops=ProjectFSFuseOperations(fs,"assets")
-    assert ops.readdir("/",None)==[".","..","a.bin","nested"]
+    assert ops("readdir","/",None)==[".","..","a.bin","nested"]
     assert ops.readdir("/nested",None)==[".","..","b.bin"]
     attributes=ops.getattr("/a.bin")
     assert attributes["st_size"]==6 and "st_mtime" in attributes
@@ -30,6 +30,8 @@ def test_fuse_adapter_lists_without_hydration_and_reads_with_offsets(tmp_path):
     assert not list((tmp_path/"cache"/"objects").glob("*/*"))
     handle=ops.open("/a.bin",os.O_RDONLY)
     assert ops.read("/a.bin",3,2,handle)==b"cde";assert ops.release("/a.bin",handle)==0
+    with pytest.raises(OSError) as unsupported:ops("chmod","/a.bin",0o600)
+    assert unsupported.value.errno==ENOSYS
 
 
 def test_fuse_adapter_is_read_only_and_role_scoped(tmp_path):

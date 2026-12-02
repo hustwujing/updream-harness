@@ -1,7 +1,7 @@
 """FUSE adapter for one read-only Project File role."""
 from __future__ import annotations
 
-from errno import EACCES,EHOSTUNREACH,EIO,ENOENT,ENOSPC,ENOTDIR,EROFS
+from errno import EACCES,EHOSTUNREACH,EIO,ENOENT,ENOSPC,ENOSYS,ENOTDIR,EROFS
 import os
 from pathlib import PurePosixPath
 import stat
@@ -16,6 +16,11 @@ class ProjectFSFuseOperations:
     def __init__(self,projectfs:ProjectFS,role:str):
         if role not in {"assets","artifacts"}:raise ValueError("projectfs_role_invalid")
         self.projectfs=projectfs;self.role=role
+
+    def __call__(self,operation,*args):
+        target=getattr(self,operation,None)
+        if target is None:raise OSError(ENOSYS,"projectfs_operation_unsupported")
+        return target(*args)
 
     def _project_path(self,path:str)->str:
         relative=PurePosixPath(path.lstrip("/"))
