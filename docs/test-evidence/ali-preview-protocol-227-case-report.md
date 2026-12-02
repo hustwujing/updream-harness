@@ -47,8 +47,8 @@ Authoritative code:
 ## Verification
 
 - Full Python gate: 1764 passed, 23 skipped, zero failed in 384.14 seconds.
-- Focused Runtime/Host: 148 passed.
-- Frontend: 49/49; production build passed.
+- Focused Runtime/Host: 144 passed.
+- Frontend: 51/51; production build passed.
 - Playwright: owner URL creation and out-of-band stop passed at 390x844 and
   1280x900 with zero page errors.
 - `PV01`: real Ali preview returned HTTP 200, stopped normally and completed in
@@ -59,14 +59,16 @@ Authoritative code:
 - `PV03`: the legacy command was rejected, its replacement preview returned
   HTML/200 through an owner grant, explicit stop resolved the parent failure,
   the Turn completed and no internal URL entered public text.
+- Deployed mobile Playwright showed `准备 Runtime` instead of a long-lived zero
+  counter, then observed the first response/public counts animate from zero.
 
 ## Deployment
 
 - Runtime Code Bundle:
   `222c1d6bcedb9779d20c38a0361af6368f05e00b557d39adae58eb01d28bc9b7`.
 - Web distribution:
-  `a3c891626eec736e939fbceb66dea086c7a2ff1fd96fd26558afbed39efbae6e`.
-- API: `51dbe90240612439e9c909deb929d286dd36bf6f558cbcfb8a8cd9ad95b644ae`.
+  `6744e851d4f321ed7b58e0055564939c4f6f65faedb1ae6da914907eddbb25fb`.
+- API: `8fc0d1bd1e39327d44df0a4faaec0883765d42c5e5a198c81fd3192dcd584299`.
 - PlatformWorker:
   `52ea3d66045f3a2d9071c5c25a2eef96c61a48c9ac7b7759597cb3ce5d148e7a`.
 - JobWorker:
