@@ -38,6 +38,7 @@ def test_runtime_guidance_has_network_and_browser_fallbacks():
     assert "Never print binary asset contents" in runtime_app.RUNTIME_GUIDANCE
     assert "publish the declared outputs before additional narrative" in runtime_app.RUNTIME_GUIDANCE
     assert "sandbox-file allocate" in runtime_app.RUNTIME_GUIDANCE
+    assert "sandbox-file allocate --role delivery --name final.ext" in runtime_app.RUNTIME_GUIDANCE
     assert "sandbox-file deliver" in RUNTIME_INSTRUCTIONS and "--cleanup-source" in RUNTIME_INSTRUCTIONS
 
 
