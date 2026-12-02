@@ -9,6 +9,18 @@ def database(tmp_path, domain):
     return DomainDatabase(domain, "sqlite+aiosqlite:///" + str(tmp_path / (domain + ".db")))
 
 
+def test_database_engines_preflight_stale_pool_connections(tmp_path):
+    from test_support.legacy_store import Store
+    domain=database(tmp_path,'core')
+    legacy=Store('sqlite+aiosqlite:///'+str(tmp_path/'legacy.db'))
+    try:
+        assert domain.engine.sync_engine.pool._pre_ping is True
+        assert legacy.engine.sync_engine.pool._pre_ping is True
+    finally:
+        domain.engine.sync_engine.dispose()
+        legacy.engine.sync_engine.dispose()
+
+
 async def test_fresh_domains_contain_only_owned_tables(tmp_path):
     from sandbox_harness.common.db.domain_database import DOMAIN_TABLES, PROTOCOL_TABLES
     observed = set()

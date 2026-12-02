@@ -10,7 +10,7 @@ from sandbox_harness.common.events.events import (RedisEventBus)
 
 class BaseConnections:
     def __init__(self, database_url: str, redis_url: str = "", redis_prefix: str = "sandbox-harness:"):
-        self.engine = create_async_engine(database_url)
+        self.engine = create_async_engine(database_url,pool_pre_ping=True)
         self.connections = async_sessionmaker(self.engine, expire_on_commit=False)
         self.events = RedisEventBus(redis_url, redis_prefix) if redis_url else None
         self._initialize_locks()

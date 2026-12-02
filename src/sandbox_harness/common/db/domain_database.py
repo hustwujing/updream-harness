@@ -189,7 +189,7 @@ class DomainDatabase:
                        OwnershipBase.metadata, MediaAuthorityBase.metadata)
                        for name, table in metadata.tables.items() if name in DOMAIN_TABLES[domain]}
         self.tables.update(ProtocolBase.metadata.tables)
-        self.engine = create_async_engine(url)
+        self.engine = create_async_engine(url,pool_pre_ping=True)
         self.shape = {name: _table_shape(table, self.engine.dialect.name) for name, table in self.tables.items()}
         self.schema_digest = canonical_digest(self.shape)
         self.connections = async_sessionmaker(self.engine, expire_on_commit=False,
