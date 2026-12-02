@@ -21,7 +21,8 @@ def test_preview_cli_starts_declared_service_and_reports_ready(monkeypatch,capsy
     payload=calls[0][2]
     assert payload["lifecycle"]=="service" and payload["preview_port"]==4173
     assert payload["argv"]==["python3","server.py"]
-    assert result["ready"] is True and result["local_url"]=="http://127.0.0.1:4173/"
+    assert result["ready"] is True and result["preview_available"] is True
+    assert "local_url" not in result
 
 
 def test_preview_cli_stops_service_when_readiness_fails(monkeypatch,capsys,tmp_path):

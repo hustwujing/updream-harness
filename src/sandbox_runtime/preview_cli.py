@@ -66,7 +66,7 @@ def main() -> None:
                 try:call("POST","/"+job["id"]+"/stop")
                 except Exception:pass
                 raise
-            result={**job,"ready":True,"local_url":f"http://127.0.0.1:{args.port}/"}
+            result={**job,"ready":True,"preview_available":True}
         elif args.command=="stop":result=call("POST","/"+args.job_id+"/stop")
         else:
             items=call("GET").get("items",[])

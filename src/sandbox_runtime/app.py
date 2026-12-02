@@ -893,19 +893,33 @@ def create_app() -> FastAPI:
                 "status": job.status, "returncode": job.returncode, "replaces": job.replaces,
             }})
 
+    def background_listener_ports(job:BackgroundJob)->list[int]:
+        try:
+            root=psutil.Process(job.pid);processes=[root,*root.children(recursive=True)]
+            return sorted({connection.laddr.port for process in processes
+                for connection in process.net_connections(kind="inet")
+                if connection.status==psutil.CONN_LISTEN and connection.laddr
+                and connection.laddr.port>=1024})
+        except (psutil.Error,OSError):return []
+
+    def command_declares_preview_server(argv:list[str])->bool:
+        values=[str(value).lower() for value in argv]
+        port=any(value.isdigit() and 1024<=int(value)<=65535 for value in values)
+        executable=Path(values[0]).name if values else ''
+        python_http=any(values[index]=='-m' and values[index+1]=='http.server'
+            for index in range(len(values)-1))
+        direct=executable in {'vite','http-server','serve','uvicorn','gunicorn'}
+        package_script=(executable in {'npm','pnpm','yarn'} and any(
+            value in {'dev','preview'} for value in values[1:4]))
+        return port and (python_http or direct or package_script)
+
     async def wait_background(execution: Execution) -> list[BackgroundJob]:
         jobs = [job for job in app.state.background_jobs.values()
             if job.execution_id == execution.id and job.status in {"running", "cancelling"}]
         misclassified=[]
         for job in jobs:
             if job.lifecycle!="task" or job.status!="running":continue
-            try:
-                root=psutil.Process(job.pid);processes=[root,*root.children(recursive=True)]
-                ports=sorted({connection.laddr.port for process in processes
-                    for connection in process.net_connections(kind="inet")
-                    if connection.status==psutil.CONN_LISTEN and connection.laddr
-                    and connection.laddr.port>=1024})
-            except (psutil.Error,OSError):ports=[]
+            ports=background_listener_ports(job)
             if ports:misclassified.append((job,ports))
         for job,ports in misclassified:
             job.recovery_detail="background_service_misclassified"
@@ -2135,6 +2149,22 @@ def create_app() -> FastAPI:
                 persist_job(job)
                 job.task=asyncio.create_task(watch_job(job),
                     name="background-job-"+job.id)
+                if job.lifecycle=="task" and command_declares_preview_server(value.argv):
+                    ports=[]
+                    for _ in range(10):
+                        ports=background_listener_ports(job)
+                        if ports or job.status!="running":break
+                        await asyncio.sleep(.05)
+                    if ports:
+                        job.recovery_detail="background_service_misclassified"
+                        await publish(execution,{"kind":"warning","payload":{
+                            "code":"background_service_misclassified",
+                            "background_job_id":job.id,"ports":ports[:16]}})
+                        await cancel_job(job)
+                        background_problem(422,"background_service_misclassified",
+                            "Listening processes must be started through sandbox-preview",
+                            allowed_actions=["start_preview"],
+                            replacement_target_id=job.id,ports=ports[:16])
                 event("runtime.background.started",job_id=job.id,
                     execution_id=job.execution_id)
                 await publish(execution,{"kind":"step_started","payload":{

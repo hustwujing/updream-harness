@@ -882,12 +882,47 @@ def test_runtime_fails_fast_when_task_is_really_a_listening_service(tmp_path,mon
         started=client.post('/v1/background-jobs',json={'name':'bad-preview',
             'argv':[sys.executable,'-m','http.server',str(port),'--bind','0.0.0.0'],
             'cwd':str(tmp_path/'workspace/project'),'timeout_seconds':60})
-        assert started.status_code==200;thread.join(timeout=5)
+        assert started.status_code==422
+        detail=started.json()['detail'];assert detail['code']=='background_service_misclassified'
+        job_id=detail['replacement_target_id'];thread.join(timeout=5)
     assert not thread.is_alive()
     terminal=json.loads(result['response'].text.splitlines()[-1])['result']
     assert terminal['status']=='failed'
     assert terminal['error_code']=='background_service_misclassified'
-    assert app.state.background_jobs[started.json()['id']].status=='cancelled'
+    assert app.state.background_jobs[job_id].status=='cancelled'
+
+
+def test_short_lived_custom_listener_task_keeps_normal_task_semantics(tmp_path,monkeypatch):
+    monkeypatch.setattr(runtime_app,"RUN",tmp_path/'run')
+    monkeypatch.setattr(runtime_app,"WORKSPACE",tmp_path/'workspace')
+    monkeypatch.setattr(runtime_app,"OUTPUTS",tmp_path/'workspace/outputs')
+    runner=tmp_path/'harness.py';runner.write_text("import json,sys,time\nv=json.loads(sys.stdin.readline());time.sleep(.6)\nprint(json.dumps({'type':'harness.input.completed','input_ids':[v['id']]}),flush=True)\n")
+    monkeypatch.setattr(runtime_app,"command",lambda *args,**kwargs:HarnessCommand(
+        [sys.executable,str(runner)],{},streaming_input=True,control_input=True,
+        batched_completion=True))
+    with socket.socket() as probe:
+        probe.bind(('127.0.0.1',0));port=probe.getsockname()[1]
+    script=("import socket,time;s=socket.socket();s.bind(('0.0.0.0',"+str(port)+
+        "));s.listen();time.sleep(.15)")
+    app=runtime_app.create_app();result={}
+    with TestClient(app) as client:
+        client.post('/v1/configure',json={'capability_token':'x'*32,
+            'gateway_url':'http://gateway:28600','harness':'codex','model':'model',
+            'proxy_url':'http://172.31.0.1:28601'})
+        thread=threading.Thread(target=lambda:result.setdefault('response',client.post(
+            '/v1/turns',json={'message':'first','execution_id':'short-listener-task',
+                'input_id':'input-one'})))
+        thread.start()
+        for _ in range(100):
+            if app.state.execution:break
+            time.sleep(.01)
+        started=client.post('/v1/background-jobs',json={'name':'socket-probe',
+            'argv':[sys.executable,'-c',script],
+            'cwd':str(tmp_path/'workspace/project'),'timeout_seconds':5})
+        assert started.status_code==200;thread.join(timeout=5)
+    terminal=json.loads(result['response'].text.splitlines()[-1])['result']
+    assert terminal['status']=='completed'
+    assert app.state.background_jobs[started.json()['id']].status=='completed'
 
 
 def test_runtime_generic_interaction_blocks_any_harness_until_user_response(tmp_path, monkeypatch):
