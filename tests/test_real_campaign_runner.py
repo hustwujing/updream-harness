@@ -313,6 +313,19 @@ def test_campaign_report_distinguishes_clean_run_from_composite_reruns(tmp_path)
     assert __import__('json').loads(target.read_text())['verification_scope']=='clean_run'
 
 
+def test_campaign_resume_overlays_targeted_retest_reports(tmp_path):
+    module=campaign_module();json=__import__('json')
+    baseline=tmp_path/'baseline.json';retest=tmp_path/'retest.json'
+    baseline.write_text(json.dumps({'results':{
+        'D40':{'classification':'optimizable_prompt','run_revision':'old'},
+        'P01':{'classification':'success','run_revision':'old'}}}))
+    retest.write_text(json.dumps({'results':{
+        'D40':{'classification':'success','run_revision':'new'}}}))
+    assert module.load_prior_results(baseline,[retest])=={
+        'D40':{'classification':'success','run_revision':'new'},
+        'P01':{'classification':'success','run_revision':'old'}}
+
+
 class Response:
     def __init__(self,value):self.value=value;self.content=value if isinstance(value,bytes) else b"";self.status_code=200
     def json(self):return self.value

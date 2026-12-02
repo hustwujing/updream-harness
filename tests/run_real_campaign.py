@@ -719,11 +719,20 @@ def write_report_checkpoint(target:Path,*,revision:str,catalog:Path,selected_cou
         finally:temporary.unlink(missing_ok=True)
 
 
+def load_prior_results(resume_report:Path|None,merge_reports:list[Path])->dict:
+    results={}
+    for report in ([resume_report] if resume_report else [])+list(merge_reports):
+        if report.is_file():results.update(json.loads(report.read_text()).get("results",{}))
+    return results
+
+
 async def main():
     parser=argparse.ArgumentParser();parser.add_argument("--base-url",default="http://127.0.0.1:24767/")
     parser.add_argument("--catalog",type=Path,default=ROOT/"tests/real_cases/cases.json")
     parser.add_argument("--report",default=str(ROOT/".data/evidence/real-campaign/latest.json"))
-    parser.add_argument("--resume-report",type=Path);parser.add_argument("--case",action="append",default=[])
+    parser.add_argument("--resume-report",type=Path)
+    parser.add_argument("--merge-report",type=Path,action="append",default=[])
+    parser.add_argument("--case",action="append",default=[])
     parser.add_argument("--affected-case",action="append",default=[])
     parser.add_argument("--concurrency",type=int,default=8);parser.add_argument("--timeout",type=int,default=7200)
     parser.add_argument("--progress-interval",type=int,default=120);parser.add_argument("--intervention-delay",type=int,default=10)
@@ -746,9 +755,8 @@ async def main():
         else (args.catalog.parent/configured_root).resolve())
     if not args.asset_root.is_dir():raise ValueError('campaign_asset_root_missing:'+str(args.asset_root))
     selected=[row for row in catalog["cases"] if not explicit or row["id"] in explicit]
-    prior={}
-    if args.resume_report and args.resume_report.is_file():
-        prior=json.loads(args.resume_report.read_text()).get("results",{})
+    prior=load_prior_results(args.resume_report,args.merge_report)
+    if prior:
         selected=[row for row in selected if (row["id"] in set(args.affected_case)
             or prior.get(row["id"],{}).get("classification")!="success")]
     running={};results=dict(prior);started_count=[0];stop=asyncio.Event();defect=asyncio.Event()
