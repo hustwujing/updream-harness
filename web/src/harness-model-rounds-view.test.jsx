@@ -16,7 +16,8 @@ describe('model round details panel',()=>{
      duration_ms:7000,first_output_ms:900,ordinary_input_tokens:40,cache_read_input_tokens:50,
      output_tokens:15},
     {index:3,request_id:'three',model:'gpt-5.6',phase:'streaming',status:'in_progress',
-     started_at:'2026-11-27T12:00:10Z',duration_ms:1000,output_characters:128},
+     started_at:'2026-11-27T12:00:10Z',duration_ms:1000,output_characters:128,
+     response_characters:384},
    ]};
   const html=renderToStaticMarkup(<HarnessRunDetails node={node} now={Date.parse('2026-11-27T12:00:22Z')}/>);
   expect(html).toContain('2 轮已完成 · 第 3 轮正在生成 · 12 秒');
@@ -24,16 +25,18 @@ describe('model round details panel',()=>{
   expect(html).toContain('第 3 轮');
   expect(html).toContain('正在生成');
   expect(html).toContain('data-token-kind="characters"');
-  expect(html).toContain('128 字符');
+  expect(html).toContain('data-token-kind="response-characters"');
+  expect(html).toContain('已接收 <strong data-token-kind="response-characters"');
+  expect(html).toContain('正文 <strong data-token-kind="characters"');
  });
 
  it('shows a zero baseline while a model round is already streaming',()=>{
   const node={id:'turn:primary',state:'RUNNING',title:'codex',objective:'Work',
    location_label:'Cloud Sandbox',started_at:'2026-11-27T12:00:00Z',token_usage:{},model_rounds:[
     {index:1,request_id:'live',model:'gpt-5.6',phase:'streaming',status:'in_progress',
-     started_at:'2026-11-27T12:00:01Z',output_characters:0}]};
+     started_at:'2026-11-27T12:00:01Z',output_characters:0,response_characters:0}]};
   const html=renderToStaticMarkup(<HarnessRunDetails node={node} now={Date.parse('2026-11-27T12:00:02Z')}/>);
   expect(html).toContain('data-token-kind="characters"');
-  expect(html).toContain('0 字符');
+  expect(html).toContain('data-token-kind="response-characters"');
  });
 });

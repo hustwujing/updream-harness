@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 
-import {indexModelActivityRounds,modelActivityTitle,modelRoundDuration,modelRoundPhaseLabel,
+import {indexModelActivityRounds,modelActivityTitle,modelCharacterTotals,modelRoundDuration,modelRoundPhaseLabel,
  modelRoundSummary,modelRoundTokenTotal} from './harness-model-rounds';
 
 const now=Date.parse('2026-11-27T12:00:12Z');
@@ -15,6 +15,14 @@ describe('model round visibility',()=>{
   expect(modelRoundSummary(rounds,now)).toEqual({total:3,completed:2,failed:0,interrupted:0,
    activeIndex:3,activePhase:'streaming',activeDurationMs:12000,
    label:'2 轮已完成 · 第 3 轮正在生成 · 12 秒'});
+ });
+
+ it('totals only primary response and public characters for the chat counter',()=>{
+  expect(modelCharacterTotals([
+   {payload:{model_request_id:'one',job_id:'',output_characters:3,response_characters:9}},
+   {payload:{model_request_id:'two',job_id:'',output_characters:4,response_characters:12}},
+   {payload:{model_request_id:'child',job_id:'job',output_characters:50,response_characters:100}},
+  ])).toEqual({output:7,response:21});
  });
 
  it('keeps terminal duration fixed and reports failures',()=>{

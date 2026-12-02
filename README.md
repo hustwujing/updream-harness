@@ -491,10 +491,11 @@ Stop requests are persisted on the Turn. The lease owner observes them through i
 
 Native interaction IDs exposed outside the sandbox are namespaced by execution; late answers cannot reach a later Harness process that reused the same native ID. Ending an execution also releases unanswered helper requests. Model discovery retains the last inventory if the upstream listing endpoint fails and still probes explicitly configured model routes. Redis connection and command stalls are bounded, so event persistence can fall back to database replay instead of waiting indefinitely.
 
-During active model output, the main transcript keeps one Turn-scoped cumulative
-public-character counter visible across tool calls and later response segments.
-Primary, Child and Reviewer model-round details receive content-free live counts
-through Redis and animate between observed totals; the configured five-second
+During active model output, the main transcript keeps Turn-scoped cumulative
+received-response and public-text character counters visible across tool calls
+and later response segments. Primary, Child and Reviewer model-round details
+receive the same content-free live counts through Redis and animate between
+observed totals; no reasoning or tool-argument content leaves Gateway. The configured five-second
 database batch remains the restart/reconnect baseline and is not increased for UI
 smoothness. Public transcript text is delivered in ordered, coalesced live
 envelopes and each envelope is rendered atomically; the browser currently

@@ -3,13 +3,14 @@
 ## Result
 
 Live model character progress is deployed for Primary, Child and Reviewer model
-rounds. The main transcript keeps one cumulative Turn counter across tool
-boundaries; Execution Graph round details receive content-free live counts.
-Both surfaces animate between observed values instead of mounting at the final
-number.
+rounds. The main transcript keeps cumulative Turn response/public-text counters
+across tool boundaries; Execution Graph round details receive the same
+content-free live counts. Both surfaces animate between observed values instead
+of mounting at the final number. Reasoning and tool-argument content never
+leaves Gateway; only its cumulative character contribution is published.
 
-The frozen real catalog remains the previously verified 200/200 composite at
-`.data/evidence/real-campaign/final-200-composite-83f021e.json`. This change does
+The current real catalog baseline is the verified 225/225 composite at
+`.data/evidence/real-campaign/all-225-resume14-ef8d489.json`. This change does
 not alter Sandbox, Runtime execution, Provider request, Job submission or
 artifact contracts, so unaffected catalog results were not rerun. Supplemental
 MC01 covers the changed real Gateway/API/browser path.
@@ -82,3 +83,37 @@ exactly once.
 - API and Gateway health are ready, database and Redis are available, model
   catalog inventory is fresh, and observability reports zero dropped records,
   disk errors, export failures and schema violations.
+
+## Total Response Progress Addendum
+
+Revision `547dd0d` separates two monotonic counters:
+
+- `response_characters`: all recognized model-generated text deltas, including
+  public text, reasoning deltas and tool-call argument deltas;
+- `output_characters`: only public text that may appear in the transcript.
+
+Gateway parses these fields but stores and publishes only the two cumulative
+integers. Primary progress is also copied into the owner-scoped Turn live stream
+so the main transcript receives the same 300 ms best-effort updates as the
+Execution Graph. PostgreSQL remains the five-second recovery baseline. Browser
+overlays retain the newest live values across an older durable refresh and both
+numbers use the same eased animation.
+
+Verification:
+
+- Full current Python gate: 1757 passed, 23 skipped, zero failed in 389.91 seconds.
+- Backend focused gate: 110 passed.
+- Frontend: 49/49; production build passed.
+- Real MC01: `.data/evidence/model-character-progress-response-547dd0d.json`.
+  GPT-5.6 completed in 40.788 seconds with about 90 strictly increasing Redis
+  and graph samples; final response/public counts were 2421/2368.
+- Browser: main chat animated 12/2 to 200/36 and Execution Graph animated 0/0
+  to 260/160. Mobile 390x844 and desktop 1280x900 had zero page errors or
+  overflow. Evidence is under
+  `.data/evidence/browser/model-response-progress-547dd0d/`.
+
+Selected release identities:
+
+- Sandbox Gateway: `50e4cc8420c9ac34b4f47b95a5bcc9f5fbfb79b52edf947693762613e06c0362`.
+- API: `bbeb83b9d9257f852972f91f010d834247527a1efc8812ce54edcd0c4da798dc`.
+- Web distribution: `ed0d30aeb3f464caffe0601884d64d1d0f54a6c1ae36021c370d19ac31d22efb`.

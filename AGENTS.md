@@ -66,8 +66,9 @@ claims made by documentation.
   failed Turn is never automatically replayed.
 - Stream events are ordered by `(turn_id, sequence)` and Runtime receipts are
   idempotent by `(execution_id, source_sequence)`.
-- Live model progress may carry only request identity and cumulative public
-  character counts. Redis delivery is best effort, PostgreSQL is the durable
+- Live model progress may carry only request identity plus cumulative generated
+  response and public-text character counts. It never carries reasoning, tool
+  arguments or other non-public content. Redis delivery is best effort, PostgreSQL is the durable
   baseline, and progress publication must never delay or fail Provider output.
 - A cross-domain lifecycle may re-evaluate an immediate local prepare refusal
   under the same operation identity only before any participant command leaves

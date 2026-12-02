@@ -186,14 +186,21 @@ class EventsTransactions:
 
     async def publish_model_activity_progress(self, *, turn_id: str, job_id: str,
                                               model_request_id: str,
-                                              output_characters: int) -> None:
+                                              output_characters: int,
+                                              response_characters: int) -> None:
         if not self.events:return
         scope='model-job' if job_id else 'model-turn';identity=job_id or turn_id
-        await self.events.publish_live(scope,identity,{
+        output_characters=max(0,int(output_characters))
+        response_characters=max(output_characters,int(response_characters))
+        value={
             'kind':'model_character_progress','turn_id':turn_id,'job_id':job_id,
             'model_request_id':model_request_id,
-            'output_characters':max(0,int(output_characters)),
-        })
+            'output_characters':output_characters,
+            'response_characters':response_characters,
+        }
+        await self.events.publish_live(scope,identity,value)
+        if not job_id:
+            await self.events.publish_live('turn',turn_id,value)
 
 
     async def latest_model_activity_error(self,turn_id:str)->str:

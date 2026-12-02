@@ -1,6 +1,7 @@
 import {describe,expect,it} from 'vitest';
 
-import {mergeLiveTranscript,recordLiveTranscript} from './live-transcript';
+import {applyModelCharacterProgress,mergeLiveTranscript,mergeModelCharacterProgress,
+ recordLiveTranscript,recordModelCharacterProgress} from './live-transcript';
 
 
 describe('live transcript overlay',()=>{
@@ -35,5 +36,29 @@ describe('live transcript overlay',()=>{
   const merged=mergeLiveTranscript(items,overlays).items;
   expect(merged[0].summary).toBe('before');
   expect(merged[1].summary).toBe('after-nine-ten');
+ });
+
+ it('monotonically overlays content-free model character progress',()=>{
+  const items=[{id:'model',payload:{model_request_id:'request',output_characters:3,
+   response_characters:9}},{id:'other',payload:{}}];
+  const advanced=applyModelCharacterProgress(items,{model_request_id:'request',
+   output_characters:5,response_characters:22});
+  expect(advanced[0].payload).toMatchObject({output_characters:5,response_characters:22});
+  const stale=applyModelCharacterProgress(advanced,{model_request_id:'request',
+   output_characters:4,response_characters:18});
+  expect(stale[0].payload).toMatchObject({output_characters:5,response_characters:22});
+  expect(stale[1]).toBe(items[1]);
+ });
+
+ it('keeps live model totals across an older durable refresh',()=>{
+  let overlays=recordModelCharacterProgress(new Map(),{model_request_id:'request',
+   output_characters:8,response_characters:30});
+  let merged=mergeModelCharacterProgress([{id:'model',payload:{model_request_id:'request',
+   output_characters:4,response_characters:12}}],overlays);overlays=merged.overlays;
+  expect(merged.items[0].payload.response_characters).toBe(30);
+  expect(overlays.has('request')).toBe(true);
+  merged=mergeModelCharacterProgress([{id:'model',payload:{model_request_id:'request',
+   output_characters:8,response_characters:30}}],overlays);
+  expect(merged.overlays.has('request')).toBe(false);
  });
 });

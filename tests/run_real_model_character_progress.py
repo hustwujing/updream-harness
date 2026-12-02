@@ -46,7 +46,8 @@ async def main()->None:
     parser.add_argument("--report",default=".data/evidence/model-character-progress.json")
     args=parser.parse_args();settings=load_settings();thread_id="";turn_id=""
     bus=RedisEventBus(settings.redis_url,settings.redis_prefix)
-    observed=[];graph_observed=[];started=time.monotonic()
+    observed=[];response_observed=[];graph_observed=[];graph_response_observed=[]
+    started=time.monotonic()
     async with httpx.AsyncClient(base_url=args.base_url,timeout=None,trust_env=False) as client:
         session=await client.get("api/session");session.raise_for_status()
         await bus.initialize();assert bus.available
@@ -65,9 +66,16 @@ async def main()->None:
                 live=await bus.latest_live("model-turn",{turn_id})
                 for value in reversed(live.get(turn_id,[])):
                     count=value.get("output_characters")
+                    response_count=value.get("response_characters")
+                    public_count=count if isinstance(count,int) else 0
                     if (value.get("kind")=="model_character_progress" and isinstance(count,int)
                             and count>0 and (not observed or count>observed[-1])):
                         observed.append(count)
+                    if (value.get("kind")=="model_character_progress"
+                            and isinstance(response_count,int) and response_count>=public_count
+                            and response_count>0 and (not response_observed
+                                or response_count>response_observed[-1])):
+                        response_observed.append(response_count)
                 graph=await client.get(f"api/threads/{thread_id}/execution-graph")
                 graph.raise_for_status()
                 node=next((item for item in graph.json().get("nodes",[])
@@ -75,8 +83,13 @@ async def main()->None:
                 if node:
                     values=[int(item.get("output_characters") or 0)
                         for item in node.get("model_rounds",[]) if item.get("status")=="in_progress"]
+                    response_values=[int(item.get("response_characters") or 0)
+                        for item in node.get("model_rounds",[]) if item.get("status")=="in_progress"]
                     if values and max(values)>0 and (not graph_observed or max(values)>graph_observed[-1]):
                         graph_observed.append(max(values))
+                    if (response_values and max(response_values)>0 and (not graph_response_observed
+                            or max(response_values)>graph_response_observed[-1])):
+                        graph_response_observed.append(max(response_values))
                 current=await client.get(f"api/turns/{turn_id}");current.raise_for_status()
                 final=current.json()
                 if final["state"] in TERMINAL:break
@@ -85,11 +98,16 @@ async def main()->None:
                 raise AssertionError(f"real_turn_not_completed:{final and final.get('state')}")
             if len(observed)<2 or observed!=sorted(set(observed)):
                 raise AssertionError(f"live_character_progress_not_incremental:{observed}")
-            if not graph_observed:
+            if (len(response_observed)<2 or response_observed!=sorted(set(response_observed))
+                    or response_observed[-1]<observed[-1]):
+                raise AssertionError(f"live_response_progress_not_incremental:{response_observed}")
+            if not graph_observed or not graph_response_observed:
                 raise AssertionError("execution_graph_missing_live_character_progress")
             report={"passed":True,"thread_id":thread_id,"turn_id":turn_id,
                 "elapsed_seconds":round(time.monotonic()-started,3),
-                "redis_samples":observed,"graph_samples":graph_observed,
+                "redis_samples":observed,"redis_response_samples":response_observed,
+                "graph_samples":graph_observed,
+                "graph_response_samples":graph_response_observed,
                 "final_state":final["state"]}
             target=Path(args.report);target.parent.mkdir(parents=True,exist_ok=True)
             target.write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n")

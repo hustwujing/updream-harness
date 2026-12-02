@@ -12,7 +12,7 @@ const fs=require('node:fs');
  const turn={id:'turn',thread_id:thread.id,harness:'codex',model:'gpt-5.6',reasoning_level:'standard',
   state:'RUNNING',updated_at:now};
  const initialText='开场',liveText='模型正在持续返回可见文字，用于验证主聊天框的累计字符数字会平滑增长。';
- let graphCharacters=0,sseSent=false;
+ let graphCharacters=0,graphResponseCharacters=0,sseSent=false;
  await page.route('**/api/**',async route=>{const url=new URL(route.request().url()),path=url.pathname,
   json=value=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(value)});
   if(path.endsWith('/api/session'))return json({ready:true,authentication_required:false,authenticated:false,user:null});
@@ -22,10 +22,12 @@ const fs=require('node:fs');
   if(path.endsWith('/api/threads/character-thread/items'))return json([
    {id:'user',thread_id:thread.id,turn_id:turn.id,sequence:1,type:'user_message',status:'completed',summary:'继续生成',payload:{},created_at:started,updated_at:started},
    {id:'agent',thread_id:thread.id,turn_id:turn.id,sequence:2,type:'agent_message',status:'in_progress',summary:initialText,payload:{_execution_id:'execution',_runtime_sequence:1},created_at:started,updated_at:now},
+   {id:'model',thread_id:thread.id,turn_id:turn.id,sequence:3,type:'plan',status:'in_progress',summary:'gpt-5.6 正在输出',payload:{model_request_id:'request',job_id:'',model:'gpt-5.6',phase:'streaming',first_output_ms:400,output_characters:2,response_characters:12},created_at:started,updated_at:now},
   ]);
   if(path.endsWith('/api/turns/turn/events')){
    if(!sseSent){sseSent=true;await new Promise(resolve=>setTimeout(resolve,700));
-    const body=`event: live_text_delta\ndata: ${JSON.stringify({execution_id:'execution',item_id:'agent',parts:[{sequence:2,text:liveText}]})}\n\n`;
+    const finalVisible=[...(initialText+liveText)].length;
+    const body=`event: model_character_progress\ndata: ${JSON.stringify({model_request_id:'request',output_characters:finalVisible,response_characters:200})}\n\nevent: live_text_delta\ndata: ${JSON.stringify({execution_id:'execution',item_id:'agent',parts:[{sequence:2,text:liveText}]})}\n\n`;
     return route.fulfill({status:200,contentType:'text/event-stream',body});}
    return route.fulfill({status:200,contentType:'text/event-stream',body:''});
   }
@@ -36,8 +38,9 @@ const fs=require('node:fs');
     harness:'codex',model:'gpt-5.6',token_usage:{ordinary_input_tokens:0,cache_read_input_tokens:0,cache_write_input_tokens:0,output_tokens:0},
     model_rounds:[{index:1,request_id:'request',model:'gpt-5.6',phase:'streaming',status:'in_progress',started_at:started,
      ended_at:null,duration_ms:0,first_output_ms:400,ordinary_input_tokens:0,cache_read_input_tokens:0,
-     cache_write_input_tokens:0,output_tokens:0,output_characters:graphCharacters,error_code:''}]};
-   const cursor=`characters-${graphCharacters}`;
+     cache_write_input_tokens:0,output_tokens:0,output_characters:graphCharacters,
+     response_characters:graphResponseCharacters,error_code:''}]};
+   const cursor=`characters-${graphCharacters}-${graphResponseCharacters}`;
    if(url.searchParams.get('cursor')===cursor)return json({cursor,reset:false,nodes:[],edges:[]});
    return json({cursor,reset:true,nodes:[node],edges:[],metadata:{},historical_available:false});
   }
@@ -49,10 +52,13 @@ const fs=require('node:fs');
  const chat=page.locator('.agent-character-progress');
  await chat.waitFor();
  assert.equal(Number(await chat.getAttribute('data-character-count')),[...initialText].length);
+ assert.equal(Number(await chat.getAttribute('data-response-character-count')),12);
  const finalChat=[...(initialText+liveText)].length;
  await page.waitForFunction(({start,end})=>{const value=Number(document.querySelector('.agent-character-progress')?.dataset.characterCount);return value>start&&value<end},{start:[...initialText].length,end:finalChat});
  await page.waitForFunction(end=>Number(document.querySelector('.agent-character-progress')?.dataset.characterCount)===end,finalChat);
- assert.match(await chat.textContent(),new RegExp(`本轮已生成.*${finalChat}.*字符`));
+ await page.waitForFunction(()=>{const value=Number(document.querySelector('.agent-character-progress')?.dataset.responseCharacterCount);return value>12&&value<200});
+ await page.waitForFunction(()=>Number(document.querySelector('.agent-character-progress')?.dataset.responseCharacterCount)===200);
+ assert.match(await chat.textContent(),new RegExp(`已接收.*200.*字符.*正文.*${finalChat}.*字符`));
  const evidenceRoot=process.env.TEST_EVIDENCE_ROOT||'/data/wujing02/sandbox-harness-platform-parallel-ali/.data/evidence/browser';
  fs.mkdirSync(evidenceRoot,{recursive:true});
  await page.screenshot({path:`${evidenceRoot}/character-progress-chat-mobile.png`,fullPage:true});
@@ -60,11 +66,13 @@ const fs=require('node:fs');
  await page.locator('.execution-graph-trigger').click();
  await page.locator('[data-node-id="turn:primary"]').click();
  await page.locator('.harness-model-rounds > summary').click();
- const graphCount=page.locator('[data-token-kind="characters"]');
+ const graphCount=page.locator('[data-token-kind="characters"]'),graphResponse=page.locator('[data-token-kind="response-characters"]');
  await graphCount.waitFor();assert.equal(Number(await graphCount.getAttribute('data-token-value')),0);
- graphCharacters=160;
- await page.waitForFunction(()=>{const value=Number(document.querySelector('[data-token-kind="characters"]')?.dataset.tokenValue);return value>0&&value<160});
+ await graphResponse.waitFor();assert.equal(Number(await graphResponse.getAttribute('data-token-value')),0);
+ graphCharacters=160;graphResponseCharacters=260;
+ await page.waitForFunction(()=>{const output=Number(document.querySelector('[data-token-kind="characters"]')?.dataset.tokenValue),response=Number(document.querySelector('[data-token-kind="response-characters"]')?.dataset.tokenValue);return output>0&&output<160&&response>0&&response<260});
  await page.waitForFunction(()=>Number(document.querySelector('[data-token-kind="characters"]')?.dataset.tokenValue)===160);
+ await page.waitForFunction(()=>Number(document.querySelector('[data-token-kind="response-characters"]')?.dataset.tokenValue)===260);
  await page.locator('.execution-details').evaluate(node=>{node.scrollTop=node.scrollHeight});
  await page.screenshot({path:`${evidenceRoot}/character-progress-mobile.png`,fullPage:true});
  await page.getByRole('button',{name:'关闭运行图'}).click();
@@ -76,5 +84,7 @@ const fs=require('node:fs');
  await page.locator('.execution-details').evaluate(node=>{node.scrollTop=node.scrollHeight});
  await page.screenshot({path:`${evidenceRoot}/character-progress-desktop.png`,fullPage:true});
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({passed:true,chat_start:[...initialText].length,chat_final:finalChat,graph_start:0,graph_final:160,animated_intermediate:true,page_errors:0}));
+ console.log(JSON.stringify({passed:true,chat_start:[...initialText].length,chat_final:finalChat,
+  chat_response_final:200,graph_start:0,graph_final:160,graph_response_final:260,
+  animated_intermediate:true,page_errors:0}));
 }finally{await browser?.close()}})().catch(error=>{console.error(error);process.exit(1)});

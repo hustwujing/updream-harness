@@ -5,6 +5,7 @@ from sandbox_harness.common.models.model_activity import (OutputProbe, ModelActi
 from sandbox_harness.common.contracts.domain import (EventKind, Harness, RuntimeEvent, ThreadCreate, TurnCreate, TurnState)
 from test_support.legacy_store import (Store)
 from sandbox_harness.common.catalog.catalog import (HarnessCatalog)
+from sandbox_harness.common.db.core import (CoreRepository)
 
 def test_probe_ignores_headers_and_metadata_until_effective_model_output():
     probe=OutputProbe()
@@ -19,14 +20,36 @@ def test_probe_ignores_headers_and_metadata_until_effective_model_output():
     assert claude.failed
 
 
-def test_probe_counts_only_public_text_across_supported_stream_protocols():
+def test_probe_counts_public_and_all_generated_text_across_supported_stream_protocols():
     probe=OutputProbe()
     probe.feed('data: {"type":"response.output_text.delta","delta":"你😀"}\n\n'.encode())
     probe.feed(b'data: {"type":"response.reasoning_text.delta","delta":"hidden"}\n\n')
     probe.feed('data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"好"}}\n\n'.encode())
     probe.feed(b'data: {"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"hidden"}}\n\n')
-    probe.feed('data: {"choices":[{"delta":{"content":"é"}},{"delta":{"tool_calls":[{}]}}]}\n\n'.encode())
+    probe.feed('data: {"choices":[{"delta":{"content":"é"}},{"delta":{"tool_calls":'
+        '[{"function":{"name":"run","arguments":"{\\"x\\":1}"}}]}}]}\n\n'.encode())
     assert probe.output_characters==4
+    assert probe.response_characters==26
+
+
+async def test_model_progress_publishes_primary_to_graph_and_owner_sse_without_content(tmp_path):
+    class Events:
+        def __init__(self):self.calls=[]
+        async def publish_live(self,scope,identity,value):self.calls.append((scope,identity,value))
+    store=CoreRepository('sqlite+aiosqlite:///'+str(tmp_path/'progress.db'),namespace='test')
+    events=Events();store.events=events
+    await store.publish_model_activity_progress(turn_id='a'*32,job_id='',
+        model_request_id='request',output_characters=4,response_characters=17)
+    assert [(scope,identity) for scope,identity,_ in events.calls]==[
+        ('model-turn','a'*32),('turn','a'*32)]
+    assert all(value=={'kind':'model_character_progress','turn_id':'a'*32,'job_id':'',
+        'model_request_id':'request','output_characters':4,'response_characters':17}
+        for _,_,value in events.calls)
+    events.calls.clear()
+    await store.publish_model_activity_progress(turn_id='a'*32,job_id='b'*32,
+        model_request_id='child',output_characters=3,response_characters=9)
+    assert [(scope,identity) for scope,identity,_ in events.calls]==[
+        ('model-job','b'*32)]
 
 async def test_model_wait_stage_records_actual_model_and_updates_one_item(tmp_path):
     store=Store('sqlite+aiosqlite:///'+str(tmp_path/'models.db'));await store.initialize()
@@ -45,6 +68,7 @@ async def test_model_wait_stage_records_actual_model_and_updates_one_item(tmp_pa
         final=(await store.items_after(thread.id))[-1]
         assert final.id==item.id and final.status=='failed'
         assert final.payload['http_status']==503 and final.payload['first_output_ms'] is not None
+        assert final.payload['response_characters']==final.payload['output_characters']==2
         assert 'hi' not in json.dumps(final.payload)
     finally:await store.close()
 
@@ -73,9 +97,11 @@ async def test_child_job_model_activity_persists_round_with_job_identity():
     assert event.payload['job_id']=='c'*32 and event.payload['phase']=='waiting'
     assert all(call[1]['payload']['job_id']=='c'*32 for call in store.updated)
     assert store.live[-1]['job_id']=='c'*32 and store.live[-1]['output_characters']==2
+    assert store.live[-1]['response_characters']==2
     assert activity.first_output_ms is not None
     assert activity.probe.input_tokens==9 and activity.probe.output_tokens==3
     assert store.updated[-1][1]['payload']['output_characters']==2
+    assert store.updated[-1][1]['payload']['response_characters']==2
 
 
 async def test_latest_model_activity_error_returns_only_stable_failed_model_step(tmp_path):

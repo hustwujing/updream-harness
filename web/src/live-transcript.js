@@ -8,6 +8,41 @@ export function recordLiveTranscript(overlays,value){
  next.set(target,current);return next;
 }
 
+function validModelCharacterProgress(value){
+ return Boolean(value&&typeof value.model_request_id==='string'&&
+  Number.isInteger(value.output_characters)&&value.output_characters>=0&&
+  Number.isInteger(value.response_characters)&&
+  value.response_characters>=value.output_characters);
+}
+
+export function recordModelCharacterProgress(overlays,value){
+ if(!validModelCharacterProgress(value))return overlays;
+ const next=new Map(overlays),current=next.get(value.model_request_id)||{
+  output_characters:0,response_characters:0};
+ next.set(value.model_request_id,{output_characters:Math.max(current.output_characters,
+  value.output_characters),response_characters:Math.max(current.response_characters,
+  value.response_characters)});return next;
+}
+
+export function mergeModelCharacterProgress(items,overlays){
+ const retained=new Map(overlays),values=items.map(item=>{
+  const requestId=item?.payload?.model_request_id,progress=retained.get(requestId);
+  if(!progress)return item;
+  const output=Math.max(0,Number(item.payload.output_characters||0));
+  const response=Math.max(output,Number(item.payload.response_characters||0));
+  if(output>=progress.output_characters&&response>=progress.response_characters)
+   retained.delete(requestId);
+  return {...item,payload:{...item.payload,
+   output_characters:Math.max(output,progress.output_characters),
+   response_characters:Math.max(response,progress.response_characters)}};
+ });return {items:values,overlays:retained};
+}
+
+export function applyModelCharacterProgress(items,value){
+ return mergeModelCharacterProgress(items,
+  recordModelCharacterProgress(new Map(),value)).items;
+}
+
 export function mergeLiveTranscript(items,overlays){
  const retained=new Map(overlays),values=items.map(item=>{
   if(item.type!=='agent_message')return item;

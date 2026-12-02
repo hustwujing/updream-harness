@@ -14,7 +14,7 @@ const tokenMetrics=[['ordinary','普通输入','ordinary_input_tokens'],['cache-
  ['cache-write','缓存写入','cache_write_input_tokens'],['output','输出','output_tokens']];
 export function tokenUsageTotal(usage={}){return tokenMetrics.reduce((total,value)=>total+Math.max(0,Number(usage[value[2]]||0)),0)}
 export function formatCompactTokens(value){const amount=Math.max(0,Number(value||0));if(amount>=1_000_000)return `${Number((amount/1_000_000).toFixed(amount>=10_000_000?0:1))}M`;if(amount>=1000)return `${Number((amount/1000).toFixed(amount>=100_000?0:1))}k`;return Math.round(amount).toLocaleString()}
-function AnimatedToken({nodeId,kind,value}){const display=useAnimatedNumber(nodeId,value,kind==='characters'?350:600);return <strong data-token-kind={kind} data-token-value={Math.round(display)} title={`${Math.round(Number(value||0)).toLocaleString()} ${kind==='characters'?'字符':'tokens'}`}>{formatCompactTokens(display)}</strong>}
+function AnimatedToken({nodeId,kind,value}){const characters=kind.endsWith('characters'),display=useAnimatedNumber(nodeId,value,characters?350:600);return <strong data-token-kind={kind} data-token-value={Math.round(display)} title={`${Math.round(Number(value||0)).toLocaleString()} ${characters?'字符':'tokens'}`}>{formatCompactTokens(display)}</strong>}
 function ActivityDetail({activity}){const value=executionActivityDetail(activity,{limit:120});
  return executionActivityHasFullDetail(value)?<details className="execution-activity-detail">
   <summary>{value.preview}</summary><pre>{value.full}</pre></details>:<small title={value.full||value.preview}>{value.preview}</small>}
@@ -40,7 +40,7 @@ function ModelRounds({node,now}){
      <small>{round.model||node.model||'模型'}
       {round.first_output_ms!=null?` · 首输出 ${formatDuration(Number(round.first_output_ms))}`:''}
       {tokens>0?` · ${formatCompactTokens(tokens)} tokens`:' · 用量待返回'}
-      {(round.output_characters>0||round.status==='in_progress')&&<> · <AnimatedToken nodeId={`${node.id}:${round.request_id}`} kind="characters" value={round.output_characters}/> 字符</>}</small>
+      {(round.response_characters>0||round.output_characters>0||round.status==='in_progress')&&<> · 已接收 <AnimatedToken nodeId={`${node.id}:${round.request_id}:received`} kind="response-characters" value={Math.max(round.response_characters||0,round.output_characters||0)}/> 字符 · 正文 <AnimatedToken nodeId={`${node.id}:${round.request_id}:output`} kind="characters" value={round.output_characters}/> 字符</>}</small>
     </article>})}</div>
   </details></>;
 }

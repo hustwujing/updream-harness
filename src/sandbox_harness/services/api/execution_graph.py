@@ -122,11 +122,15 @@ def aggregate_model_activity(rows):
         if not re.fullmatch(r'[a-z][a-z0-9_.-]{0,159}',error_code):error_code=''
         characters=payload.get('output_characters')
         if not isinstance(characters,int) or isinstance(characters,bool) or characters<0:characters=0
+        response_characters=payload.get('response_characters')
+        if (not isinstance(response_characters,int) or isinstance(response_characters,bool)
+                or response_characters<characters):response_characters=characters
         value['model_rounds'].append({'index':len(value['model_rounds'])+1,
             'request_id':request_id,'model':str(payload.get('model') or ''),'phase':phase,
             'status':status,'started_at':iso(started_at),'ended_at':iso(row.updated_at) if terminal else None,
             'duration_ms':int(elapsed),'first_output_ms':int(first_output) if first_output is not None else None,
-            **counts,'output_characters':characters,'error_code':error_code})
+            **counts,'output_characters':characters,
+            'response_characters':response_characters,'error_code':error_code})
     return values
 
 
@@ -143,6 +147,11 @@ def apply_live_model_progress(model_activity,turn_values,job_values):
             if isinstance(count,int) and not isinstance(count,bool) and count>=0:
                 rounds[request_id]['output_characters']=max(
                     rounds[request_id]['output_characters'],count)
+                response_count=event.get('response_characters')
+                if (isinstance(response_count,int) and not isinstance(response_count,bool)
+                        and response_count>=count):
+                    rounds[request_id]['response_characters']=max(
+                        rounds[request_id]['response_characters'],response_count)
                 applied.add(request_id)
     return model_activity
 

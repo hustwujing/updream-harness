@@ -1250,6 +1250,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         execution_id=str(getattr(turn,'runtime_execution_id','') or '')
                         committed=int(getattr(turn,'runtime_sequence',0) or 0)
                         for value in live:
+                            if value.get('kind')=='model_character_progress':
+                                payload={key:value.get(key) for key in (
+                                    'model_request_id','output_characters','response_characters')}
+                                if (isinstance(payload['model_request_id'],str)
+                                        and isinstance(payload['output_characters'],int)
+                                        and isinstance(payload['response_characters'],int)):
+                                    yield ("event: model_character_progress\ndata: "+
+                                        json.dumps(payload,ensure_ascii=False)+"\n\n")
+                                continue
                             if value.get('execution_id')!=execution_id:continue
                             parts=[part for part in value.get('parts',[]) if isinstance(part,dict)
                                 and isinstance(part.get('sequence'),int)

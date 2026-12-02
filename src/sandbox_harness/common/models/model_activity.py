@@ -39,6 +39,7 @@ class OutputProbe:
         self.output_tokens = None
         self.token_usage=ModelTokenUsage()
         self.output_characters=0
+        self.response_characters=0
 
     @staticmethod
     def _count(value):
@@ -95,17 +96,37 @@ class OutputProbe:
                 continue
             self.failed |= kind in {'error', 'response.failed', 'response.incomplete'}
             self.completed |= kind in {'response.completed', 'message_stop'}
-            text=''
+            text='';response_text=''
             if kind=='response.output_text.delta' and isinstance(value.get('delta'),str):
-                text=value['delta']
+                text=value['delta'];response_text=text
+            elif kind in {'response.reasoning_summary_text.delta',
+                          'response.reasoning_text.delta',
+                          'response.function_call_arguments.delta'} and isinstance(
+                              value.get('delta'),str):
+                response_text=value['delta']
             elif kind=='content_block_delta':
                 delta=value.get('delta') if isinstance(value.get('delta'),dict) else {}
                 if isinstance(delta.get('text'),str):text=delta['text']
+                response_text=''.join(delta[key] for key in ('text','thinking','partial_json')
+                    if isinstance(delta.get(key),str))
             elif isinstance(value.get('choices'),list):
-                contents=[choice['delta'].get('content') for choice in value['choices']
+                deltas=[choice['delta'] for choice in value['choices']
                     if isinstance(choice,dict) and isinstance(choice.get('delta'),dict)]
+                contents=[delta.get('content') for delta in deltas]
                 text=''.join(content for content in contents if isinstance(content,str))
+                generated=[]
+                for delta in deltas:
+                    for key in ('content','reasoning_content'):
+                        if isinstance(delta.get(key),str):generated.append(delta[key])
+                    for call in delta.get('tool_calls',[]) if isinstance(
+                            delta.get('tool_calls'),list) else []:
+                        function=call.get('function') if isinstance(call,dict) else None
+                        if not isinstance(function,dict):continue
+                        generated.extend(function[key] for key in ('name','arguments')
+                            if isinstance(function.get(key),str))
+                response_text=''.join(generated)
             self.output_characters+=len(text)
+            self.response_characters+=len(response_text)
             if kind in {'response.output_text.delta', 'response.reasoning_summary_text.delta',
                         'response.reasoning_text.delta', 'response.function_call_arguments.delta'}:
                 output |= bool(value.get('delta'))
@@ -154,7 +175,9 @@ class ModelActivity:
         self.last_character_update_at=self.started
         self.last_live_character_update=0
         self.last_live_character_update_at=self.started
+        self.last_live_output_character_update=0
         self.live_character_target=0
+        self.live_output_character_target=0
         self.live_character_task=None
 
     async def _observe(self, awaitable):
@@ -184,7 +207,7 @@ class ModelActivity:
             obs.event('model.request.started',turn_id=self.claims.turn_id,model=self.claims.model,model_request_id=self.request_id)
 
     async def observe(self, chunk):
-        before=self.probe.output_characters
+        before=self.probe.response_characters
         has_output = self.probe.feed(chunk)
         observed_at=time.monotonic()
         if self.first_output_ms is None and has_output:
@@ -195,38 +218,52 @@ class ModelActivity:
                     harness=getattr(self.claims,'harness','unknown')
                     obs.business_metric('updream.turn.first_output.duration',self.first_output_ms,
                         harness=getattr(harness,'value',harness) or 'unknown')
-            self.last_character_update=self.probe.output_characters
+            self.last_character_update=self.probe.response_characters
             self.last_character_update_at=observed_at
             self.last_live_character_update_at=observed_at
-            self._queue_live_character_progress(self.probe.output_characters)
+            self._queue_live_character_progress()
             await self.update('streaming', 'in_progress',
-                output_characters=self.probe.output_characters)
+                output_characters=self.probe.output_characters,
+                response_characters=self.probe.response_characters)
             return
-        changed=self.probe.output_characters>before
+        changed=self.probe.response_characters>before
         if changed and (self.last_live_character_update==0 or
                 observed_at-self.last_live_character_update_at>=self.progress_live_seconds):
             self.last_live_character_update_at=observed_at
-            self._queue_live_character_progress(self.probe.output_characters)
+            self._queue_live_character_progress()
         if changed and observed_at-self.last_character_update_at>=self.progress_persist_seconds:
-            self.last_character_update=self.probe.output_characters
+            self.last_character_update=self.probe.response_characters
             self.last_character_update_at=observed_at
             await self.update('streaming','in_progress',
-                output_characters=self.probe.output_characters)
+                output_characters=self.probe.output_characters,
+                response_characters=self.probe.response_characters)
 
-    def _queue_live_character_progress(self,count:int)->None:
+    def _queue_live_character_progress(self)->None:
         if not hasattr(self.store,'publish_model_activity_progress'):return
-        self.live_character_target=max(self.live_character_target,count)
+        self.live_character_target=max(self.live_character_target,
+            self.probe.response_characters)
+        self.live_output_character_target=max(self.live_output_character_target,
+            self.probe.output_characters)
         if self.live_character_task is None or self.live_character_task.done():
             self.live_character_task=asyncio.create_task(
                 self._publish_live_character_progress(),name='model-character-'+self.request_id)
 
     async def _publish_live_character_progress(self)->None:
-        while self.last_live_character_update<self.live_character_target:
-            count=self.live_character_target
-            await self._observe(self.store.publish_model_activity_progress(
-                turn_id=self.claims.turn_id,job_id=getattr(self.claims,'job_id',''),
-                model_request_id=self.request_id,output_characters=count))
-            self.last_live_character_update=count
+        try:
+            while (self.last_live_character_update<self.live_character_target
+                    or self.last_live_output_character_update<self.live_output_character_target):
+                count=self.live_character_target;output=self.live_output_character_target
+                await self._observe(self.store.publish_model_activity_progress(
+                    turn_id=self.claims.turn_id,job_id=getattr(self.claims,'job_id',''),
+                    model_request_id=self.request_id,output_characters=output,
+                    response_characters=count))
+                self.last_live_character_update=count
+                self.last_live_output_character_update=output
+        finally:
+            self.live_character_task=None
+            if (self.last_live_character_update<self.live_character_target
+                    or self.last_live_output_character_update<self.live_output_character_target):
+                self._queue_live_character_progress()
 
     async def update(self, phase, status, **extra):
         if not self.item_id:
@@ -243,7 +280,7 @@ class ModelActivity:
             return
         self.finished = True
         self.probe.finish()
-        self._queue_live_character_progress(self.probe.output_characters)
+        self._queue_live_character_progress()
         usage=self.probe.token_usage
         failed = bool(error_code or self.probe.failed or status_code is None or status_code >= 400)
         if self.span:
@@ -258,4 +295,5 @@ class ModelActivity:
                           cache_read_input_tokens=usage.cache_read_input_tokens,
                           cache_write_input_tokens=usage.cache_write_input_tokens,
                           output_tokens=self.probe.output_tokens,
-                          output_characters=self.probe.output_characters)
+                          output_characters=self.probe.output_characters,
+                          response_characters=self.probe.response_characters)

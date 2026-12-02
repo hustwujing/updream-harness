@@ -9,6 +9,16 @@ export function modelRoundTokenTotal(round={}){
  return tokenFields.reduce((total,field)=>total+nonNegative(round[field]),0);
 }
 
+export function modelCharacterTotals(items=[]){
+ return (Array.isArray(items)?items:[]).reduce((totals,item)=>{
+  const payload=item?.payload||{};
+  if(!payload.model_request_id||payload.job_id)return totals;
+  const output=nonNegative(payload.output_characters),response=Math.max(output,
+   nonNegative(payload.response_characters));
+  totals.output+=output;totals.response+=response;return totals;
+ },{output:0,response:0});
+}
+
 export function modelRoundDuration(round={},now=Date.now()){
  const stored=nonNegative(round.duration_ms);
  if(terminalStatuses.has(round.status))return stored;

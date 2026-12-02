@@ -142,7 +142,8 @@ Retries appear as distinct HTTP-request steps; a failed request does not by itse
 mark the entire active Turn failed. Token-count and catalog endpoints are excluded.
 Timing writes are bounded and best effort so an observability outage does not fail
 an otherwise valid model request. Active Primary, Child and Reviewer rounds also
-publish only their request identity and cumulative public-output character count
-to the bounded Redis live stream. The execution graph overlays that progress
+publish only their request identity plus cumulative generated-response and
+public-output character counts to the bounded Redis live stream. Hidden content
+is never published. The execution graph overlays that progress
 without increasing the configured PostgreSQL batch frequency; PostgreSQL remains
 the durable replay source.

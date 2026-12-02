@@ -21,3 +21,11 @@ export function UnicodeCharacterCount({identity,text,count:providedCount,classNa
   {label} · <strong>{Math.round(display).toLocaleString()}</strong> 字符
  </small>
 }
+
+export function ModelCharacterCount({identity,responseCount,outputCount,className='',label='正在生成'}){
+ const output=Math.max(0,Number(outputCount||0)),response=Math.max(output,Number(responseCount||0));
+ const receivedDisplay=useAnimatedNumber(`${identity}:received`,response,500);
+ const outputDisplay=useAnimatedNumber(`${identity}:output`,output,500);
+ return <small className={className} data-response-character-count={Math.round(receivedDisplay)}
+  data-character-count={Math.round(outputDisplay)}>{label} · 已接收 <strong>{Math.round(receivedDisplay).toLocaleString()}</strong> 字符 · 正文 <strong>{Math.round(outputDisplay).toLocaleString()}</strong> 字符</small>
+}

@@ -6,5 +6,7 @@
 - Render preparation only from API phase codes and numeric progress. Never infer
   provider waiting, checkpoint work or Project File synchronization from time or
   local browser state.
+- Animate only observed cumulative model response/public character totals. Render
+  public text normally and never infer or expose non-public model content.
 - Keep generated assets and browser caches under `.data`.
 - Complete with focused Vitest, build and desktop/mobile browser evidence.

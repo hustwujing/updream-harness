@@ -47,15 +47,22 @@ def test_model_round_aggregation_deduplicates_latest_state_without_reordering():
 
 def test_live_model_progress_overlays_durable_character_baseline_without_regression():
     activity={('turn-1',''):{'token_usage':{},'model_rounds':[
-        {'request_id':'primary','status':'in_progress','output_characters':12}]},
+        {'request_id':'primary','status':'in_progress','output_characters':12,
+         'response_characters':18}]},
         ('turn-1','job-1'):{'token_usage':{},'model_rounds':[
-        {'request_id':'child','status':'in_progress','output_characters':20}]}}
+        {'request_id':'child','status':'in_progress','output_characters':20,
+         'response_characters':25}]}}
     apply_live_model_progress(activity,{'turn-1':[
-        {'kind':'model_character_progress','model_request_id':'primary','output_characters':41},
-        {'kind':'model_character_progress','model_request_id':'primary','output_characters':30}]},
-        {'job-1':[{'kind':'model_character_progress','model_request_id':'child','output_characters':17}]})
+        {'kind':'model_character_progress','model_request_id':'primary','output_characters':41,
+         'response_characters':70},
+        {'kind':'model_character_progress','model_request_id':'primary','output_characters':30,
+         'response_characters':50}]},
+        {'job-1':[{'kind':'model_character_progress','model_request_id':'child',
+         'output_characters':17,'response_characters':30}]})
     assert activity[('turn-1','')]['model_rounds'][0]['output_characters']==41
+    assert activity[('turn-1','')]['model_rounds'][0]['response_characters']==70
     assert activity[('turn-1','job-1')]['model_rounds'][0]['output_characters']==20
+    assert activity[('turn-1','job-1')]['model_rounds'][0]['response_characters']==30
 
 
 def test_terminal_parent_closes_stale_model_progress_in_projection():
@@ -139,6 +146,7 @@ async def test_execution_graph_contains_only_factual_boundaries_and_truthful_loc
             'ended_at':child_node['model_rounds'][0]['ended_at'],'duration_ms':7000,
             'first_output_ms':1200,'ordinary_input_tokens':10,'cache_read_input_tokens':20,
             'cache_write_input_tokens':30,'output_tokens':40,'output_characters':0,
+            'response_characters':0,
             'error_code':'provider_timeout'}
         primary_node=next(node for node in graph['nodes'] if node['type']=='primary_harness')
         assert primary_node['harness_view'] is True and primary_node['objective']=='parallel work'
