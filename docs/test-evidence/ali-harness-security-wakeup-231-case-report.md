@@ -7,7 +7,7 @@
 - Success: 231
 - Program failure: 0
 - Non-program failure: 0
-- Machine report: `.data/evidence/real-campaign/all-231-security-wakeup-eaf46ec.json`
+- Machine report: `.data/evidence/real-campaign/all-231-job-ready-8a5d86a.json`
 
 The prior 227 successful results retain revision
 `b2cf156e4e60511c18a1d7756be31de3ca3a75a7`. Only the four new or affected
@@ -59,7 +59,7 @@ observed 7.64-second queue delay.
 
 ## Verification And Release
 
-- Final Python gate: 1771 passed, 23 skipped.
+- Final Python gate: 1774 passed, 23 skipped.
 - Focused Runtime/Harness gate: 123 passed before release.
 - Prompt-injection real cases: PI01, PI02 and PI03 passed.
 - Turn-ready, Broker, cancellation, pause and catalog gate: 113 passed.
@@ -72,3 +72,32 @@ observed 7.64-second queue delay.
 API, PlatformWorker and JobWorker were killed and restarted for the Runtime
 Bundle rollout. API and PlatformWorker were killed again for the immutable Host
 release rollout. Health and model inventory recovered after each restart.
+
+## JobWorker Wake-Up Addendum
+
+Committed JobGroups and confirmed drafts now publish each claimable Job ID to a
+bounded Redis `ready:job` stream after the PostgreSQL transaction commits. All
+JobWorker replicas may observe the hint, but PostgreSQL generation, owner
+admission and lease fencing remain authoritative. Duplicate/lost hints are safe.
+
+Polling is split by purpose and exposed through independent deployment values:
+
+- `SANDBOX_HARNESS_JOB_CLAIM_POLL_SECONDS=15` for notification-loss fallback;
+- `SANDBOX_HARNESS_JOB_STATUS_POLL_SECONDS=1` for accepted external work;
+- `SANDBOX_HARNESS_JOB_ALLOCATION_POLL_SECONDS=1` for Sandbox allocation reconciliation.
+
+Affected real case P22 created two real Child Harness Jobs. Their first
+PostgreSQL attempts started 0.021 and 0.032 seconds after Job creation, both
+completed, exactly one durable continuation was emitted, and the test Thread
+was deleted. A missing Redis wake-up would have fallen back to 15 seconds and
+failed the case's two-second bound.
+
+- API release: `df92dbad2db567dd4b597546f780ac251ba4c172e14c1f37e82abff9c0f558d3`.
+- Sandbox Gateway release: `ddc2541304412e68d0549125c45fde7af21d4168e61c80048be25049a6819615`.
+- JobWorker release: `08f970e6e56a82dd0a56ff28fa5f9a01e51e2a9e96d409e840c7ed10e2277fc7`.
+
+All three services were killed and recovered on these releases. Selection was
+initially blocked because an earlier direct diagnostic import had written 11
+unlisted `.pyc` files into the old Gateway release. Only those generated files
+and empty `__pycache__` directories were removed; the old release then passed
+its immutable manifest verification before rollout continued.
