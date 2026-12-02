@@ -509,6 +509,7 @@ class SandboxPool:
                 profile_id=profile_id,revision=revision)
             explicit_allocation=bool(allocation_id)
             allocation_id=allocation_id or turn_id
+            requested_allocation_id=allocation_id
             pending_key=(desired_profile.provider,allocation_id)
             slot_reserved = False
             async with self._lock:
@@ -579,6 +580,29 @@ class SandboxPool:
                         ownership_owner_id,thread_id,desired_profile.compatibility_key)
                     if existing:
                         allocation_id=existing["allocation_id"]
+                        if not existing.get("profile_compatible",True):
+                            handle=(SandboxHandle.from_mapping(existing["handle"])
+                                if existing.get("handle") else None)
+                            sandbox=(await self.backend.get(handle) if handle else
+                                await self.backend.reconcile_create(
+                                    SandboxScope(self.backend.namespace),allocation_id))
+                            if sandbox is not None:
+                                while True:
+                                    try:
+                                        await self._delete_tracked(sandbox,user_slot=False)
+                                        break
+                                    except Exception as exc:
+                                        event("sandbox.profile_replacement.cleanup_wait",
+                                            level=logging.WARNING,sandbox_id=sandbox.id,
+                                            error_code=getattr(exc,"error_code",type(exc).__name__))
+                                        await asyncio.sleep(self.cleanup_retry_seconds)
+                            elif handle is not None:
+                                await self.ownership.confirm_direct_release(handle)
+                            else:
+                                raise SandboxCreateOutcomeUnknown(
+                                    "Incompatible sandbox requires reconciliation",
+                                    provider=desired_profile.provider)
+                            existing=None;allocation_id=requested_allocation_id
                 if existing and existing["state"] != "RELEASED":
                     await self._reserve_user_slot(wait_for_capacity=wait_for_capacity)
                     try:

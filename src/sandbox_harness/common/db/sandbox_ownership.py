@@ -76,9 +76,7 @@ class SandboxOwnership:
             if not rows:
                 return None
             row=rows[0]
-            if row.profile_key != profile_key:
-                raise RuntimeError("sandbox_thread_profile_conflict")
-            return self._view(row)
+            return {**self._view(row),"profile_compatible":row.profile_key==profile_key}
 
     async def thread_cleanup_pending(self, owner_id: str, thread_id: str) -> bool:
         async with self.core.connections() as db:

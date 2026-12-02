@@ -815,3 +815,29 @@ async def test_replacement_pool_resumes_owned_sandbox_without_local_capacity_sna
         if not first._closed:await first.close()
         if replacement:await replacement.close()
         await core.close()
+
+
+async def test_replacement_pool_retires_incompatible_durable_thread_sandbox(tmp_path):
+    from sandbox_harness.common.sandbox.pool import SandboxPool
+    core,ledger,backend,thread,_=await setup_owned(tmp_path)
+    first=SandboxPool(backend,{h:"image-v1" for h in Harness},{h:0 for h in Harness},
+        max_sandboxes=1,ownership=ledger)
+    replacement=None
+    try:
+        sandbox=await first.acquire(thread_id=thread.id,turn_id="first",harness=Harness.CODEX,
+            environment={},ownership_owner_id="owner")
+        await first.release(sandbox,keep_attached=True,keepalive_seconds=60)
+        await first.close(preserve_sandbox_keys={first.sandbox_key(sandbox)})
+        replacement=SandboxPool(backend,{h:"image-v2" for h in Harness},{h:0 for h in Harness},
+            max_sandboxes=1,ownership=ledger,cleanup_retry_seconds=.01)
+        current=await replacement.acquire(thread_id=thread.id,turn_id="second",
+            harness=Harness.CODEX,environment={},ownership_owner_id="owner")
+        assert current.id!=sandbox.id and current.profile.provider_ref=="image-v2"
+        assert current.handle.allocation_id=="second" and sandbox.id not in backend.items
+        obligations=await ledger.capacity_obligations()
+        assert len(obligations)==1 and obligations[0]["allocation_id"]=="second"
+        await replacement.release(current,keep_attached=False)
+    finally:
+        if not first._closed:await first.close()
+        if replacement:await replacement.close()
+        await core.close()
