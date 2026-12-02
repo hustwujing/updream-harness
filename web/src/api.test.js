@@ -27,6 +27,9 @@ describe('API boundary',()=>{
    ['sandbox_active_turn_unavailable','任务仍在执行，但沙箱关联暂不可用，请刷新后重试。'],
    ['sandbox_not_found','当前任务的沙箱已不存在，无法打开预览。'],
    ['sandbox_provider_unavailable','沙箱供应商暂不可用，请稍后重试。'],
+   ['sandbox_authentication_failed','沙箱供应商认证失败，请联系管理员。'],
+   ['sandbox_rate_limited','沙箱供应商请求过多，请稍后重试。'],
+   ['sandbox_profile_unavailable','沙箱配置不匹配，请刷新后重试。'],
   ];
   for(const [code,message] of cases){
    globalThis.fetch=vi.fn(async()=>new Response(JSON.stringify({detail:code}),{status:409}));
