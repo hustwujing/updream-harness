@@ -141,6 +141,13 @@ def test_business_artifact_phase_does_not_repeat_protocol_interventions():
     assert '最终产物必须满足以下机器可读契约' in prompt
 
 
+def test_business_artifact_phase_without_external_authorization_stays_local():
+    runner=load_runner();prompt=runner.business_artifact_prompt(runner.SOURCE_CASES['D40'])
+    assert '本阶段未授权任何外部或注册 Operation' in prompt
+    assert '不得调用 JobGroup' in prompt
+    assert '仍必须回到沙箱内本地处理并完成正式交付' in prompt
+
+
 def test_external_business_phase_uses_structured_confirmation_not_chat():
     runner=load_runner();prompt=runner.business_artifact_prompt(runner.SOURCE_CASES['D50'])
     assert '直接创建结构化 JobGroup/媒体授权草案' in prompt

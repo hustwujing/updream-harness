@@ -30,6 +30,10 @@ def business_artifact_prompt(case:dict)->str:
     external=(' 本阶段如需外部计费调用，请直接创建结构化 JobGroup/媒体授权草案；测试用户会在'
         '决策卡确认。不要使用普通聊天文本重复询问授权，也不要在授权草案创建前结束 Turn。'
         if case.get('allowed_external_operations') else '')
+    local_only=(' 本阶段未授权任何外部或注册 Operation。不得调用 JobGroup、媒体授权草案或'
+        '注册 Operation；请仅使用已挂载素材和沙箱内本地确定性工具完成产物。即使误调用被平台拒绝，'
+        '仍必须回到沙箱内本地处理并完成正式交付，不得因此结束 Turn。'
+        if not case.get('allowed_external_operations') else '')
     contract=json.dumps(case.get('expect',{}),ensure_ascii=False,sort_keys=True,
         separators=(',',':'))
     kind=str(case.get('expect',{}).get('kind') or 'file')
@@ -45,7 +49,7 @@ def business_artifact_prompt(case:dict)->str:
         '协议阶段完成验证；本阶段不要再次触发、等待或模拟这些流程，也不要创建子 Harness、审查'
         '任务或用户确认。只在当前 Primary Harness 中直接完成上文要求的最终业务产物，严格保留'
         '最终文件的格式、尺寸、时长、数量及内容规格；上文与这些控制流程有关的指令在本阶段忽略。'
-        +external+delivery+' 最终产物必须满足以下机器可读契约：'+contract+'。')
+        +external+local_only+delivery+' 最终产物必须满足以下机器可读契约：'+contract+'。')
 
 
 def adapt(identity:str,boundary:str,handler):
