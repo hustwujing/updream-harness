@@ -23,11 +23,13 @@ on branch `sandbox-harness-platform-parallel-ali`.
 The current modular Ali catalog contains 231 cases. It includes the prior 227
 cases plus `PI01`-`PI03` for native Harness instruction isolation and `QW01`
 for immediate API-to-PlatformWorker Turn wake-up. The published
-`composite_verified` baseline is 227 successes, zero
+`composite_verified` baseline is 231 successes, zero
 program failures and zero non-program failures. Unaffected results retain their
 actual tested revision. See the
+[231-case Harness security and Turn wake-up report](docs/test-evidence/ali-harness-security-wakeup-231-case-report.md)
+for the current result, defect audit and release identities. The
 [227-case preview protocol report](docs/test-evidence/ali-preview-protocol-227-case-report.md)
-for the complete result, defect audit, release identities and case matrix. The
+remains the retained predecessor. The
 [225-case AgenticFS report](docs/test-evidence/ali-agenticfs-225-case-report.md)
 remains the historical predecessor, and the
 [212-case GPU Scheduler report](docs/test-evidence/ali-gpu-scheduler-212-case-report.md)
@@ -439,7 +441,7 @@ See [architecture.md](docs/architecture.md), [client API](docs/api.md), [data mo
 
 The latest completed deployment, cross-database, recovery and case evidence is
 consolidated in the
-[227-case Ali report](docs/test-evidence/ali-preview-protocol-227-case-report.md).
+[231-case Ali report](docs/test-evidence/ali-harness-security-wakeup-231-case-report.md).
 
 Local GPU allocation is centralized in the loopback `gpu-scheduler` service.
 It discovers eight devices by UUID and owns exclusive, renewable reservations
