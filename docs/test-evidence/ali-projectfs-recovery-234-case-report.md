@@ -35,15 +35,30 @@ audited: both completed with valid artifacts and `job_failures=[]`.
 | Real campaign evidence | Targeted retests overlay the baseline without rerunning unaffected success | commit `fbdbcb2`; this composite report |
 | Direct sandbox probes | PF01/PF07 use probe-only provider namespaces so production orphan cleanup cannot delete them | commits `2850ef4`, `5e10902`; PF01, PF07 |
 | Preview misclassification | Late listener detection is tested without conflicting with Harness auto-repair guidance | commits `5e10902`, `c2fb0d9`; PV02 |
+| Database restart recovery | Every legacy and split-domain engine preflights pooled connections before checkout | commit `546c965`; PostgreSQL restart plus P24 |
 | AgenticFS | Real create, mount, reuse, lost-response reconciliation, quota/GC, CAS fallback and reverse deletion | AFS01-AFS12 |
 
 ## Release Verification
 
-- Full Python gate: 1825 passed, 23 skipped, 0 failed in 390.16 seconds.
+- Initial full Python gate: 1825 passed, 23 skipped, 0 failed in 390.16 seconds.
+- Final full Python gate after database recovery hardening: 1827 passed,
+  23 skipped, 0 failed in 385.32 seconds.
 - Frontend unit gate: 55 passed, 0 failed.
 - Frontend production build: passed.
-- Immutable service release and deployed health identities are recorded after
-  final release selection.
+- PostgreSQL restart: the first API health request after readiness returned
+  200/ok; API, PlatformWorker, JobWorker, AllocationWorker and ControlledWorker
+  retained their PIDs.
+- Post-deploy real smoke: QW01, PF06, P24, XDB01, XDB05 and GPU01 passed.
+- API release: `38a44ee0b059e14ae5011e107c3a82fb8e1fc63c88251d70915117ac44c23df7`.
+- PlatformWorker release: `9675920c159173a618f50612ba8d76308556af71baf8d2df1bff0a6cd13e4c46`.
+- Sandbox Gateway release: `5c1c63ef8b0ded8d4e8e40c439f6b0e56f11b1a1c7bd3b2fefd68c92f2a42e36`.
+- JobWorker release: `5cb4b0ba93cdc0b1049aac3c9e80ce04b980742fea3ead8464c8f31ad52b1b2f`.
+- AllocationWorker release: `98760f56e6176b0dce982040e61191a5b0da9e94d3034dde239e03e0c35ccfd9`.
+- ControlledWorker release: `fecfb19286c31b7c03f1cf78decb49fc323ab64cd9411f61fd7b7b88b51109e1`.
+- MediaWorker release: `2a783cab6530048ddaad647193ea34eee92303e8a0749481cf143d2e5e4e5b88`.
+- SiteWorker release: `c517ba1ea96d73a4febebf79d9704530ccdb00636db942b61814bfeb599d65ce`.
+- GPU Scheduler release (unchanged, reverified):
+  `7e7c7cd80dfe6d35f92bf2d1a469d8fbc9d770b781c22bb89e14b7126c333d42`.
 
 The 234-case results below are complete and are not relabelled to the later
 documentation revision.
