@@ -113,6 +113,19 @@ async def protocol_lock():
 async def concurrent_case():yield
 
 
+@asynccontextmanager
+async def stopped_service(args,role):
+    await asyncio.to_thread(subprocess.run,service_command(args,role,'stop'),check=True)
+    try:yield
+    finally:
+        await asyncio.to_thread(subprocess.run,service_command(args,role,'start'),check=True)
+        unit=service_unit(args,role);deadline=time.monotonic()+60
+        while time.monotonic()<deadline:
+            if subprocess.run(['systemctl','is-active','--quiet',unit]).returncode==0:break
+            await asyncio.sleep(.25)
+        else:raise RuntimeError('service_restart_timeout:'+unit)
+
+
 class ResilientAsyncClient(httpx.AsyncClient):
     def __init__(self,*args,reconnect_seconds:float=90,**kwargs):
         super().__init__(*args,**kwargs);self.reconnect_seconds=max(0,float(reconnect_seconds))
@@ -1404,26 +1417,27 @@ async def case_p17(client,args):
             self.status_calls+=1;self.handles.append(external_execution_id)
             return (AdapterStatus(False) if self.status_calls==1 else
                 AdapterStatus(True,JobState.SUCCEEDED,{'reconciled':True}))
-    store=core_repository(settings);adapter=LostResponseAdapter()
-    try:
-        owner=(await store.get_thread(thread['id'])).owner_id
-        request=JobRequest(local_job_id='lost-response',kind=JobKind.PROVIDER,
-            adapter='protocol-lost-response',descriptor_id='protocol-lost-response',descriptor_version='1',
-            descriptor_digest='1'*64,idempotency_key='lost-response-'+uuid.uuid4().hex,parameters={})
-        _,jobs=await store.create_job_group(owner,JobGroupCreate(thread_id=thread['id'],
-            origin_turn_id=turn['id'],idempotency_key='lost-group-'+uuid.uuid4().hex,jobs=[request],
-            suppress_continuation=True))
-        worker=JobWorker(store,{'protocol-lost-response':adapter},node_id='protocol-node',
-            worker_id='protocol-worker',concurrency=1)
-        await worker.run_once();before=(await store.get_job(jobs[0].id)).state
-        await worker.run_once();after=await store.get_job(jobs[0].id)
-        if adapter.submit_calls!=1:
-            raise AssertionError('provider acceptance was submitted more than once')
-        if after.state!=JobState.SUCCEEDED or set(adapter.handles)!={'provider-handle-1'}:
-            raise AssertionError('provider acceptance handle was not reconciled')
-        return {'classification':'success','state_before_reconcile':before.value,
-            'duplicate_submission':False,'handle_reused':True,'terminal':after.state.value}
-    finally:await store.close()
+    async with protocol_lock(),stopped_service(args,'job_worker'):
+        store=core_repository(settings);adapter=LostResponseAdapter()
+        try:
+            owner=(await store.get_thread(thread['id'])).owner_id
+            request=JobRequest(local_job_id='lost-response',kind=JobKind.PROVIDER,
+                adapter='protocol-lost-response',descriptor_id='protocol-lost-response',descriptor_version='1',
+                descriptor_digest='1'*64,idempotency_key='lost-response-'+uuid.uuid4().hex,parameters={})
+            _,jobs=await store.create_job_group(owner,JobGroupCreate(thread_id=thread['id'],
+                origin_turn_id=turn['id'],idempotency_key='lost-group-'+uuid.uuid4().hex,jobs=[request],
+                suppress_continuation=True))
+            worker=JobWorker(store,{'protocol-lost-response':adapter},node_id='protocol-node',
+                worker_id='protocol-worker',concurrency=1)
+            await worker.run_once();before=(await store.get_job(jobs[0].id)).state
+            await worker.run_once();after=await store.get_job(jobs[0].id)
+            if adapter.submit_calls!=1:
+                raise AssertionError('provider acceptance was submitted more than once')
+            if after.state!=JobState.SUCCEEDED or set(adapter.handles)!={'provider-handle-1'}:
+                raise AssertionError('provider acceptance handle was not reconciled')
+            return {'classification':'success','state_before_reconcile':before.value,
+                'duplicate_submission':False,'handle_reused':True,'terminal':after.state.value}
+        finally:await store.close()
 
 
 async def case_p18(client,args):
