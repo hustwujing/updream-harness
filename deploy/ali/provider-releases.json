@@ -70,19 +70,19 @@
     },
     "primary-full-cpu": {
       "claude": {
-        "artifact_digest": "1757af21bbac3660ed24bd79c522423a724373290d49093b83f3887168957b0d",
-        "ref": "5cuokbzvv6v1mkeq213k",
-        "revision": "sha256:4d592b999083f8aaad7b0fc4fea24e482ca6616b99c73cd302ca594b3c7a8bca"
+        "artifact_digest": "6553a2773a1d8fa9a3d855ee845b44d60630ecd4bd8dd0f2c944ea1ccbebd6ac",
+        "ref": "s60365350cm4d3at61fw",
+        "revision": "sha256:88148f524fdf779b47fe025e8ede5cd0a55899ab3b732dfcbe2dfcf9755e6a76"
       },
       "codex": {
-        "artifact_digest": "bd4a19f218e9b25b89ce5c5cde4f4c979f2019d30e5789fc17fac3dcffd0537e",
-        "ref": "zu5vy269mmlpga8vro7b",
-        "revision": "sha256:7c8bc7baa2817983a1e07f3acb55ffa87f107530a2d2afea4d3c7cbc3535ccf5"
+        "artifact_digest": "5fe0abf4af685000ae7b584b107b0639aeb9b043b9c9bdb8a8349c1fd332ad74",
+        "ref": "k83a77nvvxacq0fcb1hp",
+        "revision": "sha256:c77980ac88d04ea90df8fe682b014dc5ecf89312c8fa4165be11ea2f5f8019ad"
       },
       "deepseek": {
-        "artifact_digest": "574497ea3f967d65eec3420d387eecb49d23494a6ca32fe626533667409cdfbc",
-        "ref": "yu5dqsvox4voo1mgcmni",
-        "revision": "sha256:c79226f1acd57e85f4e52cee70669e0213654e17606ded5fd82a4120c4b9d32a"
+        "artifact_digest": "bba8b9abe56924f9ca8330cf48b7355fb0b38ae93d4d5e23fe67d244b6a87758",
+        "ref": "s0d76g5k0tjjrsohn7dm",
+        "revision": "sha256:2ff6cbec00deec8c169b50c9311b1b00bc1d0c6618f94b54f94ec66f67948b5f"
       }
     },
     "web-browser": {
