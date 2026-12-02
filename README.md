@@ -20,12 +20,13 @@ To add another sandbox backend, follow
 The public repository is [hustwujing/updream-harness](https://github.com/hustwujing/updream-harness)
 on branch `sandbox-harness-platform-parallel-ali`.
 
-The current modular Ali catalog contains 226 cases. It includes the prior 225
-cases plus `PV02` for fail-fast detection of a listening task misdeclared as a
-preview service. The published `composite_verified` baseline is 226 successes, zero
+The current modular Ali catalog contains 227 cases. It includes the prior 225
+cases plus `PV02` for fail-fast detection and `PV03` for full legacy-command
+replacement into an owner-scoped HTML preview. The published
+`composite_verified` baseline is 227 successes, zero
 program failures and zero non-program failures. Unaffected results retain their
 actual tested revision. See the
-[226-case preview protocol report](docs/test-evidence/ali-preview-protocol-226-case-report.md)
+[227-case preview protocol report](docs/test-evidence/ali-preview-protocol-227-case-report.md)
 for the complete result, defect audit, release identities and case matrix. The
 [225-case AgenticFS report](docs/test-evidence/ali-agenticfs-225-case-report.md)
 remains the historical predecessor, and the
@@ -428,7 +429,7 @@ See [architecture.md](docs/architecture.md), [client API](docs/api.md), [data mo
 
 The latest completed deployment, cross-database, recovery and case evidence is
 consolidated in the
-[226-case Ali report](docs/test-evidence/ali-preview-protocol-226-case-report.md).
+[227-case Ali report](docs/test-evidence/ali-preview-protocol-227-case-report.md).
 
 Local GPU allocation is centralized in the loopback `gpu-scheduler` service.
 It discovers eight devices by UUID and owns exclusive, renewable reservations

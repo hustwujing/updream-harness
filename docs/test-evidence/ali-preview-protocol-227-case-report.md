@@ -1,10 +1,10 @@
-# Ali Preview Protocol 226-Case Report
+# Ali Preview Protocol 227-Case Report
 
 ## Result
 
 The composite report
-`.data/evidence/real-campaign/all-226-preview-82bd7b0.json` contains 226 unique
-cases: 226 successes, zero program failures and zero non-program failures.
+`.data/evidence/real-campaign/all-227-preview-b2cf156.json` contains 227 unique
+cases: 227 successes, zero program failures and zero non-program failures.
 Unaffected cases retain their tested revisions; the report is
 `composite_verified`.
 
@@ -46,7 +46,7 @@ Authoritative code:
 
 ## Verification
 
-- Full Python gate: 1762 passed, 23 skipped, zero failed in 377.74 seconds.
+- Full Python gate: 1764 passed, 23 skipped, zero failed in 384.14 seconds.
 - Focused Runtime/Host: 148 passed.
 - Frontend: 49/49; production build passed.
 - Playwright: owner URL creation and out-of-band stop passed at 390x844 and
@@ -56,14 +56,17 @@ Authoritative code:
 - `PV02`: a real misclassified listener was cancelled and returned the expected
   error in 18.856 seconds; its failed tool receipt and public transcript contain
   no internal localhost/wildcard URL; cleanup completed.
+- `PV03`: the legacy command was rejected, its replacement preview returned
+  HTML/200 through an owner grant, explicit stop resolved the parent failure,
+  the Turn completed and no internal URL entered public text.
 
 ## Deployment
 
 - Runtime Code Bundle:
-  `0604c43ed4b44cb2ee27c42be2eb2d66991a412302ac0a145f3d0a8bdb3e211f`.
+  `222c1d6bcedb9779d20c38a0361af6368f05e00b557d39adae58eb01d28bc9b7`.
 - Web distribution:
-  `6a96ab096dcccf7a9a071d2e09e151dc05faa247410e6870b1e8df9cc2c569a5`.
-- API: `e4c67848ceee7b1fcc8d0247c587f3df0e02f1d9945e38c4220b30445acdf7ba`.
+  `a3c891626eec736e939fbceb66dea086c7a2ff1fd96fd26558afbed39efbae6e`.
+- API: `51dbe90240612439e9c909deb929d286dd36bf6f558cbcfb8a8cd9ad95b644ae`.
 - PlatformWorker:
   `52ea3d66045f3a2d9071c5c25a2eef96c61a48c9ac7b7759597cb3ce5d148e7a`.
 - JobWorker:
