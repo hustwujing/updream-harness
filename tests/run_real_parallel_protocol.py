@@ -1421,13 +1421,14 @@ async def case_p17(client,args):
         store=core_repository(settings);adapter=LostResponseAdapter()
         try:
             owner=(await store.get_thread(thread['id'])).owner_id
+            adapter_id='protocol-lost-response-'+uuid.uuid4().hex
             request=JobRequest(local_job_id='lost-response',kind=JobKind.PROVIDER,
-                adapter='protocol-lost-response',descriptor_id='protocol-lost-response',descriptor_version='1',
+                adapter=adapter_id,descriptor_id='protocol-lost-response',descriptor_version='1',
                 descriptor_digest='1'*64,idempotency_key='lost-response-'+uuid.uuid4().hex,parameters={})
             _,jobs=await store.create_job_group(owner,JobGroupCreate(thread_id=thread['id'],
                 origin_turn_id=turn['id'],idempotency_key='lost-group-'+uuid.uuid4().hex,jobs=[request],
                 suppress_continuation=True))
-            worker=JobWorker(store,{'protocol-lost-response':adapter},node_id='protocol-node',
+            worker=JobWorker(store,{adapter_id:adapter},node_id='protocol-node',
                 worker_id='protocol-worker',concurrency=1)
             await worker.run_once();before=(await store.get_job(jobs[0].id)).state
             await worker.run_once();after=await store.get_job(jobs[0].id)

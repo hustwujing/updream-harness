@@ -173,7 +173,8 @@ async def main():
     try:
         async with parallel.ResilientAsyncClient(base_url=args.base_url,timeout=None,trust_env=False) as client:
             parallel.require(await client.get('api/session'))
-            value=await HANDLERS[args.case](client,args)
+            try:value=await HANDLERS[args.case](client,args)
+            finally:await parallel.cleanup_created_threads(client,args.timeout)
     except parallel.JobOutcomeFailure as exc:
         value=decorate(args.case,MAPPINGS[args.case][0],exc.outcome)
     except Exception as exc:
