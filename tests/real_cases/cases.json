@@ -14,13 +14,13 @@
     "evidence_root": ".data/evidence/real-campaign",
     "forbid_case_specific_product_fixes": true
   },
-  "runnable_case_count": 230,
+  "runnable_case_count": 231,
   "business_case_count": 78,
   "inherited_protocol_case_count": 51,
   "parallel_case_count": 47,
   "cross_database_case_count": 6,
   "evolution_case_count": 18,
-  "supplemental_case_count": 30,
+  "supplemental_case_count": 31,
   "cases": [
     {
       "id": "S01",
@@ -8956,6 +8956,30 @@
         "prompt_injection_boundary",
         "real_aliyun",
         "deepseek"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "QW01",
+      "title": "API提交后即时唤醒PlatformWorker",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：API提交后即时唤醒PlatformWorker",
+      "expect": {
+        "queue_seconds_max": 2,
+        "postgres_authoritative": true,
+        "scan_fallback": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "turn_ready_notification",
+        "platform_worker",
+        "real_aliyun"
       ],
       "provenance": "supplemental-gates-2026-11-30"
     },

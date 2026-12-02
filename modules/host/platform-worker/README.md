@@ -11,6 +11,10 @@ refresh, expiry and orphan cleanup.
 - Verification: leader fencing, API-independent restart, Turn recovery, Outbox and real Ali cases
 
 The API persists requests but does not run PlatformWorker loops.
+After a committed startable Turn, API publishes its ID to the bounded Redis
+ready stream. Every PlatformWorker may observe that hint and race through the
+authoritative PostgreSQL lease; duplicate hints are harmless. Redis loss never
+loses work because the periodic PostgreSQL recovery scan remains active.
 
 Primary Runtime streams use the shared event buffer. Public text is available
 through bounded Redis live deltas while PostgreSQL receives aggregated batches

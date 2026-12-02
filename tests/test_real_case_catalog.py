@@ -18,8 +18,8 @@ def test_real_case_catalog_is_reproducible_complete_and_parallel_specific():
     assert catalog["parallel_case_count"]==47
     assert catalog["cross_database_case_count"]==6
     assert catalog["evolution_case_count"]==18
-    assert catalog["supplemental_case_count"]==27
-    assert catalog["runnable_case_count"]==227
+    assert catalog["supplemental_case_count"]==31
+    assert catalog["runnable_case_count"]==231
     assert len(catalog["cases"])==catalog["runnable_case_count"]
     assert len({row["id"] for row in catalog["cases"]})==len(catalog["cases"])
     assert catalog["superseded_cases"]==[]
@@ -27,7 +27,7 @@ def test_real_case_catalog_is_reproducible_complete_and_parallel_specific():
     assert {row["id"] for row in catalog["cases"] if row.get("executor")=="inherited_protocol"}=={
         f"D{value:02d}" for value in range(1,52)}
     assert {row["id"] for row in catalog["cases"] if row["id"].startswith("P")
-        and not row["id"].startswith(("PF","PV"))}=={
+        and not row["id"].startswith(("PF","PV","PI"))}=={
         *(f"P{value:02d}" for value in range(1,21)),
         *(f"P{value:02d}" for value in range(22,32))}
     assert [row["id"] for row in catalog["cases"] if row["id"].startswith("XDB")]==[
@@ -36,7 +36,8 @@ def test_real_case_catalog_is_reproducible_complete_and_parallel_specific():
         f"EVO{value:02d}" for value in range(1,19)]
     assert [row["id"] for row in catalog["cases"] if row["executor"]=="supplemental"]==[
         "ER01","PF01","PF02","PF03","PF04","PF05",
-        "PV01","PV02","PV03","GPU01","GPU02","GPU03","GPU04","GPU05","GPU06",
+        "PV01","PV02","PV03","PI01","PI02","PI03","QW01",
+        "GPU01","GPU02","GPU03","GPU04","GPU05","GPU06",
         *(f"AFS{value:02d}" for value in range(1,13))]
     preview=next(row for row in catalog["cases"] if row["id"]=="PV01")
     assert preview["expect"]=={"external_preview_http":200,"user_wait":True,

@@ -159,6 +159,15 @@ submission do not use this policy because a lost response can hide an accepted
 external side effect. Those paths retain their accepted-handle reconciliation
 contracts instead.
 
+API commits a startable Turn to PostgreSQL before publishing its Turn ID to the
+bounded Redis `ready:turn` stream. The stream is only a low-latency wake-up hint:
+every PlatformWorker replica may observe the same entry and must still acquire
+the authoritative PostgreSQL Turn lease before executing. Duplicate entries are
+harmless. The Worker captures the current stream cursor before startup
+reconciliation so a Turn committed during that boundary is neither skipped nor
+replayed. Redis failure, truncation or restart must not lose work; the configured
+periodic `recoverable_turns()` scan remains active as the durable fallback.
+
 Runtime assigns every normalized event a monotonic sequence and appends it to a
 private segmented execution journal before publication. Primary and Child
 consumers retain only an in-memory aggregation window, publish bounded live text

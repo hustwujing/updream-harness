@@ -111,6 +111,7 @@ class Broker:
         self.heartbeats: dict[str, asyncio.Task] = {}
         self.cancellation_handlers: set[str] = set()
         self.recovery_task: asyncio.Task | None = None
+        self.ready_task: asyncio.Task | None = None
         self.reaper_task: asyncio.Task | None = None
         self.closing = False
 
@@ -194,6 +195,8 @@ class Broker:
             raise RuntimeError("request_only_broker_cannot_start")
         validate=getattr(self.pool.backend,"validate_active_providers",None)
         if validate:validate(await self.store.active_sandbox_providers())
+        ready_cursor=(await self.store.events.latest_turn_ready_id()
+            if self.store.events else "0-0")
         await self.reconcile()
         await self.deliver_pending_interaction_responses()
         try:
@@ -201,6 +204,9 @@ class Broker:
         except Exception:
             logger.exception("Startup orphan reconciliation failed")
         self.recovery_task = asyncio.create_task(self._recovery_loop(), name="turn-recovery-loop")
+        if self.store.events:
+            self.ready_task=asyncio.create_task(self._ready_loop(ready_cursor),
+                name="turn-ready-loop")
         if start_reaper:
             self.reaper_task = asyncio.create_task(self._reaper_loop(), name="sandbox-orphan-reaper")
 
@@ -246,6 +252,8 @@ class Broker:
         self.closing = True
         if self.recovery_task:
             self.recovery_task.cancel()
+        if self.ready_task:
+            self.ready_task.cancel()
         if self.reaper_task:
             self.reaper_task.cancel()
         for turn_id,task in list(self.tasks.items()):
@@ -255,7 +263,7 @@ class Broker:
                 task.cancel()
         for task in list(self.reconciliation_tasks.values()):
             if not task.cancelling():task.cancel()
-        values = ([task for task in (self.recovery_task, self.reaper_task) if task]
+        values = ([task for task in (self.recovery_task,self.ready_task,self.reaper_task) if task]
             + list(self.tasks.values()) + list(self.reconciliation_tasks.values()))
         if values:
             await asyncio.gather(*values, return_exceptions=True)
@@ -275,6 +283,13 @@ class Broker:
                 await self.deliver_pending_interaction_responses()
             except Exception:
                 logger.exception("Expired Turn reconciliation failed")
+
+    async def _ready_loop(self,cursor:str)->None:
+        while True:
+            cursor,turn_ids=await self.store.events.wait_turn_ready(cursor)
+            for turn_id in dict.fromkeys(turn_ids):
+                if turn_id not in self.tasks and turn_id not in self.reconciliation_tasks:
+                    self._schedule(turn_id)
 
     async def _reaper_loop(self) -> None:
         while True:
@@ -598,6 +613,8 @@ class Broker:
         event("turn.accepted",thread_id=thread_id,turn_id=turn.id,harness=turn.harness,model=turn.model,reasoning_effort=turn.reasoning_effort,reused=not created,state=turn.state)
         if created and start_now:
             self._schedule(turn.id)
+            if not self.execution_enabled and self.store.events:
+                await self.store.events.publish_turn_ready(turn.id)
         return turn
 
     async def delete_thread(self, thread_id: str, owner_id: str) -> None:

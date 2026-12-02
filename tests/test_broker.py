@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+import time
 from datetime import timedelta
 from pathlib import Path
 import httpx
@@ -1629,6 +1630,51 @@ async def test_request_only_broker_persists_turn_without_starting_execution(tmp_
         assert broker.status()['execution_enabled'] is False
     finally:
         await broker.close();await pool.close();await store.close()
+
+
+async def test_request_only_submission_immediately_wakes_execution_broker(tmp_path):
+    class ReadyBus:
+        def __init__(self):self.rows=[];self.changed=asyncio.Condition()
+        async def latest_turn_ready_id(self):return str(len(self.rows))+"-0"
+        async def publish_turn_ready(self,turn_id):
+            async with self.changed:
+                self.rows.append(turn_id);self.changed.notify_all()
+        async def wait_turn_ready(self,after,block_ms=15_000):
+            index=int(after.split('-',1)[0])
+            async with self.changed:
+                try:await asyncio.wait_for(self.changed.wait_for(
+                    lambda:len(self.rows)>index),timeout=block_ms/1000)
+                except asyncio.TimeoutError:return after,[]
+                rows=self.rows[index:]
+            return str(index+len(rows))+"-0",rows
+        async def close(self):pass
+    settings=Settings(data_root=tmp_path,database_url='sqlite+aiosqlite:///'+str(
+        tmp_path/'ready-turn.db'),backend='fake',gateway_signing_key='k'*32,
+        gateway_url='http://127.0.0.1:9',recovery_scan_seconds=300,
+        session_keepalive_seconds=0)
+    store=Store(settings.database_url);await store.initialize();store.events=ReadyBus()
+    objects=ObjectStore(tmp_path/'objects');backend=FakeSandboxBackend()
+    pool=SandboxPool(backend,{h:'' for h in Harness},{h:0 for h in Harness})
+    catalog=HarnessCatalog();request_broker=Broker(settings,store,objects,pool,Runtime(),catalog,
+        execution_enabled=False);worker=Broker(settings,store,objects,pool,Runtime(),catalog)
+    try:
+        await worker.start()
+        profile=catalog.resolve('codex','gpt-5.6','standard')
+        thread=await store.create_thread(ThreadCreate(harness=Harness.CODEX,model=profile.model,
+            reasoning_level='standard',title='Immediate ready'),profile,'a'*64)
+        started=time.monotonic()
+        turn=await request_broker.submit(thread.id,TurnCreate(message='wake immediately',
+            idempotency_key='ready-turn'))
+        async with asyncio.timeout(3):
+            while True:
+                current=await store.get_turn(turn.id)
+                if current.state!=TurnState.QUEUED:break
+                await asyncio.sleep(.01)
+        assert time.monotonic()-started<2
+        assert current.recovery_generation==1
+        assert store.events.rows==[turn.id]
+    finally:
+        await request_broker.close();await worker.close();await pool.close();await store.close()
 
 
 async def test_primary_unknown_sandbox_create_waits_for_reconciliation_without_terminal_failure(

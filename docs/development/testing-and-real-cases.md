@@ -75,6 +75,12 @@ instruction channels, resume/compaction injection or capability visibility
 changes. Until their current-revision reports pass, the 227-case report remains
 the latest completed baseline rather than evidence for the new contract.
 
+`QW01` extends the runnable catalog from 230 to 231 cases. It submits a real
+deployed Turn while the periodic recovery scan is intentionally much slower
+than the assertion and requires the Turn to leave `QUEUED` within two seconds,
+then complete through a real Ali Sandbox. Run it whenever API/PlatformWorker
+separation, Redis wake-up delivery, Turn claiming or recovery scanning changes.
+
 `PV02` extends the catalog from 225 to 226 cases. It deliberately starts a real
 Ali listening process as an ordinary task and requires Runtime to terminate it
 with `background_service_misclassified` in under two minutes. The persisted

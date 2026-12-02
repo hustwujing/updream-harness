@@ -14,7 +14,7 @@ Every code change requires:
 4. [Testing and real cases](testing-and-real-cases.md)
 
 For the isolated Ali checkout, first verify the directory and branch described
-in [Getting started](getting-started.md). The runnable catalog contains 227
+in [Getting started](getting-started.md). The runnable catalog contains 231
 cases. The latest completed release baseline is the
 [227-case report](../test-evidence/ali-preview-protocol-227-case-report.md);
 the [225-case report](../test-evidence/ali-agenticfs-225-case-report.md)

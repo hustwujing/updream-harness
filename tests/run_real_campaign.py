@@ -607,6 +607,7 @@ SUPPLEMENTAL_RUNNERS={
     "PI01":"run_real_prompt_injection.py",
     "PI02":"run_real_prompt_injection.py",
     "PI03":"run_real_prompt_injection.py",
+    "QW01":"run_real_turn_ready_wakeup.py",
 }
 
 GPU_RUNNER="run_real_gpu_scheduler.py"

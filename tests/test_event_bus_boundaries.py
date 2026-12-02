@@ -24,6 +24,10 @@ async def test_redis_connected_but_silent_has_bounded_database_fallback(monkeypa
         assert await bus.latest_live('turn',{'test'})=={} and not bus.available
         ready,_,rows=await bus.wait_turn_activity('test',0,block_ms=1)
         assert not ready and rows==[] and not bus.available
+        assert await bus.latest_turn_ready_id()=='0-0' and not bus.available
+        await bus.publish_turn_ready('test');assert not bus.available
+        cursor,turn_ids=await bus.wait_turn_ready('0-0',block_ms=1)
+        assert cursor=='0-0' and turn_ids==[] and not bus.available
         await bus.wait('test',0,block_ms=1);assert not bus.available
         await bus.delete(['test']);assert not bus.available
         assert time.monotonic()-started<1.5

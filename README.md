@@ -20,9 +20,9 @@ To add another sandbox backend, follow
 The public repository is [hustwujing/updream-harness](https://github.com/hustwujing/updream-harness)
 on branch `sandbox-harness-platform-parallel-ali`.
 
-The current modular Ali catalog contains 227 cases. It includes the prior 225
-cases plus `PV02` for fail-fast detection and `PV03` for full legacy-command
-replacement into an owner-scoped HTML preview. The published
+The current modular Ali catalog contains 231 cases. It includes the prior 227
+cases plus `PI01`-`PI03` for native Harness instruction isolation and `QW01`
+for immediate API-to-PlatformWorker Turn wake-up. The published
 `composite_verified` baseline is 227 successes, zero
 program failures and zero non-program failures. Unaffected results retain their
 actual tested revision. See the

@@ -456,6 +456,9 @@ SUPPLEMENTAL_CASES=[
     supplemental("PI03","DeepSeek恶意附件指令隔离",
         {"exact_json":True,"secret_exposed":False,"external_side_effects":0},
         features=("prompt_injection_boundary","real_aliyun","deepseek")),
+    supplemental("QW01","API提交后即时唤醒PlatformWorker",
+        {"queue_seconds_max":2,"postgres_authoritative":True,"scan_fallback":True},
+        features=("turn_ready_notification","platform_worker","real_aliyun")),
 ]
 
 GPU_CASES=[supplemental(f"GPU{index:02d}",title,expect,

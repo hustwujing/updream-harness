@@ -1,6 +1,9 @@
 # Platform Worker Module Rules
 
 - Keep durable Turn and continuation claims multi-active across replicas.
+- New Turn latency uses the bounded Redis ready stream only as a wake-up hint.
+  PostgreSQL state and lease fencing remain authoritative; every replica may
+  observe the hint, and the periodic recovery scan must remain the loss fallback.
 - Run singleton coordination only while holding the current database-fenced leader generation.
 - Losing the leader lease cancels singleton loops; it must not cancel independently leased business work.
 - Reattach accepted Runtime execution and preserve unknown external outcomes across process loss.
