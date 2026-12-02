@@ -195,6 +195,21 @@ def test_project_file_materialization_concurrency_is_configurable_and_bounded():
             Settings(_env_file=None,runtime_project_file_concurrency=value)
 
 
+def test_lazy_project_file_settings_are_provider_neutral_and_bounded():
+    settings=Settings(_env_file=None)
+    assert settings.runtime_projectfs_enabled is True
+    assert settings.runtime_projectfs_cache_max_bytes==4*1024*1024*1024
+    assert settings.runtime_projectfs_fetch_timeout_seconds==300
+    assert settings.runtime_projectfs_mount_timeout_seconds==10
+    assert settings.runtime_projectfs_eager_fallback_enabled is True
+    assert Settings(_env_file=None,runtime_projectfs_enabled=False,
+        runtime_projectfs_eager_fallback_enabled=False).runtime_projectfs_enabled is False
+    for field,value in (("runtime_projectfs_cache_max_bytes",1024),
+            ("runtime_projectfs_fetch_timeout_seconds",1),
+            ("runtime_projectfs_mount_timeout_seconds",0)):
+        with pytest.raises(ValueError):Settings(_env_file=None,**{field:value})
+
+
 def test_runtime_stderr_log_budget_allows_disable_and_negative_maximum():
     from pydantic import ValidationError
     assert Settings(_env_file=None).runtime_stderr_log_max_bytes==1024

@@ -166,6 +166,10 @@
       "owner": "common/contracts",
       "target": "src/sandbox_harness/common/contracts/persistent_workspace.py"
     },
+    "src/sandbox_harness/common/contracts/projectfs.py": {
+      "owner": "common/contracts",
+      "target": "src/sandbox_harness/common/contracts/projectfs.py"
+    },
     "src/sandbox_harness/common/contracts/sandbox_contracts.py": {
       "owner": "common/contracts",
       "target": "src/sandbox_harness/common/contracts/sandbox_contracts.py"
@@ -845,6 +849,18 @@
     "src/sandbox_runtime/project_uploads.py": {
       "owner": "sandbox-runtime",
       "target": "src/sandbox_runtime/project_uploads.py"
+    },
+    "src/sandbox_runtime/projectfs.py": {
+      "owner": "sandbox-runtime",
+      "target": "src/sandbox_runtime/projectfs.py"
+    },
+    "src/sandbox_runtime/projectfs_fuse.py": {
+      "owner": "sandbox-runtime",
+      "target": "src/sandbox_runtime/projectfs_fuse.py"
+    },
+    "src/sandbox_runtime/projectfs_manager.py": {
+      "owner": "sandbox-runtime",
+      "target": "src/sandbox_runtime/projectfs_manager.py"
     },
     "src/sandbox_runtime/pty_service.py": {
       "owner": "sandbox-runtime",

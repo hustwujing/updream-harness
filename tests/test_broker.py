@@ -13,11 +13,14 @@ from sandbox_harness.common.execution.turn_broker import (Broker, checkpoint_res
 from sandbox_harness.common.catalog.catalog import (HarnessCatalog)
 from sandbox_harness.common.configuration.config import (Settings)
 from sandbox_harness.common.contracts.domain import (EventKind, Harness, InteractionResponse, RuntimeEvent, RuntimeResult, ThreadCreate, TurnCreate, TurnInputCreate, TurnState, now)
+from sandbox_harness.common.contracts.projectfs import (ProjectFSConfiguration,
+    ProjectFSErrorCode,ProjectFSFailure)
 from sandbox_harness.common.storage.objects import (ObjectStore)
 from sandbox_harness.common.sandbox.pool import (SandboxPool)
 from sandbox_harness.common.sandbox.runtime import (RuntimeStreamInterrupted, StagedRuntimeObject)
 from sandbox_harness.common.sandbox.sandbox import (FakeSandboxBackend)
-from sandbox_harness.common.contracts.sandbox_contracts import (SandboxCreateRequest, SandboxHandle)
+from sandbox_harness.common.contracts.sandbox_contracts import (SandboxCapabilities,
+    SandboxCreateRequest, SandboxHandle)
 from sandbox_harness.common.sandbox.sandbox_factory import (SandboxProfileResolver)
 from test_support.legacy_store import (Store)
 from test_support.checkpoints import (checkpoint_bytes)
@@ -133,6 +136,68 @@ async def test_project_file_materialization_uses_configured_bounded_streaming_co
         'lease_owner':'worker','recovery_generation':7})
     assert phases[-1][2]['current']==phases[-1][2]['total']==6
     assert phases[-1][2]['bytes_current']==phases[-1][2]['bytes_total']
+
+
+async def test_lazy_project_file_selection_uses_backend_capability_not_provider_name(tmp_path):
+    class Backend:
+        provider="future-sandbox-provider"
+        capabilities=SandboxCapabilities(native_idempotency=True,scoped_inventory=True,
+            arbitrary_ports=True,ttl_renewal=True,authenticated_runtime_http=True,
+            delete_convergence=True,pause_resume=False,lazy_project_files_fuse=True)
+    class LazyRuntime:
+        calls=[]
+        async def configure_projectfs(self,sandbox,**kwargs):
+            self.calls.append(kwargs)
+            return ProjectFSConfiguration(True,files=len(kwargs["entries"]),bytes=7)
+    phases=[]
+    class Store:
+        async def set_turn_environment_phase(self,turn_id,phase,**kwargs):
+            phases.append((phase,kwargs))
+    broker=object.__new__(Broker);broker.pool=SimpleNamespace(backend=Backend())
+    broker.runtime=LazyRuntime();broker.store=Store();broker.instance_id="worker"
+    broker.leases={"turn":3};broker.settings=Settings(_env_file=None,data_root=tmp_path,
+        backend="fake",runtime_projectfs_cache_max_bytes=64*1024*1024)
+    value=SimpleNamespace(project_file_id="file",path="assets/a.bin",object_ref="sha256:"+"a"*64,
+        sha256="a"*64,size=7,mime="application/octet-stream",version=2)
+    result=await broker._prepare_turn_project_files(SimpleNamespace(id="sandbox"),[value],
+        turn_id="turn",generation=3)
+    assert result=={"mode":"lazy","files":1,"bytes":7}
+    assert broker.runtime.calls[0]["entries"][0]["project_file_id"]=="file"
+    assert phases[0][0]==phases[-1][0]=="mounting_project_files"
+
+
+async def test_lazy_project_file_fallback_requires_explicit_structured_permission(tmp_path):
+    objects=ObjectStore(tmp_path/"objects");reference,digest=objects.put(b"payload")
+    class Backend:
+        provider="another-provider"
+        capabilities=SandboxCapabilities(native_idempotency=True,scoped_inventory=True,
+            arbitrary_ports=True,ttl_renewal=True,authenticated_runtime_http=True,
+            delete_convergence=True,pause_resume=False,lazy_project_files_fuse=True)
+    class FallbackRuntime(Runtime):
+        disabled=0
+        async def configure_projectfs(self,sandbox,**kwargs):
+            return ProjectFSConfiguration(False,failure=ProjectFSFailure(
+                ProjectFSErrorCode.MOUNT_UNAVAILABLE,"FUSE is unavailable",
+                fallback_allowed=True))
+        async def disable_projectfs(self,sandbox):self.disabled+=1;return True
+    phases=[];warnings=[]
+    class Store:
+        async def set_turn_environment_phase(self,turn_id,phase,**kwargs):phases.append(phase)
+        async def append_event(self,turn_id,kind,payload,**kwargs):warnings.append(payload)
+    broker=object.__new__(Broker);broker.pool=SimpleNamespace(backend=Backend())
+    broker.runtime=FallbackRuntime();broker.store=Store();broker.objects=objects
+    broker.instance_id="worker";broker.leases={"turn":5}
+    broker.settings=Settings(_env_file=None,data_root=tmp_path,backend="fake",
+        runtime_projectfs_cache_max_bytes=64*1024*1024)
+    value=SimpleNamespace(id="file",project_file_id="file",path="assets/a.bin",
+        object_ref=reference,sha256=digest,size=7,mime="application/octet-stream",version=1)
+    result=await broker._prepare_turn_project_files(
+        SimpleNamespace(id="sandbox",reused=False),[value],turn_id="turn",generation=5)
+    assert result["mode"]=="eager" and result["fallback"]=="projectfs_mount_unavailable"
+    assert broker.runtime.disabled==1 and broker.runtime.project_files==[
+        ("assets/a.bin",b"payload","application/octet-stream")]
+    assert warnings==[{"code":"projectfs_fallback_eager",
+        "cause_code":"projectfs_mount_unavailable","detail":"FUSE is unavailable"}]
 
 
 async def test_reused_sandbox_synchronizes_project_files_by_individual_identity(tmp_path):

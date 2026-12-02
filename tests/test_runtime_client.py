@@ -6,6 +6,8 @@ import httpx
 import pytest
 
 from sandbox_harness.common.contracts.domain import (Harness)
+from sandbox_harness.common.contracts.projectfs import (ProjectFSError,
+    ProjectFSErrorCode)
 from sandbox_harness.common.sandbox.runtime import (RuntimeClient, RuntimeTransferError)
 from sandbox_harness.common.sandbox.sandbox import (Sandbox)
 from sandbox_harness.common.contracts.sandbox_contracts import (SandboxEndpoint)
@@ -299,6 +301,61 @@ async def test_runtime_idempotent_preparation_calls_retry_transport_failures(tmp
     assert calls[('PUT','/v1/project-files/file')]==[payload,payload]
     assert all(len(values)==2 for values in calls.values())
     assert waits==[1]*len(calls)
+
+
+async def test_runtime_configures_provider_neutral_lazy_project_files():
+    requests=[]
+    def respond(request):
+        requests.append(json.loads(request.content))
+        return httpx.Response(200,json={"mounted":True,"turn_id":"turn","generation":4,
+            "files":1,"bytes":7})
+    runtime=RuntimeClient(transport=httpx.MockTransport(respond))
+    sandbox=Sandbox(id="sandbox",harness=Harness.CODEX,image="image",
+        runtime_url="http://runtime",metadata={})
+    entries=[{"id":"file","path":"assets/a.bin","object_ref":"sha256:"+"a"*64,
+        "sha256":"a"*64,"size":7,"version":2}]
+    result=await runtime.configure_projectfs(sandbox,turn_id="turn",generation=4,
+        entries=entries,cache_max_bytes=1234567)
+    assert result.mounted and result.files==1 and result.bytes==7 and result.failure is None
+    assert requests==[{"turn_id":"turn","generation":4,"entries":entries,
+        "cache_max_bytes":1234567,"fetch_timeout_seconds":300,
+        "mount_timeout_seconds":10}]
+
+
+@pytest.mark.parametrize(("status","detail","code"),[
+    (404,None,ProjectFSErrorCode.UNSUPPORTED),
+    (503,{"code":"projectfs_mount_unavailable","reason":"FUSE is unavailable",
+        "retryable":False,"fallback_allowed":True},ProjectFSErrorCode.MOUNT_UNAVAILABLE),
+])
+async def test_runtime_projectfs_returns_only_explicit_eager_fallbacks(status,detail,code):
+    body={} if detail is None else {"detail":detail}
+    runtime=RuntimeClient(transport=httpx.MockTransport(
+        lambda _request:httpx.Response(status,json=body)),request_retry_attempts=1)
+    sandbox=Sandbox(id="sandbox",harness=Harness.CODEX,image="image",
+        runtime_url="http://runtime",metadata={})
+    result=await runtime.configure_projectfs(sandbox,turn_id="turn",generation=1,
+        entries=[],cache_max_bytes=1024*1024)
+    assert result.mounted is False and result.failure.code==code
+    assert result.failure.fallback_allowed is True
+
+
+async def test_runtime_projectfs_rejects_nonfallback_and_malformed_failures():
+    responses=iter([
+        httpx.Response(409,json={"detail":{"code":"projectfs_manifest_invalid",
+            "reason":"bad manifest","retryable":False,"fallback_allowed":False}}),
+        httpx.Response(503,json={"detail":"raw provider detail"}),
+    ])
+    runtime=RuntimeClient(transport=httpx.MockTransport(lambda _request:next(responses)),
+        request_retry_attempts=1)
+    sandbox=Sandbox(id="sandbox",harness=Harness.CODEX,image="image",
+        runtime_url="http://runtime",metadata={})
+    with pytest.raises(ProjectFSError,match="projectfs_manifest_invalid"):
+        await runtime.configure_projectfs(sandbox,turn_id="turn",generation=1,
+            entries=[],cache_max_bytes=1024*1024)
+    with pytest.raises(ProjectFSError,match="projectfs_mount_unavailable") as malformed:
+        await runtime.configure_projectfs(sandbox,turn_id="turn",generation=1,
+            entries=[],cache_max_bytes=1024*1024)
+    assert malformed.value.fallback_allowed is False
 
 
 async def test_runtime_client_rejects_outputs_from_another_turn_batch():

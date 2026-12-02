@@ -12,7 +12,7 @@ CORE_METHODS = frozenset({
     "reject_job_group_draft", "request_job_cancel", "request_job_group_cancel",
     "update_job_group_draft", "validate_job_input_artifacts",
     "persist_runtime_event", "update_model_activity", "publish_model_activity_progress",
-    "resolve_review_candidates",
+    "resolve_review_candidates", "frozen_project_file",
 })
 MEDIA_METHODS = frozenset({
     "get_media_job_for_thread", "media_job_output_for_thread", "request_media_cancel_for_thread",

@@ -23,6 +23,8 @@ import httpx
 from sandbox_harness.common.process.identity import (_process_start)
 from sandbox_harness.common.contracts.domain import (Attachment, RuntimeEvent, RuntimeResult)
 from sandbox_harness.common.contracts.persistent_workspace import (PersistentWorkspaceMount)
+from sandbox_harness.common.contracts.projectfs import (ProjectFSConfiguration,
+    ProjectFSError,ProjectFSErrorCode,ProjectFSFailure,projectfs_error)
 from sandbox_harness.common.sandbox.sandbox import (Sandbox)
 from sandbox_harness.common.contracts.sandbox_contracts import (SandboxBackend)
 from sandbox_harness.common.storage.directories import (ensure_private_directory)
@@ -514,6 +516,79 @@ class RuntimeClient:
             response = await self._request_with_startup_retry(
                 client,"POST","/v1/project-files/reset")
             self._raise_for_status(sandbox,response)
+
+    async def configure_projectfs(self,sandbox:Sandbox,*,turn_id:str,generation:int,
+                                  entries:list[dict],cache_max_bytes:int,
+                                  fetch_timeout_seconds:int=300,
+                                  mount_timeout_seconds:int=10)->ProjectFSConfiguration:
+        """Configure a provider-neutral lazy view or return an explicit eager fallback."""
+        await self._resolve_endpoint(sandbox)
+        body={"turn_id":turn_id,"generation":generation,"entries":entries,
+            "cache_max_bytes":cache_max_bytes,"fetch_timeout_seconds":fetch_timeout_seconds,
+            "mount_timeout_seconds":mount_timeout_seconds}
+        async with observed_async_client('sandbox-runtime',base_url=sandbox.runtime_url,
+                headers={**sandbox.runtime_headers,**carrier()},timeout=60,
+                trust_env=False,transport=self.transport) as client:
+            response=await self._request_with_startup_retry(client,"POST",
+                "/v1/projectfs/configure",json=body)
+        if response.status_code==404:
+            failure=ProjectFSFailure(ProjectFSErrorCode.UNSUPPORTED,
+                "This Runtime does not support lazy Project File access",
+                fallback_allowed=True)
+            return ProjectFSConfiguration(False,failure=failure)
+        detail=None;value=None
+        try:
+            value=response.json();detail=value.get("detail") if isinstance(value,dict) else None
+        except (TypeError,ValueError):pass
+        if response.status_code>=400:
+            try:failure=ProjectFSFailure.from_mapping(detail if isinstance(detail,dict) else {})
+            except (TypeError,ValueError):
+                failure=ProjectFSFailure(ProjectFSErrorCode.MOUNT_UNAVAILABLE,
+                    "The Runtime returned an invalid lazy Project File response")
+            if response.status_code==503 and failure.fallback_allowed:
+                return ProjectFSConfiguration(False,failure=failure)
+            raise ProjectFSError(failure)
+        if (not isinstance(value,dict) or value.get("mounted") is not True
+                or value.get("turn_id")!=turn_id or value.get("generation")!=generation
+                or not isinstance(value.get("files"),int) or not isinstance(value.get("bytes"),int)):
+            raise projectfs_error(ProjectFSErrorCode.MOUNT_UNAVAILABLE,
+                "The Runtime returned an invalid lazy Project File receipt")
+        return ProjectFSConfiguration(True,files=value["files"],bytes=value["bytes"])
+
+    async def disable_projectfs(self,sandbox:Sandbox)->bool:
+        await self._resolve_endpoint(sandbox)
+        async with observed_async_client('sandbox-runtime',base_url=sandbox.runtime_url,
+                headers={**sandbox.runtime_headers,**carrier()},timeout=30,
+                trust_env=False,transport=self.transport) as client:
+            response=await self._request_with_startup_retry(client,"POST","/v1/projectfs/disable")
+        if response.status_code==404:return False
+        if response.status_code>=400:
+            try:detail=response.json().get("detail")
+            except (TypeError,ValueError):detail=None
+            try:failure=ProjectFSFailure.from_mapping(detail if isinstance(detail,dict) else {})
+            except (TypeError,ValueError):
+                failure=ProjectFSFailure(ProjectFSErrorCode.MOUNT_UNAVAILABLE,
+                    "The Runtime could not disable lazy Project File access")
+            raise ProjectFSError(failure)
+        try:value=response.json()
+        except ValueError:value={}
+        if value!={"disabled":True}:
+            raise projectfs_error(ProjectFSErrorCode.MOUNT_UNAVAILABLE,
+                "The Runtime returned an invalid Project File disable receipt")
+        return True
+
+    async def projectfs_status(self,sandbox:Sandbox)->dict:
+        await self._resolve_endpoint(sandbox)
+        async with observed_async_client('sandbox-runtime',base_url=sandbox.runtime_url,
+                headers={**sandbox.runtime_headers,**carrier()},timeout=30,
+                trust_env=False,transport=self.transport) as client:
+            response=await self._request_with_startup_retry(client,"GET","/v1/projectfs/status")
+        if response.status_code==404:return {"active":False}
+        self._raise_for_status(sandbox,response);value=response.json()
+        if not isinstance(value,dict) or value.get("active") not in {True,False}:
+            raise projectfs_error(ProjectFSErrorCode.MOUNT_UNAVAILABLE,
+                "The Runtime returned an invalid Project File status receipt")
+        return value
 
     async def project_file_manifest(self, sandbox: Sandbox) -> dict:
         await self._resolve_endpoint(sandbox)

@@ -45,6 +45,9 @@ from .project_uploads import ProjectUploads, CHUNK_BYTES
 from .event_journal import ExecutionEventJournal
 from .checkpoint_snapshots import CheckpointSnapshots
 from .persistent_workspace import PersistentWorkspaceMirror
+from .projectfs_manager import GatewayProjectFileFetcher,ProjectFSManager
+from sandbox_harness.common.contracts.projectfs import (ProjectFSError,
+    ProjectFSErrorCode,projectfs_error)
 
 
 WORKSPACE = Path("/workspace")
@@ -210,6 +213,21 @@ class WorkspaceFileDeliver(BaseModel):
     source: str = Field(min_length=1,max_length=2000)
     name: str = Field(min_length=1,max_length=1000)
     cleanup_source: bool = False
+
+
+class WorkspaceFileCheckout(BaseModel):
+    source: str = Field(pattern=r"^(assets|artifacts)/[^/].*$",max_length=2000)
+    name: str = Field(min_length=1,max_length=1000)
+
+
+class ProjectFSConfigure(BaseModel):
+    turn_id:str=Field(min_length=1,max_length=160)
+    generation:int=Field(ge=1)
+    entries:list[dict]=Field(max_length=50_000)
+    cache_max_bytes:int=Field(default=4*1024*1024*1024,ge=1024*1024,
+        le=64*1024*1024*1024)
+    fetch_timeout_seconds:int=Field(default=300,ge=10,le=3600)
+    mount_timeout_seconds:int=Field(default=10,ge=1,le=120)
 
 
 class ArtifactSourceCleanup(BaseModel):
@@ -549,6 +567,9 @@ def create_app() -> FastAPI:
     app.state.stream_heartbeat_seconds = 15.0
     app.state.background_job_max_seconds = 3600.0
     app.state.pty = PtyManager(WORKSPACE)
+    app.state.projectfs = None
+    app.state.projectfs_identity = None
+    app.state.projectfs_reported = set()
     jobs_root = WORKSPACE / "state" / "background-jobs"
     jobs_root.mkdir(parents=True, exist_ok=True)
     def load_jobs() -> None:
@@ -602,6 +623,7 @@ def create_app() -> FastAPI:
     @app.on_event("shutdown")
     async def close_pty_sessions():
         await app.state.pty.close()
+        if app.state.projectfs:await asyncio.to_thread(app.state.projectfs.stop)
 
     @app.post("/v1/pty")
     async def create_pty(value: PtyCreate):
@@ -2572,6 +2594,91 @@ def create_app() -> FastAPI:
     async def deliver_workspace_file(value:WorkspaceFileDeliver):
         try:return await asyncio.to_thread(deliver_file,value)
         except (OSError,ValueError,RuntimeError) as exc:raise HTTPException(400,str(exc))
+
+    @app.post("/v1/projectfs/configure")
+    async def configure_projectfs(value:ProjectFSConfigure):
+        if value.turn_id!=os.environ.get("HARNESS_TURN_ID",""):
+            error=projectfs_error(ProjectFSErrorCode.TURN_IDENTITY_MISMATCH,
+                "The Project File manifest does not belong to the active Turn")
+            raise HTTPException(409,error.public())
+        if app.state.projectfs is None:
+            fetch=GatewayProjectFileFetcher(lambda:os.environ.get("HARNESS_GATEWAY_URL",""),
+                lambda:os.environ.get("HARNESS_CAPABILITY_TOKEN_FILE",str(RUN/"capability-token")),
+                timeout_seconds=value.fetch_timeout_seconds)
+            loop=asyncio.get_running_loop()
+            def report_projectfs_error(_path,error):
+                def report():
+                    identity=app.state.projectfs_identity
+                    key=(*identity,error.code) if identity else (error.code,)
+                    if key in app.state.projectfs_reported:return
+                    app.state.projectfs_reported.add(key)
+                    event("runtime.projectfs.access_failed",level=logging.WARNING,
+                        error_code=error.code,retryable=error.retryable)
+                    execution=app.state.execution
+                    if execution and execution.result is None:
+                        asyncio.create_task(publish(execution,{"kind":"warning","payload":{
+                            "code":error.code,"text":error.public_reason,
+                            "retryable":error.retryable}}))
+                loop.call_soon_threadsafe(report)
+            app.state.projectfs=ProjectFSManager(WORKSPACE,
+                maximum_cache_bytes=value.cache_max_bytes,fetch=fetch,
+                mount_timeout_seconds=value.mount_timeout_seconds,
+                report_error=report_projectfs_error)
+        app.state.projectfs_identity=(value.turn_id,value.generation)
+        app.state.projectfs_reported.clear()
+        try:
+            return await asyncio.to_thread(app.state.projectfs.configure,
+                value.turn_id,value.generation,value.entries)
+        except ProjectFSError as exc:
+            status=409 if exc.code in {"projectfs_manifest_invalid",
+                "projectfs_turn_identity_mismatch"} else 503
+            raise HTTPException(status,exc.public()) from None
+        except Exception as exc:
+            event("runtime.projectfs.configure_failed",level=logging.ERROR,
+                error_type=type(exc).__name__)
+            error=projectfs_error(ProjectFSErrorCode.MOUNT_UNAVAILABLE,
+                "The sandbox could not configure lazy Project File access",
+                fallback_allowed=True)
+            raise HTTPException(503,error.public()) from None
+
+    @app.post("/v1/workspace/files/checkout")
+    async def checkout_workspace_file(value:WorkspaceFileCheckout):
+        if app.state.projectfs is None:
+            error=projectfs_error(ProjectFSErrorCode.NOT_CONFIGURED,
+                "Lazy Project File access is not active in this sandbox")
+            raise HTTPException(409,error.public())
+        try:
+            return await asyncio.to_thread(app.state.projectfs.checkout,
+                value.source,uuid.uuid4().hex,value.name)
+        except FileNotFoundError:
+            error=projectfs_error(ProjectFSErrorCode.FILE_NOT_FOUND,
+                "The requested Project File is not present in this Turn")
+            raise HTTPException(404,error.public()) from None
+        except ProjectFSError as exc:
+            raise HTTPException(409 if exc.code=="projectfs_checkout_invalid" else 503,
+                exc.public()) from None
+        except Exception as exc:
+            event("runtime.projectfs.checkout_failed",level=logging.ERROR,
+                error_type=type(exc).__name__)
+            error=projectfs_error(ProjectFSErrorCode.CHECKOUT_UNAVAILABLE,
+                "The sandbox could not create an editable Project File checkout",
+                retryable=isinstance(exc,OSError))
+            raise HTTPException(503,error.public()) from None
+
+    @app.post("/v1/projectfs/disable")
+    async def disable_projectfs():
+        manager=app.state.projectfs
+        if manager is None:return {"disabled":True}
+        try:await asyncio.to_thread(manager.disable)
+        except ProjectFSError as exc:raise HTTPException(503,exc.public()) from None
+        app.state.projectfs=None;app.state.projectfs_identity=None
+        app.state.projectfs_reported.clear()
+        return {"disabled":True}
+
+    @app.get("/v1/projectfs/status")
+    async def projectfs_status():
+        if app.state.projectfs is None:return {"active":False}
+        return app.state.projectfs.status()
 
     @app.post("/v1/artifacts/cleanup-source")
     async def cleanup_artifact_source(value:ArtifactSourceCleanup):

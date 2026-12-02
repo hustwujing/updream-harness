@@ -28,6 +28,9 @@
     "src/sandbox_runtime/state.py",
     "src/sandbox_runtime/pty_service.py",
     "src/sandbox_runtime/project_uploads.py",
+    "src/sandbox_runtime/projectfs.py",
+    "src/sandbox_runtime/projectfs_fuse.py",
+    "src/sandbox_runtime/projectfs_manager.py",
     "runtime/build_runtime_code_bundle.py"
   ],
   "source_roots": [],
@@ -40,7 +43,9 @@
     "common/catalog",
     "common/sites"
   ],
-  "python_dependencies": [],
+  "python_dependencies": [
+    "fusepy==3.0.1"
+  ],
   "native_requirements": [],
   "external_inputs": [],
   "resources": [

@@ -652,6 +652,23 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
         return StreamingResponse(objects.iter_bytes(artifact.object_ref,maximum=artifact.size),
             media_type=artifact.mime,headers=headers)
 
+    @app.get("/v1/project-files/{project_file_id}/content")
+    async def runtime_fetch_project_file(project_file_id:str,request:Request):
+        claims=await authorize_runtime_request(request,"/v1/project-files")
+        if claims.scope!='turn':raise HTTPException(404,"Project File not found")
+        value=await activity_store.frozen_project_file(
+            claims.turn_id,claims.thread_id,project_file_id)
+        if not value:raise HTTPException(404,"Project File not found")
+        try:size=await asyncio.to_thread(objects.size,value.object_ref,maximum=value.size)
+        except Exception as exc:
+            raise HTTPException(503,"Project File content is temporarily unavailable") from exc
+        if size!=value.size:
+            raise HTTPException(503,"Project File content is temporarily unavailable")
+        headers={"Content-Length":str(value.size),"X-Updream-Project-File-Sha256":value.sha256,
+            "X-Updream-Project-File-Version":str(value.version)}
+        return StreamingResponse(objects.iter_bytes(value.object_ref,maximum=value.size),
+            media_type=value.mime,headers=headers)
+
     @app.post("/v1/job-group-drafts")
     async def runtime_prepare_job_group(value: JobGroupCreate, request: Request):
         claims = await authorize_runtime_request(request, "/v1/job-group-drafts")

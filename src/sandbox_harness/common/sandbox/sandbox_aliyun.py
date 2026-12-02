@@ -90,7 +90,7 @@ class AliyunSandboxBackend:
     provider = "aliyun"
     capabilities=SandboxCapabilities(native_idempotency=False,scoped_inventory=True,
         arbitrary_ports=True,ttl_renewal=True,authenticated_runtime_http=True,
-        delete_convergence=True,pause_resume=True)
+        delete_convergence=True,pause_resume=True,lazy_project_files_fuse=True)
 
     def validate_release(self,provider_ref:str,artifact_digest:str)->None:
         if not provider_ref:

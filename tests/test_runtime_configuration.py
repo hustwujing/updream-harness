@@ -18,6 +18,8 @@ from PIL import Image
 import sandbox_runtime.app as runtime_app
 from sandbox_runtime.adapters import HarnessCommand
 from sandbox_runtime.instructions import (RUNTIME_INSTRUCTIONS, RUNTIME_SECURITY_INSTRUCTIONS)
+from sandbox_harness.common.contracts.projectfs import (ProjectFSErrorCode,
+    projectfs_error)
 
 
 def test_runtime_guidance_has_network_and_browser_fallbacks():
@@ -43,6 +45,8 @@ def test_runtime_guidance_has_network_and_browser_fallbacks():
     assert "sandbox-file allocate" in runtime_app.RUNTIME_GUIDANCE
     assert "sandbox-file allocate --role delivery --name final.ext" in runtime_app.RUNTIME_GUIDANCE
     assert "sandbox-file deliver" in RUNTIME_INSTRUCTIONS and "--cleanup-source" in RUNTIME_INSTRUCTIONS
+    assert "sandbox-file checkout --source assets/" in RUNTIME_INSTRUCTIONS
+    assert "new reads through the original managed path" in RUNTIME_INSTRUCTIONS
 
 
 def test_runtime_security_policy_defines_instruction_and_authorization_boundaries():
@@ -182,6 +186,48 @@ def test_runtime_configuration_freezes_turn_harness_and_model(tmp_path, monkeypa
     assert discovered.returncode==0 and discovered.stdout.strip()==str(preview_launcher)
     assert any((Path(directory)/"python").exists()
         for directory in runtime_app.os.environ["PATH"].split(":"))
+
+
+def test_runtime_projectfs_endpoints_return_structured_receipts_and_errors(tmp_path,monkeypatch):
+    monkeypatch.setattr(runtime_app,"RUN",tmp_path/"run")
+    monkeypatch.setattr(runtime_app,"WORKSPACE",tmp_path/"workspace")
+    monkeypatch.setattr(runtime_app,"OUTPUTS",tmp_path/"workspace"/"outputs")
+    monkeypatch.setattr(runtime_app,"PERSISTENT",("project","state"))
+    class Manager:
+        def __init__(self,*args,**kwargs):pass
+        def configure(self,turn_id,generation,entries):
+            if entries and entries[0].get("fail"):
+                raise projectfs_error(ProjectFSErrorCode.MOUNT_UNAVAILABLE,
+                    "FUSE is unavailable",fallback_allowed=True)
+            return {"mounted":True,"turn_id":turn_id,"generation":generation,
+                "files":len(entries),"bytes":sum(row["size"] for row in entries)}
+        def checkout(self,source,checkout_id,name):
+            return {"source_path":source,"checkout_id":checkout_id,"path":"/workspace/project/work/"+name}
+        def stop(self):pass
+    monkeypatch.setattr(runtime_app,"ProjectFSManager",Manager)
+    app=runtime_app.create_app();turn="b"*32
+    configure={"thread_id":"a"*32,"turn_id":turn,"sandbox_id":"sandbox-runtime-1",
+        "capability_token":"x"*32,"gateway_url":"http://gateway:28600","harness":"codex",
+        "model":"gpt-5.6","proxy_url":"http://proxy:28601",
+        "runtime_profile_id":"primary-full-cpu","child_mode":False}
+    with TestClient(app) as client:
+        assert client.post("/v1/configure",json=configure).status_code==200
+        mounted=client.post("/v1/projectfs/configure",json={"turn_id":turn,"generation":2,
+            "entries":[{"size":7}],"cache_max_bytes":1024*1024})
+        checkout=client.post("/v1/workspace/files/checkout",json={
+            "source":"assets/a.bin","name":"a.bin"})
+        foreign=client.post("/v1/projectfs/configure",json={"turn_id":"c"*32,
+            "generation":2,"entries":[],"cache_max_bytes":1024*1024})
+        failed=client.post("/v1/projectfs/configure",json={"turn_id":turn,"generation":3,
+            "entries":[{"size":1,"fail":True}],"cache_max_bytes":1024*1024})
+    assert mounted.json()=={"mounted":True,"turn_id":turn,"generation":2,
+        "files":1,"bytes":7}
+    assert checkout.status_code==200 and checkout.json()["source_path"]=="assets/a.bin"
+    assert foreign.status_code==409 and foreign.json()["detail"]["code"]==(
+        "projectfs_turn_identity_mismatch")
+    assert failed.status_code==503 and failed.json()["detail"]=={
+        "code":"projectfs_mount_unavailable","reason":"FUSE is unavailable",
+        "retryable":False,"fallback_allowed":True}
 
 
 def test_controlled_media_operation_runs_in_authorized_runtime_profile(tmp_path,monkeypatch):

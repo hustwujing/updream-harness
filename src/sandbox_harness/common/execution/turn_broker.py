@@ -23,6 +23,7 @@ from sandbox_harness.common.contracts.domain import (EventKind, Harness, ItemTyp
 from sandbox_harness.common.storage.objects import (ObjectStore, object_chunks)
 from sandbox_harness.common.storage.checkpoints import (verify_checkpoint_archive)
 from sandbox_harness.common.contracts.errors import (public_failure)
+from sandbox_harness.common.contracts.projectfs import ProjectFSError
 from sandbox_harness.common.sandbox.pool import (SandboxPool)
 from sandbox_harness.common.sandbox.renewal import SandboxRenewal
 from sandbox_harness.common.sandbox.runtime import (
@@ -1019,6 +1020,55 @@ class Broker:
         return {"reused":len(unchanged),"updated":len(updated),"added":len(added),
             "deleted":len(deleted),"reset":False,"reason":"incremental"}
 
+    def _projectfs_capable(self)->bool:
+        return bool(getattr(self.settings,"runtime_projectfs_enabled",False)
+            and getattr(self.pool.backend.capabilities,"lazy_project_files_fuse",False))
+
+    @observed("workspace.projectfs.configure")
+    async def _prepare_turn_project_files(self,sandbox,files,*,turn_id:str,
+                                          generation:int)->dict:
+        if not self._projectfs_capable():
+            if getattr(self.pool.backend.capabilities,"lazy_project_files_fuse",False):
+                await self.runtime.disable_projectfs(sandbox)
+            return {"mode":"eager",**await self._prepare_project_files(
+                sandbox,files,turn_id=turn_id)}
+        entries=[]
+        for value in files:
+            if value.object_ref!="sha256:"+value.sha256:
+                raise ValueError("Project file does not match its immutable record")
+            entries.append({"project_file_id":value.project_file_id,"path":value.path,
+                "object_ref":"sha256:"+value.sha256,"sha256":value.sha256,
+                "size":value.size,"mime":value.mime,"version":value.version})
+        total_bytes=sum(value.size for value in files)
+        await self._environment_phase(turn_id,"mounting_project_files",
+            total=len(files),bytes_total=total_bytes)
+        result=await self.runtime.configure_projectfs(sandbox,turn_id=turn_id,
+            generation=generation,entries=entries,
+            cache_max_bytes=self.settings.runtime_projectfs_cache_max_bytes,
+            fetch_timeout_seconds=self.settings.runtime_projectfs_fetch_timeout_seconds,
+            mount_timeout_seconds=self.settings.runtime_projectfs_mount_timeout_seconds)
+        if result.mounted:
+            await self._environment_phase(turn_id,"mounting_project_files",
+                current=len(files),total=len(files),bytes_current=total_bytes,
+                bytes_total=total_bytes)
+            event("workspace.projectfs.configured",turn_id=turn_id,files=result.files,
+                bytes=result.bytes,outcome="success")
+            return {"mode":"lazy","files":result.files,"bytes":result.bytes}
+        failure=result.failure
+        if (failure is None or not failure.fallback_allowed
+                or not self.settings.runtime_projectfs_eager_fallback_enabled):
+            if failure is not None:raise ProjectFSError(failure)
+            raise RuntimeError("projectfs_configuration_missing_failure")
+        await self.store.append_event(turn_id,EventKind.WARNING,{
+            "code":"projectfs_fallback_eager","cause_code":failure.code.value,
+            "detail":failure.reason},lease_owner=self.instance_id,
+            recovery_generation=generation)
+        event("workspace.projectfs.fallback",level=logging.WARNING,turn_id=turn_id,
+            error_code=failure.code.value,outcome="eager")
+        await self.runtime.disable_projectfs(sandbox)
+        return {"mode":"eager","fallback":failure.code.value,
+            **await self._prepare_project_files(sandbox,files,turn_id=turn_id)}
+
     async def _persist_checkpoint(self,sandbox,thread_id:str,turn_id:str,
             native_thread_id:str,partial:bool,downloads:list)->str:
         generation=self.leases.get(turn_id)
@@ -1241,6 +1291,7 @@ class Broker:
         result=None
         execution_id=turn.runtime_execution_id or ''
         workspace_restore_confirmed=False
+        project_file_preparation={"mode":"unknown"}
         try:
             async with self.thread_lock(thread.id):
                 try:
@@ -1307,6 +1358,11 @@ class Broker:
                     workspace=self._sandbox_workspace(sandbox,recovery_workspace)
                     workspace_restore_confirmed=True
                     self.active_sandboxes[turn.id] = sandbox
+                    if self._projectfs_capable():
+                        projectfs_status=await self.runtime.projectfs_status(sandbox)
+                        project_file_preparation={"mode":(
+                            "lazy" if projectfs_status.get("active") else "eager")}
+                    else:project_file_preparation={"mode":"eager"}
                     if status.get("state") == "completed" and turn.runtime_sequence >= int(status.get("last_sequence") or 0):
                         recovered_result = RuntimeResult.model_validate({
                             **(status.get("result") or {}),
@@ -1334,7 +1390,8 @@ class Broker:
                         sandbox_id=sandbox.id,
                         harness=turn.harness,
                         model=turn.model,
-                        routes=[*ROUTES[turn.harness],"/v1/telemetry"],
+                        routes=[*ROUTES[turn.harness],"/v1/telemetry",
+                            *(["/v1/project-files"] if self._projectfs_capable() else [])],
                         network_access=turn.network_access,
                         ttl_seconds=self.settings.capability_ttl_seconds,
                         max_requests=self.settings.capability_request_limit,
@@ -1414,7 +1471,8 @@ class Broker:
                     await self._register_project_attachments(thread.id, turn.id, turn.attachments)
                     project_files = await self.store.freeze_turn_project_files(turn.id, thread.id,
                         lease_owner=self.instance_id, recovery_generation=generation)
-                    await self._prepare_project_files(sandbox,project_files,turn_id=turn.id)
+                    project_file_preparation=await self._prepare_turn_project_files(
+                        sandbox,project_files,turn_id=turn.id,generation=generation)
                     await self._environment_phase(turn.id,"materializing_input",
                         total=len(turn.attachments))
                     await self._materialize_attachments(sandbox, turn.attachments)
@@ -1472,7 +1530,8 @@ class Broker:
                         project_files = await self._register_project_attachments(
                             thread.id, turn.id, pending.attachments,
                         )
-                        await self._materialize_project_files(sandbox, project_files)
+                        if project_file_preparation.get("mode")!="lazy":
+                            await self._materialize_project_files(sandbox, project_files)
                         await self._materialize_attachments(sandbox, pending.attachments)
                         message, attachments = pending.message, pending.attachments
                         current_input_id = pending.id

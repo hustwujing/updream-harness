@@ -208,6 +208,61 @@ async def test_gateway_job_artifact_fetch_is_turn_scoped_and_redacted(tmp_path,m
     assert unavailable.value.status_code==503
 
 
+async def test_gateway_project_file_fetch_uses_frozen_turn_snapshot(tmp_path,monkeypatch):
+    from types import SimpleNamespace
+    from starlette.requests import Request
+    import sandbox_harness.services.sandbox_gateway.gateway as gateway
+    from sandbox_harness.common.security.capability import CapabilityCodec
+    from sandbox_harness.common.configuration.config import Settings
+    from sandbox_harness.common.contracts.domain import Harness
+    file_id='f'*32;payload=b'frozen-project-file';digest=__import__('hashlib').sha256(payload).hexdigest()
+    class Redis:
+        async def eval(self,*args):return 1
+    class Store(CapabilityStoreStub):
+        def __init__(self,*args,**kwargs):pass
+        async def frozen_project_file(self,turn_id,thread_id,project_file_id):
+            if (turn_id,thread_id,project_file_id)!=('b'*32,'a'*32,file_id):return None
+            return SimpleNamespace(project_file_id=file_id,path='assets/input.bin',version=7,
+                mime='application/octet-stream',size=len(payload),sha256=digest,
+                object_ref='sha256:private-object')
+    class Objects:
+        missing=False
+        def size(self,reference,*,maximum):
+            if self.missing:raise FileNotFoundError(reference)
+            assert reference=='sha256:private-object' and maximum==len(payload);return len(payload)
+        def iter_bytes(self,reference,*,maximum):
+            assert reference=='sha256:private-object' and maximum==len(payload)
+            yield payload[:3];yield payload[3:]
+    objects=Objects();monkeypatch.setattr(gateway.Redis,'from_url',lambda *args,**kwargs:Redis())
+    monkeypatch.setattr(gateway,'gateway_repositories',Store)
+    monkeypatch.setattr(gateway,'object_store',lambda settings:objects)
+    settings=Settings(backend='fake',data_root=tmp_path,
+        database_url='sqlite+aiosqlite:///'+str(tmp_path/'projectfs.db'))
+    app=gateway.create_gateway(settings);codec=CapabilityCodec(settings.gateway_signing_key)
+    endpoint=next(route.endpoint for route in app.routes
+        if getattr(route,'path',None)=='/v1/project-files/{project_file_id}/content')
+    token,_=codec.issue(thread_id='a'*32,turn_id='b'*32,sandbox_id='sandbox',
+        harness=Harness.CODEX,model='gpt-5.6',routes=['/v1/project-files'],ttl_seconds=60,
+        max_requests=10,max_public_requests=1,token_budget=100)
+    request=Request({'type':'http','method':'GET','path':f'/v1/project-files/{file_id}/content',
+        'query_string':b'','headers':[(b'authorization',('Bearer '+token).encode())]})
+    response=await endpoint(file_id,request);body=b''.join([part async for part in response.body_iterator])
+    assert body==payload and response.headers['content-length']==str(len(payload))
+    assert response.headers['x-updream-project-file-sha256']==digest
+    assert response.headers['x-updream-project-file-version']=='7'
+    assert 'private-object' not in repr(response.headers)
+    foreign_token,_=codec.issue(thread_id='0'*32,turn_id='1'*32,sandbox_id='other',
+        harness=Harness.CODEX,model='gpt-5.6',routes=['/v1/project-files'],ttl_seconds=60,
+        max_requests=10,max_public_requests=1,token_budget=100)
+    foreign=Request({'type':'http','method':'GET','path':f'/v1/project-files/{file_id}/content',
+        'query_string':b'','headers':[(b'authorization',('Bearer '+foreign_token).encode())]})
+    with pytest.raises(HTTPException) as hidden:await endpoint(file_id,foreign)
+    assert hidden.value.status_code==404
+    objects.missing=True
+    with pytest.raises(HTTPException) as unavailable:await endpoint(file_id,request)
+    assert unavailable.value.status_code==503
+
+
 async def test_gateway_continuously_validates_job_grant_headers_and_parameters(tmp_path, monkeypatch):
     import hashlib,json
     from starlette.requests import Request

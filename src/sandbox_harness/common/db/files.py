@@ -240,6 +240,16 @@ class FilesTransactions:
             rows = (await db.execute(query.order_by(TurnProjectFileRow.path))).scalars().all()
         return [self.turn_project_file_view(row) for row in rows]
 
+    async def frozen_project_file(self,turn_id:str,thread_id:str,
+                                  project_file_id:str)->TurnProjectFileSnapshot|None:
+        async with self.connections() as db:
+            row=(await db.execute(select(TurnProjectFileRow).join(TurnRow,
+                TurnRow.id==TurnProjectFileRow.turn_id).where(
+                    TurnProjectFileRow.turn_id==turn_id,
+                    TurnProjectFileRow.project_file_id==project_file_id,
+                    TurnRow.thread_id==thread_id))).scalar_one_or_none()
+        return self.turn_project_file_view(row) if row else None
+
 
     async def turn_input_artifacts(self,turn_id:str,owner_id:str|None=None)->list[dict]:
         async with self.connections() as db:

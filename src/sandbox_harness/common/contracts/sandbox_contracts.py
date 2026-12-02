@@ -212,6 +212,7 @@ class SandboxCapabilities:
     authenticated_runtime_http:bool
     delete_convergence:bool
     pause_resume:bool
+    lazy_project_files_fuse:bool=False
 
     def require_primary_runtime(self)->None:
         required=("scoped_inventory","arbitrary_ports","ttl_renewal",
