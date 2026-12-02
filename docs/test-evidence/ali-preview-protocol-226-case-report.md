@@ -57,8 +57,8 @@ Authoritative code:
 - Runtime Code Bundle:
   `5ee9a6a6d903f7be9098b5b4dcc1c74304c86e69f4cf13c223c6f15277c6bc52`.
 - Web distribution:
-  `a60cef83412d5fe6b98aefe893d0a00ab841b8736da9f344f7e399d8cfadeff4`.
-- API: `fe79237d900ff309a6885ad56c5053e0bf6549deee1c57455c3350fe95d783c2`.
+  `6a96ab096dcccf7a9a071d2e09e151dc05faa247410e6870b1e8df9cc2c569a5`.
+- API: `e4c67848ceee7b1fcc8d0247c587f3df0e02f1d9945e38c4220b30445acdf7ba`.
 - PlatformWorker:
   `52ea3d66045f3a2d9071c5c25a2eef96c61a48c9ac7b7759597cb3ce5d148e7a`.
 - JobWorker:
