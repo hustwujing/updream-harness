@@ -46,10 +46,12 @@ def snapshot(row):
 
 
 class AllocationClient:
-    def __init__(self,store,backend,*,poll_seconds=.2,recovery_seconds=90,provision_ttl_seconds=300):
+    def __init__(self,store,backend,*,poll_seconds=.2,recovery_seconds=90,
+                 provision_ttl_seconds=300,expiry_safety_seconds=300):
         self.store=store;self.backend=backend;self.poll_seconds=poll_seconds
         self.recovery_policy={'recovery_seconds':recovery_seconds,
-            'provision_ttl_seconds':provision_ttl_seconds,'max_replacements':1}
+            'provision_ttl_seconds':provision_ttl_seconds,
+            'expiry_safety_seconds':expiry_safety_seconds,'max_replacements':1}
 
     @staticmethod
     def _check_recovery(value):
@@ -144,7 +146,7 @@ class AllocationClient:
                 kind=REJECTIONS[value['error_code']]
                 raise kind('Sandbox creation was rejected',provider=request.profile.provider)
             if value['state']=='CANCELLED':raise PreAcceptCancelled()
-            if value['state']=='RELEASED':raise AllocationAbsent()
+            if value['state'] in {'RELEASED','ABSENT'}:raise AllocationAbsent()
             await asyncio.sleep(self.poll_seconds)
 
     async def resolve(self,context,receipt,*,cleanup=False):

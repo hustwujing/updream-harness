@@ -74,6 +74,27 @@ async def test_missing_unknown_does_not_starve_later_visible_allocation(tmp_path
         await store.close()
 
 
+async def test_observed_missing_unknown_converges_after_frozen_provider_lifetime(tmp_path):
+    store, context, request = await fixture(tmp_path)
+    provider = FakeSandboxBackend()
+    client = AllocationClient(store, provider, provision_ttl_seconds=60,
+        expiry_safety_seconds=30)
+    try:
+        identity = await unknown(store, client, context, request)
+        async with store.connections.begin() as db:
+            row = await db.get(SandboxAllocationRow, identity)
+            row.issued_at = now() - timedelta(seconds=91)
+        assert await AllocationService(store, provider).reconcile_once() == 1
+        value = await client.snapshot(context, request)
+        assert value['state'] == 'ABSENT'
+        assert value['error_code'] == 'allocation_expired_absent'
+        attempts = value['reconcile_attempts']
+        assert await AllocationService(store, provider).reconcile_once() == 0
+        assert (await client.snapshot(context, request))['reconcile_attempts'] == attempts
+    finally:
+        await store.close()
+
+
 async def test_runner_refills_slots_and_observes_with_all_create_slots_busy(tmp_path):
     class Provider(FakeSandboxBackend):
         def __init__(self):

@@ -96,7 +96,9 @@ async def serve(settings: Settings, *, stop_event: asyncio.Event | None = None) 
     resolver=profile_resolver(settings)
     allocation_client=AllocationClient(store,pool.backend,
         recovery_seconds=settings.allocation_recovery_seconds,
-        provision_ttl_seconds=settings.allocation_provision_ttl_seconds)
+        provision_ttl_seconds=settings.allocation_provision_ttl_seconds,
+        expiry_safety_seconds=sandbox_duration(
+            settings,pool.backend.provider,"sandbox_expiry_safety_seconds"))
     child_backend=SandboxChildBackend(pool=pool,runtime=runtime,store=store,objects=objects,
         settings=settings,token_factory=JobGrantFactory(settings),profile_resolver=resolver,
         allocation_client=allocation_client)

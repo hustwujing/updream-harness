@@ -197,6 +197,7 @@ class AllocationService:
 
     async def _reconcile(self,value):
         request=decode_request(value['request_json']);handle=None;error_code='allocation_not_visible'
+        observed_absent=False
         started=asyncio.get_running_loop().time()
         event('sandbox.allocation.reconcile.started',allocation_id=value['id'],job_id=value['job_id'],
             generation=value['job_generation'],provider=self.backend.provider,
@@ -214,25 +215,36 @@ class AllocationService:
                         and sandbox.compatibility_key==request.profile.compatibility_key):
                     handle=replace(sandbox.handle,revision=request.profile.revision)
                 else:error_code='allocation_identity_mismatch'
+            else:observed_absent=True
         except (SandboxProviderError,TimeoutError):error_code='allocation_observation_unavailable'
         async with self._transaction() as db:
             row=await db.get(SandboxAllocationRow,value['id'],with_for_update=True)
             if (not row or row.state!='UNKNOWN' or row.reconcile_token!=value['reconcile_token']
                     or not row.reconcile_expires_at or utc_datetime(row.reconcile_expires_at)<=now()):return
             row.reconcile_token='';row.reconcile_expires_at=None;row.updated_at=now()
+            policy=value.get('recovery_policy') or {}
+            lifetime=int(policy.get('provision_ttl_seconds') or 0)
+            safety=int(policy.get('expiry_safety_seconds') or 0)
+            absence_due=bool(observed_absent and value.get('issued_at') and lifetime>0
+                and safety>=0 and now()>=value['issued_at']+timedelta(seconds=lifetime+safety))
             if handle:
                 row.state='READY';row.handle_json=json.dumps(handle.to_mapping(),sort_keys=True)
                 row.error_code='';row.reconcile_after=None
+            elif absence_due:
+                row.state='ABSENT';row.error_code='allocation_expired_absent';row.reconcile_after=None
             else:
                 row.error_code=error_code
                 row.reconcile_after=now()+timedelta(seconds=min(30,2**min(row.reconcile_attempts-1,5)))
+            state_after=row.state
         event('sandbox.allocation.reconcile.completed',allocation_id=value['id'],job_id=value['job_id'],
             generation=value['job_generation'],provider=self.backend.provider,
-            retry_count=value['reconcile_attempts'],state_after='READY' if handle else 'UNKNOWN',
-            outcome='success' if handle else 'deferred',error_code='' if handle else error_code)
+            retry_count=value['reconcile_attempts'],state_after=state_after,
+            outcome='success' if handle else 'absent' if state_after=='ABSENT' else 'deferred',
+            error_code='' if handle else 'allocation_expired_absent'
+                if state_after=='ABSENT' else error_code)
         business_metric('updream.sandbox.reconciliation.duration',
             (asyncio.get_running_loop().time()-started)*1000,provider=self.backend.provider,
-            outcome='success' if handle else 'deferred')
+            outcome='success' if handle else 'absent' if state_after=='ABSENT' else 'deferred')
 
     async def reconcile_once(self,limit=8):
         await self._expire_creates()

@@ -320,10 +320,12 @@ async def test_ready_receipt_or_user_cancellation_prevents_replacement(tmp_path,
 async def test_recovery_policy_is_frozen_and_capacity_rejection_resets_issued_clock(tmp_path):
     store,context,request=await fixture(tmp_path)
     provider=FakeSandboxBackend()
-    client=AllocationClient(store,provider,recovery_seconds=60,provision_ttl_seconds=120)
+    client=AllocationClient(store,provider,recovery_seconds=60,provision_ttl_seconds=120,
+        expiry_safety_seconds=45)
     try:
         identity=await client.enqueue(context,request)
-        changed=AllocationClient(store,provider,recovery_seconds=90,provision_ttl_seconds=300)
+        changed=AllocationClient(store,provider,recovery_seconds=90,provision_ttl_seconds=300,
+            expiry_safety_seconds=90)
         await changed.enqueue(context,request)
         async with store.connections.begin() as db:
             row=await db.get(SandboxAllocationRow,identity)
@@ -331,7 +333,8 @@ async def test_recovery_policy_is_frozen_and_capacity_rejection_resets_issued_cl
         await changed.enqueue(context,request)
         value=await changed.snapshot(context,request)
         assert value['state']=='PENDING' and value['issued_at'] is None
-        assert value['recovery_policy']=={'recovery_seconds':60,'provision_ttl_seconds':120,'max_replacements':1}
+        assert value['recovery_policy']=={'recovery_seconds':60,'provision_ttl_seconds':120,
+            'expiry_safety_seconds':45,'max_replacements':1}
     finally:await store.close()
 
 
