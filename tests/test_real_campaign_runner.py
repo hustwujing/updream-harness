@@ -19,6 +19,8 @@ def test_campaign_runner_has_bounded_parallel_stop_and_resume_protocol():
     assert "min(8,args.concurrency)" in source
     assert 'class CampaignCaseGate' in source and 'waiting_exclusive==0' in source
     assert "identity in EXCLUSIVE_CASES" in source
+    assert "'PF08'" in source[source.index('EXCLUSIVE_CASES='):source.index(
+        '\n\n\nclass CampaignCaseGate')]
     assert 'default="deep"' in source
     assert "program_failure" in source and "non_program_failure" in source
     assert "write_report_checkpoint" in source and "os.fsync" in source

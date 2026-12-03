@@ -52,7 +52,7 @@ AFTER_ARTIFACT_INTERVENTIONS={"intervention_thumbnail","intervention_new_goal",
     "intervention_chain","intervention_scope_successor","intervention_feedback"}
 INPUT_ACCEPTING={"QUEUED","RESTORING","STARTING","RUNNING","AWAITING_USER"}
 EXCLUSIVE_CASES={'P13','P19','P21','P27','P28','P29','P31','K08','AS01',
-    'D16','D26','D27','D34','D35','D38','D46'}
+    'D16','D26','D27','D34','D35','D38','D46','PF08'}
 
 
 class CampaignCaseGate:
