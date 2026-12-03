@@ -104,6 +104,54 @@ instead of repeating unrelated Provider and media cases:
 GPU Scheduler and image-inference were unaffected and retained their selected
 releases.
 
+## Infrastructure Convergence Follow-Up
+
+Revision `6673b8e` closes three post-campaign infrastructure leaks without
+changing the retained 235/235 catalog result:
+
+- A dispatched UNKNOWN Sandbox allocation now becomes ABSENT only after its
+  frozen provisioning TTL plus Provider safety window and a successful empty
+  inventory observation. Provider observation failure remains UNKNOWN.
+- Persistent-workspace operations are single-flight per binding; deletion
+  supersedes older provision work and a late completion cannot reactivate a
+  deleted binding.
+- JobWorker now consumes delegated Media terminal outbox rows only after the
+  matching Core Job is terminal. Direct Media remains acknowledged by its
+  sealed-batch continuation.
+
+Deployment and real evidence:
+
+- The historical allocation reached ABSENT after 9217 observations; its cleanup
+  then completed on attempt 933 and released the last retained scheduler
+  reservation. Final counts are 436 completed cleanups, 359 released resource
+  reservations and zero pending cleanup.
+- Both deleted provision operations converged to COMPLETED/OBSOLETE.
+- All 50 pending delegated Media outbox rows converged; all 197 current rows are
+  delivered.
+- XDB02 passed in 90.919 seconds after a real JobWorker SIGKILL, preserving the
+  same Provider execution and collecting two outputs. Evidence:
+  `.data/evidence/real-campaign/XDB02-infra-convergence-b91cffc.json`.
+- AFS12 passed in 42.413 seconds and deleted the real Ali Volume, Access Point
+  and AgenticSpace in reverse order. Evidence:
+  `.data/evidence/real-campaign/AFS12-infra-convergence-6673b8e.json`.
+- AP02 passed from a clean worktree in 3.317 seconds: the real Ali create
+  response was dropped and reconciled through the original allocation identity.
+  Evidence:
+  `.data/evidence/sandbox-provider/AP02-infra-convergence-clean-6673b8e.json`.
+- Focused shared-contract gate: 94 passed, 5 skipped; the post-fix allocation
+  gate also passed. The clean detached full Python run passed 1840 tests with 24
+  skipped and only the intentionally absent ignored `web/dist` check failing;
+  after materializing the exact selected frontend build, that final check
+  passed. This yields 1841 passed and zero code failures for the revision.
+
+Selected releases are API `9ab05d9698719af7bba29295bf67ec0e0b6d32db0393c7c09462b23766649efa`,
+PlatformWorker `0402cd0f24bd9eb9ce0deffd89f304b443a2ec41e768f0634ccd943a61875f8a`,
+Sandbox Gateway `08a1944df096c436b0bc8c1d335ad1555689a65bf4c067e10c864666590894c7`,
+JobWorker `5f9c3bfabfa01e3d901dffc1fbc589a8ad9bebae7aeaf6566e809d998efac205`,
+AllocationWorker `7ff0340878bcb1b7efc864d0de98e832aa51697d16604946988f26c811ac8bfd`,
+ControlledWorker `204ff3fbbe3379dab435ccfa50dc72718f26f18813481a7e3f2c6572708138ff`
+and MediaWorker `bb6f347f840e5cd7378cbe9ad04dab165e8f2ff3af543af83304fa7315f3dc72`.
+
 ## Per-Case Results
 
 | Case | Title | Result | Tested revision | Seconds |
