@@ -72,6 +72,12 @@ replacement. Exhaustion survives a crash before terminal publication, and late
 cleanup cannot remove the new session or its event collector. See
 `tests/test_allocation_recovery.py` and the PostgreSQL submission/replacement race.
 Legacy unknown allocations keep their previous conservative recovery policy.
+The same request also freezes the provider expiry safety window. Once
+`issued_at + provision_ttl + expiry_safety` has elapsed, a successful
+provider inventory reconciliation that finds no matching allocation records
+ABSENT and stops scheduling observations. A timeout, authentication failure or
+other unavailable observation cannot establish absence. Cleanup then consumes
+the ABSENT receipt and releases its exact reservation.
 
 An explicit allocation ID passed to `SandboxPool.acquire` must match any reused
 attachment. A replacement ID retires the old sandbox before reallocation; normal

@@ -190,6 +190,13 @@ or Team/Volume name before retrying. Empty inventory after one observation does
 not prove absence. Definite validation or authorization rejection may fail the
 operation without inventing an external identity.
 
+Operations are single-flight per binding in creation order. When deletion is
+requested, an older provision, expand or GC operation is durably superseded
+before the delete operation can run. Provider completion rechecks binding
+generation and state in the same transaction; it cannot change a DELETING or
+DELETED binding back to READY. Opaque external state already checkpointed by
+the older operation remains available to the following delete operation.
+
 The provider-neutral adapter contract exposes `advance`, `expand`, `gc` and
 `delete`. Each operation persists its provider phase and opaque external state
 before another side effect. Ali maps the contract to NAS AgenticSpace, Access

@@ -15,6 +15,8 @@
   allocation reconciliation as separate configuration values; changing one
   must not silently slow the other two.
 - Media Operations use `MediaAuthorityClient`; do not open media tables via Core.
+- Relay delegated Media terminal outbox receipts only after the matching Core
+  Job is terminal. A pending Core Job retains the Media receipt with bounded delay.
 - Complete with affected adapter tests, restart recovery and real-provider evidence.
 - New async executors must implement the complete `JobAdapter` lifecycle and
   pass continuation/API/execution-graph error projection tests.

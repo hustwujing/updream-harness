@@ -34,6 +34,9 @@ claims made by documentation.
   execution; it never blindly resends a message with unknown side effects.
 - Persist sandbox allocation intent separately from Runtime acceptance. Unknown
   creation outcomes retain ownership until authoritative reconciliation.
+- An empty allocation observation proves absence only after the frozen maximum
+  provider lifetime plus its safety window has elapsed. Provider observation
+  failure never advances UNKNOWN to ABSENT.
 - Used sandboxes may be retained only for the same Thread and are never returned
   to the pristine warm pool.
 - Every provider-resolved keepalive, control and port-grant deadline must leave
@@ -55,6 +58,9 @@ claims made by documentation.
 - PostgreSQL is authoritative. Redis is a bounded notification/replay aid.
 - Checkpoint commit precedes successful or waiting publication. Artifact and
   checkpoint writes remain lease-fenced and content-addressed.
+- Persistent-workspace operations are single-flight per binding. A delete
+  intent supersedes older provision/expand/GC work, and a late Provider result
+  may never reactivate a DELETING or DELETED binding.
 - A fresh sandbox may publish a replacement checkpoint only after restoration
   of the prior workspace is confirmed. Restore failure preserves the last good
   Thread pointer. Large immutable checkpoint transfers use bounded idempotent
@@ -82,6 +88,9 @@ claims made by documentation.
 - A cross-domain lifecycle may re-evaluate an immediate local prepare refusal
   under the same operation identity only before any participant command leaves
   Core. A remote, committed or aborted decision is never reopened.
+- Media terminal outbox delivery is acknowledged only after its authoritative
+  consumer has committed: the sealed batch continuation for direct media, or
+  the terminal Core Job for delegated Provider work.
 - Public text and tool-output fragments use the shared Runtime stream buffer.
   Redis may carry bounded live deltas, but PostgreSQL advances the committed
   Runtime cursor only with the aggregated transcript/activity transaction.

@@ -289,6 +289,11 @@ row in one PostgreSQL transaction. Redis/Event Bus is advisory. Broker polls
 durable sealed `media_batches`; an expired batch lease returns to `sealed`, and
 the continuation uses `media-continuation-{origin_turn_id}` as its idempotency
 key.
+For delegated Provider Jobs, JobWorker consumes that terminal row through
+`MediaAuthorityClient` and marks it delivered only after the matching Core Job
+is terminal. A crash before the Core commit leaves the receipt pending; a
+replacement JobWorker claims it after the bounded lease. Direct Media rows are
+acknowledged by the existing sealed-batch continuation transaction.
 
 A batch may continue only after the origin Turn is terminal, every draft is
 confirmed, cancelled or expired, and every confirmed Job is terminal. The

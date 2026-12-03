@@ -255,7 +255,11 @@ one additional allocation, with separate capacity and retained cleanup of the
 old generation. Local, node or provider capacity exhaustion fails that recovery
 explicitly; ordinary capacity waits keep their existing behavior. JobWorker
 restores retained Pool slots before admission after restart. Empty inventory or
-TTL expiry never releases uncertain ownership. Runtime submission/acceptance
+TTL expiry alone never releases uncertain ownership. After the frozen
+provisioning TTL plus Provider safety window, a successful empty inventory
+observation converges the original allocation to ABSENT; an unavailable
+observation remains UNKNOWN. Cleanup then releases its exact scheduler
+reservation without replaying business work. Runtime submission/acceptance
 continues to prohibit business replay. Explicit replacement allocations
 retire an incompatible Thread attachment before acquiring a new sandbox.
 JobWorker cleanup continues under full admission load, and bounded recovery
