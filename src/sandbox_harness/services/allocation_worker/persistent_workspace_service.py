@@ -27,6 +27,14 @@ class PersistentWorkspaceService:
                 retry_seconds=self.policy.provisioning.retry_max_seconds)
             return
         current=operation
+        if binding['state'] in {'DELETING','DELETED'} and current['kind']!='delete':
+            await self.store.supersede_persistent_workspace_operation(current['id'],self.owner,
+                current['claim_generation'],phase=('OBSOLETE' if binding['state']=='DELETED'
+                    else 'SUPERSEDED'),error_code='persistent_workspace_binding_superseded')
+            event('persistent_workspace.operation.superseded',binding_id=binding['id'],
+                operation_id=current['id'],provider=self.provider.provider,
+                state_after=binding['state'],outcome='superseded')
+            return
 
         async def defer(error_code:str,retry_seconds:int,*,count_attempt:bool=True):
             if count_attempt and current['attempts']+1>=self.policy.provisioning.retry_attempts:

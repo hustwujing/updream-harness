@@ -4,7 +4,8 @@ import json
 import re
 from datetime import timedelta
 
-from sqlalchemy import or_,select
+from sqlalchemy import and_,exists,or_,select
+from sqlalchemy.orm import aliased
 
 from sandbox_harness.common.contracts.domain import now
 from sandbox_harness.common.contracts.persistent_workspace import (
@@ -98,10 +99,17 @@ class PersistentWorkspaceTransactions:
                 row.state='RETRY_WAIT';row.claim_owner='';row.claim_expires_at=None
                 row.next_attempt_at=timestamp;row.error_code=(
                     'persistent_workspace_reconciliation_pending');row.updated_at=timestamp
+            prior=aliased(PersistentWorkspaceOperationRow)
+            older=exists(select(prior.id).where(
+                prior.binding_id==PersistentWorkspaceOperationRow.binding_id,
+                prior.state.in_(['PENDING','RETRY_WAIT','SENDING']),
+                or_(prior.created_at<PersistentWorkspaceOperationRow.created_at,
+                    and_(prior.created_at==PersistentWorkspaceOperationRow.created_at,
+                        prior.id<PersistentWorkspaceOperationRow.id))))
             rows=list((await db.scalars(select(PersistentWorkspaceOperationRow).where(
                 PersistentWorkspaceOperationRow.state.in_(['PENDING','RETRY_WAIT']),
                 or_(PersistentWorkspaceOperationRow.next_attempt_at.is_(None),
-                    PersistentWorkspaceOperationRow.next_attempt_at<=timestamp)
+                    PersistentWorkspaceOperationRow.next_attempt_at<=timestamp),~older
             ).order_by(PersistentWorkspaceOperationRow.created_at).limit(limit)
                 .with_for_update(skip_locked=True))).all())
             for row in rows:
@@ -110,6 +118,17 @@ class PersistentWorkspaceTransactions:
                 row.claim_expires_at=timestamp+timedelta(seconds=lease_seconds)
                 row.updated_at=timestamp
             return [self._operation_view(row) for row in rows]
+
+    async def supersede_persistent_workspace_operation(self,operation_id,owner,generation,*,
+            phase:str='SUPERSEDED',error_code:str='persistent_workspace_binding_superseded'):
+        if phase not in {'SUPERSEDED','OBSOLETE'}:
+            raise ValueError('persistent_workspace_supersede_phase_invalid')
+        async with self.transaction() as db:
+            row=await self._persistent_workspace_claim(db,operation_id,owner,generation)
+            row.state='COMPLETED';row.phase=phase;row.error_code=error_code
+            row.next_attempt_at=None;row.claim_owner='';row.claim_expires_at=None
+            row.updated_at=now()
+            return self._operation_view(row)
 
     async def _persistent_workspace_claim(self,db,operation_id,owner,generation):
         row=await db.get(PersistentWorkspaceOperationRow,operation_id,with_for_update=True)
@@ -148,6 +167,13 @@ class PersistentWorkspaceTransactions:
             binding=await db.get(PersistentWorkspaceBindingRow,row.binding_id,with_for_update=True)
             if binding is None or binding.generation!=row.binding_generation:
                 raise RuntimeError('persistent_workspace_generation_stale')
+            if binding.state in {'DELETING','DELETED'}:
+                row.state='COMPLETED';row.phase='SUPERSEDED'
+                row.error_code='persistent_workspace_binding_superseded'
+                binding.external_state_json=row.external_state_json;binding.updated_at=now()
+                return self._binding_view(binding)
+            if binding.state!='PROVISIONING':
+                raise RuntimeError('persistent_workspace_binding_stale')
             binding.state='READY';binding.mount_ref=mount_ref
             binding.external_state_json=row.external_state_json;binding.error_code=''
             binding.updated_at=now()

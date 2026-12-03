@@ -5,6 +5,9 @@ from sandbox_harness.common.contracts.persistent_workspace import (
     PersistentWorkspaceProviderPending,PersistentWorkspaceProviderResult)
 from sandbox_harness.services.allocation_worker.persistent_workspace_service import (
     PersistentWorkspaceService)
+from sandbox_harness.common.contracts.domain import now
+from sandbox_harness.common.db.ownership_models import (
+    PersistentWorkspaceOperationRow)
 
 
 class Provider:
@@ -150,6 +153,32 @@ async def test_binding_delete_operation_uses_same_generic_worker_lane(tmp_path):
         await service.run_once()
         assert await store.request_persistent_workspace_delete('a'*64,value)
         await service.run_once()
+        current=await store.get_persistent_workspace(binding['id'])
+        assert current['state']=='DELETED' and current['mount_ref']==''
+    finally:await store.close()
+
+
+async def test_delete_intent_supersedes_waiting_provision_before_provider_reentry(tmp_path):
+    store=await repository(tmp_path);value=policy(tmp_path);provider=Provider()
+    try:
+        binding=await store.ensure_persistent_workspace('a'*64,value,authenticated=True)
+        operation=(await store.claim_persistent_workspace_operations(
+            'first-worker',limit=1,lease_seconds=30))[0]
+        await store.defer_persistent_workspace_operation(operation['id'],'first-worker',
+            operation['claim_generation'],error_code='persistent_workspace_provisioning',
+            retry_seconds=30,count_attempt=False)
+        async with store.transaction() as db:
+            row=await db.get(PersistentWorkspaceOperationRow,operation['id'],with_for_update=True)
+            row.next_attempt_at=now()
+        await store.request_persistent_workspace_delete('a'*64,value)
+        service=PersistentWorkspaceService(store,provider,value,owner='worker',lease_seconds=30)
+        assert await service.run_once()==1
+        operations=await store.list_persistent_workspace_operations(binding['id'])
+        provision=next(row for row in operations if row['kind']=='provision')
+        delete=next(row for row in operations if row['kind']=='delete')
+        assert provision['state']=='COMPLETED' and provision['phase']=='SUPERSEDED'
+        assert delete['state']=='PENDING' and provider.calls==[]
+        assert await service.run_once()==1
         current=await store.get_persistent_workspace(binding['id'])
         assert current['state']=='DELETED' and current['mount_ref']==''
     finally:await store.close()
