@@ -338,6 +338,25 @@ async def test_recovery_policy_is_frozen_and_capacity_rejection_resets_issued_cl
     finally:await store.close()
 
 
+async def test_terminal_absent_allocation_is_valid_cleanup_receipt(tmp_path):
+    from sandbox_harness.common.contracts.job_contracts import JobState
+    store,context,request=await fixture(tmp_path);provider=FakeSandboxBackend()
+    try:
+        identity,receipt,_,_=await issued_allocation(store,context,request,provider)
+        async with store.connections.begin() as db:
+            row=await db.get(SandboxAllocationRow,identity,with_for_update=True)
+            row.state='ABSENT';row.error_code='allocation_expired_absent'
+        await store.transition_job(context.job.id,JobState.FAILED,
+            expected_generation=context.generation,result={'error_code':'allocation_recovery_exhausted'})
+        cleanup=(await store.claim_job_cleanups('cleaner',30))[0]
+        await store.record_job_cleanup_receipt(cleanup['cleanup_id'],'cleaner',
+            {**receipt,'allocation_phase':'absent'})
+        await store.finish_job_cleanup(cleanup['cleanup_id'],'cleaner',succeeded=True)
+        saved=await store.get_job_cleanup(context.job.id)
+        assert saved['state']=='completed' and saved['phase']=='completed'
+    finally:await store.close()
+
+
 async def test_renewal_failure_keeps_ready_handle_for_cleanup(tmp_path):
     from sandbox_harness.common.contracts.sandbox_contracts import (SandboxProviderUnavailable)
     class Provider(FakeSandboxBackend):

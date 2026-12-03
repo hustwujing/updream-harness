@@ -174,5 +174,5 @@ class AllocationsTransactions:
         if identity!=expected:raise RuntimeError('sandbox_allocation_identity_mismatch')
         row=await db.get(SandboxAllocationRow,identity,with_for_update=True)
         if row and row.job_id!=job_id:raise RuntimeError('sandbox_allocation_owner_mismatch')
-        return not row or row.state in {'REJECTED','CANCELLED','RELEASED'}
+        return not row or row.state in {'REJECTED','CANCELLED','RELEASED','ABSENT'}
 
