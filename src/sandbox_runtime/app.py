@@ -2653,17 +2653,18 @@ def create_app() -> FastAPI:
                     elif state=='cache_hit':
                         record.update(started=True,terminal=True,current=total)
                     elif state=='progress':
-                        current=max(record['current'],int(current));record['current']=current
+                        effective_current=max(record['current'],int(current))
+                        record['current']=effective_current
                         if not record['started']:
                             record['started']=True
                             events.extend(projectfs_activity_events(
                                 entry,'started',0,total,0,chunks_total))
-                        if now-record['last_at']<.25 and current<total:return
+                        if now-record['last_at']<.25 and effective_current<total:return
                         record['last_at']=now
                     elif state in {'finished','failed'}:
                         record.update(started=True,terminal=True,current=max(
                             record['current'],int(current)))
-                    events.extend(projectfs_activity_events(entry,state,current,total,
+                    events.extend(projectfs_activity_events(entry,state,record['current'],total,
                         record['chunks_current'],record['chunks_total']))
                     previous=app.state.projectfs_access_tasks.get(key)
                     async def publish_events():

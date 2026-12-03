@@ -231,6 +231,55 @@ def test_runtime_projectfs_endpoints_return_structured_receipts_and_errors(tmp_p
         "retryable":False,"fallback_allowed":True}
 
 
+def test_projectfs_thread_progress_enters_the_active_runtime_journal(tmp_path,monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.setattr(runtime_app,'RUN',tmp_path/'run')
+    monkeypatch.setattr(runtime_app,'WORKSPACE',tmp_path/'workspace')
+    monkeypatch.setattr(runtime_app,'OUTPUTS',tmp_path/'workspace/outputs')
+    runner=tmp_path/'harness.py';runner.write_text(
+        "import json,sys,time\nv=json.loads(sys.stdin.readline());time.sleep(1)\n"
+        "print(json.dumps({'type':'harness.input.completed','input_ids':[v['id']]}),flush=True)\n")
+    monkeypatch.setattr(runtime_app,'command',lambda *args,**kwargs:HarnessCommand(
+        [sys.executable,str(runner)],{},streaming_input=True,control_input=True,
+        batched_completion=True))
+    class Manager:
+        def __init__(self,*args,report_access=None,**kwargs):self.report_access=report_access
+        def configure(self,turn_id,generation,entries):
+            return {'mounted':True,'turn_id':turn_id,'generation':generation,'files':1,'bytes':8}
+        def stop(self):pass
+    monkeypatch.setattr(runtime_app,'ProjectFSManager',Manager)
+    app=runtime_app.create_app();turn='b'*32;result={}
+    with TestClient(app) as client:
+        configured=client.post('/v1/configure',json={'thread_id':'a'*32,'turn_id':turn,
+            'sandbox_id':'sandbox','capability_token':'x'*32,
+            'gateway_url':'http://gateway:28600','harness':'codex','model':'gpt-5.6',
+            'proxy_url':'http://proxy:28601','runtime_profile_id':'primary-full-cpu'})
+        assert configured.status_code==200
+        mounted=client.post('/v1/projectfs/configure',json={'turn_id':turn,'generation':1,
+            'entries':[{'size':8}],'cache_max_bytes':1024*1024})
+        assert mounted.status_code==200
+        worker=threading.Thread(target=lambda:result.setdefault('response',client.post(
+            '/v1/turns',json={'message':'read','execution_id':'progress-execution',
+                'input_id':'input-one'})))
+        worker.start()
+        for _ in range(100):
+            if app.state.execution:break
+            time.sleep(.01)
+        entry=SimpleNamespace(path='assets/video.mp4',project_file_id='file-1')
+        app.state.projectfs.report_access(entry,'started',0,8,0,2)
+        app.state.projectfs.report_access(entry,'progress',4,8,1,2)
+        app.state.projectfs.report_access(entry,'finished',8,8,2,2)
+        for _ in range(100):
+            if len([row for row in app.state.execution.events
+                    if row.get('payload',{}).get('activity_id')=='project-file-fetch:file-1'])>=3:break
+            time.sleep(.01)
+        projected=[row for row in app.state.execution.events
+            if row.get('payload',{}).get('activity_id')=='project-file-fetch:file-1']
+        worker.join(timeout=5)
+    assert [row['kind'] for row in projected]==[
+        'step_started','step_progress','step_finished']
+
+
 def test_runtime_projectfs_publish_endpoints_preserve_version_until_exact_ack(tmp_path,monkeypatch):
     from types import SimpleNamespace
     from sandbox_runtime.projectfs import ProjectFS,ProjectFSCache,ProjectFSManifest
