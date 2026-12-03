@@ -8894,6 +8894,7 @@
         "parallel_ranges": true,
         "progress_monotonic": true,
         "digest_exact": true,
+        "single_step_item": true,
         "cleanup": true
       },
       "content_checks": [],

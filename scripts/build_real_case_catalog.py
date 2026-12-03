@@ -448,7 +448,7 @@ SUPPLEMENTAL_CASES=[
         features=("projectfs","worker_recovery","idempotent_publish","real_sandbox")),
     supplemental("PF09","ProjectFS并行Range加载与SSE进度",
         {"parallel_ranges":True,"progress_monotonic":True,
-            "digest_exact":True,"cleanup":True},
+            "digest_exact":True,"single_step_item":True,"cleanup":True},
         features=("projectfs","parallel_range_fetch","runtime_sse","real_sandbox")),
     supplemental("PV01","运行中预览端口访问与服务确认停止",
         {"external_preview_http":200,"user_wait":True,"background_status":"stopped",

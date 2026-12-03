@@ -77,7 +77,14 @@ async def main():
                     or final_detail.get('cache_hit') is not False):
                 raise AssertionError('projectfs_parallel_fetch_receipt_invalid:'+repr(final_detail))
             items=await client.get(f'api/threads/{thread_id}/items');items.raise_for_status()
-            replies=[row.get('summary','') for row in items.json()
+            item_rows=items.json();project_steps=[row for row in item_rows
+                if row.get('turn_id')==turn_id and (row.get('payload') or {}).get(
+                    'activity_id')=='project-file-fetch:'+uploaded['id']]
+            if (len(project_steps)!=1 or project_steps[0].get('status')!='completed'
+                    or (project_steps[0].get('payload') or {}).get('detail',{}).get(
+                        'bytes_current')!=size):
+                raise AssertionError('projectfs_parallel_fetch_item_not_closed:'+repr(project_steps))
+            replies=[row.get('summary','') for row in item_rows
                 if row.get('turn_id')==turn_id and row.get('type')=='agent_message']
             if not any('PF09-OK' in value for value in replies):
                 raise AssertionError('projectfs_parallel_fetch_digest_verification_missing')
@@ -88,6 +95,7 @@ async def main():
                 'sha256':digest,'fetch_concurrency':settings.runtime_projectfs_fetch_concurrency,
                 'fetch_chunk_bytes':settings.runtime_projectfs_fetch_chunk_bytes,
                 'chunks_total':expected_chunks,'progress_samples':len(progress),
+                'single_completed_step':True,
                 'elapsed_seconds':round(time.monotonic()-started,3),'cleanup':True}
             target=Path(args.report);target.parent.mkdir(parents=True,exist_ok=True)
             target.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
