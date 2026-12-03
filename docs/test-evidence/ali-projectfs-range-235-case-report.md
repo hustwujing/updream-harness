@@ -183,6 +183,10 @@ Verification:
   exactly matching the selected signed 79-file Runtime Code Bundle.
 - Live catalog evidence marks `deepseek-r1` unavailable with
   `model_route_missing`, while `deepseek-v4.1-flash` remains available.
+- On the next deployed five-minute refresh, model-provider requests fell from
+  42 to 32 and HTTP 400 responses fell from nine to zero. The unavailable
+  model's `checked_at` remained unchanged, while available and transient-502
+  routes continued probing.
 
 Selected Host releases are API
 `633bc105ee7593689b9084cb5427a7f600299a8e111ff47442514c3634b0d2e3`,
