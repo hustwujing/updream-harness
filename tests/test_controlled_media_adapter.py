@@ -1,6 +1,9 @@
+import asyncio
 import hashlib
 import io
 import json
+import threading
+import time
 from types import SimpleNamespace
 
 from PIL import Image
@@ -15,6 +18,28 @@ from sandbox_harness.common.contracts.job_contracts import (JobArtifactInput, Jo
 from sandbox_harness.common.storage.objects import (ObjectStore)
 from sandbox_harness.common.scheduling.scheduler import (GPUInventory, NodeInventory, NodeProfile, Scheduler)
 from test_support.legacy_store import (Store)
+
+
+async def test_default_controlled_runner_joins_its_thread_before_cancellation_returns(
+        tmp_path,monkeypatch):
+    started=threading.Event();finished=threading.Event()
+    def blocking(*args):
+        cancel_event=args[-1]
+        started.set()
+        if not cancel_event.wait(5):raise AssertionError('cancellation_not_delivered')
+        time.sleep(.05)
+        finished.set()
+        raise RuntimeError('controlled_execution_cancelled')
+    monkeypatch.setattr('sandbox_harness.services.controlled_worker.controlled_media_runner.run_controlled_operation',
+        blocking)
+    adapter=object.__new__(ControlledMediaOperationAdapter)
+    task=asyncio.create_task(adapter._default_runner('image.segment',tmp_path,
+        tmp_path/'source',{},('gpu-0',),tmp_path))
+    assert await asyncio.to_thread(started.wait,2)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert finished.is_set()
 
 
 def png(mode='RGB',color='blue'):

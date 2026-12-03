@@ -11,6 +11,8 @@ class ReviewerJobAdapter:
         self.renew_interval_seconds=getattr(delegate,"renew_interval_seconds",10)
     async def renew_active(self, job_id: str) -> None:
         await self.delegate.renew_active(job_id)
+    async def detach_attempt(self, job_id: str, generation: int) -> None:
+        await self.delegate.detach_attempt(job_id,generation)
     async def preflight(self,context:JobExecutionContext)->None:
         await self.delegate.preflight(context)
     async def submit(self,context:JobExecutionContext)->AdapterSubmission:return await self.delegate.submit(context)

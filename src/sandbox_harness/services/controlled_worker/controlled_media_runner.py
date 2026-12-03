@@ -8,8 +8,13 @@ import os
 from pathlib import Path
 import pwd
 import shutil
+import signal
 import subprocess
 import re
+import threading
+import time
+
+import psutil
 
 from PIL import Image
 
@@ -49,10 +54,40 @@ def _base_args(work:Path,runtime:Path)->list[str]:
     return args
 
 
-def _run(args:list[str],work:Path,timeout:int)->None:
-    result=subprocess.run(args,capture_output=True,text=True,timeout=timeout)
-    (work/'bwrap.log').write_text(result.stdout+'\n'+result.stderr)
-    if result.returncode:raise RuntimeError('controlled_bwrap_failed:'+result.stderr[-1600:])
+def _stop_process(process:subprocess.Popen)->None:
+    if process.poll() is not None:return
+    try:children=psutil.Process(process.pid).children(recursive=True)
+    except psutil.Error:children=[]
+    for child in reversed(children):
+        try:child.kill()
+        except psutil.Error:pass
+    try:os.killpg(process.pid,signal.SIGKILL)
+    except ProcessLookupError:pass
+    try:process.communicate(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill();process.communicate()
+
+
+def _run(args:list[str],work:Path,timeout:int,
+         cancel_event:threading.Event|None=None)->None:
+    process=subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+        text=True,start_new_session=True)
+    try:
+        deadline=time.monotonic()+timeout
+        while True:
+            if cancel_event is not None and cancel_event.is_set():
+                raise RuntimeError('controlled_execution_cancelled')
+            remaining=deadline-time.monotonic()
+            if remaining<=0:raise subprocess.TimeoutExpired(args,timeout)
+            try:
+                stdout,stderr=process.communicate(timeout=min(remaining,
+                    .2 if cancel_event is not None else remaining))
+                break
+            except subprocess.TimeoutExpired:continue
+        (work/'bwrap.log').write_text(stdout+'\n'+stderr)
+        if process.returncode:raise RuntimeError('controlled_bwrap_failed:'+stderr[-1600:])
+    finally:
+        _stop_process(process)
 
 
 def _gpu_identity(value:str)->tuple[str,str]:
@@ -104,7 +139,8 @@ def probe_controlled_gpu(index:str,runtime:Path,work_root:Path)->bool:
     except (OSError,RuntimeError,subprocess.SubprocessError):return False
 
 
-def _segment(work:Path,source:Path,parameters:dict,gpu_ids:tuple[str,...],runtime:Path)->dict:
+def _segment(work:Path,source:Path,parameters:dict,gpu_ids:tuple[str,...],runtime:Path,
+             cancel_event:threading.Event|None=None)->dict:
     if os.geteuid()!=0:raise RuntimeError('controlled_worker_requires_root')
     if len(gpu_ids)!=1:raise RuntimeError('segment_gpu_reservation_invalid')
     account=pwd.getpwnam('agent-plus');script=work/'sam3_job.py'
@@ -114,7 +150,9 @@ def _segment(work:Path,source:Path,parameters:dict,gpu_ids:tuple[str,...],runtim
     for path in work.iterdir():os.chown(path,account.pw_uid,account.pw_gid)
     index=gpu_ids[0].removeprefix('gpu-');args=_gpu_isolation_args(work,runtime,index)
     args += ['/usr/bin/python3','/work/sam3_job.py','/work/request.json']
-    try:_run(args,work,900)
+    try:
+        if cancel_event is None:_run(args,work,900)
+        else:_run(args,work,900,cancel_event)
     except RuntimeError as exc:
         outcome=work/'model-outcome.json'
         code=(json.loads(outcome.read_text()).get('code') if outcome.is_file() else '')
@@ -154,7 +192,8 @@ def _require_audio_stream(source:Path)->None:
             error_code='audio_stream_missing',failed_phase='input_validation')
 
 
-def _transcribe(work:Path,source:Path,parameters:dict,runtime:Path)->dict:
+def _transcribe(work:Path,source:Path,parameters:dict,runtime:Path,
+                cancel_event:threading.Event|None=None)->dict:
     if os.geteuid()!=0:raise RuntimeError('controlled_worker_requires_root')
     _require_audio_stream(source)
     script=work/'transcribe_job.py';shutil.copyfile(controlled_program_path('transcribe_job.py'),script)
@@ -169,7 +208,8 @@ def _transcribe(work:Path,source:Path,parameters:dict,runtime:Path)->dict:
         '/usr/bin/setpriv','--reuid=0','--regid=0','--clear-groups','--no-new-privs',
         '--bounding-set=-all',str(RUNTIME_MOUNT/'envs/media-foundation/bin/python'),'/work/transcribe_job.py',
         '/work/request.json']
-    _run(args,work,1800)
+    if cancel_event is None:_run(args,work,1800)
+    else:_run(args,work,1800,cancel_event)
     report=json.loads((work/'transcript.json').read_text())
     receipt={'validator':'transcript.timeline','status':'pass','evidence':{
         'segments':len(report['segments']),'language':report['language']}}
@@ -181,10 +221,11 @@ def _transcribe(work:Path,source:Path,parameters:dict,runtime:Path)->dict:
 
 
 def run_controlled_operation(operation:str,work:Path,source:Path,parameters:dict,
-                             gpu_ids:tuple[str,...],runtime_root:Path)->dict:
+                             gpu_ids:tuple[str,...],runtime_root:Path,
+                             cancel_event:threading.Event|None=None)->dict:
     runtime=runtime_root.resolve()
     if not runtime.is_relative_to(Path('/data/wujing02')) or not runtime.is_dir():
         raise RuntimeError('controlled_runtime_root_invalid')
-    if operation=='image.segment':return _segment(work,source,parameters,gpu_ids,runtime)
-    if operation=='audio.transcribe':return _transcribe(work,source,parameters,runtime)
+    if operation=='image.segment':return _segment(work,source,parameters,gpu_ids,runtime,cancel_event)
+    if operation=='audio.transcribe':return _transcribe(work,source,parameters,runtime,cancel_event)
     raise RuntimeError('controlled_operation_invalid')

@@ -1,9 +1,44 @@
+import asyncio
 import json
 from pathlib import Path
+import sys
+import threading
+
+import psutil
 
 import pytest
 
-from sandbox_harness.services.controlled_worker.controlled_media_runner import (CONDA_ENV_PREFIXES, RUNTIME_MOUNT, ControlledOperationError, THREAD_ENVIRONMENT, _base_args, _gpu_identity, _require_audio_stream, _thread_environment_args, probe_controlled_gpu, _transcribe)
+from sandbox_harness.services.controlled_worker.controlled_media_runner import (CONDA_ENV_PREFIXES, RUNTIME_MOUNT, ControlledOperationError, THREAD_ENVIRONMENT, _base_args, _gpu_identity, _require_audio_stream, _thread_environment_args, _run, probe_controlled_gpu, _transcribe)
+
+
+async def test_cancelling_controlled_process_stops_detached_child_before_return(tmp_path):
+    pidfile=tmp_path/'processes.json'
+    code=("import json,os,subprocess,sys,time; "
+        "child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(30)'],"
+        "start_new_session=True); "
+        "open(sys.argv[1],'w').write(json.dumps({'parent':os.getpid(),'child':child.pid})); "
+        "time.sleep(30)")
+    cancelled=threading.Event()
+    task=asyncio.create_task(asyncio.to_thread(_run,
+        [sys.executable,'-c',code,str(pidfile)],tmp_path,30,cancelled))
+    try:
+        for _ in range(100):
+            if pidfile.exists():break
+            await asyncio.sleep(.02)
+        else:raise AssertionError('controlled_child_did_not_start')
+        identities=json.loads(pidfile.read_text())
+        cancelled.set()
+        with pytest.raises(RuntimeError,match='controlled_execution_cancelled'):
+            await asyncio.wait_for(task,5)
+        assert not psutil.pid_exists(identities['parent'])
+        try:child_status=psutil.Process(identities['child']).status()
+        except psutil.NoSuchProcess:child_status=None
+        assert child_status in {None,psutil.STATUS_ZOMBIE}
+    finally:
+        cancelled.set()
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task,return_exceptions=True)
 
 
 def test_controlled_bwrap_exposes_read_only_gpu_system_topology(tmp_path):

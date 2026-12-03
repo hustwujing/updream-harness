@@ -1664,7 +1664,7 @@ class Broker:
             participant = (await self.store.get_pause_participant(thread.id,
                 "primary_harness", turn.id, control.generation)
                 if control.state.value == "PAUSING" else None)
-            if participant and participant.state.value == "REQUESTED":
+            if participant and participant.state.value == "REQUESTED" and not lost_lease:
                 checkpoint_ref = ""
                 native_thread_id = thread.native_thread_id
                 pause_error = ""
@@ -1681,7 +1681,8 @@ class Broker:
                     "primary_harness", turn.id, checkpoint_ref=checkpoint_ref,
                     native_thread_id=native_thread_id,
                     external_execution_id=turn.runtime_execution_id,
-                    detail={"error": pause_error} if pause_error else {}, failed=bool(pause_error))
+                    detail={"error": pause_error} if pause_error else {}, failed=bool(pause_error),
+                    turn_lease_owner=self.instance_id,turn_lease_generation=generation)
                 final_state = TurnState.PAUSED
                 error_code = "pause_degraded" if pause_error else "paused"
                 error_detail = ("Paused at the last durable checkpoint: " + pause_error

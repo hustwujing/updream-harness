@@ -236,7 +236,9 @@ async def test_worker_replacement_requires_extra_capacity_and_keeps_late_cleanup
         else:
             assert (await store.get_job(context.job.id)).state==JobState.WAITING_EXTERNAL
             assert provider.calls==2 and runtime.starts==1
-            current=child.sessions[context.job.id]
+            current_acceptance=await store.latest_job_acceptance(context.job.id)
+            current=await child._sandbox(replace(context,generation=second.generation),
+                current_acceptance.acceptance_receipt)
             assert current.id in provider.renewed
             assert (current.expires_at-now()).total_seconds()>300
             collected=asyncio.Event();collector=asyncio.create_task(collected.wait())
@@ -260,7 +262,7 @@ async def test_worker_replacement_requires_extra_capacity_and_keeps_late_cleanup
                 pool=SandboxPool(provider,{Harness.CODEX:'image'},{Harness.CODEX:0},max_sandboxes=1)
                 await pool.restore_allocation_capacity(await store.job_sandbox_capacity())
                 assert pool._user_slots._value==0
-                child.pool=pool;child.sessions.clear()
+                child.pool=pool;child.sessions.clear();child.session_generations.clear()
             runtime.completed=True
             third=await store.claim_job(context.job.id,'job-worker','node',30)
             await asyncio.wait_for(worker.process(third),5)

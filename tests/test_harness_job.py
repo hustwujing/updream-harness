@@ -108,6 +108,61 @@ async def test_child_preparation_cleanup_waits_for_inflight_ttl_renewal(tmp_path
         finish.set()
 
 
+async def test_child_lease_loss_detaches_local_slot_without_deleting_provider_sandbox(tmp_path):
+    from sandbox_harness.common.sandbox.pool import SandboxPool
+    backend=FakeSandboxBackend()
+    pool=SandboxPool(backend,{h:"image" for h in Harness},{h:0 for h in Harness},
+        max_sandboxes=1)
+    job_id="a"*32
+    try:
+        sandbox=await pool.acquire(thread_id="child-job-"+job_id,turn_id=job_id,
+            harness=Harness.CODEX,environment={})
+        child=SandboxChildBackend(pool=pool,runtime=None,store=None,objects=None,
+            settings=Settings(_env_file=None,backend="fake",data_root=tmp_path),
+            token_factory=None)
+        old=SimpleNamespace(job=SimpleNamespace(id=job_id),generation=1)
+        await child._remember(old,sandbox)
+        assert pool._user_slots._value==0
+        await child.detach_attempt(job_id,1)
+        assert pool._user_slots._value==1
+        assert await pool.get_attached("child-job-"+job_id) is None
+        assert sandbox.id in backend.items
+        recovered=await pool.adopt(await backend.get(sandbox.handle),
+            thread_id="child-job-"+job_id,turn_id=job_id,expected_profile=sandbox.profile)
+        current=SimpleNamespace(job=SimpleNamespace(id=job_id),generation=2)
+        await child._remember(current,recovered)
+        await child.detach_attempt(job_id,1)
+        assert child.sessions[job_id] is recovered
+        assert child.session_generations[job_id]==2
+        assert await pool.get_attached("child-job-"+job_id) is recovered
+    finally:
+        await pool.close()
+
+
+async def test_detached_child_cleanup_does_not_wait_for_another_job_pool_slot(tmp_path):
+    from sandbox_harness.common.sandbox.pool import SandboxPool
+    backend=FakeSandboxBackend()
+    pool=SandboxPool(backend,{h:"image" for h in Harness},{h:0 for h in Harness},
+        max_sandboxes=1)
+    job_id="b"*32
+    try:
+        old=await pool.acquire(thread_id="child-job-"+job_id,turn_id=job_id,
+            harness=Harness.CODEX,environment={})
+        await pool.detach(old)
+        current=await pool.acquire(thread_id="child-job-"+"c"*32,
+            turn_id="c"*32,harness=Harness.CODEX,environment={})
+        child=SandboxChildBackend(pool=pool,runtime=None,store=None,objects=None,
+            settings=Settings(_env_file=None,backend="fake",data_root=tmp_path),
+            token_factory=None)
+        context=SimpleNamespace(job=SimpleNamespace(id=job_id,thread_id="thread",
+            origin_turn_id="turn"),generation=1)
+        await asyncio.wait_for(child.cleanup(context,"",sandbox_receipt(old)),2)
+        assert old.id not in backend.items and current.id in backend.items
+        assert pool._user_slots._value==0
+    finally:
+        await pool.close()
+
+
 class Backend:
     def __init__(self,status):self.next_status=status;self.started=[];self.cancelled=[];self.cleaned=[];self.collected=[]
     async def start(self,context,reservation):
@@ -541,7 +596,7 @@ async def test_missing_child_sandbox_is_terminal_not_an_infinite_pending_status(
         store=SimpleNamespace(),objects=SimpleNamespace(),
         settings=Settings(backend='fake',data_root=tmp_path),token_factory=lambda *args:None)
     backend.sessions['job-lost']=sandbox
-    context=SimpleNamespace(job=SimpleNamespace(id='job-lost'))
+    context=SimpleNamespace(job=SimpleNamespace(id='job-lost'),generation=1)
     value=await backend.status(context,'execution',sandbox_receipt(sandbox))
     assert value.terminal and value.state==JobState.FAILED
     assert value.result['error_code']=='child_sandbox_lost'
@@ -578,7 +633,7 @@ async def test_child_submission_recovery_adopts_unique_runtime_execution(tmp_pat
         objects=SimpleNamespace(),settings=Settings(backend='fake',data_root=tmp_path),
         token_factory=lambda *args:None)
     backend._ensure_collector=lambda *args:None
-    context=SimpleNamespace(job=SimpleNamespace(id=job_id),
+    context=SimpleNamespace(job=SimpleNamespace(id=job_id),generation=1,
         previous_acceptance_receipt=sandbox_receipt(sandbox,capability_nonce='nonce-old'))
     reservation=SimpleNamespace(id='reservation',job_generation=1,harness='codex',
         image_digest=digest,node_id='node',node_generation=7,runtime_profile_id='office',gpu_ids=())
@@ -608,7 +663,7 @@ async def test_child_status_adopts_the_profile_frozen_in_the_persisted_handle(tm
         objects=SimpleNamespace(),settings=Settings(backend='fake',data_root=tmp_path),
         token_factory=lambda *args:None)
     backend._ensure_collector=lambda *args:None
-    context=SimpleNamespace(job=SimpleNamespace(id=job_id))
+    context=SimpleNamespace(job=SimpleNamespace(id=job_id),generation=1)
     status=await backend.status(context,'execution',sandbox_receipt(sandbox))
     assert not status.terminal
     assert pool.adopted_profile is sandbox.profile

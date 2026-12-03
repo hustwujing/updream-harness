@@ -10,22 +10,22 @@ from .models import (JobAttemptRow, JobCleanupRow, JobRow, TurnRow, canonical_js
 
 
 class CleanupTransactions:
-    async def enqueue_job_cleanup(self, job_id: str, generation: int) -> bool:
+    async def enqueue_job_cleanup(self, job_id: str,
+                                  external_execution_id: str) -> bool:
+        if not external_execution_id:
+            return False
         async with self.connections.begin() as db:
             job = await db.get(JobRow, job_id, with_for_update=True)
             attempt = (await db.execute(select(JobAttemptRow).where(
-                JobAttemptRow.job_id == job_id, JobAttemptRow.generation == generation,
-                JobAttemptRow.accepted_at.is_not(None)).with_for_update())).scalar_one_or_none()
-            if not attempt:
-                attempt=(await db.execute(select(JobAttemptRow).where(
-                    JobAttemptRow.job_id==job_id,JobAttemptRow.accepted_at.is_not(None))
-                    .order_by(JobAttemptRow.generation.desc()).limit(1).with_for_update()
-                    )).scalar_one_or_none()
+                JobAttemptRow.job_id == job_id,
+                JobAttemptRow.external_execution_id == external_execution_id,
+                JobAttemptRow.accepted_at.is_not(None))
+                .order_by(JobAttemptRow.generation).limit(1).with_for_update())).scalar_one_or_none()
             if not attempt:
                 attempt=(await db.execute(select(JobAttemptRow).where(
                     JobAttemptRow.job_id==job_id,JobAttemptRow.outcome=="SUBMITTING",
-                    JobAttemptRow.external_execution_id!="").order_by(
-                    JobAttemptRow.generation.desc()).limit(1).with_for_update()
+                    JobAttemptRow.external_execution_id==external_execution_id).order_by(
+                    JobAttemptRow.generation).limit(1).with_for_update()
                     )).scalar_one_or_none()
             if not job or not attempt or not attempt.external_execution_id:
                 return False

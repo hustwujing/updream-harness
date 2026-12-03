@@ -209,6 +209,12 @@ class JobWorker:
             if provider_task:
                 provider_task.cancel()
                 await asyncio.gather(provider_task,return_exceptions=True)
+            detach_attempt=getattr(adapter,"detach_attempt",None)
+            if detach_attempt:
+                try:await detach_attempt(attempt.job_id,attempt.generation)
+                except Exception as exc:
+                    event("job.worker.sandbox_detach_failed",level=40,
+                        job_id=attempt.job_id,generation=attempt.generation,exc=exc)
         await self.run_cleanup_once(limit=1)
 
     @staticmethod
@@ -488,7 +494,13 @@ class JobWorker:
                 expected_generation=attempt.generation,
                 result={'cancelled_before_acceptance':True})
         except JobDeadlineExceeded:
-            await self._timeout(adapter,context,external_id,submission_started)
+            try:
+                await self._timeout(adapter,context,external_id,submission_started)
+            except RuntimeError as exc:
+                if str(exc)!="stale_job_generation":
+                    raise
+                event("job.worker.stale_generation",level=30,job_id=job.id,
+                    generation=attempt.generation)
         except ExternalJobFailure as exc:
             if (exc.result.get('retry_class')=='collect_same_execution'
                     and request.adapter!='reviewer-harness'):
@@ -564,25 +576,28 @@ class JobWorker:
         if participant and participant.state.value == "REQUESTED":
             await self.store.complete_pause_participant(context.job.thread_id,
                 participant.generation,"child_harness",context.job.id,
-                external_execution_id=external_id,detail={"completed_at_pause_boundary":True})
+                external_execution_id=external_id,detail={"completed_at_pause_boundary":True},
+                job_generation=context.generation)
 
     async def _pause(self,adapter:JobAdapter,context:JobExecutionContext,
                      external_id:str,generation:int)->None:
+        if not await self.store.renew_job_lease(context.job.id,self.worker_id,
+                context.generation,self.lease_seconds):
+            raise RuntimeError("stale_job_generation")
         detail={};failed=False
         if external_id:
             try:
                 detail=await adapter.pause(context,external_id)
             except Exception as exc:
                 failed=True;detail={"error":type(exc).__name__+": "+str(exc)}
-        try:
-            await self.store.complete_pause_participant(context.job.thread_id,generation,
-                "child_harness",context.job.id,
-                checkpoint_ref=str(detail.get("checkpoint_ref", "")),
-                native_thread_id=str(detail.get("native_thread_id", "")),
-                external_execution_id=external_id,detail=detail,failed=failed)
-        finally:
-            if external_id:
-                await self.store.enqueue_job_cleanup(context.job.id,context.generation)
+        await self.store.complete_pause_participant(context.job.thread_id,generation,
+            "child_harness",context.job.id,
+            checkpoint_ref=str(detail.get("checkpoint_ref", "")),
+            native_thread_id=str(detail.get("native_thread_id", "")),
+            external_execution_id=external_id,detail=detail,failed=failed,
+            job_lease_owner=self.worker_id,job_generation=context.generation)
+        if external_id:
+            await self.store.enqueue_job_cleanup(context.job.id,external_id)
 
     async def _timeout(self,adapter,context,external_id,submission_started=False):
         if not external_id:
@@ -604,6 +619,9 @@ class JobWorker:
                     "error_code":code},side_effect_state='unknown' if submission_started else 'none'))
             return
         if context.request.cancellation_policy.get("supported") is not False:
+            if not await self.store.renew_job_lease(context.job.id,self.worker_id,
+                    context.generation,self.lease_seconds):
+                raise RuntimeError("stale_job_generation")
             try:
                 status=await asyncio.wait_for(adapter.cancel(context,external_id),timeout=5)
                 if status.terminal:

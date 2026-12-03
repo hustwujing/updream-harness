@@ -1,4 +1,5 @@
 import pytest
+from sqlalchemy import update
 
 from sandbox_harness.common.catalog.catalog import (HarnessCatalog)
 from sandbox_harness.common.contracts.domain import (Harness, PauseParticipantState, ThreadControlState, ThreadCreate, TurnCreate, TurnState)
@@ -6,6 +7,101 @@ from sandbox_harness.common.contracts.job_contracts import (JobGroupCreate, JobK
 from sandbox_harness.common.execution.job_adapters import (AdapterStatus, AdapterSubmission, BaseJobAdapter)
 from sandbox_harness.common.execution.job_worker import (JobWorker)
 from test_support.legacy_store import (Store)
+
+
+async def test_old_primary_generation_cannot_complete_new_owner_pause(tmp_path):
+    store,_,thread,turn=await setup(tmp_path)
+    try:
+        old=await store.claim_turn(turn.id,'old-worker',30)
+        await store.set_turn_state(turn.id,TurnState.RUNNING,
+            lease_owner='old-worker',recovery_generation=old.recovery_generation)
+        await store.release_turn_lease(turn.id,'old-worker',old.recovery_generation)
+        current=await store.claim_turn(turn.id,'new-worker',30)
+        control=await store.request_thread_pause(thread.id,'owner')
+        with pytest.raises(RuntimeError,match='stale_turn_lease'):
+            await store.complete_pause_participant(thread.id,control.generation,
+                'primary_harness',turn.id,failed=True,
+                turn_lease_owner='old-worker',turn_lease_generation=old.recovery_generation)
+        participant=await store.get_pause_participant(thread.id,'primary_harness',
+            turn.id,control.generation)
+        assert participant.state==PauseParticipantState.REQUESTED
+        await store.complete_pause_participant(thread.id,control.generation,
+            'primary_harness',turn.id,turn_lease_owner='new-worker',
+            turn_lease_generation=current.recovery_generation)
+        assert (await store.get_pause_participant(thread.id,'primary_harness',
+            turn.id,control.generation)).state==PauseParticipantState.PAUSED
+    finally:await store.close()
+
+
+async def test_old_child_generation_cannot_pause_or_remove_new_job_lease(tmp_path):
+    from sandbox_harness.common.db.models import JobLeaseRow,JobRow
+    from sandbox_harness.common.execution.job_adapters import JobExecutionContext
+    store,_,thread,turn=await setup(tmp_path)
+    try:
+        _,jobs=await store.create_job_group('owner',JobGroupCreate(thread_id=thread.id,
+            origin_turn_id=turn.id,idempotency_key='stale-child-pause',
+            jobs=(request('agent',JobKind.HARNESS),)))
+        job_id=jobs[0].id
+        old=await store.claim_job(job_id,'old-worker','node',30)
+        await store.mark_job_submission_started(job_id,'old-worker',old.generation)
+        await store.record_job_acceptance(job_id,'old-worker',old.generation,
+            external_execution_id='accepted-execution',receipt={'sandbox_id':'sandbox'})
+        control=await store.request_thread_pause(thread.id,'owner')
+        async with store.connections.begin() as db:
+            await db.execute(update(JobRow).where(JobRow.id==job_id).values(generation=old.generation+1))
+            await db.execute(update(JobLeaseRow).where(JobLeaseRow.job_id==job_id).values(
+                worker_id='new-worker',generation=old.generation+1))
+        with pytest.raises(RuntimeError,match='stale_job_generation'):
+            await store.complete_pause_participant(thread.id,control.generation,
+                'child_harness',job_id,failed=True,
+                job_lease_owner='old-worker',job_generation=old.generation)
+        assert (await store.get_pause_participant(thread.id,'child_harness',job_id,
+            control.generation)).state==PauseParticipantState.REQUESTED
+        class Adapter:
+            called=False
+            async def pause(self,*args):
+                self.called=True
+                return {}
+        adapter=Adapter();worker=JobWorker(store,{},node_id='node',worker_id='old-worker')
+        context=JobExecutionContext(job=await store.get_job(job_id),
+            request=await store.get_job_request(job_id),generation=old.generation)
+        with pytest.raises(RuntimeError,match='stale_job_generation'):
+            await worker._pause(adapter,context,'accepted-execution',control.generation)
+        assert not adapter.called
+        async with store.connections() as db:
+            lease=await db.get(JobLeaseRow,job_id)
+            assert lease.worker_id=='new-worker' and lease.generation==old.generation+1
+    finally:await store.close()
+
+
+async def test_paused_child_cleanup_targets_original_accepted_execution_after_takeover(tmp_path):
+    from sandbox_harness.common.execution.job_adapters import JobExecutionContext
+    store,_,thread,turn=await setup(tmp_path)
+    try:
+        _,jobs=await store.create_job_group('owner',JobGroupCreate(thread_id=thread.id,
+            origin_turn_id=turn.id,idempotency_key='pause-original-execution',
+            jobs=(request('agent',JobKind.HARNESS),)))
+        job_id=jobs[0].id
+        old=await store.claim_job(job_id,'old-worker','node',30)
+        await store.mark_job_submission_started(job_id,'old-worker',old.generation)
+        await store.record_job_acceptance(job_id,'old-worker',old.generation,
+            external_execution_id='accepted-original',receipt={'sandbox_id':'sandbox-original'})
+        await store.defer_accepted_job(job_id,'old-worker',old.generation)
+        current=await store.claim_job(job_id,'new-worker','node',30)
+        control=await store.request_thread_pause(thread.id,'owner')
+        class Adapter:
+            async def pause(self,*args):return {'checkpoint_ref':'sha256:'+'a'*64}
+        worker=JobWorker(store,{},node_id='node',worker_id='new-worker')
+        context=JobExecutionContext(job=await store.get_job(job_id),
+            request=await store.get_job_request(job_id),generation=current.generation,
+            previous_external_execution_id='accepted-original',
+            previous_acceptance_receipt={'sandbox_id':'sandbox-original'})
+        await worker._pause(Adapter(),context,'accepted-original',control.generation)
+        cleanup=(await store.claim_job_cleanups('cleaner',30,limit=1))[0]
+        assert cleanup['generation']==old.generation
+        assert cleanup['external_execution_id']=='accepted-original'
+        assert (await store.get_job(job_id)).state==JobState.PAUSED
+    finally:await store.close()
 
 
 def request(name: str, kind: JobKind) -> JobRequest:

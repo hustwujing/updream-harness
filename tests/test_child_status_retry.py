@@ -48,7 +48,7 @@ async def test_child_recovery_retries_transient_runtime_proxy_status(monkeypatch
         store=SimpleNamespace(),objects=SimpleNamespace(),
         settings=Settings(backend='fake',data_root=tmp_path),token_factory=lambda *args:None)
     backend._ensure_collector=lambda *args:None
-    context=SimpleNamespace(job=SimpleNamespace(id=job_id),
+    context=SimpleNamespace(job=SimpleNamespace(id=job_id),generation=1,
         previous_acceptance_receipt={'sandbox_id':sandbox.id,
             'sandbox_handle':sandbox.handle.to_mapping()})
     reservation=SimpleNamespace(id='reservation',job_generation=1,harness='claude',

@@ -11,6 +11,49 @@ import httpx
 import pytest
 
 
+async def test_stale_job_timeout_does_not_cancel_accepted_external_execution(tmp_path):
+    store,_,job=await setup(tmp_path,request('timeout-takeover'))
+    class Adapter:
+        called=False
+        async def cancel(self,*args):
+            self.called=True
+            raise AssertionError('stale_worker_cancelled_external_execution')
+    adapter=Adapter()
+    worker=JobWorker(store,{},node_id='node',worker_id='old-worker')
+    try:
+        old=await store.claim_job(job.id,'old-worker','node',30)
+        await store.record_job_acceptance(job.id,'old-worker',old.generation,
+            external_execution_id='accepted-execution',receipt={})
+        await store.defer_accepted_job(job.id,'old-worker',old.generation)
+        current=await store.claim_job(job.id,'new-worker','node',30)
+        context=SimpleNamespace(job=job,generation=old.generation,
+            request=SimpleNamespace(cancellation_policy={}))
+        with pytest.raises(RuntimeError,match='stale_job_generation'):
+            await worker._timeout(adapter,context,'accepted-execution',True)
+        assert not adapter.called
+        assert (await store.get_job(job.id)).generation==current.generation
+    finally:await store.close()
+
+
+async def test_worker_detaches_stale_local_sandbox_after_generation_takeover():
+    class Store:
+        generation=1
+        async def get_job(self,job_id):
+            return SimpleNamespace(adapter='child-harness',generation=self.generation)
+    class Adapter:
+        detached=[]
+        async def detach_attempt(self,job_id,generation):
+            self.detached.append((job_id,generation))
+    store=Store();adapter=Adapter()
+    worker=JobWorker(store,{'child-harness':adapter},node_id='node')
+    async def claimed(*args,**kwargs):store.generation=2
+    async def cleanup(*args,**kwargs):return 0
+    worker._process_claimed=claimed
+    worker.run_cleanup_once=cleanup
+    await worker.process(SimpleNamespace(job_id='job',generation=1))
+    assert adapter.detached==[('job',1)]
+
+
 class FakeAdapter(BaseJobAdapter):
     def __init__(self, submissions, statuses=()):
         self.submissions=list(submissions);self.statuses=list(statuses)

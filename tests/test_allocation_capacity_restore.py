@@ -55,7 +55,7 @@ async def test_capacity_projection_released_exclusion_and_legacy_cleanup(tmp_pat
         await store.record_job_submission_allocation(context.job.id,context.generation,external_execution_id='runtime',receipt=receipt)
         if phase=='runtime_submission':
             await store.record_job_acceptance(context.job.id,'job-worker',context.generation,external_execution_id='runtime',receipt=receipt)
-        await store.enqueue_job_cleanup(context.job.id,context.generation)
+        await store.enqueue_job_cleanup(context.job.id,'runtime')
         assert len(await store.job_sandbox_capacity())==1
         async with store.connections.begin() as db:
             row=await db.get(SandboxAllocationRow,identity)

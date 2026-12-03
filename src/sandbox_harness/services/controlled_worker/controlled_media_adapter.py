@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import threading
 from typing import Any,Awaitable,Callable
 
 from sandbox_harness.common.artifacts.artifact_gateway import (ArtifactEmission, ArtifactGateway)
@@ -32,8 +33,21 @@ class ControlledMediaOperationAdapter(BaseJobAdapter):
 
     async def _default_runner(self,operation,work,source,parameters,gpu_ids,runtime_root):
         from sandbox_harness.services.controlled_worker.controlled_media_runner import (run_controlled_operation)
-        return await asyncio.to_thread(run_controlled_operation,operation,work,source,parameters,
-            gpu_ids,runtime_root)
+        cancel_event=threading.Event()
+        task=asyncio.create_task(asyncio.to_thread(run_controlled_operation,
+            operation,work,source,parameters,gpu_ids,runtime_root,cancel_event))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            cancel_event.set()
+            while not task.done():
+                try:await asyncio.shield(task)
+                except asyncio.CancelledError:continue
+                except BaseException:break
+            if task.done():
+                try:task.result()
+                except BaseException:pass
+            raise
 
     def _work(self,job_id:str)->Path:
         if len(job_id)!=32 or any(value not in '0123456789abcdef' for value in job_id):

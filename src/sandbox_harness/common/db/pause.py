@@ -169,7 +169,11 @@ class PauseTransactions:
                                          native_thread_id: str = "",
                                          external_execution_id: str = "",
                                          detail: dict | None = None,
-                                         failed: bool = False) -> PauseParticipantView:
+                                         failed: bool = False,
+                                         turn_lease_owner: str = "",
+                                         turn_lease_generation: int | None = None,
+                                         job_lease_owner: str = "",
+                                         job_generation: int | None = None) -> PauseParticipantView:
         async with self.job_lock(f"thread-pause:{thread_id}"):
             async with self.connections.begin() as db:
                 control = await db.get(ThreadControlRow, thread_id, with_for_update=True)
@@ -184,6 +188,31 @@ class PauseTransactions:
                 ).with_for_update())).scalar_one_or_none()
                 if not row:
                     raise KeyError("pause_participant_not_found")
+                if turn_lease_owner:
+                    if kind != "primary_harness":
+                        raise ValueError("pause_turn_lease_kind_invalid")
+                    turn = await db.get(TurnRow, participant_id, with_for_update=True)
+                    if (not turn or turn.thread_id != thread_id
+                            or turn.lease_owner != turn_lease_owner
+                            or turn.recovery_generation != turn_lease_generation
+                            or turn.lease_expires_at is None
+                            or utc_datetime(turn.lease_expires_at) <= now()):
+                        raise RuntimeError("stale_turn_lease")
+                job = None
+                if job_generation is not None:
+                    if kind != "child_harness":
+                        raise ValueError("pause_job_lease_kind_invalid")
+                    job = await db.get(JobRow, participant_id, with_for_update=True)
+                    if not job or job.thread_id != thread_id or job.generation != job_generation:
+                        raise RuntimeError("stale_job_generation")
+                    if job_lease_owner:
+                        lease = await db.get(JobLeaseRow, participant_id, with_for_update=True)
+                        if (not lease or lease.worker_id != job_lease_owner
+                                or lease.generation != job_generation
+                                or utc_datetime(lease.expires_at) <= now()):
+                            raise RuntimeError("stale_job_generation")
+                    elif JobState(job.state) not in TERMINAL_JOB_STATES:
+                        raise RuntimeError("stale_job_generation")
                 timestamp = now()
                 row.state = (PauseParticipantState.FAILED if failed
                     else PauseParticipantState.PAUSED).value
@@ -193,7 +222,7 @@ class PauseTransactions:
                 row.detail_json = canonical_json(detail or {})
                 row.updated_at = timestamp
                 if kind == "child_harness":
-                    job = await db.get(JobRow, participant_id, with_for_update=True)
+                    job = job or await db.get(JobRow, participant_id, with_for_update=True)
                     if job and JobState(job.state) not in TERMINAL_JOB_STATES:
                         job.state = JobState.PAUSED.value
                         job.updated_at = timestamp

@@ -227,6 +227,17 @@ cannot resubmit. Terminal business state atomically creates a cleanup
 obligation. The cleanup lease is independently heartbeated and retried across
 restart; cleanup degradation is visible without changing a successful result.
 Scheduler ownership is released only after external absence is confirmed.
+Before timeout cancellation of an accepted external execution, JobWorker must
+renew its exact Job lease; a stale generation cannot issue that cancellation.
+Primary pause completion validates the current Turn lease, while Child pause
+completion validates the current Job generation and live lease. A stale pause
+attempt cannot settle a participant or enqueue cleanup for a newer owner.
+Pause cleanup selects the exact accepted external execution ID, including
+when its original attempt generation differs from the current lease generation.
+When a Child/Reviewer attempt loop exits, its Worker stops the local Runtime
+collector and detaches its local Pool slot under the attempt generation. The
+provider sandbox and frozen acceptance receipt remain for the next owner or a
+separately claimed cleanup; local detachment never proves provider absence.
 JobWorker admission saturation must not stop cleanup or accepted-execution
 recovery. One independent cleanup batch and a bounded observation capacity
 (`job_recovery_concurrency`, default one) keep these paths progressing. Recovery

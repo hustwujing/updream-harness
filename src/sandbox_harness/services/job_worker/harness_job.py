@@ -106,6 +106,11 @@ class HarnessJobAdapter(BaseJobAdapter):
         if renew:
             await renew(job_id)
 
+    async def detach_attempt(self, job_id: str, generation: int) -> None:
+        detach=getattr(self.backend,"detach_attempt",None)
+        if detach:
+            await detach(job_id,generation)
+
     async def preflight(self,context:JobExecutionContext)->None:
         try:
             self._resources(context);self.execution_prompt(context.request)
@@ -330,6 +335,7 @@ class SandboxChildBackend(SandboxAllocationOwner):
         self.renew_interval_seconds=SandboxRenewal(settings,
             getattr(getattr(pool,"backend",None),"provider",settings.backend)).interval
         self.sessions={}
+        self.session_generations={}
         self.renewal={}
         self.renewal_locks=WeakValueDictionary()
         self.collectors={}
@@ -338,6 +344,22 @@ class SandboxChildBackend(SandboxAllocationOwner):
 
     @staticmethod
     def _thread_id(job_id:str)->str:return 'child-job-'+job_id
+
+    def _remember_locked(self,context:JobExecutionContext,sandbox):
+        job_id=context.job.id
+        previous=self.session_generations.get(job_id)
+        if previous is not None and previous>context.generation:
+            raise RuntimeError('stale_job_generation')
+        if previous!=context.generation:
+            self.renewal.pop(job_id,None)
+        self.sessions[job_id]=sandbox
+        self.session_generations[job_id]=context.generation
+        return sandbox
+
+    async def _remember(self,context:JobExecutionContext,sandbox):
+        lock=self.renewal_locks.setdefault(context.job.id,asyncio.Lock())
+        async with lock:
+            return self._remember_locked(context,sandbox)
 
     def _provider_release(self,reservation,harness:Harness,*,provider_ref:str="")->ProviderRelease:
         image=(getattr(reservation,"image_ref","") or provider_ref
@@ -356,16 +378,34 @@ class SandboxChildBackend(SandboxAllocationOwner):
         identity=str(receipt.get('sandbox_id',''))
         try:handle=SandboxHandle.from_mapping(receipt.get('sandbox_handle') or {})
         except ValueError as exc:raise RuntimeError('child_sandbox_handle_invalid') from exc
-        cached=self.sessions.get(context.job.id)
-        if cached and cached.handle==handle:return cached
+        lock=self.renewal_locks.setdefault(context.job.id,asyncio.Lock())
+        async with lock:
+            cached=self.sessions.get(context.job.id)
+            if cached and cached.handle==handle:
+                return self._remember_locked(context,cached)
         attached=await self.pool.get_attached(self._thread_id(context.job.id))
         if attached and attached.handle==handle:
-            self.sessions[context.job.id]=attached;return attached
+            return await self._remember(context,attached)
         try:candidate=await self.pool.backend.get(handle)
         except SandboxNotFound as exc:raise RuntimeError('child_sandbox_unavailable') from exc
         adopted=await self.pool.adopt(candidate,thread_id=self._thread_id(context.job.id),
             turn_id=context.job.id,expected_profile=candidate.profile)
-        self.sessions[context.job.id]=adopted;return adopted
+        return await self._remember(context,adopted)
+
+    async def detach_attempt(self,job_id:str,generation:int)->None:
+        lock=self.renewal_locks.setdefault(job_id,asyncio.Lock())
+        async with lock:
+            if self.session_generations.get(job_id)!=generation:
+                return
+            sandbox=self.sessions.pop(job_id,None)
+            self.session_generations.pop(job_id,None)
+            self.renewal.pop(job_id,None)
+            collector=self.collectors.pop(job_id,None)
+            if collector:
+                collector.cancel()
+                await asyncio.gather(collector,return_exceptions=True)
+            if sandbox:
+                await self.pool.detach(sandbox)
 
     async def renew_active(self, job_id: str) -> None:
         lock=self.renewal_locks.setdefault(job_id,asyncio.Lock())
@@ -382,7 +422,8 @@ class SandboxChildBackend(SandboxAllocationOwner):
         async with lock:
             if self.sessions.get(job_id) is sandbox:
                 self.sessions.pop(job_id,None)
-            self.renewal.pop(job_id,None)
+                self.session_generations.pop(job_id,None)
+                self.renewal.pop(job_id,None)
             await super().release_prepared_allocation(sandbox,receipt)
 
     @staticmethod
@@ -411,7 +452,7 @@ class SandboxChildBackend(SandboxAllocationOwner):
             raise ValueError('child_input_exceeds_reserved_disk')
         execution_id=context.job.id+':'+str(context.generation)
         sandbox,allocation=await self.acquire_allocation(context,reservation,execution_id)
-        self.sessions[context.job.id]=sandbox
+        await self._remember(context,sandbox)
         try:
             token,claims=await self.token_factory(context,reservation,sandbox.id)
             allocation["capability_nonce"]=claims.nonce
@@ -469,7 +510,7 @@ class SandboxChildBackend(SandboxAllocationOwner):
                     paused.native_thread_id if restoring else ''),reasoning_effort=str(
                     context.request.parameters.get('reasoning_effort','high')),
                 execution_id=execution_id,input_id=context.job.id)
-            self.sessions[context.job.id]=sandbox
+            await self._remember(context,sandbox)
             self._ensure_collector(context,sandbox,execution_id)
             return execution_id,{**allocation,'sandbox_id':sandbox.id,
                 'sandbox_handle':sandbox.handle.to_mapping(),'capability_nonce':claims.nonce,
@@ -479,7 +520,7 @@ class SandboxChildBackend(SandboxAllocationOwner):
             if isinstance(exc,RuntimeError) and str(exc)=='job_cancelled_before_acceptance':
                 raise PreAcceptCancelled() from exc
             if execution_requested:
-                self.sessions[context.job.id]=sandbox
+                await self._remember(context,sandbox)
                 raise SubmissionOutcomeUnknown('Child execution response unavailable',
                     external_execution_id=execution_id,acceptance_receipt={**allocation,
                         'sandbox_id':sandbox.id,'sandbox_handle':sandbox.handle.to_mapping(),
@@ -487,7 +528,7 @@ class SandboxChildBackend(SandboxAllocationOwner):
             await self.release_prepared_allocation(sandbox,allocation)
             raise self._preparation_failure(exc) from exc
         except asyncio.CancelledError as exc:
-            self.sessions[context.job.id]=sandbox
+            await self._remember(context,sandbox)
             raise SubmissionInterrupted(execution_id,allocation) from exc
         except BaseException:
             if not execution_requested:
@@ -521,7 +562,7 @@ class SandboxChildBackend(SandboxAllocationOwner):
         if not value:
             await self.release_prepared_allocation(sandbox,context.previous_acceptance_receipt)
             return SubmissionRecovery(safe_to_retry=True)
-        self.sessions[context.job.id]=sandbox
+        await self._remember(context,sandbox)
         self._ensure_collector(context,sandbox,execution_id)
         return SubmissionRecovery(submission=AdapterSubmission(external_execution_id=execution_id,
             acceptance_receipt={**context.previous_acceptance_receipt,
@@ -749,6 +790,12 @@ class SandboxChildBackend(SandboxAllocationOwner):
         unstarted=receipt.get('allocation_phase') in {'allocating','absent'}
         if receipt.get('allocation_profile') and receipt.get('sandbox_handle'):
             sandbox=self._unstarted_allocation(context,receipt)
+        elif receipt.get('sandbox_handle'):
+            try:
+                handle=SandboxHandle.from_mapping(receipt['sandbox_handle'])
+                sandbox=await self.pool.backend.get(handle)
+            except SandboxNotFound:
+                pass
         elif identity:
             try:sandbox=await self._sandbox(context,receipt)
             except RuntimeError as exc:
@@ -780,6 +827,7 @@ class SandboxChildBackend(SandboxAllocationOwner):
             cached=self.sessions.get(context.job.id)
             if cached and sandbox and cached.handle==sandbox.handle:
                 self.sessions.pop(context.job.id,None)
+                self.session_generations.pop(context.job.id,None)
                 self.renewal.pop(context.job.id,None)
             if sandbox:
                 retire=getattr(self.pool,'retire',None)

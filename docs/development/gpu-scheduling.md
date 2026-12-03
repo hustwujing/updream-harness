@@ -31,6 +31,10 @@ policy currently uses `on_demand` process engines:
   conflict.
 - Node generation fences renew, running and release writes.
 - A reservation heartbeat runs while the consumer process is active.
+- ControlledWorker cancellation signals the process runner, kills its process
+  group and observed descendants, then joins the runner thread before releasing
+  the exact reservation. Cancelling only the asyncio task does not stop a
+  subprocess started inside `asyncio.to_thread`.
 - Expiry alone never makes a GPU reusable. Inventory must also prove the UUID
   has no compute process before the scheduler releases the lease.
 - Policy digest is frozen on every reservation.
