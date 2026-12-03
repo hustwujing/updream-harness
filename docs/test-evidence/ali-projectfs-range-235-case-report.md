@@ -152,6 +152,55 @@ AllocationWorker `7ff0340878bcb1b7efc864d0de98e832aa51697d16604946988f26c811ac8b
 ControlledWorker `204ff3fbbe3379dab435ccfa50dc72718f26f18813481a7e3f2c6572708138ff`
 and MediaWorker `bb6f347f840e5cd7378cbe9ad04dab165e8f2ff3af543af83304fa7315f3dc72`.
 
+## Model Health And Global ProjectFS Follow-Up
+
+Revision `9729ee1` adds two post-campaign hardenings:
+
+- Model health maps the Provider's stable
+  `model_protocol_not_supported` response to
+  `unavailable/model_route_missing`. Confirmed unavailable routes use the
+  configurable `model_probe_unavailable_retry_seconds` interval (3600 seconds
+  in the Ali deployment), while 429, 5xx and transport failures remain
+  selectable transient evidence.
+- ProjectFS now shares one fixed-size Range executor across every concurrently
+  opened file in a Runtime. The configured concurrency is global rather than
+  multiplied per file. Completed progress publisher tasks are removed and
+  pending publishers drain before manifest replacement. Cache-hit SHA-256
+  verification remains because Harness and Runtime share an OS UID.
+
+Verification:
+
+- Clean detached Python gate: 1844 passed, 24 skipped, 0 failed in 439.55
+  seconds.
+- Model/catalog/config focused gate: 70 passed.
+- ProjectFS/Runtime focused gate: 22 passed.
+- PF09 passed in 16.514 seconds with one 32 MiB file, four 8 MiB ranges,
+  concurrency four, three monotonic progress samples, exact digest, one
+  completed step and successful cleanup. Evidence:
+  `.data/evidence/real-campaign/PF09-global-projectfs-9729ee1.json`.
+- Runtime telemetry for that Turn reports
+  `service.version=a9eb33ffb2dfc7ce5391522ba3fad2eca6f00568e9bd09459a4fb5187b59ecbb`,
+  exactly matching the selected signed 79-file Runtime Code Bundle.
+- Live catalog evidence marks `deepseek-r1` unavailable with
+  `model_route_missing`, while `deepseek-v4.1-flash` remains available.
+
+Selected Host releases are API
+`633bc105ee7593689b9084cb5427a7f600299a8e111ff47442514c3634b0d2e3`,
+PlatformWorker
+`59387033c3b5207dfc3ece280cbd8c91e24315f0c6d0975a9a209ad8e2d9dd2c`,
+Sandbox Gateway
+`465dd2e35e6e74c4d7c97c37922c27adfb6c4fbe619b88b1d2fbc773697ae7a3`,
+JobWorker
+`2ddc4d4816ec0fd586086e477dfc36808259d87f6763a582d67ddeec0591fc03`,
+AllocationWorker
+`8661a34d2654302229b443428e116913a93d194a701679aa7c88dd6d0dbcc6fb`,
+ControlledWorker
+`3e767a954aab856c7caaa1e4c3e786dae691e253a69380b29224763548c4ef10`,
+MediaWorker
+`bd3282e75bb1d652b067c5a95ad52b7b345cea8780eb348d91f320313a688251`
+and SiteWorker
+`ac957ce1a6fdf1d10ea1a39e1a115c00bb1132d01bf39bbc774a96f8abf24a8a`.
+
 ## Per-Case Results
 
 | Case | Title | Result | Tested revision | Seconds |
