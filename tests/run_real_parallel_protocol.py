@@ -1452,10 +1452,15 @@ async def case_p18(client,args):
     require(await client.post(f"api/threads/{thread['id']}/sandbox/takeover"))
     content=require(await client.get(f"api/threads/{thread['id']}/sandbox/file",
         params={'path':'project/p18.txt'})).content
+    final_release=require(await client.post(f"api/threads/{thread['id']}/sandbox/release",
+        json={'managed_action':'preserve_work'})).json()
     if content!=b'checkpoint-survived' or not released.get('checkpointed'):
         raise AssertionError('checkpoint content was not restored')
+    if not final_release.get('released') or not final_release.get('checkpointed'):
+        raise AssertionError('second takeover was not released')
     return {'classification':'success','thread_id':thread['id'],'checkpoint_restored':True,
-        'terminal_prompt':'updream@updream.sandbox.com','state':restored.get('state')}
+        'terminal_prompt':'updream@updream.sandbox.com','state':restored.get('state'),
+        'second_control_released':True}
 
 
 async def case_p19(client,args):

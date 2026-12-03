@@ -116,6 +116,13 @@ def test_p24_direct_thread_is_registered_for_lifecycle_cleanup():
     assert "CREATED_THREAD_IDS.append(thread['id'])" in body
 
 
+def test_p18_releases_its_second_sandbox_control():
+    source=(ROOT/'tests/run_real_parallel_protocol.py').read_text()
+    body=source[source.index('async def case_p18'):source.index('async def case_p19')]
+    assert body.count("/sandbox/release")>=2
+    assert "'second_control_released':True" in body
+
+
 def test_real_protocol_service_controls_are_deployment_configurable():
     campaign=(ROOT/'tests/run_real_campaign.py').read_text()
     inherited=(ROOT/'tests/run_real_inherited_protocol.py').read_text()
