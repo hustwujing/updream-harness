@@ -55,6 +55,55 @@ regression and fixes the callback. PF06 and PF09 then passed.
 - SiteWorker release: `fe4cbe3c743ec167c2fd0265579a866c8f23738d9795957ced68f1a334b11317`.
 - GPU Scheduler release: `7e7c7cd80dfe6d35f92bf2d1a469d8fbc9d770b781c22bb89e14b7126c333d42`.
 
+## Post-Baseline Activity And Sandbox Expiry Verification
+
+The catalog result above remains a composite 235/235 result. Two shared
+lifecycle fixes made after that campaign were verified with affected cases
+instead of repeating unrelated Provider and media cases:
+
+- PF09 passed again at `cd7675d` and requires one activity identity to finish as
+  one completed execution-graph step. This locks the fix that merges
+  started/progress/finished Runtime events instead of leaving earlier progress
+  Items spinning until Turn termination. Evidence:
+  `.data/evidence/real-campaign/PF09-activity-close-cd7675d.json`.
+- P18 passed again at `08d5029` in 15.932 seconds. It restored its checkpoint,
+  released the second takeover explicitly and cleaned its test Thread `1/1`.
+  Evidence: `.data/evidence/real-campaign/P18-ttl-release-08d5029.json`.
+- Sandbox startup now validates Provider TTL, renewal interval, renewal
+  threshold, cleanup safety, retained-session keepalive, user-control TTL,
+  port-grant TTL and terminal-ticket ordering for fake, Ali and OpenSandbox.
+  Turn, Job and Allocation lease/recovery ordering is validated in the same
+  startup gate. Worker lease heartbeats whose intervals are derived as one
+  third of their lease do not expose a second independently configurable TTL.
+- The release was exercised with SIGKILL. PlatformWorker advanced from leader
+  generation 106 to 107. Its first cleanup scan converged all ten historical
+  expired P18 controls: `sandbox_controls=0`, all 949 ownership rows are
+  `RELEASED`, and every released row has provider absence and capacity release
+  confirmed. The replacement process recorded zero
+  `sandbox.control.expiry_failed` and zero expiry-scan failures.
+- Final Python gate after both lifecycle fixes: 1838 passed, 23 skipped,
+  0 failed in 408.61 seconds. Frontend code was unaffected; the retained
+  frontend evidence remains 55 passed plus a successful production build.
+- Current API release:
+  `394b023bc755939cedf3d45f3a90e740c7d6c2437951b1c08e0269915b237784`.
+- Current PlatformWorker release:
+  `e54c58c3c70fbc829b0c7759030a87e9431b1449504be4f907ee7bbd8534127c`.
+- Current Sandbox Gateway release:
+  `9ded545e9d70f45b44daebaae8f807aa452ada0723442fa4565464b28c9f593e`.
+- Current JobWorker release:
+  `62898f9318f7aca952946349e00da25162b7e9ac35313aa0bc123ea866a1f076`.
+- Current AllocationWorker release:
+  `538975f4485431d7bfc9504884be20246f11288d3090447bc81f37968d9ac989`.
+- Current ControlledWorker release:
+  `dd1fae61f8d7a7672dade54faa622549f77b7ad3d37c179abff50a1b408d89d2`.
+- Current MediaWorker release:
+  `20666b1d2ce1ba4705c1872c7c721808e31c38fed79710d9eb8b65ca8ac8f5fe`.
+- Current SiteWorker release:
+  `40b7d73134d35ff26dd4429aaa20e7a7ec9b4ad73def709343d059304c6ed225`.
+
+GPU Scheduler and image-inference were unaffected and retained their selected
+releases.
+
 ## Per-Case Results
 
 | Case | Title | Result | Tested revision | Seconds |
