@@ -149,17 +149,20 @@ class Settings(BaseSettings):
     max_sandboxes: int = Field(default=13, ge=1, le=128)
     sandbox_cleanup_retry_seconds:float=Field(default=1,ge=.1,le=60)
     session_keepalive_seconds: int = Field(default=900, ge=0, le=3600)
-    sandbox_control_ttl_seconds: int = Field(default=3600, ge=300, le=86400)
-    sandbox_port_grant_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
+    sandbox_control_ttl_seconds: int = Field(default=3000, ge=300, le=86400)
+    sandbox_port_grant_ttl_seconds: int = Field(default=3000, ge=60, le=86400)
+    sandbox_expiry_safety_seconds:int=Field(default=300,ge=30,le=3600)
     aliyun_session_keepalive_seconds: int | None = Field(default=None, ge=0, le=3600)
     aliyun_sandbox_control_ttl_seconds: int | None = Field(default=None, ge=300, le=86400)
     aliyun_sandbox_port_grant_ttl_seconds: int | None = Field(default=None, ge=60, le=86400)
+    aliyun_sandbox_expiry_safety_seconds:int|None=Field(default=None,ge=30,le=3600)
     aliyun_sandbox_timeout_seconds: int | None = Field(default=None, ge=60, le=86400)
     aliyun_sandbox_renew_interval_seconds: int | None = Field(default=None, ge=1, le=43200)
     aliyun_sandbox_renew_before_expiry_seconds: int | None = Field(default=None, ge=2, le=86399)
     opensandbox_session_keepalive_seconds: int | None = Field(default=None, ge=0, le=3600)
     opensandbox_sandbox_control_ttl_seconds: int | None = Field(default=None, ge=300, le=86400)
     opensandbox_sandbox_port_grant_ttl_seconds: int | None = Field(default=None, ge=60, le=86400)
+    opensandbox_sandbox_expiry_safety_seconds:int|None=Field(default=None,ge=30,le=3600)
     opensandbox_sandbox_timeout_seconds: int | None = Field(default=None, ge=60, le=86400)
     opensandbox_sandbox_renew_interval_seconds: int | None = Field(default=None, ge=1, le=43200)
     opensandbox_sandbox_renew_before_expiry_seconds: int | None = Field(default=None, ge=2, le=86399)
@@ -299,6 +302,7 @@ class Settings(BaseSettings):
 _SANDBOX_DURATION_FIELDS = frozenset({
     "sandbox_timeout_seconds", "session_keepalive_seconds",
     "sandbox_control_ttl_seconds", "sandbox_port_grant_ttl_seconds",
+    "sandbox_expiry_safety_seconds",
     "sandbox_renew_interval_seconds", "sandbox_renew_before_expiry_seconds",
 })
 
@@ -347,8 +351,31 @@ def validate_service_settings(value: Settings) -> None:
         ttl = sandbox_duration(value, provider, "sandbox_timeout_seconds")
         interval = sandbox_duration(value, provider, "sandbox_renew_interval_seconds")
         threshold = sandbox_duration(value, provider, "sandbox_renew_before_expiry_seconds")
+        safety=sandbox_duration(value,provider,"sandbox_expiry_safety_seconds")
+        keepalive=sandbox_duration(value,provider,"session_keepalive_seconds")
+        control=sandbox_duration(value,provider,"sandbox_control_ttl_seconds")
+        port_grant=sandbox_duration(value,provider,"sandbox_port_grant_ttl_seconds")
         if not 0 < interval < threshold < ttl:
             raise ValueError("sandbox_renew_timing_invalid")
+        if not interval<=safety<threshold:
+            raise ValueError("sandbox_expiry_safety_invalid")
+        if keepalive+safety>ttl:
+            raise ValueError("sandbox_keepalive_timing_invalid")
+        if control+safety>ttl:
+            raise ValueError("sandbox_control_timing_invalid")
+        if port_grant>control or port_grant+safety>ttl:
+            raise ValueError("sandbox_port_grant_timing_invalid")
+        if value.sandbox_cleanup_retry_seconds>=safety:
+            raise ValueError("sandbox_cleanup_retry_timing_invalid")
+        if value.sandbox_terminal_ticket_seconds>=control:
+            raise ValueError("sandbox_terminal_ticket_timing_invalid")
+    if not value.turn_heartbeat_seconds<value.turn_lease_seconds:
+        raise ValueError("turn_lease_timing_invalid")
+    if not value.job_node_heartbeat_seconds<value.job_lease_seconds:
+        raise ValueError("job_lease_timing_invalid")
+    if not (value.allocation_lease_seconds<value.allocation_recovery_seconds
+            <value.allocation_provision_ttl_seconds):
+        raise ValueError("allocation_recovery_timing_invalid")
     if value.gateway_previous_signing_key and len(value.gateway_previous_signing_key)<16:
         raise ValueError("Previous gateway signing key is too short")
     if (value.gateway_previous_signing_key

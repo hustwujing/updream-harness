@@ -425,10 +425,28 @@ class SandboxPool:
                      "state","runtime_url","runtime_headers","runtime_endpoint_refresh_at_monotonic"):
             setattr(sandbox,name,getattr(current,name))
 
-    async def _bind(self,sandbox:Sandbox,*,thread_id:str,turn_id:str)->Sandbox:
+    async def ensure_remaining(self,sandbox:Sandbox,minimum_seconds:float)->Sandbox:
         remaining=SandboxRenewal.remaining(sandbox)
-        if remaining is None or remaining<=self.renew_before_expiry_seconds:
-            sandbox=await self.backend.renew(sandbox,force=True)
+        if remaining is not None and remaining>max(0,float(minimum_seconds)):
+            return sandbox
+        previous=sandbox;renewed=await self.backend.renew(sandbox,force=True)
+        if renewed.id!=previous.id or renewed.handle!=previous.handle:
+            raise RuntimeError("sandbox_renew_identity_mismatch")
+        refreshed=SandboxRenewal.remaining(renewed)
+        if refreshed is None or refreshed<max(0,float(minimum_seconds)):
+            raise RuntimeError("sandbox_renewal_insufficient")
+        if renewed is not previous:
+            renewed.thread_id=previous.thread_id;renewed.turn_id=previous.turn_id
+            renewed.reused=previous.reused;renewed.warm=previous.warm
+            async with self._lock:
+                if self._attached.get(previous.thread_id) is previous:
+                    self._attached[previous.thread_id]=renewed
+        return renewed
+
+    async def _bind(self,sandbox:Sandbox,*,thread_id:str,turn_id:str,
+                    minimum_remaining_seconds:float=0)->Sandbox:
+        sandbox=await self.ensure_remaining(sandbox,max(
+            self.renew_before_expiry_seconds,minimum_remaining_seconds))
         sandbox.warm=False;sandbox.thread_id=thread_id;sandbox.turn_id=turn_id
         return sandbox
 
@@ -502,7 +520,8 @@ class SandboxPool:
                       create:Callable[[SandboxCreateRequest],Awaitable[Sandbox]]|None=None,
                       allocation_id:str|None=None,wait_for_capacity:bool=True,
                       ownership_owner_id:str="",
-                      workspace:PersistentWorkspaceMount|None=None) -> Sandbox:
+                      workspace:PersistentWorkspaceMount|None=None,
+                      minimum_remaining_seconds:float=0) -> Sandbox:
         async with self._thread_lock(thread_id):
             desired_image = image or self.images[harness]
             desired_profile=self.profile_resolver.resolve(harness,desired_image,
@@ -541,7 +560,8 @@ class SandboxPool:
                         await self.ownership.bind(identity,ownership_owner_id,thread_id,
                             owner_generation=authorization.owner_generation,
                             thread_generation=authorization.thread_generation)
-                    await self._bind(attached,thread_id=thread_id,turn_id=turn_id)
+                    attached=await self._bind(attached,thread_id=thread_id,turn_id=turn_id,
+                        minimum_remaining_seconds=minimum_remaining_seconds)
                     async with self._lock:
                         expiry = self._expiry.pop(thread_id, None)
                         self._idle_since.pop(thread_id, None)
@@ -625,7 +645,8 @@ class SandboxPool:
                         await self.ownership.bind(existing["id"],ownership_owner_id,thread_id,
                             owner_generation=authorization.owner_generation,
                             thread_generation=authorization.thread_generation)
-                        await self._bind(sandbox,thread_id=thread_id,turn_id=turn_id)
+                        sandbox=await self._bind(sandbox,thread_id=thread_id,turn_id=turn_id,
+                            minimum_remaining_seconds=minimum_remaining_seconds)
                         sandbox.thread_id=thread_id;sandbox.turn_id=turn_id;sandbox.reused=False
                         async with self._lock:
                             if self._closed:raise RuntimeError("sandbox_pool_closed")
@@ -687,7 +708,8 @@ class SandboxPool:
                             await self.ownership.bind(identity,ownership_owner_id,thread_id,
                                 owner_generation=authorization.owner_generation,
                                 thread_generation=authorization.thread_generation)
-                        await self._bind(sandbox,thread_id=thread_id,turn_id=turn_id)
+                        sandbox=await self._bind(sandbox,thread_id=thread_id,turn_id=turn_id,
+                            minimum_remaining_seconds=minimum_remaining_seconds)
                         sandbox.warm = False
                     except SandboxNotFound:
                         sandbox=await self._create_for_owner(SandboxCreateRequest(harness=harness,
@@ -786,7 +808,7 @@ class SandboxPool:
                     await self.ownership.bind(identity,ownership_owner_id,thread_id,
                         owner_generation=authorization.owner_generation,
                         thread_generation=authorization.thread_generation)
-                await self._bind(sandbox,thread_id=thread_id,turn_id=turn_id)
+                sandbox=await self._bind(sandbox,thread_id=thread_id,turn_id=turn_id)
                 sandbox.thread_id = thread_id
                 sandbox.turn_id = turn_id
                 sandbox.warm = False

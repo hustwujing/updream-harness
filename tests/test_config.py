@@ -50,7 +50,7 @@ def test_sandbox_lifetimes_can_be_overridden_per_provider(monkeypatch):
     expected={
         "aliyun":(7200,0,1800,600),
         "opensandbox":(1800,300,900,120),
-        "fake":(3600,900,3600,3600),
+        "fake":(3600,900,3000,3000),
     }
     fields=("sandbox_timeout_seconds","session_keepalive_seconds",
         "sandbox_control_ttl_seconds","sandbox_port_grant_ttl_seconds")
@@ -68,7 +68,11 @@ def test_sandbox_lifetimes_can_be_overridden_per_provider(monkeypatch):
 def test_sandbox_renewal_timing_is_provider_specific_and_validated():
     settings=Settings(_env_file=None,backend="fake",aliyun_sandbox_timeout_seconds=1800,
         aliyun_sandbox_renew_interval_seconds=120,
-        aliyun_sandbox_renew_before_expiry_seconds=600)
+        aliyun_sandbox_renew_before_expiry_seconds=600,
+        aliyun_sandbox_expiry_safety_seconds=180,
+        aliyun_session_keepalive_seconds=120,
+        aliyun_sandbox_control_ttl_seconds=1500,
+        aliyun_sandbox_port_grant_ttl_seconds=1200)
     assert (sandbox_duration(settings,"aliyun","sandbox_renew_interval_seconds"),
         sandbox_duration(settings,"aliyun","sandbox_renew_before_expiry_seconds"))==(120,600)
     assert (sandbox_duration(settings,"opensandbox","sandbox_renew_interval_seconds"),
@@ -82,6 +86,48 @@ def test_sandbox_renewal_timing_is_provider_specific_and_validated():
         with pytest.raises(ValueError,match="sandbox_renew_timing_invalid"):
             validate_service_settings(Settings(_env_file=None,backend="fake",
                 aliyun_sandbox_timeout_seconds=1800,**values))
+
+
+def test_sandbox_lifetimes_require_provider_cleanup_safety_windows():
+    settings=Settings(_env_file=None,backend='fake')
+    assert settings.sandbox_expiry_safety_seconds==300
+    assert sandbox_duration(settings,'aliyun','sandbox_expiry_safety_seconds')==300
+    validate_service_settings(settings)
+    valid=Settings(_env_file=None,backend='fake',aliyun_sandbox_timeout_seconds=1800,
+        aliyun_sandbox_renew_interval_seconds=120,
+        aliyun_sandbox_renew_before_expiry_seconds=600,
+        aliyun_sandbox_expiry_safety_seconds=180,
+        aliyun_session_keepalive_seconds=120,
+        aliyun_sandbox_control_ttl_seconds=1500,
+        aliyun_sandbox_port_grant_ttl_seconds=1200)
+    validate_service_settings(valid)
+    for values,code in (
+        ({'aliyun_sandbox_expiry_safety_seconds':119},'sandbox_expiry_safety_invalid'),
+        ({'aliyun_sandbox_expiry_safety_seconds':600},'sandbox_expiry_safety_invalid'),
+        ({'aliyun_session_keepalive_seconds':1621},'sandbox_keepalive_timing_invalid'),
+        ({'aliyun_sandbox_control_ttl_seconds':1621},'sandbox_control_timing_invalid'),
+        ({'aliyun_sandbox_port_grant_ttl_seconds':1501},'sandbox_port_grant_timing_invalid'),
+    ):
+        with pytest.raises(ValueError,match=code):
+            validate_service_settings(valid.model_copy(update=values))
+    with pytest.raises(ValueError,match='sandbox_terminal_ticket_timing_invalid'):
+        validate_service_settings(Settings(_env_file=None,backend='fake',
+            sandbox_control_ttl_seconds=300,sandbox_port_grant_ttl_seconds=299,
+            sandbox_terminal_ticket_seconds=300))
+
+
+def test_worker_lease_and_recovery_timings_are_ordered():
+    validate_service_settings(Settings(_env_file=None,backend='fake'))
+    for values,code in (
+        ({'turn_heartbeat_seconds':30,'turn_lease_seconds':30},'turn_lease_timing_invalid'),
+        ({'job_node_heartbeat_seconds':60,'job_lease_seconds':60},'job_lease_timing_invalid'),
+        ({'allocation_lease_seconds':90,'allocation_recovery_seconds':90},
+            'allocation_recovery_timing_invalid'),
+        ({'allocation_recovery_seconds':300,'allocation_provision_ttl_seconds':300},
+            'allocation_recovery_timing_invalid'),
+    ):
+        with pytest.raises(ValueError,match=code):
+            validate_service_settings(Settings(_env_file=None,backend='fake',**values))
 
 
 def test_checkpoint_download_concurrency_is_bounded():

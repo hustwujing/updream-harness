@@ -154,7 +154,8 @@ class FakeBroker:
 def inspector_settings():
     return SimpleNamespace(max_checkpoint_bytes=1024*1024,max_artifact_bytes=8*1024*1024,
         session_keepalive_seconds=60,sandbox_control_ttl_seconds=120,sandbox_terminal_ticket_seconds=60,
-        sandbox_port_grant_ttl_seconds=3600,sandbox_inspect_max_file_bytes=1024*1024,
+        sandbox_port_grant_ttl_seconds=120,sandbox_expiry_safety_seconds=30,
+        sandbox_inspect_max_file_bytes=1024*1024,
         gateway_signing_key="g"*32,session_signing_key="s"*32,gateway_url="http://gateway.test",
         public_proxy_url="http://proxy.test",capability_public_request_limit=100,gateway_control_key="c"*32)
 
@@ -215,8 +216,9 @@ async def test_inspector_restore_takeover_terminal_port_and_release(tmp_path, mo
         {harness:0 for harness in Harness}, max_sandboxes=4)
     runtime = FakeRuntime(); objects = FakeObjects(); broker = FakeBroker()
     settings = SimpleNamespace(max_checkpoint_bytes=1024*1024,max_artifact_bytes=1024*1024,
-        session_keepalive_seconds=60,sandbox_control_ttl_seconds=3600,
-        sandbox_terminal_ticket_seconds=60,sandbox_port_grant_ttl_seconds=3600,
+        session_keepalive_seconds=60,sandbox_control_ttl_seconds=3000,
+        sandbox_terminal_ticket_seconds=60,sandbox_port_grant_ttl_seconds=3000,
+        sandbox_expiry_safety_seconds=300,
         sandbox_inspect_max_file_bytes=1024*1024,gateway_signing_key="g"*32,
         session_signing_key="s"*32,gateway_url="http://gateway.test",
         public_proxy_url="http://proxy.test",capability_public_request_limit=100,
@@ -230,8 +232,13 @@ async def test_inspector_restore_takeover_terminal_port_and_release(tmp_path, mo
             reasoning_level="standard",title="Inspector"),profile,owner)
         sandbox=await inspector.restore(thread.id,owner)
         assert (await inspector.status(thread.id,owner))["state"]=="live"
+        sandbox.expires_at=now()+timedelta(seconds=100)
         control=await inspector.takeover(thread.id,owner,network_access="public")
         assert control["state"]=="user_controlled" and runtime.injected==1
+        assert backend.renewed[-1]==sandbox.id
+        backend.renewed.clear();sandbox.expires_at=now()+timedelta(seconds=100)
+        previous_expiry=control['expires_at'];control=await inspector.heartbeat(thread.id,owner)
+        assert backend.renewed==[sandbox.id] and control['expires_at']>previous_expiry
         assert runtime.projectfs_disabled>=2
         await inspector.write_file(thread.id,owner,"project/readme.txt",b"changed","text/plain")
         assert (await inspector.file(thread.id,owner,"project/readme.txt"))[0]==b"changed"
@@ -308,8 +315,9 @@ async def test_inspector_requires_managed_change_decision_and_can_preserve_work(
     backend=FakeSandboxBackend();pool=SandboxPool(backend,{h:"test@sha256:"+"1"*64 for h in Harness},
         {h:0 for h in Harness},max_sandboxes=2);runtime=FakeRuntime();objects=FakeObjects();broker=FakeBroker()
     settings=SimpleNamespace(max_checkpoint_bytes=1024*1024,max_artifact_bytes=1024*1024,
-        session_keepalive_seconds=60,sandbox_control_ttl_seconds=3600,sandbox_terminal_ticket_seconds=60,
-        sandbox_port_grant_ttl_seconds=3600,sandbox_inspect_max_file_bytes=1024*1024,
+        session_keepalive_seconds=60,sandbox_control_ttl_seconds=3000,sandbox_terminal_ticket_seconds=60,
+        sandbox_port_grant_ttl_seconds=3000,sandbox_expiry_safety_seconds=300,
+        sandbox_inspect_max_file_bytes=1024*1024,
         gateway_signing_key="g"*32,session_signing_key="s"*32,gateway_url="http://gateway.test",
         public_proxy_url="http://proxy.test",capability_public_request_limit=100,gateway_control_key="c"*32)
     inspector=SandboxInspector(settings,store,objects,pool,runtime,broker)
@@ -589,6 +597,26 @@ async def test_missing_sandbox_requires_explicit_checkpoint_loss_confirmation(tm
         assert result["checkpointed"] is False and result["checkpoint_unavailable"] is True
         assert revokes==1 and await store.get_sandbox_control(thread.id,owner) is None
         assert revoke_routes==[pool.backend.runtime_route(sandbox).gateway_url]
+    finally:await pool.close();await store.close()
+
+
+async def test_expired_control_converges_provider_confirmed_absence(tmp_path,monkeypatch):
+    store,pool,runtime,objects,inspector,owner,thread=await review17_environment(
+        tmp_path,'expired-missing')
+    revoked=[]
+    async def revoke(*args):revoked.append(args)
+    monkeypatch.setattr(inspector,'_revoke',revoke)
+    try:
+        control=await inspector.takeover(thread.id,owner,network_access='restricted')
+        sandbox=await pool.get_attached(thread.id);await pool.release(sandbox,keep_attached=False)
+        result=await inspector.release(thread.id,owner,expired=True)
+        assert result['released'] and result['checkpointed'] is False
+        assert result['checkpoint_unavailable'] is True and len(revoked)==1
+        assert await store.get_sandbox_control(thread.id,owner) is None
+        audits=await store.list_sandbox_audit(thread.id,owner)
+        expired=next(row for row in audits if row['action']=='control.expired')
+        assert expired['detail']['checkpoint_unavailable'] is True
+        assert control['sandbox_id']==sandbox.id
     finally:await pool.close();await store.close()
 
 

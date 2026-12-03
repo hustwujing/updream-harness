@@ -230,8 +230,14 @@ class SandboxInspector:
         control=await self.store.get_sandbox_control(thread_id,owner_id)
         if not control or control["state"]!="user_controlled":return control
         if control["expires_at"]<=now():return control
+        sandbox,current=await self._controlled_sandbox(thread_id,owner_id)
+        if not sandbox or not current:
+            raise RuntimeError("sandbox_control_unavailable")
+        control_ttl=self._duration("sandbox_control_ttl_seconds")
+        safety=self._duration("sandbox_expiry_safety_seconds")
+        await self.pool.ensure_remaining(sandbox,control_ttl+safety)
         return await self.store.touch_sandbox_control(thread_id,owner_id,
-            now()+timedelta(seconds=self._duration("sandbox_control_ttl_seconds")))
+            now()+timedelta(seconds=control_ttl))
 
     async def _materialize_managed(self, thread, sandbox: Sandbox) -> None:
         await self.runtime.disable_projectfs(sandbox)
@@ -489,18 +495,21 @@ class SandboxInspector:
             if control and control["state"]=="releasing":
                 raise RuntimeError("sandbox_release_in_progress")
             if control and control["state"] == "user_controlled" and control["expires_at"] > now():
-                return control
+                return await self.heartbeat(thread_id,owner_id)
+            control_ttl=self._duration("sandbox_control_ttl_seconds")
+            safety=self._duration("sandbox_expiry_safety_seconds")
             workspace=await self._workspace_mount(owner_id,
                 authenticated=network_access=='public',ensure=True)
             sandbox = await self.pool.acquire(thread_id=thread_id,
                 turn_id="inspect-" + thread_id, harness=thread.harness, environment={},
-                ownership_owner_id=owner_id,workspace=workspace)
+                ownership_owner_id=owner_id,workspace=workspace,
+                minimum_remaining_seconds=control_ttl+safety)
             workspace=self._sandbox_workspace(sandbox,workspace)
             try:
                 token, claims = self.capabilities.issue(thread_id=thread_id,
                     turn_id=thread_id, sandbox_id=sandbox.id, harness=thread.harness,
                     model=thread.model, routes=["/v1/telemetry"], network_access=network_access,
-                    ttl_seconds=self._duration("sandbox_control_ttl_seconds"),
+                    ttl_seconds=control_ttl,
                     max_requests=1, max_public_requests=self.settings.capability_public_request_limit,
                     token_budget=1)
                 route=self.pool.backend.runtime_route(sandbox)
@@ -520,7 +529,7 @@ class SandboxInspector:
                     await self._materialize_managed(thread, sandbox)
                 control = await self.store.begin_sandbox_control(thread_id, owner_id, sandbox.id,
                     sandbox.handle.to_mapping(),claims.nonce,
-                    now() + timedelta(seconds=self._duration("sandbox_control_ttl_seconds")))
+                    now() + timedelta(seconds=control_ttl))
             except Exception:
                 await self.pool.release(sandbox, keep_attached=False)
                 raise
@@ -552,6 +561,7 @@ class SandboxInspector:
             route_sandbox=Sandbox(id=handle.sandbox_id,harness=thread.harness,
                 metadata={},provider=handle.provider,handle=handle,image=handle.revision)
             gateway_url=self.pool.backend.runtime_route(route_sandbox).gateway_url
+            provider_absent=False
             sandbox = await self.pool.get_attached(thread_id)
             if not sandbox or sandbox.handle!=handle:
                 try:
@@ -563,7 +573,13 @@ class SandboxInspector:
                         workspace=workspace)
                     workspace=self._sandbox_workspace(sandbox,workspace)
                 except SandboxNotFound:
-                    sandbox = None
+                    provider_absent=True;sandbox = None
+                    if self.pool.ownership:
+                        try:await self.pool.ownership.confirm_direct_release(handle)
+                        except Exception as exc:
+                            event("sandbox.control.ownership_release_failed",level=40,
+                                thread_id=thread_id,sandbox_id=raw["sandbox_id"],exc=exc)
+                            raise RuntimeError("sandbox_release_cleanup_pending") from exc
                 except (RuntimeError,httpx.HTTPError) as exc:
                     event("sandbox.control.handle_lookup_failed",level=40,
                         thread_id=thread_id,sandbox_id=raw["sandbox_id"],
@@ -642,7 +658,7 @@ class SandboxInspector:
                 control=await self.store.advance_sandbox_release_phase(thread_id,owner_id,
                     "managed_resolved","checkpoint_unavailable");phase="checkpoint_unavailable"
             if phase=="checkpoint_unavailable":
-                if not allow_checkpoint_loss:
+                if not allow_checkpoint_loss and not (expired and provider_absent):
                     raise RuntimeError("sandbox_checkpoint_unavailable")
                 control=await self.store.advance_sandbox_release_phase(thread_id,owner_id,
                     "checkpoint_unavailable","checkpointed");phase="checkpointed"
