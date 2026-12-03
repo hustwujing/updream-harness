@@ -191,10 +191,15 @@ class ModelDiscovery:
                 availability={}
                 if self.settings.model_probe_enabled:
                     observations=await self._probe_all(client,discovered)
-                    availability={key:reduce_health(self.catalog.availability.get(key,{}),state,
-                        failures=self.settings.model_probe_failure_threshold,
-                        successes=self.settings.model_probe_recovery_threshold)
-                        for key,state in observations.items()}
+                    for harness,models in discovered.items():
+                        for model in models:
+                            key=(harness,model);previous_state=self.catalog.availability.get(key)
+                            if key in observations:
+                                availability[key]=reduce_health(previous_state or {},observations[key],
+                                    failures=self.settings.model_probe_failure_threshold,
+                                    successes=self.settings.model_probe_recovery_threshold)
+                            elif previous_state:
+                                availability[key]=copy.deepcopy(previous_state)
                 self.catalog.replace_models(discovered)
                 if availability:self.catalog.replace_availability(availability)
                 self.inventory_status=inventory;self.catalog.inventory_status=copy.deepcopy(inventory)
@@ -245,11 +250,20 @@ class ModelDiscovery:
             async with semaphore:
                 return (harness, model), await self._probe(client, harness, model)
 
-        rows = await asyncio.gather(*(
-            limited(harness, model)
-            for harness, models in discovered.items()
-            for model in models
-        ))
+        due=[];timestamp=datetime.now(timezone.utc)
+        for harness,models in discovered.items():
+            for model in models:
+                state=self.catalog.availability.get((harness,model),{})
+                if state.get('status')=='unavailable':
+                    try:
+                        checked=datetime.fromisoformat(str(state.get('checked_at','')).replace('Z','+00:00'))
+                        if checked.tzinfo is None:checked=checked.replace(tzinfo=timezone.utc)
+                        deferred=(timestamp-checked).total_seconds()<(
+                            self.settings.model_probe_unavailable_retry_seconds)
+                    except (TypeError,ValueError):deferred=False
+                    if deferred:continue
+                due.append((harness,model))
+        rows = await asyncio.gather(*(limited(harness,model) for harness,model in due))
         return dict(rows)
 
     async def _probe(self, client: httpx.AsyncClient, harness: Harness, model: str) -> dict[str, Any]:

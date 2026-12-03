@@ -15,6 +15,8 @@ def classify_response(response) -> tuple[str, str | None]:
         return 'unavailable', 'access_denied'
     if code in {'model_not_found', 'unsupported_model', 'model_not_supported'}:
         return 'unavailable', 'model_not_supported'
+    if code=='model_protocol_not_supported':
+        return 'unavailable','model_route_missing'
     if (str(error.get('type') or '').lower() == 'not_found_error' and 'model' in message) or 'unknown model' in message:
         return 'unavailable', 'model_not_supported'
     if 'no cluster found for model' in message:

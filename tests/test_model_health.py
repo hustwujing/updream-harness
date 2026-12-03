@@ -42,6 +42,8 @@ def test_hard_rejection_is_not_cleared_by_timeout_or_single_success():
     (503,{'error':{'message':'overloaded'}},'busy','http_503'),
     (429,{'error':{'message':'rate limited'}},'busy','http_429'),
     (400,{'error':{'code':'invalid_request_error','message':'max_output_tokens too small'}},'busy','http_400'),
+    (400,{'error':{'code':'model_protocol_not_supported',
+        'message':'model does not support messages'}},'unavailable','model_route_missing'),
     (400,{'error':{'code':'model_not_found'}},'unavailable','model_not_supported'),
     (404,{'error':{'code':'model_not_found','message':'unknown model'}},'unavailable','model_not_supported'),
     (404,{'error':{'type':'not_found_error','message':'model does not exist'}},'unavailable','model_not_supported'),
@@ -86,3 +88,31 @@ async def test_confirmed_unsupported_model_is_rejected_at_submission(tmp_path):
     await discovery.refresh()
     with pytest.raises(ValueError,match='not supported'):
         catalog.resolve('codex','gpt-5.6','standard')
+
+
+async def test_confirmed_unavailable_model_uses_configured_probe_backoff(tmp_path):
+    posts={'deepseek-r1':0}
+    def handle(request):
+        if request.method=='GET':
+            return httpx.Response(200,json={'data':[{'id':'deepseek-r1'}]})
+        model=__import__('json').loads(request.content)['model']
+        if model=='deepseek-r1':
+            posts[model]+=1
+            return httpx.Response(400,json={'error':{
+                'code':'model_protocol_not_supported',
+                'message':'model supports chat completions only'}})
+        return httpx.Response(200,json={'ok':True})
+    settings=Settings(data_root=tmp_path,upstream_codex='',upstream_claude='',
+        upstream_deepseek='https://deepseek.example/v1',
+        model_probe_unavailable_retry_seconds=3600)
+    catalog=HarnessCatalog();discovery=ModelDiscovery(
+        settings,catalog,httpx.MockTransport(handle))
+    await discovery.refresh()
+    state=catalog.availability[(Harness.DEEPSEEK,'deepseek-r1')]
+    assert state['status']=='unavailable' and not state['available']
+    await discovery.refresh()
+    assert posts['deepseek-r1']==1
+    catalog.availability[(Harness.DEEPSEEK,'deepseek-r1')][
+        'checked_at']='2000-01-01T00:00:00+00:00'
+    await discovery.refresh()
+    assert posts['deepseek-r1']==2
