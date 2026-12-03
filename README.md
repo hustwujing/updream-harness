@@ -271,6 +271,11 @@ included in the prior 175-case report above; the current candidate adds the EVO 
 The execution catalog publishes dynamic readiness. Unavailable Operations are
 rejected before confirmation or Job creation, and Provider references, modes
 and artifact bytes are preflighted before the user authorizes side effects.
+Model discovery applies the same rule to Harness routes: stable model/protocol
+mismatches are unavailable, while 429, 5xx and network failures remain
+selectable busy states. Confirmed unavailable models are re-probed on a
+configurable one-hour default interval rather than every five-minute inventory
+refresh.
 
 `image.segment` and `audio.transcribe` run as controlled host Operations inside
 bwrap rather than a general Sandbox Harness. Their complete environments,
@@ -397,12 +402,15 @@ default 2); one batch never exceeds the Runtime's four active uploads or 2 GiB
 aggregate staging budget.
 
 ProjectFS cache misses use configurable parallel HTTP Range requests. The
-default is four concurrent requests with an 8 MiB target block and at most 16
-ranges per file. Runtime writes only to a private temporary sparse file, then
+default is four concurrent requests globally across all files, with an 8 MiB
+target block and at most 16 ranges per file. One shared Runtime executor prevents
+simultaneous opens from multiplying that limit. Runtime writes only to a private temporary sparse file, then
 verifies the complete frozen size and SHA-256 before atomic cache visibility.
 The Runtime journal emits one content-free “按需加载项目文件” step with bounded
 byte/chunk progress or an immediate cache-hit receipt, so both the transcript
-and execution graph distinguish file hydration from model work.
+and execution graph distinguish file hydration from model work. Completed
+progress tasks are removed; cache hits still recompute SHA-256 because the
+same-UID Harness cannot be trusted not to alter cache bytes.
 On an attached eager sandbox, Runtime hashes the complete managed manifest and applies
 an exact per-path diff: unchanged files are reused without BOSS reads or Runtime
 uploads, modified paths are atomically replaced, new paths are added and stale

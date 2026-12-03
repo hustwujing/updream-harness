@@ -135,12 +135,16 @@ through eager synchronization; Harness instructions do not branch by vendor.
 
 On a cache miss, Runtime hydrates the complete frozen object through bounded
 parallel Gateway Range requests. `runtime_projectfs_fetch_concurrency` controls
-parallelism and `runtime_projectfs_fetch_chunk_bytes` is the target block size;
+global Runtime parallelism across all concurrently opened files, and
+`runtime_projectfs_fetch_chunk_bytes` is the target block size;
 Runtime increases blocks when needed to cap each file at 16 requests. Bytes are
 written to private staging, verified against the full frozen SHA-256 and only
 then atomically exposed in cache. The Runtime event journal emits a single
 content-free activity identity per file with byte/chunk progress; a cache hit is
-an immediate completed activity. Reporting failure never fails the read.
+an immediate completed activity. Completed publisher tasks are removed and any
+pending publishers drain before a new manifest is configured. Reporting failure
+never fails the read. Cache hits still hash the complete file because the
+same-UID Harness is not a trusted cache writer.
 
 Reproducible verification scripts, decoded buffers, debug renders, comparison
 outputs and diagnostic files are temporary by default and must use the path

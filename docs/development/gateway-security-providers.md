@@ -96,6 +96,10 @@ upstream 429/413. Tests: `test_gateway_model_ingress.py`,
 - Health probes use the same resolved route and protocol shape as execution.
   Busy/transient states remain selectable; explicit unsupported/auth failures
   become unavailable through the health reducer.
+- A Provider `model_protocol_not_supported` response is a stable route
+  mismatch, not busy capacity. Confirmed unavailable routes are re-probed only
+  after `model_probe_unavailable_retry_seconds` (one hour by default);
+  429, 5xx and timeouts retain the ordinary refresh cadence.
 - Catalog and health snapshots are versioned under `data_root` and never freeze
   a different choice into an already created Turn.
 - Snapshot/refresh parses and probes a complete candidate before one atomic

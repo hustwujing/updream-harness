@@ -18,9 +18,13 @@
   read-only and require explicit checkout. Persist ordered publish snapshots
   until exact Host SHA-256 ACK; never treat an HTTP/FUSE error as success.
 - Hydrate a cache miss with bounded configurable parallel Range requests and
-  cap requests per file. Verify the complete frozen SHA-256 before atomic cache
+  cap requests per file. Share one bounded executor across all files so
+  concurrent opens cannot multiply the configured limit. Verify the complete frozen SHA-256 before atomic cache
   visibility. Publish content-free started/progress/cache-hit/finished steps
   through the Runtime journal without making file access depend on telemetry.
+- Remove completed progress publisher tasks and drain pending publishers before
+  reconfiguration. Revalidate cached SHA-256 on every open; the cache is not a
+  trusted boundary from the same-UID Harness.
 - Treat `sandbox-file --cleanup-source` as intent, never immediate deletion.
   Require the Host's matching output/source digest receipt, preserve a changed
   source and make a lost cleanup reply idempotent.

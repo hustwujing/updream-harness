@@ -85,6 +85,9 @@ claims made by documentation.
   response and public-text character counts. It never carries reasoning, tool
   arguments or other non-public content. Redis delivery is best effort, PostgreSQL is the durable
   baseline, and progress publication must never delay or fail Provider output.
+- Model health treats a stable protocol mismatch as unavailable, while 429,
+  5xx and transport failures remain transient. Confirmed unavailable routes use
+  a configurable slow reprobe interval instead of every catalog refresh.
 - A cross-domain lifecycle may re-evaluate an immediate local prepare refusal
   under the same operation identity only before any participant command leaves
   Core. A remote, committed or aborted decision is never reopened.
@@ -116,8 +119,11 @@ claims made by documentation.
   capability use eager synchronization; common workers contain no vendor branch.
 - Cache misses use bounded configurable parallel byte ranges and never expose
   staging before complete size/SHA-256 verification and atomic cache commit.
+  The concurrency limit is global to one Runtime rather than multiplied per file.
   Cache-hit and miss progress use one content-free Runtime step per Project
-  File; progress publication may not fail or delay the underlying read.
+  File; completed publishers are removed and progress publication may not fail
+  or delay the underlying read. Cache hits still verify SHA-256 because Runtime
+  and Harness share an OS UID.
 - A checkout publish stages immutable ordered versions. Host verifies and stores
   each object, commits its `publish_id` idempotently under the active Turn lease,
   and only then ACKs cleanup. Unacknowledged versions survive checkpoint/restart.
