@@ -2632,6 +2632,9 @@ def create_app() -> FastAPI:
             error=projectfs_error(ProjectFSErrorCode.TURN_IDENTITY_MISMATCH,
                 "The Project File manifest does not belong to the active Turn")
             raise HTTPException(409,error.public())
+        pending=list(app.state.projectfs_access_tasks.values())
+        if pending:await asyncio.gather(*pending,return_exceptions=True)
+        app.state.projectfs_access_tasks.clear()
         if app.state.projectfs is None:
             loop=asyncio.get_running_loop()
             def report_projectfs_access(entry,state,current,total,chunks_current,chunks_total):
@@ -2672,6 +2675,10 @@ def create_app() -> FastAPI:
                         for item in events:await publish(execution,item)
                     task=asyncio.create_task(publish_events(),name='projectfs-progress-'+entry.project_file_id)
                     app.state.projectfs_access_tasks[key]=task
+                    def discard(completed):
+                        if app.state.projectfs_access_tasks.get(key) is completed:
+                            app.state.projectfs_access_tasks.pop(key,None)
+                    task.add_done_callback(discard)
                 loop.call_soon_threadsafe(report)
             fetch=GatewayProjectFileFetcher(lambda:os.environ.get("HARNESS_GATEWAY_URL",""),
                 lambda:os.environ.get("HARNESS_CAPABILITY_TOKEN_FILE",str(RUN/"capability-token")),
@@ -2744,6 +2751,9 @@ def create_app() -> FastAPI:
     async def disable_projectfs():
         manager=app.state.projectfs
         if manager is None:return {"disabled":True}
+        pending=list(app.state.projectfs_access_tasks.values())
+        if pending:await asyncio.gather(*pending,return_exceptions=True)
+        app.state.projectfs_access_tasks.clear()
         try:await asyncio.to_thread(manager.disable)
         except ProjectFSError as exc:raise HTTPException(503,exc.public()) from None
         app.state.projectfs=None;app.state.projectfs_identity=None

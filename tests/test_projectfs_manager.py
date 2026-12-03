@@ -98,6 +98,47 @@ def test_gateway_fetcher_bounds_range_requests_per_file(tmp_path):
     assert all(left[1]+1==right[0] for left,right in zip(ranges,ranges[1:]))
 
 
+def test_gateway_fetcher_bounds_parallelism_across_concurrent_files(monkeypatch,tmp_path):
+    payloads={identity:(identity.encode()*1024*1024)[:4*1024*1024]
+        for identity in ('file-a','file-b')}
+    entries={identity:ProjectFileEntry('artifacts/'+identity+'.bin',
+        'sha256:'+hashlib.sha256(data).hexdigest(),hashlib.sha256(data).hexdigest(),
+        len(data),'application/octet-stream',identity,1)
+        for identity,data in payloads.items()}
+    active=0;maximum=0;worker_names=set();lock=threading.Lock()
+    class Response:
+        def __init__(self,identity,start,end):
+            data=payloads[identity];self.body=io.BytesIO(data[start:end+1]);self.status=206
+            self.headers={'Content-Length':str(end-start+1),
+                'Content-Range':f'bytes {start}-{end}/{len(data)}',
+                'X-Updream-Project-File-Sha256':entries[identity].sha256}
+        def __enter__(self):
+            nonlocal active,maximum
+            with lock:
+                active+=1;maximum=max(maximum,active);worker_names.add(threading.current_thread().name)
+            time.sleep(.02);return self
+        def __exit__(self,*_):
+            nonlocal active
+            with lock:active-=1
+        def read(self,size=-1):return self.body.read(size)
+    def urlopen(request,timeout):
+        identity=request.full_url.split('/v1/project-files/',1)[1].split('/',1)[0]
+        start,end=map(int,request.headers['Range'].removeprefix('bytes=').split('-'))
+        return Response(identity,start,end)
+    monkeypatch.setattr('sandbox_runtime.projectfs_manager.urllib.request.urlopen',urlopen)
+    token=tmp_path/'token';token.write_text('capability')
+    fetch=GatewayProjectFileFetcher(lambda:'http://gateway',lambda:str(token),
+        concurrency=3,chunk_bytes=1024*1024)
+    threads=[threading.Thread(target=fetch,args=(entry,tmp_path/(identity+'.part')))
+        for identity,entry in entries.items()]
+    for thread in threads:thread.start()
+    for thread in threads:thread.join()
+    fetch.close()
+    assert maximum==3 and len(worker_names)<=3
+    assert all((tmp_path/(identity+'.part')).read_bytes()==payloads[identity]
+        for identity in payloads)
+
+
 def test_projectfs_activity_events_are_content_free_and_stable():
     entry=ProjectFileEntry('artifacts/video.mp4','sha256:'+'a'*64,'a'*64,10_000,
         'video/mp4','file-1',2)

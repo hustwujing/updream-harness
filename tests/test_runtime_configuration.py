@@ -273,8 +273,12 @@ def test_projectfs_thread_progress_enters_the_active_runtime_journal(tmp_path,mo
             if len([row for row in app.state.execution.events
                     if row.get('payload',{}).get('activity_id')=='project-file-fetch:file-1'])>=3:break
             time.sleep(.01)
+        for _ in range(100):
+            if not app.state.projectfs_access_tasks:break
+            time.sleep(.01)
         projected=[row for row in app.state.execution.events
             if row.get('payload',{}).get('activity_id')=='project-file-fetch:file-1']
+        assert app.state.projectfs_access_tasks=={}
         worker.join(timeout=5)
     assert [row['kind'] for row in projected]==[
         'step_started','step_progress','step_finished']

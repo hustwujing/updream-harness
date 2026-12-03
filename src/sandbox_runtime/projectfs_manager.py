@@ -61,6 +61,15 @@ class GatewayProjectFileFetcher:
         self.concurrency=max(1,min(16,int(concurrency)))
         self.chunk_bytes=max(1024*1024,min(64*1024*1024,int(chunk_bytes)))
         self.progress=progress or (lambda *_:None)
+        self._workers=ThreadPoolExecutor(max_workers=self.concurrency,
+            thread_name_prefix='projectfs-fetch')
+        self._close_lock=threading.Lock();self._closed=False
+
+    def close(self)->None:
+        with self._close_lock:
+            if self._closed:return
+            self._closed=True
+        self._workers.shutdown(wait=True,cancel_futures=True)
 
     @staticmethod
     def _pwrite(descriptor:int,data:bytes,offset:int)->None:
@@ -122,10 +131,8 @@ class GatewayProjectFileFetcher:
                     completed+=1
                     self.progress(entry,'progress',downloaded,entry.size,completed,len(ranges))
             try:
-                with ThreadPoolExecutor(max_workers=min(self.concurrency,len(ranges)),
-                        thread_name_prefix='projectfs-fetch') as workers:
-                    futures=[workers.submit(fetch_range,value) for value in ranges]
-                    for future in futures:future.result()
+                futures=[self._workers.submit(fetch_range,value) for value in ranges]
+                for future in futures:future.result()
                 os.fsync(descriptor)
             finally:os.close(descriptor)
         except ProjectFSError:raise
@@ -163,6 +170,7 @@ class ProjectFSManager:
             boundary=self.workspace)
         self.projectfs=ProjectFS(self.cache,self.workspace/"project"/"work",fetch,
             report_error=report_error,report_access=report_access)
+        self.fetch=fetch
         self.mount_function=mount_function;self.is_mount=is_mount or self._is_mount
         self.unmount=unmount or self._unmount;self.mount_timeout_seconds=max(1,mount_timeout_seconds)
         self.targets={role:self.workspace/"project"/role for role in ("assets","artifacts")}
@@ -252,7 +260,11 @@ class ProjectFSManager:
 
     def stop(self)->None:
         self._stop_mounts(strict=False)
+        close=getattr(self.fetch,'close',None)
+        if close:close()
 
     def disable(self)->None:
         self._stop_mounts(strict=True)
+        close=getattr(self.fetch,'close',None)
+        if close:close()
 
