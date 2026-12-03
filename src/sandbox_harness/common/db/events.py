@@ -65,6 +65,22 @@ class EventsTransactions:
                         item_payload.update({"_execution_id":execution_id,
                             "_runtime_sequence":value.runtime_sequence})
                         item.payload_json=json.dumps(item_payload,ensure_ascii=False)
+                elif (value.kind in {EventKind.STEP_STARTED,EventKind.STEP_PROGRESS,
+                        EventKind.STEP_FINISHED} and payload.get('activity_id')):
+                    candidates=(await db.execute(select(ItemRow).where(
+                        ItemRow.turn_id==turn_id,
+                        ItemRow.type==ItemType.PLAN.value).order_by(
+                            ItemRow.sequence.desc()))).scalars().all()
+                    item=next((row for row in candidates if
+                        json.loads(row.payload_json).get('activity_id')==payload['activity_id']
+                        and json.loads(row.payload_json).get('_execution_id',execution_id)==execution_id),None)
+                    if item and not (item.status in {'completed','failed','interrupted'}
+                            and status=='in_progress'):
+                        item.status=status;item.summary=summary
+                        item.payload_json=json.dumps({**json.loads(item.payload_json),**payload,
+                            '_execution_id':execution_id,
+                            '_runtime_sequence':value.runtime_sequence},ensure_ascii=False)
+                        item.updated_at=timestamp
                 elif value.kind == EventKind.TOOL_FINISHED and payload.get("tool_use_id"):
                     candidates = (await db.execute(select(ItemRow).where(ItemRow.turn_id == turn_id,
                         ItemRow.type == ItemType.TOOL.value).order_by(ItemRow.sequence.desc()))).scalars().all()

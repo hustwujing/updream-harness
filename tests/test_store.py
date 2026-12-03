@@ -467,6 +467,37 @@ async def test_background_job_finished_event_updates_started_activity(tmp_path):
         await store.close()
 
 
+async def test_runtime_activity_id_updates_one_primary_step_item(tmp_path):
+    store=Store('sqlite+aiosqlite:///'+str(tmp_path/'primary-activity-id.db'))
+    await store.initialize()
+    try:
+        profile=HarnessCatalog().resolve('codex','gpt-5.6','standard');owner='a'*64
+        thread=await store.create_thread(ThreadCreate(harness=Harness.CODEX,model=profile.model,
+            reasoning_level='standard',title='Project File activity'),profile,owner)
+        turn,_,_=await store.create_turn(thread.id,TurnCreate(message='read',
+            idempotency_key='primary-activity-id'),profile,owner)
+        identity='project-file-fetch:file-1'
+        values=[
+            RuntimeEvent(kind=EventKind.STEP_STARTED,payload={'name':'按需加载项目文件',
+                'activity_id':identity,'detail':{'bytes_current':0}},runtime_sequence=1),
+            RuntimeEvent(kind=EventKind.STEP_PROGRESS,payload={'name':'按需加载项目文件',
+                'activity_id':identity,'detail':{'bytes_current':4}},runtime_sequence=2),
+            RuntimeEvent(kind=EventKind.STEP_FINISHED,payload={'name':'按需加载项目文件',
+                'activity_id':identity,'detail':{'bytes_current':8}},runtime_sequence=3),
+        ]
+        receipts=[await store.persist_runtime_event(
+            thread.id,turn.id,value,'execution') for value in values]
+        rows=[item for item in await store.items_after(thread.id) if item.type==ItemType.PLAN]
+        assert len(rows)==1 and rows[0].status=='completed'
+        assert rows[0].payload['detail']['bytes_current']==8
+        assert len({receipt.item_id for receipt in receipts})==1
+        await store.set_turn_state(turn.id,TurnState.COMPLETED)
+        current=next(item for item in await store.items_after(thread.id)
+            if item.type==ItemType.PLAN)
+        assert current.status=='completed'
+    finally:await store.close()
+
+
 async def test_thread_archive_filters_blocks_active_work_and_can_restore(tmp_path):
     store = Store("sqlite+aiosqlite:///" + str(tmp_path / "archive.db"))
     await store.initialize()
