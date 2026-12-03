@@ -39,9 +39,9 @@ def test_real_case_catalog_includes_every_inherited_d_case_with_provenance():
             if case['id'].startswith('PV') else case['id'][0])
         groups[prefix].append(case)
     assert {key:len(value) for key,value in groups.items()}=={
-        'S':31,'C':30,'R':17,'D':51,'P':30,'K':17,'XDB':6,'EVO':18,'ER':1,'PF':8,
+        'S':31,'C':30,'R':17,'D':51,'P':30,'K':17,'XDB':6,'EVO':18,'ER':1,'PF':9,
         'PV':3,'PI':3,'QW':1,'GPU':6,'AFS':12}
-    assert len(catalog['cases'])==234 and catalog['runnable_case_count']==234
+    assert len(catalog['cases'])==235 and catalog['runnable_case_count']==235
     assert not catalog['superseded_cases']
     assert [case['id'] for case in groups['XDB']]==[
         f'XDB{index:02d}' for index in range(1,7)]
@@ -144,7 +144,7 @@ def test_campaign_routes_supplemental_cases_to_real_runners():
     campaign=(ROOT/'tests/run_real_campaign.py').read_text()
     assert 'async def supplemental_case(' in campaign
     assert 'case["executor"]=="supplemental"' in campaign
-    for identity in ('ER01','PF01','PF02','PF03','PF04','PF05','PF06','PF07','PF08'):
+    for identity in ('ER01','PF01','PF02','PF03','PF04','PF05','PF06','PF07','PF08','PF09'):
         assert f'"{identity}"' in campaign
     for identity in ('PI01','PI02','PI03'):
         assert f'"{identity}"' in campaign

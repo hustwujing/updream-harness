@@ -650,6 +650,7 @@ SUPPLEMENTAL_RUNNERS={
     "PF06":"run_real_projectfs_lazy_checkout.py",
     "PF07":"run_real_projectfs_fallback.py",
     "PF08":"run_real_projectfs_publish_recovery.py",
+    "PF09":"run_real_projectfs_parallel_fetch.py",
     "PV01":"run_real_background_service_stop.py",
     "PV02":"run_real_preview_misclassification.py",
     "PV03":"run_real_preview_replacement.py",
