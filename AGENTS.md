@@ -100,6 +100,10 @@ claims made by documentation.
   open verifies the complete size/SHA-256 into a bounded disposable cache, and
   explicit checkout overlays only new opens in that Turn. Providers without the
   capability use eager synchronization; common workers contain no vendor branch.
+- Cache misses use bounded configurable parallel byte ranges and never expose
+  staging before complete size/SHA-256 verification and atomic cache commit.
+  Cache-hit and miss progress use one content-free Runtime step per Project
+  File; progress publication may not fail or delay the underlying read.
 - A checkout publish stages immutable ordered versions. Host verifies and stores
   each object, commits its `publish_id` idempotently under the active Turn lease,
   and only then ACKs cleanup. Unacknowledged versions survive checkpoint/restart.

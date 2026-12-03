@@ -20,9 +20,10 @@ To add another sandbox backend, follow
 The public repository is [hustwujing/updream-harness](https://github.com/hustwujing/updream-harness)
 on branch `sandbox-harness-platform-parallel-ali`.
 
-The current modular Ali catalog contains 234 cases. It includes the prior 231
-cases plus `PF06`-`PF08` for lazy ProjectFS read/checkout/publication, structured
-eager fallback and Worker-takeover idempotency. The latest published
+The current modular Ali catalog contains 235 cases. It includes the prior 231
+cases plus `PF06`-`PF09` for lazy ProjectFS read/checkout/publication, structured
+eager fallback, Worker-takeover idempotency and parallel Range hydration with
+SSE progress. The latest published
 `composite_verified` baseline is 234 successes, zero
 program failures and zero non-program failures. Unaffected results retain their
 actual tested revision. See the
@@ -151,6 +152,10 @@ Database identity, Redis prefix, namespace, object prefix, ports and service
 units are isolated. Shared executables may be reused; writable state, caches,
 logs and temporary files stay in this checkout's `.data` or another explicit
 `/data/wujing02` path.
+
+The selected Ali deployment retains a successfully used same-Thread sandbox
+for 120 seconds (`SANDBOX_HARNESS_ALIYUN_SESSION_KEEPALIVE_SECONDS=120`). This
+idle reuse window is separate from the provider TTL and active-execution renewals.
 
 The Capability Gateway is an infrastructure proxy. It injects model and Provider credentials after validating a Turn-scoped token. It does not understand prompts, plans or media quality.
 
@@ -379,6 +384,14 @@ Providers without the FUSE capability retain eager synchronization. Independent 
 file-level concurrency (`SANDBOX_HARNESS_RUNTIME_PROJECT_FILE_CONCURRENCY`,
 default 2); one batch never exceeds the Runtime's four active uploads or 2 GiB
 aggregate staging budget.
+
+ProjectFS cache misses use configurable parallel HTTP Range requests. The
+default is four concurrent requests with an 8 MiB target block and at most 16
+ranges per file. Runtime writes only to a private temporary sparse file, then
+verifies the complete frozen size and SHA-256 before atomic cache visibility.
+The Runtime journal emits one content-free “按需加载项目文件” step with bounded
+byte/chunk progress or an immediate cache-hit receipt, so both the transcript
+and execution graph distinguish file hydration from model work.
 On an attached eager sandbox, Runtime hashes the complete managed manifest and applies
 an exact per-path diff: unchanged files are reused without BOSS reads or Runtime
 uploads, modified paths are atomically replaced, new paths are added and stale

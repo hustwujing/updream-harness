@@ -55,7 +55,8 @@ reject the backend before it serves a Primary Harness.
 
 `lazy_project_files_fuse` is optional. Declare it only after a real sandbox
 proves `/dev/fuse`, unprivileged mount/unmount, read/seek/mmap, read-only errno,
-Runtime restart cleanup and bounded cache behavior. The common Broker selects
+Runtime restart cleanup, bounded parallel Range hydration, exact final digest
+validation and bounded cache behavior. The common Broker selects
 lazy versus eager solely from this flag; mount commands, image packages and
 native errors remain in the provider/image adapter. A provider that does not
 prove the capability leaves it false and keeps the eager protocol.

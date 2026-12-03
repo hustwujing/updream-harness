@@ -74,6 +74,10 @@ SandboxBackend provider. Changing a duration affects new leases and
 allocations after the affected service reloads; existing persisted deadlines
 remain authoritative.
 
+The current Ali deployment overrides `aliyun_session_keepalive_seconds` to 120
+seconds. This changes only idle same-Thread retention after a successful Turn;
+it does not shorten active work or the provider allocation TTL.
+
 Provider TTL checks use `sandbox_renew_interval_seconds` and
 `sandbox_renew_before_expiry_seconds`, with optional `aliyun_` and
 `opensandbox_` overrides. Omitted values derive from the selected provider TTL:
@@ -116,6 +120,15 @@ descriptors keep immutable bytes. `sandbox-file publish` stages an ordered
 version and never means “database committed” until Host returns the exact
 digest ACK. Providers without this capability receive the same frozen snapshot
 through eager synchronization; Harness instructions do not branch by vendor.
+
+On a cache miss, Runtime hydrates the complete frozen object through bounded
+parallel Gateway Range requests. `runtime_projectfs_fetch_concurrency` controls
+parallelism and `runtime_projectfs_fetch_chunk_bytes` is the target block size;
+Runtime increases blocks when needed to cap each file at 16 requests. Bytes are
+written to private staging, verified against the full frozen SHA-256 and only
+then atomically exposed in cache. The Runtime event journal emits a single
+content-free activity identity per file with byte/chunk progress; a cache hit is
+an immediate completed activity. Reporting failure never fails the read.
 
 Reproducible verification scripts, decoded buffers, debug renders, comparison
 outputs and diagnostic files are temporary by default and must use the path
