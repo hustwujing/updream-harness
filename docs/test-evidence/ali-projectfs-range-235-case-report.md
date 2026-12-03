@@ -126,8 +126,8 @@ Deployment and real evidence:
   reservation. Final counts are 436 completed cleanups, 359 released resource
   reservations and zero pending cleanup.
 - Both deleted provision operations converged to COMPLETED/OBSOLETE.
-- All 50 pending delegated Media outbox rows converged; all 197 current rows are
-  delivered.
+- All 50 pending delegated Media outbox rows converged; all current rows are
+  delivered (197 at initial convergence and 198 after XDB02).
 - XDB02 passed in 90.919 seconds after a real JobWorker SIGKILL, preserving the
   same Provider execution and collecting two outputs. Evidence:
   `.data/evidence/real-campaign/XDB02-infra-convergence-b91cffc.json`.
