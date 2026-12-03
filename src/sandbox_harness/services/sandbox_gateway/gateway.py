@@ -65,6 +65,16 @@ logger = logging.getLogger(__name__)
 HOP_HEADERS = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers", "transfer-encoding", "upgrade", "host", "content-length"}
 
 
+def requested_project_file_range(value:str,size:int)->tuple[int,int]|None:
+    if not value:return None
+    match=re.fullmatch(r"bytes=(\d+)-(\d*)",value.strip())
+    if not match or size<=0:raise ValueError("project_file_range_invalid")
+    start=int(match.group(1));end=int(match.group(2)) if match.group(2) else size-1
+    if start<0 or start>=size or end<start or end>=size:
+        raise ValueError("project_file_range_invalid")
+    return start,end
+
+
 def fallback_rate_count(state: OrderedDict, nonce: str, window: int, capacity: int) -> int:
     for key,(stored_window,_) in list(state.items()):
         if stored_window!=window:state.pop(key,None)
@@ -664,10 +674,19 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(503,"Project File content is temporarily unavailable") from exc
         if size!=value.size:
             raise HTTPException(503,"Project File content is temporarily unavailable")
-        headers={"Content-Length":str(value.size),"X-Updream-Project-File-Sha256":value.sha256,
+        try:selected=requested_project_file_range(request.headers.get("range",""),value.size)
+        except ValueError as exc:
+            raise HTTPException(416,"project_file_range_invalid",
+                headers={"Content-Range":f"bytes */{value.size}"}) from exc
+        start,end=(selected if selected is not None else (0,value.size-1))
+        length=(end-start+1) if value.size else 0
+        headers={"Content-Length":str(length),"Accept-Ranges":"bytes",
+            "X-Updream-Project-File-Sha256":value.sha256,
             "X-Updream-Project-File-Version":str(value.version)}
-        return StreamingResponse(objects.iter_bytes(value.object_ref,maximum=value.size),
-            media_type=value.mime,headers=headers)
+        if selected is not None:headers["Content-Range"]=f"bytes {start}-{end}/{value.size}"
+        return StreamingResponse(objects.iter_bytes(value.object_ref,maximum=value.size,
+            start=start,end=end if value.size else None),media_type=value.mime,headers=headers,
+            status_code=206 if selected is not None else 200)
 
     @app.post("/v1/job-group-drafts")
     async def runtime_prepare_job_group(value: JobGroupCreate, request: Request):

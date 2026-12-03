@@ -315,11 +315,13 @@ async def test_runtime_configures_provider_neutral_lazy_project_files():
     entries=[{"id":"file","path":"assets/a.bin","object_ref":"sha256:"+"a"*64,
         "sha256":"a"*64,"size":7,"version":2}]
     result=await runtime.configure_projectfs(sandbox,turn_id="turn",generation=4,
-        entries=entries,cache_max_bytes=1234567)
+        entries=entries,cache_max_bytes=1234567,fetch_concurrency=3,
+        fetch_chunk_bytes=2*1024*1024)
     assert result.mounted and result.files==1 and result.bytes==7 and result.failure is None
     assert requests==[{"turn_id":"turn","generation":4,"entries":entries,
         "cache_max_bytes":1234567,"fetch_timeout_seconds":300,
-        "mount_timeout_seconds":10}]
+        "mount_timeout_seconds":10,"fetch_concurrency":3,
+        "fetch_chunk_bytes":2*1024*1024}]
 
 
 @pytest.mark.parametrize(("status","detail","code"),[

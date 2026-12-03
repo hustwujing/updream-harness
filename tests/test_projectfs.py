@@ -29,6 +29,24 @@ def test_lazy_read_hydrates_once_and_supports_seek(tmp_path):
     assert calls==["assets/source.bin"]
 
 
+def test_cache_reports_hydration_and_later_hits_without_controlling_io(tmp_path):
+    data=b'reported-content';digest=hashlib.sha256(data).hexdigest();events=[]
+    def fetch(entry,target):target.write_bytes(data)
+    fs=ProjectFS(ProjectFSCache(tmp_path/'cache',maximum_bytes=10_000),tmp_path/'work',
+        fetch,report_access=lambda *value:events.append(value))
+    fs.activate(manifest(digest,len(data)))
+    first=fs.open('assets/source.bin');fs.release(first.handle)
+    second=fs.open('assets/source.bin');fs.release(second.handle)
+    assert [row[1] for row in events]==['started','finished','cache_hit']
+    assert all(row[0].path=='assets/source.bin' for row in events)
+    silent=ProjectFS(ProjectFSCache(tmp_path/'silent',maximum_bytes=10_000),
+        tmp_path/'silent-work',fetch,report_access=lambda *_:(_ for _ in ()).throw(
+            RuntimeError('progress unavailable')))
+    silent.activate(manifest(digest,len(data)))
+    opened=silent.open('assets/source.bin');assert silent.read(opened.handle,100,0)==data
+    silent.release(opened.handle)
+
+
 def test_concurrent_open_uses_one_fetch(tmp_path):
     data=b"x"*4096;digest=hashlib.sha256(data).hexdigest();barrier=threading.Barrier(2);calls=[]
     def fetch(entry,target):calls.append(entry.path);barrier.wait();target.write_bytes(data)

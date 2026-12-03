@@ -520,12 +520,15 @@ class RuntimeClient:
     async def configure_projectfs(self,sandbox:Sandbox,*,turn_id:str,generation:int,
                                   entries:list[dict],cache_max_bytes:int,
                                   fetch_timeout_seconds:int=300,
-                                  mount_timeout_seconds:int=10)->ProjectFSConfiguration:
+                                  mount_timeout_seconds:int=10,
+                                  fetch_concurrency:int=4,
+                                  fetch_chunk_bytes:int=8*1024*1024)->ProjectFSConfiguration:
         """Configure a provider-neutral lazy view or return an explicit eager fallback."""
         await self._resolve_endpoint(sandbox)
         body={"turn_id":turn_id,"generation":generation,"entries":entries,
             "cache_max_bytes":cache_max_bytes,"fetch_timeout_seconds":fetch_timeout_seconds,
-            "mount_timeout_seconds":mount_timeout_seconds}
+            "mount_timeout_seconds":mount_timeout_seconds,
+            "fetch_concurrency":fetch_concurrency,"fetch_chunk_bytes":fetch_chunk_bytes}
         async with observed_async_client('sandbox-runtime',base_url=sandbox.runtime_url,
                 headers={**sandbox.runtime_headers,**carrier()},timeout=60,
                 trust_env=False,transport=self.transport) as client:

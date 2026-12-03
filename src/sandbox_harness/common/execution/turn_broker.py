@@ -1109,7 +1109,9 @@ class Broker:
             generation=generation,entries=entries,
             cache_max_bytes=self.settings.runtime_projectfs_cache_max_bytes,
             fetch_timeout_seconds=self.settings.runtime_projectfs_fetch_timeout_seconds,
-            mount_timeout_seconds=self.settings.runtime_projectfs_mount_timeout_seconds)
+            mount_timeout_seconds=self.settings.runtime_projectfs_mount_timeout_seconds,
+            fetch_concurrency=self.settings.runtime_projectfs_fetch_concurrency,
+            fetch_chunk_bytes=self.settings.runtime_projectfs_fetch_chunk_bytes)
         if result.mounted:
             await self._environment_phase(turn_id,"mounting_project_files",
                 current=len(files),total=len(files),bytes_current=total_bytes,

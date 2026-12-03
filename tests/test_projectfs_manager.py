@@ -1,11 +1,15 @@
 from pathlib import Path
 import hashlib
+import io
 import threading
+import time
 
 import pytest
 
 from sandbox_harness.common.contracts.projectfs import ProjectFSError
-from sandbox_runtime.projectfs_manager import ProjectFSManager
+from sandbox_runtime.projectfs import ProjectFileEntry
+from sandbox_runtime.projectfs_manager import (GatewayProjectFileFetcher,ProjectFSManager,
+    projectfs_activity_events)
 
 
 class Mounts:
@@ -49,3 +53,63 @@ def test_mountinfo_detects_a_mount_even_when_stat_cannot(monkeypatch,tmp_path):
     monkeypatch.setattr("sandbox_runtime.projectfs_manager.Path",
         lambda value:MountInfo() if str(value)=="/proc/self/mountinfo" else original(value))
     assert ProjectFSManager._is_mount(target) is True
+
+
+def test_gateway_fetcher_uses_parallel_verified_ranges(monkeypatch,tmp_path):
+    data=(b'0123456789abcdef'*1024*1024)[:10*1024*1024]
+    digest=hashlib.sha256(data).hexdigest();entry=ProjectFileEntry(
+        'artifacts/video.mp4','sha256:'+digest,digest,len(data),'video/mp4','file',1)
+    active=0;maximum=0;ranges=[];lock=threading.Lock();progress=[]
+    class Response:
+        def __init__(self,start,end):
+            self.start=start;self.end=end;self.body=io.BytesIO(data[start:end+1]);self.status=206
+            self.headers={'Content-Length':str(end-start+1),
+                'Content-Range':f'bytes {start}-{end}/{len(data)}',
+                'X-Updream-Project-File-Sha256':digest}
+        def __enter__(self):
+            nonlocal active,maximum
+            with lock:active+=1;maximum=max(maximum,active)
+            time.sleep(.01);return self
+        def __exit__(self,*_):
+            nonlocal active
+            with lock:active-=1
+        def read(self,size=-1):return self.body.read(size)
+    def urlopen(request,timeout):
+        value=request.headers['Range'];start,end=map(int,value.removeprefix('bytes=').split('-'))
+        ranges.append((start,end));return Response(start,end)
+    monkeypatch.setattr('sandbox_runtime.projectfs_manager.urllib.request.urlopen',urlopen)
+    token=tmp_path/'token';token.write_text('capability')
+    target=tmp_path/'video.part'
+    fetch=GatewayProjectFileFetcher(lambda:'http://gateway',lambda:str(token),
+        concurrency=3,chunk_bytes=2*1024*1024,progress=lambda *value:progress.append(value))
+    fetch(entry,target)
+    assert target.read_bytes()==data and maximum>=2
+    assert sorted(ranges)==[(offset,min(offset+2*1024*1024,len(data))-1)
+        for offset in range(0,len(data),2*1024*1024)]
+    assert progress[-1][1]=='progress' and progress[-1][2]==len(data)
+
+
+def test_gateway_fetcher_bounds_range_requests_per_file(tmp_path):
+    token=tmp_path/'token';token.write_text('capability')
+    fetch=GatewayProjectFileFetcher(lambda:'http://gateway',lambda:str(token),
+        concurrency=4,chunk_bytes=1024*1024)
+    ranges=fetch.ranges(128*1024*1024)
+    assert len(ranges)==16 and ranges[0][0]==0 and ranges[-1][1]==128*1024*1024-1
+    assert all(left[1]+1==right[0] for left,right in zip(ranges,ranges[1:]))
+
+
+def test_projectfs_activity_events_are_content_free_and_stable():
+    entry=ProjectFileEntry('artifacts/video.mp4','sha256:'+'a'*64,'a'*64,10_000,
+        'video/mp4','file-1',2)
+    started=projectfs_activity_events(entry,'started',0,10_000,0,3)
+    progress=projectfs_activity_events(entry,'progress',4_000,10_000,1,3)
+    cached=projectfs_activity_events(entry,'cache_hit',10_000,10_000,3,3)
+    finished=projectfs_activity_events(entry,'finished',10_000,10_000,3,3)
+    assert [row['kind'] for row in started+progress+finished]==[
+        'step_started','step_progress','step_finished']
+    assert [row['kind'] for row in cached]==['step_started','step_finished']
+    assert all(row['payload']['activity_id']=='project-file-fetch:file-1'
+        for row in started+progress+cached+finished)
+    encoded=str(started+progress+cached+finished)
+    assert 'sha256:' not in encoded and 'http://' not in encoded
+    assert 'video.mp4' in encoded and '4000' in encoded

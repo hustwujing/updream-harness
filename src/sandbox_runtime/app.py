@@ -45,7 +45,8 @@ from .project_uploads import ProjectUploads, CHUNK_BYTES
 from .event_journal import ExecutionEventJournal
 from .checkpoint_snapshots import CheckpointSnapshots
 from .persistent_workspace import PersistentWorkspaceMirror
-from .projectfs_manager import GatewayProjectFileFetcher,ProjectFSManager
+from .projectfs_manager import (GatewayProjectFileFetcher,ProjectFSManager,
+    projectfs_activity_events)
 from .projectfs_publish import ProjectFSPublishStore
 from sandbox_harness.common.contracts.projectfs import (ProjectFSError,
     ProjectFSErrorCode,projectfs_error)
@@ -229,6 +230,8 @@ class ProjectFSConfigure(BaseModel):
         le=64*1024*1024*1024)
     fetch_timeout_seconds:int=Field(default=300,ge=10,le=3600)
     mount_timeout_seconds:int=Field(default=10,ge=1,le=120)
+    fetch_concurrency:int=Field(default=4,ge=1,le=16)
+    fetch_chunk_bytes:int=Field(default=8*1024*1024,ge=1024*1024,le=64*1024*1024)
 
 
 class ProjectFSPublishRequest(BaseModel):
@@ -582,6 +585,8 @@ def create_app() -> FastAPI:
         maximum_bytes=4*1024*1024*1024)
     app.state.projectfs_identity = None
     app.state.projectfs_reported = set()
+    app.state.projectfs_access = {}
+    app.state.projectfs_access_tasks = {}
     jobs_root = WORKSPACE / "state" / "background-jobs"
     jobs_root.mkdir(parents=True, exist_ok=True)
     def load_jobs() -> None:
@@ -1816,6 +1821,7 @@ def create_app() -> FastAPI:
                 await asyncio.to_thread(app.state.projectfs.disable)
                 app.state.projectfs=None;app.state.projectfs_identity=None
                 app.state.projectfs_reported.clear()
+                app.state.projectfs_access.clear()
             project_uploads.reset()
             project = (WORKSPACE / "project").resolve()
             for name in ("assets", "artifacts"):
@@ -2627,10 +2633,50 @@ def create_app() -> FastAPI:
                 "The Project File manifest does not belong to the active Turn")
             raise HTTPException(409,error.public())
         if app.state.projectfs is None:
+            loop=asyncio.get_running_loop()
+            def report_projectfs_access(entry,state,current,total,chunks_current,chunks_total):
+                def report():
+                    identity=app.state.projectfs_identity;execution=app.state.execution
+                    if (not identity or not execution or execution.result is not None
+                            or identity[0]!=os.environ.get("HARNESS_TURN_ID","")):return
+                    key=(execution.id,entry.project_file_id);now=loop.time()
+                    record=app.state.projectfs_access.setdefault(key,{
+                        'started':False,'terminal':False,'current':0,'last_at':0.0,
+                        'chunks_current':0,'chunks_total':0})
+                    if record['terminal']:return
+                    record['chunks_current']=max(record['chunks_current'],int(chunks_current))
+                    record['chunks_total']=max(record['chunks_total'],int(chunks_total))
+                    events=[]
+                    if state=='started':
+                        if record['started']:return
+                        record['started']=True
+                    elif state=='cache_hit':
+                        record.update(started=True,terminal=True,current=total)
+                    elif state=='progress':
+                        current=max(record['current'],int(current));record['current']=current
+                        if not record['started']:
+                            record['started']=True
+                            events.extend(projectfs_activity_events(
+                                entry,'started',0,total,0,chunks_total))
+                        if now-record['last_at']<.25 and current<total:return
+                        record['last_at']=now
+                    elif state in {'finished','failed'}:
+                        record.update(started=True,terminal=True,current=max(
+                            record['current'],int(current)))
+                    events.extend(projectfs_activity_events(entry,state,current,total,
+                        record['chunks_current'],record['chunks_total']))
+                    previous=app.state.projectfs_access_tasks.get(key)
+                    async def publish_events():
+                        if previous:await asyncio.gather(previous,return_exceptions=True)
+                        for item in events:await publish(execution,item)
+                    task=asyncio.create_task(publish_events(),name='projectfs-progress-'+entry.project_file_id)
+                    app.state.projectfs_access_tasks[key]=task
+                loop.call_soon_threadsafe(report)
             fetch=GatewayProjectFileFetcher(lambda:os.environ.get("HARNESS_GATEWAY_URL",""),
                 lambda:os.environ.get("HARNESS_CAPABILITY_TOKEN_FILE",str(RUN/"capability-token")),
-                timeout_seconds=value.fetch_timeout_seconds)
-            loop=asyncio.get_running_loop()
+                timeout_seconds=value.fetch_timeout_seconds,
+                concurrency=value.fetch_concurrency,chunk_bytes=value.fetch_chunk_bytes,
+                progress=report_projectfs_access)
             def report_projectfs_error(_path,error):
                 def report():
                     identity=app.state.projectfs_identity
@@ -2649,9 +2695,10 @@ def create_app() -> FastAPI:
             app.state.projectfs=ProjectFSManager(WORKSPACE,
                 maximum_cache_bytes=value.cache_max_bytes,fetch=fetch,
                 mount_timeout_seconds=value.mount_timeout_seconds,
-                report_error=report_projectfs_error)
+                report_error=report_projectfs_error,report_access=report_projectfs_access)
         app.state.projectfs_identity=(value.turn_id,value.generation)
         app.state.projectfs_reported.clear()
+        app.state.projectfs_access.clear()
         app.state.projectfs_publishes.maximum_bytes=value.cache_max_bytes
         try:
             return await asyncio.to_thread(app.state.projectfs.configure,
@@ -2700,6 +2747,7 @@ def create_app() -> FastAPI:
         except ProjectFSError as exc:raise HTTPException(503,exc.public()) from None
         app.state.projectfs=None;app.state.projectfs_identity=None
         app.state.projectfs_reported.clear()
+        app.state.projectfs_access.clear()
         return {"disabled":True}
 
     @app.get("/v1/projectfs/status")

@@ -128,6 +128,9 @@ class Settings(BaseSettings):
         ge=64*1024*1024,le=64*1024*1024*1024)
     runtime_projectfs_fetch_timeout_seconds:int=Field(default=300,ge=10,le=3600)
     runtime_projectfs_mount_timeout_seconds:int=Field(default=10,ge=1,le=120)
+    runtime_projectfs_fetch_concurrency:int=Field(default=4,ge=1,le=16)
+    runtime_projectfs_fetch_chunk_bytes:int=Field(default=8*1024*1024,
+        ge=1024*1024,le=64*1024*1024)
     runtime_projectfs_eager_fallback_enabled:bool=True
     runtime_bundle_dir: Path = Path(".data/runtime-bundles")
     runtime_bundle_digest: str = Field(default="", pattern=r"^$|^[0-9a-f]{64}$")

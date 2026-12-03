@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import errno
+from concurrent.futures import ThreadPoolExecutor
+import http.client
+import math
 import os
-from pathlib import Path
+from pathlib import Path,PurePosixPath
 import socket
 import subprocess
 import threading
@@ -18,10 +21,60 @@ from .projectfs import ProjectFS,ProjectFSCache,ProjectFSManifest
 from .projectfs_fuse import mount as fuse_mount
 
 
+MAX_RANGES_PER_FILE=16
+
+
+def _display_bytes(value:int)->str:
+    if value>=1024*1024:return f"{value/1024/1024:.1f} MB"
+    if value>=1024:return f"{value/1024:.1f} KB"
+    return f"{value} B"
+
+
+def projectfs_activity_events(entry,state:str,current:int,total:int,
+                              chunks_current:int=0,chunks_total:int=0)->list[dict]:
+    filename=PurePosixPath(entry.path).name
+    if state=='cache_hit':description=f"{filename} · 缓存命中 · {_display_bytes(total)}"
+    elif state=='started':description=f"{filename} · 准备加载 · 0 B/{_display_bytes(total)}"
+    elif state=='finished':description=f"{filename} · 加载完成 · {_display_bytes(total)}"
+    elif state=='failed':description=f"{filename} · 加载失败"
+    else:
+        chunks=(f" · {chunks_current}/{chunks_total} 分块" if chunks_total else "")
+        description=(f"{filename} · {_display_bytes(current)}/{_display_bytes(total)}"+chunks)
+    payload={"activity_id":"project-file-fetch:"+entry.project_file_id,
+        "name":"按需加载项目文件","detail":{"description":description,
+            "filename":filename,"bytes_current":max(0,int(current)),
+            "bytes_total":max(0,int(total)),"chunks_current":max(0,int(chunks_current)),
+            "chunks_total":max(0,int(chunks_total)),"cache_hit":state=='cache_hit'}}
+    if state=='failed':payload['is_error']=True
+    if state=='cache_hit':return [{"kind":"step_started","payload":payload},
+        {"kind":"step_finished","payload":payload}]
+    kind={'started':'step_started','finished':'step_finished','failed':'step_finished'}.get(
+        state,'step_progress')
+    return [{"kind":kind,"payload":payload}]
+
+
 class GatewayProjectFileFetcher:
-    def __init__(self,gateway_url,token_file,*,timeout_seconds:float=300):
+    def __init__(self,gateway_url,token_file,*,timeout_seconds:float=300,
+                 concurrency:int=4,chunk_bytes:int=8*1024*1024,progress=None):
         self.gateway_url=gateway_url;self.token_file=token_file
         self.timeout_seconds=max(1,float(timeout_seconds))
+        self.concurrency=max(1,min(16,int(concurrency)))
+        self.chunk_bytes=max(1024*1024,min(64*1024*1024,int(chunk_bytes)))
+        self.progress=progress or (lambda *_:None)
+
+    @staticmethod
+    def _pwrite(descriptor:int,data:bytes,offset:int)->None:
+        view=memoryview(data)
+        while view:
+            written=os.pwrite(descriptor,view,offset)
+            if written<=0:raise OSError(errno.EIO,"projectfs_range_write_failed")
+            view=view[written:];offset+=written
+
+    def ranges(self,size:int)->list[tuple[int,int]]:
+        if size<=0:return []
+        chunk_bytes=max(self.chunk_bytes,math.ceil(size/MAX_RANGES_PER_FILE))
+        return [(start,min(start+chunk_bytes,size)-1)
+            for start in range(0,size,chunk_bytes)]
 
     def __call__(self,entry,target:Path)->None:
         try:token=Path(self.token_file()).read_text().strip()
@@ -33,27 +86,49 @@ class GatewayProjectFileFetcher:
                 or parsed.username or parsed.password or parsed.query or parsed.fragment):
             raise projectfs_error(ProjectFSErrorCode.ACCESS_DENIED,
                 "The current Turn has no valid Project File authority")
-        request=urllib.request.Request(base+"/v1/project-files/"+quote(
-            entry.project_file_id,safe="")+"/content",headers={"Authorization":"Bearer "+token})
+        url=base+"/v1/project-files/"+quote(entry.project_file_id,safe="")+"/content"
         try:
-            with urllib.request.urlopen(request,timeout=self.timeout_seconds) as response:
-                try:declared=int(response.headers.get("Content-Length","-1"))
-                except ValueError:declared=-1
-                if (response.headers.get("X-Updream-Project-File-Sha256")!=entry.sha256
-                        or declared!=entry.size):
-                    raise projectfs_error(ProjectFSErrorCode.OBJECT_IDENTITY_MISMATCH,
-                        "Project File delivery did not match its frozen receipt")
-                with target.open("xb") as output:
-                    received=0
-                    while True:
-                        data=response.read(min(1024*1024,entry.size-received+1))
-                        if not data:break
-                        received+=len(data)
-                        if received>entry.size:
-                            raise projectfs_error(ProjectFSErrorCode.OBJECT_IDENTITY_MISMATCH,
-                                "Project File delivery exceeded its frozen size")
-                        output.write(data)
-                    output.flush();os.fsync(output.fileno())
+            with target.open("xb") as output:
+                output.truncate(entry.size);output.flush();os.fsync(output.fileno())
+            if not entry.size:return
+            ranges=self.ranges(entry.size)
+            downloaded=0;completed=0;progress_lock=threading.Lock()
+            descriptor=os.open(target,os.O_WRONLY|os.O_NOFOLLOW)
+            def fetch_range(value):
+                nonlocal downloaded,completed
+                start,end=value;expected=end-start+1
+                request=urllib.request.Request(url,headers={"Authorization":"Bearer "+token,
+                    "Range":f"bytes={start}-{end}"})
+                with urllib.request.urlopen(request,timeout=self.timeout_seconds) as response:
+                    try:declared=int(response.headers.get("Content-Length","-1"))
+                    except ValueError:declared=-1
+                    status=getattr(response,"status",None)
+                    if (status!=206 or declared!=expected
+                            or response.headers.get("Content-Range")!=f"bytes {start}-{end}/{entry.size}"
+                            or response.headers.get("X-Updream-Project-File-Sha256")!=entry.sha256):
+                        raise projectfs_error(ProjectFSErrorCode.OBJECT_IDENTITY_MISMATCH,
+                            "Project File range did not match its frozen receipt")
+                    offset=start;remaining=expected
+                    while remaining:
+                        data=response.read(min(1024*1024,remaining))
+                        if not data:raise projectfs_error(
+                            ProjectFSErrorCode.OBJECT_IDENTITY_MISMATCH,
+                            "Project File range ended before its frozen size")
+                        self._pwrite(descriptor,data,offset);offset+=len(data);remaining-=len(data)
+                        with progress_lock:
+                            downloaded+=len(data)
+                            self.progress(entry,'progress',downloaded,entry.size,completed,len(ranges))
+                with progress_lock:
+                    completed+=1
+                    self.progress(entry,'progress',downloaded,entry.size,completed,len(ranges))
+            try:
+                with ThreadPoolExecutor(max_workers=min(self.concurrency,len(ranges)),
+                        thread_name_prefix='projectfs-fetch') as workers:
+                    futures=[workers.submit(fetch_range,value) for value in ranges]
+                    for future in futures:future.result()
+                os.fsync(descriptor)
+            finally:os.close(descriptor)
+        except ProjectFSError:raise
         except urllib.error.HTTPError as exc:
             if exc.code==401:
                 raise projectfs_error(ProjectFSErrorCode.CAPABILITY_EXPIRED,
@@ -67,7 +142,7 @@ class GatewayProjectFileFetcher:
             raise projectfs_error(ProjectFSErrorCode.OBJECT_UNAVAILABLE,
                 "Project File content is temporarily unavailable",retryable=exc.code in {
                     408,409,425,429,500,502,503,504}) from exc
-        except (urllib.error.URLError,socket.timeout,TimeoutError) as exc:
+        except (urllib.error.URLError,http.client.IncompleteRead,socket.timeout,TimeoutError) as exc:
             raise projectfs_error(ProjectFSErrorCode.OBJECT_UNAVAILABLE,
                 "Project File content is temporarily unreachable",retryable=True) from exc
         except OSError as exc:
@@ -82,12 +157,12 @@ class GatewayProjectFileFetcher:
 class ProjectFSManager:
     def __init__(self,workspace:Path,*,maximum_cache_bytes:int,fetch,
                  mount_function=fuse_mount,is_mount=None,unmount=None,
-                 mount_timeout_seconds:float=10,report_error=None):
+                 mount_timeout_seconds:float=10,report_error=None,report_access=None):
         self.workspace=Path(workspace).resolve();self.cache=ProjectFSCache(
             self.workspace/"tmp"/"projectfs-cache",maximum_bytes=maximum_cache_bytes,
             boundary=self.workspace)
         self.projectfs=ProjectFS(self.cache,self.workspace/"project"/"work",fetch,
-            report_error=report_error)
+            report_error=report_error,report_access=report_access)
         self.mount_function=mount_function;self.is_mount=is_mount or self._is_mount
         self.unmount=unmount or self._unmount;self.mount_timeout_seconds=max(1,mount_timeout_seconds)
         self.targets={role:self.workspace/"project"/role for role in ("assets","artifacts")}

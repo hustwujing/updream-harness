@@ -163,6 +163,8 @@ async def test_lazy_project_file_selection_uses_backend_capability_not_provider_
         turn_id="turn",generation=3)
     assert result=={"mode":"lazy","files":1,"bytes":7}
     assert broker.runtime.calls[0]["entries"][0]["project_file_id"]=="file"
+    assert broker.runtime.calls[0]["fetch_concurrency"]==4
+    assert broker.runtime.calls[0]["fetch_chunk_bytes"]==8*1024*1024
     assert phases[0][0]==phases[-1][0]=="mounting_project_files"
 
 

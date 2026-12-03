@@ -154,17 +154,26 @@ class ProjectFSCache:
                 "The Project File cache is full while files are still in use",retryable=True)
         self._reservations[entry.sha256]=entry.size
 
-    def acquire(self,entry:ProjectFileEntry,fetch:Callable[[ProjectFileEntry,Path],None])->Path:
+    @staticmethod
+    def _report(callback,entry,state,current,total,chunks_current=0,chunks_total=0)->None:
+        if callback is None:return
+        try:callback(entry,state,current,total,chunks_current,chunks_total)
+        except Exception:pass
+
+    def acquire(self,entry:ProjectFileEntry,fetch:Callable[[ProjectFileEntry,Path],None],
+                report=None)->Path:
         target=self._target(entry.sha256)
         with self._condition:
             while entry.sha256 in self._fetching:self._condition.wait()
             if self._verify(target,entry):
                 self._references[entry.sha256]=self._references.get(entry.sha256,0)+1
-                os.utime(target,None);return target
+                os.utime(target,None);self._report(
+                    report,entry,'cache_hit',entry.size,entry.size);return target
             self._reserve_locked(entry)
             self._fetching.add(entry.sha256)
         temporary=self.staging/(entry.sha256+"."+str(os.getpid())+"."+str(threading.get_ident())+".part")
         try:
+            self._report(report,entry,'started',0,entry.size)
             temporary.unlink(missing_ok=True);fetch(entry,temporary)
             if not self._verify(temporary,entry):
                 raise projectfs_error(ProjectFSErrorCode.OBJECT_IDENTITY_MISMATCH,
@@ -175,7 +184,11 @@ class ProjectFSCache:
                 if not self._verify(target,entry):raise
             with self._condition:
                 self._references[entry.sha256]=self._references.get(entry.sha256,0)+1
-            os.utime(target,None);return target
+            os.utime(target,None);self._report(
+                report,entry,'finished',entry.size,entry.size);return target
+        except BaseException:
+            self._report(report,entry,'failed',0,entry.size)
+            raise
         finally:
             temporary.unlink(missing_ok=True)
             with self._condition:
@@ -209,11 +222,12 @@ class ProjectFSCache:
 class ProjectFS:
     def __init__(self,cache:ProjectFSCache,work_root:Path,
                  fetch:Callable[[ProjectFileEntry,Path],None],invalidate:Callable[[str],None]|None=None,
-                 report_error:Callable[[str,ProjectFSError],None]|None=None):
+                 report_error:Callable[[str,ProjectFSError],None]|None=None,report_access=None):
         self.cache=cache;self.work_root=Path(work_root).resolve();self.work_root.mkdir(
             parents=True,exist_ok=True,mode=0o700)
         self.fetch=fetch;self.invalidate=invalidate or (lambda _path:None)
         self.report_error=report_error or (lambda _path,_error:None)
+        self.report_access=report_access
         self.manifest=ProjectFSManifest("inactive",1,{})
         self._overlays={};self._handles={};self._next_handle=1;self._lock=threading.RLock()
 
@@ -245,7 +259,8 @@ class ProjectFS:
         if Path(name).name!=name or name in {".",".."}:
             raise projectfs_error(ProjectFSErrorCode.CHECKOUT_INVALID,
                 "The editable checkout name is invalid")
-        entry=self.entry(source_path);cached=self.cache.acquire(entry,self.fetch)
+        entry=self.entry(source_path);cached=self.cache.acquire(
+            entry,self.fetch,self.report_access)
         root=(self.work_root/"checkouts"/checkout_id).resolve()
         if not root.is_relative_to(self.work_root):raise ValueError("projectfs_checkout_path_invalid")
         root.mkdir(parents=True,exist_ok=True,mode=0o700);target=(root/name).resolve()
@@ -265,7 +280,8 @@ class ProjectFS:
         if flags&(os.O_WRONLY|os.O_RDWR):raise PermissionError("projectfs_read_only")
         entry=self.entry(path)
         with self._lock:overlay=self._overlays.get(entry.path)
-        local=Path(overlay.work_path) if overlay else self.cache.acquire(entry,self.fetch)
+        local=Path(overlay.work_path) if overlay else self.cache.acquire(
+            entry,self.fetch,self.report_access)
         if not local.is_file() or local.is_symlink():
             if not overlay:self.cache.release(entry.sha256)
             raise projectfs_error(ProjectFSErrorCode.OBJECT_IDENTITY_MISMATCH,

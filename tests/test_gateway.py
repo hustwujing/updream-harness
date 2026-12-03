@@ -230,9 +230,10 @@ async def test_gateway_project_file_fetch_uses_frozen_turn_snapshot(tmp_path,mon
         def size(self,reference,*,maximum):
             if self.missing:raise FileNotFoundError(reference)
             assert reference=='sha256:private-object' and maximum==len(payload);return len(payload)
-        def iter_bytes(self,reference,*,maximum):
+        def iter_bytes(self,reference,*,maximum,start=0,end=None):
             assert reference=='sha256:private-object' and maximum==len(payload)
-            yield payload[:3];yield payload[3:]
+            selected=payload[start:len(payload) if end is None else end+1]
+            yield selected[:3];yield selected[3:]
     objects=Objects();monkeypatch.setattr(gateway.Redis,'from_url',lambda *args,**kwargs:Redis())
     monkeypatch.setattr(gateway,'gateway_repositories',Store)
     monkeypatch.setattr(gateway,'object_store',lambda settings:objects)
@@ -250,7 +251,21 @@ async def test_gateway_project_file_fetch_uses_frozen_turn_snapshot(tmp_path,mon
     assert body==payload and response.headers['content-length']==str(len(payload))
     assert response.headers['x-updream-project-file-sha256']==digest
     assert response.headers['x-updream-project-file-version']=='7'
+    assert response.headers['accept-ranges']=='bytes'
     assert 'private-object' not in repr(response.headers)
+    ranged=Request({'type':'http','method':'GET','path':f'/v1/project-files/{file_id}/content',
+        'query_string':b'','headers':[(b'authorization',('Bearer '+token).encode()),
+            (b'range',b'bytes=3-8')]})
+    partial=await endpoint(file_id,ranged)
+    partial_body=b''.join([part async for part in partial.body_iterator])
+    assert partial.status_code==206 and partial_body==payload[3:9]
+    assert partial.headers['content-range']==f'bytes 3-8/{len(payload)}'
+    assert partial.headers['content-length']=='6'
+    invalid=Request({'type':'http','method':'GET','path':f'/v1/project-files/{file_id}/content',
+        'query_string':b'','headers':[(b'authorization',('Bearer '+token).encode()),
+            (b'range',b'bytes=999-1000')]})
+    with pytest.raises(HTTPException) as invalid_range:await endpoint(file_id,invalid)
+    assert invalid_range.value.status_code==416
     foreign_token,_=codec.issue(thread_id='0'*32,turn_id='1'*32,sandbox_id='other',
         harness=Harness.CODEX,model='gpt-5.6',routes=['/v1/project-files'],ttl_seconds=60,
         max_requests=10,max_public_requests=1,token_budget=100)
