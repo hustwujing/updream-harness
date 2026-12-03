@@ -75,11 +75,45 @@ async def test_media_completion_is_local_and_publishes_one_receipt(tmp_path):
             assert await session.scalar(select(func.count()).select_from(MediaOutboxRow)) == 1
             row = await session.get(MediaJobRow, claimed["id"])
             assert row.status == "succeeded" and row.provider_job_id == "provider-job"
+        claimed = await repository.claim_media_outbox(
+            "source-relay", source_jobs_only=True)
+        assert len(claimed) == 1 and claimed[0]["source_job_id"] == "source-job"
+        await repository.finish_media_outbox(claimed[0]["outbox_id"], "source-relay",
+                                             delivered=False, error="source_job_pending",
+                                             retry_after_seconds=5)
+        assert await repository.claim_media_outbox(
+            "source-relay", source_jobs_only=True) == []
         async with repository.engine.connect() as connection:
             tables = await connection.run_sync(lambda value: set(inspect(value).get_table_names()))
         assert not {"jobs", "artifacts", "project_files", "items", "threads"}.intersection(tables)
     finally:
         await repository.close()
+
+
+async def test_media_authority_delivers_source_terminal_outbox_only_after_core_terminal():
+    from sandbox_harness.common.contracts.job_contracts import JobState
+    from sandbox_harness.common.jobs.media_authority import MediaAuthorityClient
+
+    class Core:
+        state=JobState.WAITING_EXTERNAL
+        async def get_job(self,job_id):
+            return SimpleNamespace(id=job_id,state=self.state)
+
+    class Media:
+        def __init__(self):self.finished=[]
+        async def claim_media_outbox(self,owner,limit=20,*,source_jobs_only=False):
+            assert source_jobs_only
+            return [{"outbox_id":"outbox","source_job_id":"source-job"}]
+        async def finish_media_outbox(self,outbox_id,owner,*,delivered,error="",
+                                      retry_after_seconds=0):
+            self.finished.append((delivered,error,retry_after_seconds))
+
+    core=Core();media=Media();authority=MediaAuthorityClient(core,media)
+    assert await authority.deliver_terminal_outbox_once("relay")==0
+    assert media.finished==[(False,"source_job_pending",5)]
+    core.state=JobState.SUCCEEDED
+    assert await authority.deliver_terminal_outbox_once("relay")==1
+    assert media.finished[-1]==(True,"",0)
 
 
 def test_media_service_uses_explicit_media_database():

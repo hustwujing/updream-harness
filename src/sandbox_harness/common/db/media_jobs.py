@@ -766,12 +766,17 @@ class MediaJobsTransactions:
             return True
 
 
-    async def claim_media_outbox(self, owner: str, limit: int = 20) -> list[dict]:
+    async def claim_media_outbox(self, owner: str, limit: int = 20, *,
+                                 source_jobs_only:bool=False) -> list[dict]:
         async with self.connections.begin() as db:
-            rows = (await db.execute(select(MediaOutboxRow, MediaJobRow).join(MediaJobRow, MediaJobRow.id == MediaOutboxRow.job_id).where(
+            query=select(MediaOutboxRow, MediaJobRow).join(
+                MediaJobRow, MediaJobRow.id == MediaOutboxRow.job_id).where(
                 MediaOutboxRow.status.in_(["pending", "delivering"]),
                 or_(MediaOutboxRow.lease_expires_at.is_(None), MediaOutboxRow.lease_expires_at < now())
-            ).order_by(MediaOutboxRow.created_at.asc()).limit(limit).with_for_update())).all()
+            )
+            if source_jobs_only:query=query.where(MediaJobRow.source_job_id.is_not(None))
+            rows=(await db.execute(query.order_by(MediaOutboxRow.created_at.asc())
+                .limit(limit).with_for_update())).all()
             result = []
             for outbox, job in rows:
                 outbox.status = "delivering"; outbox.lease_owner = owner; outbox.lease_expires_at = now() + timedelta(seconds=60)
@@ -779,14 +784,18 @@ class MediaJobsTransactions:
                 result.append({"outbox_id": outbox.id, "job_id": job.id, "thread_id": job.thread_id,
                     "owner_id": job.owner_id, "turn_id": job.turn_id, "kind": job.kind, "model": job.model, "status": job.status,
                     "output_object_ref": job.output_object_ref, "output_mime": job.output_mime, "output_size": job.output_size,
-                    "error_code": job.error_code, "error_detail": job.error_detail})
+                    "error_code": job.error_code, "error_detail": job.error_detail,
+                    "source_job_id":job.source_job_id})
         return result
 
 
-    async def finish_media_outbox(self, outbox_id: str, owner: str, *, delivered: bool, error: str = "") -> None:
+    async def finish_media_outbox(self, outbox_id: str, owner: str, *, delivered: bool,
+                                  error: str = "",retry_after_seconds:float=0) -> None:
+        if not 0<=retry_after_seconds<=300:raise ValueError('media_outbox_retry_invalid')
         async with self.connections.begin() as db:
             row = (await db.execute(select(MediaOutboxRow).where(MediaOutboxRow.id == outbox_id,
                 MediaOutboxRow.lease_owner == owner).with_for_update())).scalar_one_or_none()
             if not row: return
             row.status = "delivered" if delivered else "pending"; row.last_error = error[:2000]
-            row.lease_owner = ""; row.lease_expires_at = None; row.updated_at = now()
+            row.lease_owner = ""; row.lease_expires_at = (None if delivered or not retry_after_seconds
+                else now()+timedelta(seconds=retry_after_seconds)); row.updated_at = now()

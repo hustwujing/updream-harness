@@ -84,6 +84,22 @@ class MediaAuthorityClient:
     async def get_media_job(self, media_job_id, owner_id):
         return await self.media.get_media_job(media_job_id, owner_id)
 
+    async def deliver_terminal_outbox_once(self,owner:str,limit:int=20)->int:
+        rows=await self.media.claim_media_outbox(
+            owner,limit=limit,source_jobs_only=True);delivered=0
+        for row in rows:
+            try:source=await self.core.get_job(row['source_job_id'])
+            except Exception as exc:
+                await self.media.finish_media_outbox(row['outbox_id'],owner,delivered=False,
+                    error=type(exc).__name__,retry_after_seconds=30)
+                continue
+            terminal=source is None or JobState(source.state) in TERMINAL_JOB_STATES
+            await self.media.finish_media_outbox(row['outbox_id'],owner,delivered=terminal,
+                error='' if terminal else 'source_job_pending',
+                retry_after_seconds=0 if terminal else 5)
+            delivered+=int(terminal)
+        return delivered
+
     async def media_job_output_for_thread(self, media_job_id, thread_id):
         return await self.media.media_job_output_for_thread(media_job_id, thread_id)
 

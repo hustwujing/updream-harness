@@ -171,16 +171,32 @@ async def serve(settings: Settings, *, stop_event: asyncio.Event | None = None) 
         for name in (signal.SIGTERM,signal.SIGINT):
             try:loop.add_signal_handler(name,stop.set)
             except NotImplementedError:pass
+    async def relay_media_terminal_outbox():
+        owner='media-terminal-relay-'+worker.worker_id
+        while not stop.is_set():
+            delay=5
+            try:
+                delivered=await media_authority.deliver_terminal_outbox_once(owner)
+                if delivered:delay=.1
+            except asyncio.CancelledError:raise
+            except Exception as exc:
+                event('media.terminal_outbox.relay_failed',level=40,exc=exc)
+                delay=30
+            try:await asyncio.wait_for(stop.wait(),timeout=delay)
+            except asyncio.TimeoutError:pass
     node_task=asyncio.create_task(node.run(),name="job-node-agent")
     worker_task=asyncio.create_task(worker.run(),name="durable-job-worker")
+    media_outbox_task=asyncio.create_task(
+        relay_media_terminal_outbox(),name='media-terminal-outbox-relay')
     stop_task=asyncio.create_task(stop.wait(),name="job-service-stop")
     try:
-        done,_=await asyncio.wait((node_task,worker_task,stop_task),return_when=asyncio.FIRST_COMPLETED)
+        done,_=await asyncio.wait((node_task,worker_task,media_outbox_task,stop_task),
+            return_when=asyncio.FIRST_COMPLETED)
         for task in done:
             if task is not stop_task and task.exception():raise task.exception()
     finally:
         node.stop_event.set();worker.stop_event.set();stop.set()
-        await asyncio.gather(node_task,worker_task,return_exceptions=True)
+        await asyncio.gather(node_task,worker_task,media_outbox_task,return_exceptions=True)
         stop_task.cancel();await asyncio.gather(stop_task,return_exceptions=True)
         preserved={pool.sandbox_key(value) for value in child_backend.sessions.values()}
         await pool.close(preserve_sandbox_keys=preserved)
