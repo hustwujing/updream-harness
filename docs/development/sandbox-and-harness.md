@@ -89,6 +89,18 @@ background; its retention deadline is capped by its known provider expiry with
 a safety margin. Rebinding checks the remaining TTL after durable ownership is
 claimed and renews only when it is at or below the configured threshold.
 
+`sandbox_expiry_safety_seconds` is provider-overridable and defaults to 300.
+Startup requires `renew_interval <= safety < renew_before < provider TTL`.
+Session keepalive, Sandbox control TTL and port-grant TTL must each end before
+`provider TTL - safety`; port grants may not outlive control, terminal tickets
+may not reach the control deadline, and cleanup retry must remain below safety.
+Turn heartbeat/lease, Job node heartbeat/lease and Allocation
+lease/recovery/provision TTL are also strictly ordered. Takeover and control
+heartbeat compare against the Sandbox's real remaining TTL and renew first when
+`control TTL + safety` would not fit. An expired control whose provider object
+is authoritatively absent records checkpoint unavailability and converges
+ownership; temporary lookup uncertainty remains retryable.
+
 ## Workspace ownership
 
 ```text

@@ -21,4 +21,8 @@
 - Freeze only READY provider-neutral workspace mounts into new Primary Sandbox
   requests. Any miss or unsupported backend stays on CAS; never mount the user
   workspace into Child, Reviewer or Operation execution.
+- Validate provider TTL, renewal, safety, keepalive, control and port-grant
+  ordering at startup. A control heartbeat must renew the provider object before
+  extending database authority. Authoritative NotFound converges expired
+  controls; transient provider uncertainty retains ownership and retries.
 - Complete with leader failover, API-independent restart, zero-replay and real Sandbox evidence.

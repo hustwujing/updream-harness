@@ -36,6 +36,11 @@ claims made by documentation.
   creation outcomes retain ownership until authoritative reconciliation.
 - Used sandboxes may be retained only for the same Thread and are never returned
   to the pristine warm pool.
+- Every provider-resolved keepalive, control and port-grant deadline must leave
+  the configured expiry safety window before provider TTL. Takeover and control
+  heartbeat renew the provider object before extending local authority when its
+  real remaining TTL is insufficient. Provider-confirmed absence converges
+  expired control and ownership instead of retrying an impossible checkpoint.
 - A non-RELEASED durable sandbox ownership handle protects its provider object
   from startup orphan deletion. Provider-confirmed absence must converge that
   ownership to RELEASED before a replacement allocation is created.

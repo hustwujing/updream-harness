@@ -70,6 +70,9 @@ prove the capability leaves it false and keeps the eager protocol.
    to Runtime Profiles and Scheduler reservations; logical admission capacity
    is distinct from the provider account's real quota. Mark unsupported or
    unverifiable behavior explicitly.
+   Prove renew returns the same immutable handle and exposes authoritative
+   remaining expiry. Provider TTL must accommodate the configured renewal,
+   expiry-safety, keepalive, control and port-grant inequalities.
 2. **Implement `SandboxBackend`.** Add a provider adapter, normally
    `src/sandbox_harness/sandbox_<provider>.py`. Keep SDK calls and native status
    mapping here. Expose a stable provider identifier, the configured `namespace`

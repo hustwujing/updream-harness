@@ -158,6 +158,11 @@ logs and temporary files stay in this checkout's `.data` or another explicit
 The selected Ali deployment retains a successfully used same-Thread sandbox
 for 120 seconds (`SANDBOX_HARNESS_ALIYUN_SESSION_KEEPALIVE_SECONDS=120`). This
 idle reuse window is separate from the provider TTL and active-execution renewals.
+Ali uses a 3600-second provider TTL, 300-second renewal/safety interval,
+1800-second renew-before threshold and 3000-second control/port-grant ceiling.
+Startup rejects any provider override that lets keepalive, control or port
+authority cross the safety window. Takeover and heartbeat also check the real
+remaining Provider TTL and renew before extending local control.
 
 The Capability Gateway is an infrastructure proxy. It injects model and Provider credentials after validating a Turn-scoped token. It does not understand prompts, plans or media quality.
 
