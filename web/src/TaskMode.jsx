@@ -1,0 +1,205 @@
+import React,{useEffect,useRef,useState} from 'react';
+import {ArrowLeft,ClipboardList,Paperclip,Play} from 'lucide-react';
+import {api,apiUrl,ensureSession,getHarnessCatalog,upload} from './api';
+import AgentMarkdown from './AgentMarkdown';
+import {caseFiles,taskCases} from './task-cases';
+import './task-mode.css';
+
+const statusLabels={
+ QUEUED:'排队中',RUNNING:'执行中',ACTION_REQUIRED:'等待确认',PAUSING:'正在暂停',PAUSED:'已暂停',
+ CANCELLING:'正在取消',SUCCEEDED:'已完成',FAILED:'失败',CANCELLED:'已取消',
+};
+const stageLabels={
+ sandbox_wait:'正在准备沙箱',environment_restore:'正在恢复环境',provider:'等待外部服务',
+ collection:'正在保存结果',recovery:'正在恢复执行',harness:'正在执行',
+};
+const complete=new Set(['SUCCEEDED','FAILED','CANCELLED']);
+const makeKey=()=>globalThis.crypto.randomUUID?.()||globalThis.crypto.getRandomValues(new Uint32Array(4)).join('-');
+
+function TaskAction({action,onRespond,busy}){
+ const [answers,setAnswers]=useState({});
+ const responding=action.status==='responding';
+ return <section className="task-action">
+  <h3>{action.summary}</h3>
+  {responding&&<p>正在确认回答是否送达</p>}
+  {action.expires_at&&<p>截止 {new Date(action.expires_at).toLocaleString()}</p>}
+  {action.details&&<dl>{Object.entries(action.details).map(([label,value])=><div key={label}>
+   <dt>{label}</dt><dd>{String(value)}</dd>
+  </div>)}</dl>}
+  {action.questions.map(question=><label key={question.id}>{question.label}
+   {question.options.length>0?<select value={answers[question.id]||''}
+    onChange={event=>setAnswers({...answers,[question.id]:event.target.value})}>
+    <option value="">请选择</option>{question.options.map(option=><option key={option}>{option}</option>)}
+   </select>:<input value={answers[question.id]||''}
+    onChange={event=>setAnswers({...answers,[question.id]:event.target.value})}/>}</label>)}
+  <div className="task-buttons">
+   {action.decisions.map(decision=><button key={decision} disabled={busy||responding||
+    (decision==='answer'&&action.questions.some(question=>!answers[question.id]?.trim()))}
+    onClick={()=>onRespond(action,decision,answers)}>
+    {{approve:'确认',reject:'拒绝',answer:'提交回答'}[decision]}
+   </button>)}
+  </div>
+ </section>;
+}
+
+export default function TaskMode(){
+ const [casesKey,setCasesKey]=useState(''),[message,setMessage]=useState(''),[files,setFiles]=useState([]);
+ const [catalog,setCatalog]=useState([]),[harness,setHarness]=useState(''),[operations,setOperations]=useState([]);
+ const [tasks,setTasks]=useState([]),[selected,setSelected]=useState(new URLSearchParams(location.search).get('task')||'');
+ const [task,setTask]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const [refresh,setRefresh]=useState(0),request=useRef(null),decisions=useRef(new Map());
+ useEffect(()=>{
+  (async()=>{
+   const session=await ensureSession();
+   if(session.authentication_required)throw new Error('请先登录');
+   const [rows,history,taskCatalog]=await Promise.all([
+    getHarnessCatalog(),api('tasks'),api('tasks/catalog')]);
+   const active=rows.filter(row=>row.available!==false);
+   setCatalog(active);setTasks(history);setOperations(taskCatalog.operations||[]);
+   setHarness((active.find(row=>row.id==='codex')||active[0])?.id||'');
+  })().catch(value=>setError(value.message));
+ },[]);
+ useEffect(()=>{
+  if(!selected)return;
+  let active=true,timer;
+  async function load(){
+   try{
+    const value=await api(`tasks/${selected}`);
+    if(!active)return;
+    setTask(value);
+    if(!complete.has(value.status))timer=setTimeout(load,2500);
+   }catch(error){
+    if(!active)return;
+    setError(error.message);
+    timer=setTimeout(load,5000);
+   }
+  }
+  load();
+  return()=>{active=false;clearTimeout(timer)};
+ },[selected,refresh]);
+ function selectTask(id){
+  setTask(null);
+  setSelected(id);
+  const url=new URL(location.href);
+  url.searchParams.set('task',id);
+  history.replaceState(null,'',url);
+ }
+ function loadCase(id){
+  const entry=taskCases.find(value=>value.id===id);
+  setCasesKey(id);
+  if(entry){setMessage(entry.input);setFiles(caseFiles(entry));request.current=null;}
+ }
+ async function submit(event){
+  event.preventDefault();
+  setBusy(true);setError('');
+  try{
+   if(!request.current){
+    const entry=taskCases.find(value=>value.id===casesKey);
+    const descriptor=entry?.operation&&operations.find(value=>value.descriptor_id===entry.operation.descriptor_id);
+    if(entry?.operation&&!descriptor)throw new Error('当前执行目录没有该固定操作');
+    const key=makeKey();
+    request.current={message:message.trim(),harness,idempotency_key:key,
+     ...(entry?.operation?{operation:{...entry.operation,...descriptor,idempotency_key:key},input_roles:entry.inputRoles}:{}),
+     attachments:await Promise.all(files.map(upload))};
+   }
+   const {task_id}=await api('tasks',{method:'POST',body:JSON.stringify(request.current)});
+   request.current=null;
+   selectTask(task_id);
+   setTasks(rows=>[{task_id,title:message.slice(0,72)},...rows.filter(row=>row.task_id!==task_id)]);
+  }catch(error){setError(error.message)}
+  finally{setBusy(false)}
+ }
+ async function act(path,payload){
+  setBusy(true);setError('');
+  try{
+   await api(`tasks/${selected}/${path}`,{method:'POST',
+    ...(payload?{body:JSON.stringify(payload)}:{})});
+   setRefresh(value=>value+1);
+  }catch(error){setError(error.message)}
+  finally{setBusy(false)}
+ }
+ function respond(action,decision,answers){
+  const identity=JSON.stringify([action.action_id,action.version,decision,answers]);
+  if(!decisions.current.has(identity))decisions.current.set(identity,makeKey());
+  return act(`actions/${action.action_id}/respond`,{
+   version:action.version,action:decision,answers:decision==='answer'?answers:{},
+   idempotency_key:decisions.current.get(identity),
+  });
+ }
+ return <main className="task-mode">
+  <header className="task-header">
+   <a href="?"><ArrowLeft size={16}/>返回聊天</a>
+   <span><ClipboardList size={17}/>任务模式</span>
+  </header>
+  <div className="task-grid">
+   <section className="task-card">
+    <h1>提交任务</h1>
+    <form onSubmit={submit}>
+     <label>加载案例<select value={casesKey} disabled={busy} onChange={event=>loadCase(event.target.value)}>
+      <option value="">自定义任务</option>
+      {taskCases.map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
+     </select></label>
+     {casesKey&&<p className="task-muted">{taskCases.find(entry=>entry.id===casesKey)?.description}</p>}
+     {!taskCases.find(value=>value.id===casesKey)?.operation&&<label>执行方式<select value={harness} disabled={busy} onChange={event=>{setHarness(event.target.value);request.current=null}}>
+      {catalog.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}
+     </select></label>}
+     <label>任务要求<textarea rows={7} required value={message} disabled={busy}
+      onChange={event=>{setMessage(event.target.value);request.current=null}}/></label>
+     <label className="task-file"><Paperclip size={16}/>添加附件
+      <input type="file" multiple disabled={busy} onChange={event=>{
+       setFiles([...files,...event.target.files]);request.current=null;event.target.value='';
+      }}/></label>
+     {files.map((file,index)=><div className="task-attachment" key={`${file.name}-${index}`}>
+      <span>{file.name}</span><button type="button" disabled={busy} onClick={()=>{
+       setFiles(files.filter((_,position)=>position!==index));request.current=null;
+      }}>移除</button>
+     </div>)}
+     <button className="task-primary" disabled={busy||!message.trim()||!harness}>
+      <Play size={15}/>{busy?'正在处理':'提交任务'}
+     </button>
+    </form>
+    {tasks.length>0&&<section className="task-history">
+     <h2>最近任务</h2>
+     {tasks.map(row=><button key={row.task_id} type="button" aria-pressed={selected===row.task_id}
+      onClick={()=>selectTask(row.task_id)}>{row.title}</button>)}
+    </section>}
+   </section>
+   <section className="task-card" aria-label="任务进度">
+    <h2>任务进度</h2>
+    {error&&<p className="task-error" role="alert">{error}</p>}
+    {!selected&&<p className="task-muted">提交或选择一条任务查看进度。</p>}
+    {selected&&!task&&<p role="status">正在读取任务状态</p>}
+    {task&&<>
+     <div className="task-status" role="status">{statusLabels[task.status]||task.status}</div>
+     {task.queue&&<p>{task.queue.scope==='operation'
+      ?`同类操作第 ${task.queue.position} 位入队`
+      :`同优先级第 ${task.queue.position} 位 · 优先级 ${task.queue.priority}`}</p>}
+     {task.status==='QUEUED'&&!task.queue&&<p>等待调度</p>}
+     {task.status==='RUNNING'&&<p>{task.activity||stageLabels[task.stage]||'正在执行'}</p>}
+     {task.subtasks?.total>0&&<p>{task.subtasks.finished}/{task.subtasks.total} 项子任务已返回</p>}
+     {task.pending_actions?.map(action=><TaskAction key={action.action_id+action.version} action={action}
+      onRespond={respond} busy={busy}/>)}
+     {task.error&&<p className="task-error">{task.error.message||task.error.code}
+      {task.error.troubleshooting_id&&`（排查编号 ${task.error.troubleshooting_id}）`}</p>}
+     {task.result?.text&&<div className="task-result"><AgentMarkdown text={task.result.text} artifacts={[]} files={[]}/></div>}
+     {task.result?.artifacts?.map(file=><a key={file.id} className="task-artifact"
+      href={apiUrl(`tasks/${task.task_id}/artifacts/${file.id}`)}>{file.path}</a>)}
+     {!complete.has(task.status)&&<div className="task-buttons task-cancel">
+      {task.controls?.can_pause&&<button disabled={busy} onClick={()=>act('pause')}>暂停任务</button>}
+      {task.controls?.can_resume&&<button disabled={busy}
+       onClick={()=>act('resume',{pause_generation:task.pause_generation})}>继续任务</button>}
+      {task.controls?.can_cancel&&<button disabled={busy} onClick={()=>act('cancel')}>取消任务</button>}
+     </div>}
+     {complete.has(task.status)&&<button className="task-cancel" disabled={busy} onClick={async()=>{
+      setBusy(true);setError('');
+      try{
+       await api(`tasks/${selected}`,{method:'DELETE'});
+       setTasks(rows=>rows.filter(row=>row.task_id!==selected));setSelected('');setTask(null);
+       const url=new URL(location.href);url.searchParams.delete('task');history.replaceState(null,'',url);
+      }catch(error){setError(error.message)}finally{setBusy(false)}
+     }}>删除任务</button>}
+    </>}
+   </section>
+  </div>
+ </main>;
+}

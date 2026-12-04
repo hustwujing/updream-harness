@@ -6,6 +6,7 @@ import httpx
 import asyncio
 import difflib
 import hashlib
+import hmac
 import json
 import logging
 import re
@@ -20,20 +21,24 @@ from urllib.parse import urljoin, urlsplit
 from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel, ConfigDict, Field
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from websockets.asyncio.client import connect as websocket_connect
 
 from sandbox_harness.common.security.auth import (AUTH_COOKIE, AccountAuth, normalize_username)
+from sandbox_harness.common.security.internal_task_signing import verify_internal_task_request
 from sandbox_harness.common.catalog.job_catalog import (JobCatalog)
 from sandbox_harness.common.catalog.profiles import (ProfileResolver)
 from sandbox_harness.common.jobs.job_coordinator import (JobCoordinator, JobGroupDraftUpdate)
 from sandbox_harness.services.api.execution_graph import (ExecutionGraphProjector)
 from sandbox_harness.common.catalog.execution_readiness import (ExecutionReadiness)
-from sandbox_harness.common.contracts.job_contracts import (JobGroupCreate, JobView)
+from sandbox_harness.common.contracts.job_contracts import (JobArtifactInput, JobGroupCreate, JobKind, JobRequest, JobView)
 from sandbox_harness.common.contracts.public_errors import public_job_result
-from sandbox_harness.common.contracts.domain import TurnPriorityUpdate
+from sandbox_harness.common.db.models import canonical_digest
+from sandbox_harness.common.execution.internal_task_view import internal_task_view, task_actions
+from sandbox_harness.common.contracts.domain import TurnPriorityUpdate, TurnState
 from sandbox_harness.common.contracts.errors import error_reference, public_exception_code
 from sandbox_harness.common.configuration.config import (
     Settings,load_persistent_workspace_policy,load_settings,sandbox_duration,
@@ -56,6 +61,23 @@ from sandbox_harness.common.sites.site_bundle import (safe_site_path)
 from sandbox_harness.services.api.sessions import (COOKIE, Sessions)
 
 logger = logging.getLogger(__name__)
+
+
+class InternalTaskCreate(TurnCreate):
+    model_config = ConfigDict(extra="forbid")
+    extern_user_id: str | None = Field(default=None, min_length=1, max_length=160)
+    operation: JobRequest | None = None
+    input_roles: dict[str, str] = Field(default_factory=dict, max_length=64)
+
+
+class InternalTaskDecision(InteractionResponse):
+    model_config = ConfigDict(extra="forbid")
+    version: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class InternalTaskResume(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pause_generation: int = Field(ge=1)
 
 
 def public_job_view(value: JobView) -> dict:
@@ -256,6 +278,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             origin = request.headers.get("origin")
             if origin and urlsplit(origin).netloc != request.headers.get("host"):
                 return JSONResponse({"detail": "Cross-site operations are not accepted"}, status_code=403)
+        if request.url.path == "/internal/v1/tasks" or request.url.path.startswith("/internal/v1/tasks/"):
+            try:
+                appid, body_digest = await verify_internal_task_request(
+                    store, settings.internal_task_clients, request)
+            except ValueError as exc:
+                return JSONResponse({"detail": str(exc)}, status_code=401,
+                                    headers={"Cache-Control": "no-store"})
+            request.state.task_appid = appid
+            request.state.task_body_digest = body_digest
+            response = await call_next(request)
+            response.headers["Cache-Control"] = "no-store"
+            return response
         ingress = request.headers.get("x-updream-ingress", "direct").strip().lower()
         if ingress not in {"direct", "frpc"}:ingress = "direct"
         account, auth_token_hash = await account_auth.resolve(request.cookies.get(AUTH_COOKIE))
@@ -1602,6 +1636,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not valid_filename(name):
             raise HTTPException(400, "Invalid filename")
         data = await limited_body(request, settings.max_attachment_bytes)
+        if (digest := getattr(request.state, "task_body_digest", None)) is not None:
+            if not hmac.compare_digest(hashlib.sha256(data).hexdigest(), digest):
+                raise HTTPException(401, "task_content_digest_invalid")
         object_ref, digest = await asyncio.to_thread(objects.put, data)
         attachment = Attachment(name=name, object_ref=object_ref, sha256=digest, size=len(data), mime=mime)
         await store.record_upload(request.state.owner_id, attachment)
@@ -1860,5 +1897,241 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/", response_class=HTMLResponse)
     async def index():
         return (static / "index.html").read_text()
+
+    async def task_principal(request, extern_user_id=None, *, create=False, upload_body=False):
+        if request.url.path.startswith("/api/"):
+            return request.state.owner_id, ""
+        appid = request.state.task_appid
+        if not upload_body:
+            actual_digest = hashlib.sha256(await request.body()).hexdigest()
+            if not hmac.compare_digest(actual_digest, request.state.task_body_digest):
+                raise HTTPException(401, "task_content_digest_invalid")
+        query_ids = request.query_params.getlist("extern_user_id")
+        if len(query_ids) > 1 or (query_ids and extern_user_id is not None and query_ids[0] != extern_user_id):
+            raise HTTPException(422, "extern_user_id_conflict")
+        extern_user_id = extern_user_id if extern_user_id is not None else (query_ids[0] if query_ids else None)
+        if (not extern_user_id or extern_user_id != extern_user_id.strip()
+                or len(extern_user_id) > 160 or any(ord(value) < 32 for value in extern_user_id)):
+            raise HTTPException(422, "extern_user_id_required")
+        owner_id = await store.external_task_owner(appid, extern_user_id, create=create)
+        request.state.owner_id = owner_id
+        return owner_id, appid
+
+    async def require_task(task_id, request):
+        owner_id, _ = await task_principal(request)
+        if not await store.get_internal_task(task_id, owner_id):
+            raise HTTPException(404, "task_not_found")
+        return owner_id
+
+    @app.get("/api/tasks")
+    @app.get("/internal/v1/tasks")
+    async def list_internal_tasks_route(request: Request):
+        owner_id, _ = await task_principal(request)
+        return await store.list_internal_tasks(owner_id)
+
+    @app.get("/api/tasks/catalog")
+    @app.get("/internal/v1/tasks/catalog")
+    async def internal_task_catalog(request: Request):
+        if request.url.path.startswith("/internal/"):
+            await task_principal(request)
+        return {"operations": [{"descriptor_id": value.id,
+            "descriptor_version": value.version, "descriptor_digest": value.digest}
+            for value in job_catalog.payload.operations]}
+
+    @app.post("/api/tasks", status_code=202)
+    @app.post("/internal/v1/tasks", status_code=202)
+    async def submit_internal_task(value: InternalTaskCreate, request: Request):
+        if hasattr(request.state, "task_appid") and value.extern_user_id is None:
+            raise HTTPException(422, "extern_user_id_required")
+        owner_id, client_id = await task_principal(request, value.extern_user_id, create=True)
+        if not await store.attachments_owned(owner_id, value.attachments):
+            raise HTTPException(404, "attachment_not_found")
+        if sum(item.size for item in value.attachments) > settings.max_attachment_bytes:
+            raise HTTPException(422, "attachment_size_limit")
+        try:
+            harness = value.harness or Harness.CODEX
+            profile = catalog.resolve(harness, value.model, value.reasoning_level)
+            if value.delivery_mode != "start":
+                raise ValueError("task_delivery_mode_invalid")
+            digest = canonical_digest(value.model_dump(mode="json", exclude={"extern_user_id"}))
+            if value.operation and (value.operation.kind != JobKind.OPERATION or value.operation.input_artifacts
+                    or not set(value.input_roles) <= {item.name for item in value.attachments}):
+                raise ValueError("task_operation_input_invalid")
+            task_id = await store.reserve_internal_task(owner_id, client_id, value.idempotency_key,
+                digest, profile, value.message[:72], execution_kind="operation" if value.operation else "agent")
+            network_access = (settings.internal_task_clients[client_id].get("network_access", "restricted")
+                              if client_id else "public" if getattr(request.state, "account", None)
+                              else "restricted")
+            turn_value = TurnCreate.model_validate(
+                value.model_dump(exclude={"extern_user_id", "operation", "input_roles"}))
+            if value.operation:
+                origin, _, _ = await store.create_turn(task_id, turn_value, profile, owner_id, task_anchor=True)
+                identifiers = await store.bind_internal_task_inputs(origin.id, value.attachments)
+                inputs = [JobArtifactInput(artifact_id=identifiers[name], artifact_role=role)
+                          for name, role in value.input_roles.items()]
+                job = value.operation.model_copy(update={"input_artifacts": tuple(inputs)})
+                await job_coordinator.prepare_group(owner_id, JobGroupCreate(thread_id=task_id,
+                    origin_turn_id=origin.id, idempotency_key="task-operation-" + task_id,
+                    jobs=(job,), suppress_continuation=True))
+            else:
+                await broker.submit(task_id, turn_value, network_access=network_access)
+        except KeyError as exc:
+            raise HTTPException(422, public_exception_code(exc, "task_operation_invalid")) from exc
+        except ValueError as exc:
+            raise HTTPException(422, public_exception_code(exc, "task_request_invalid")) from exc
+        except RuntimeError as exc:
+            raise HTTPException(409, public_exception_code(exc, "task_conflict")) from exc
+        return {"task_id": task_id}
+
+    @app.post("/internal/v1/tasks/uploads", status_code=201)
+    async def upload_internal_task_file(request: Request, name: str, mime: str = "application/octet-stream"):
+        await task_principal(request, create=True, upload_body=True)
+        return await upload(request, name, mime)
+
+    @app.get("/api/tasks/{task_id}")
+    @app.get("/internal/v1/tasks/{task_id}")
+    async def get_internal_task_route(task_id: str, request: Request):
+        owner_id = await require_task(task_id, request)
+        return await internal_task_view(store, task_id, owner_id, settings.turn_priority_levels,
+                                        include_result=True)
+
+    @app.post("/api/tasks/{task_id}/cancel", status_code=202)
+    @app.post("/internal/v1/tasks/{task_id}/cancel", status_code=202)
+    async def cancel_internal_task(task_id: str, request: Request):
+        owner_id = await require_task(task_id, request)
+        current = await internal_task_view(store, task_id, owner_id, settings.turn_priority_levels)
+        if current["status"] in {"SUCCEEDED", "FAILED", "CANCELLED"}:
+            return {"accepted": True}
+        await store.request_internal_task_cancel(task_id)
+        await store.stop_all_jobs(task_id, owner_id)
+        for job in await store.list_media_jobs(task_id, owner_id):
+            if job.status not in {"succeeded", "failed", "cancelled", "unknown"}:
+                await store.request_media_cancel(job.id, owner_id)
+        for turn in await store.list_turns(task_id, owner_id):
+            if turn.state not in TERMINAL:
+                await broker.cancel(turn.id)
+        return {"accepted": True}
+
+    @app.delete("/api/tasks/{task_id}", status_code=202)
+    @app.delete("/internal/v1/tasks/{task_id}", status_code=202)
+    async def delete_internal_task(task_id: str, request: Request):
+        owner_id = await require_task(task_id, request)
+        value = await internal_task_view(store, task_id, owner_id, settings.turn_priority_levels)
+        if value["status"] not in {"SUCCEEDED", "FAILED", "CANCELLED"}:
+            raise HTTPException(409, "task_not_terminal")
+        try:
+            for project in await store.list_site_projects(task_id, owner_id):
+                if project.status == "active":
+                    await store.unpublish_site(project.id, owner_id)
+            await store.relay_pending()
+            result = await broker.delete_thread(task_id, owner_id)
+        except RuntimeError as exc:
+            raise HTTPException(409, public_exception_code(exc, "task_cleanup_pending")) from exc
+        return {"operation_id": result.operation_id, "state": result.state}
+
+    @app.post("/api/tasks/{task_id}/pause", status_code=202)
+    @app.post("/internal/v1/tasks/{task_id}/pause", status_code=202)
+    async def pause_internal_task(task_id: str, request: Request):
+        owner_id = await require_task(task_id, request)
+        if (await store.get_internal_task(task_id, owner_id)).execution_kind == "operation":
+            raise HTTPException(409, "task_pause_not_available")
+        value = await internal_task_view(store, task_id, owner_id, settings.turn_priority_levels)
+        if value["status"] not in {"QUEUED", "RUNNING", "PAUSING", "PAUSED"}:
+            raise HTTPException(409, "task_pause_not_available")
+        try:
+            await broker.pause_thread(task_id, owner_id)
+        except RuntimeError as exc:
+            raise HTTPException(409, public_exception_code(exc, "task_conflict")) from exc
+        return {"accepted": True}
+
+    @app.post("/api/tasks/{task_id}/resume", status_code=202)
+    @app.post("/internal/v1/tasks/{task_id}/resume", status_code=202)
+    async def resume_internal_task(task_id: str, value: InternalTaskResume, request: Request):
+        owner_id = await require_task(task_id, request)
+        task = await store.get_internal_task(task_id, owner_id)
+        if task.cancel_requested_at:
+            raise HTTPException(409, "task_resume_not_available")
+        key = f"task-resume-{task_id}-{value.pause_generation}"
+        turns = await store.list_turns(task_id, owner_id)
+        if any(turn.idempotency_key == key for turn in turns):
+            return {"accepted": True}
+        control = await store.get_thread_control(task_id, owner_id)
+        if (control.generation != value.pause_generation or control.degraded
+                or (control.state.value != "PAUSED" and not control.detail.get("resume_context_required"))):
+            raise HTTPException(409, "task_resume_not_available")
+        primary = next((row for row in await store.list_pause_participants(task_id, control.generation)
+                        if row.kind == "primary_harness"), None)
+        source = next((turn for turn in turns if primary and turn.id == primary.participant_id), None)
+        if not source or source.state != TurnState.PAUSED or (source.runtime_execution_id and not primary.checkpoint_ref):
+            raise HTTPException(409, "task_resume_checkpoint_unavailable")
+        try:
+            await store.resume_thread(task_id, owner_id)
+            await broker.submit(task_id, TurnCreate(
+                message="继续完成本任务的原始请求。" if source.runtime_execution_id else source.message,
+                attachments=[] if source.runtime_execution_id else source.attachments,
+                idempotency_key=key, delivery_mode="queue"),
+                network_access=source.network_access, internal=bool(source.runtime_execution_id))
+        except RuntimeError as exc:
+            raise HTTPException(409, public_exception_code(exc, "task_conflict")) from exc
+        return {"accepted": True}
+
+    @app.post("/api/tasks/{task_id}/actions/{action_id}/respond", status_code=202)
+    @app.post("/internal/v1/tasks/{task_id}/actions/{action_id}/respond", status_code=202)
+    async def respond_internal_task(task_id: str, action_id: str, value: InternalTaskDecision, request: Request):
+        owner_id = await require_task(task_id, request)
+        task = await store.get_internal_task(task_id, owner_id)
+        if task.cancel_requested_at:
+            raise HTTPException(409, "task_action_not_pending")
+        actions = await task_actions(store, task_id, owner_id, include_completed=True)
+        action = next((action for action in actions if action["action_id"] == action_id), None)
+        if action is None:
+            raise HTTPException(404, "task_action_not_found")
+        if action["version"] != value.version:
+            raise HTTPException(409, "task_action_version_changed")
+        if value.action not in action["decisions"]:
+            raise HTTPException(422, "task_action_decision_invalid")
+        if action["kind"] == "interaction":
+            try:
+                await broker.respond_interaction(action_id, owner_id, value)
+            except RuntimeError as exc:
+                if str(exc) == "interaction_response_in_progress":
+                    current = next((item for item in await store.list_interactions(task_id, owner_id)
+                                    if item.id == action_id), None)
+                    expected = {"action": value.action, "answers": value.answers}
+                    if current and current.response_key == value.idempotency_key and current.response == expected:
+                        return {"accepted": True}
+                raise HTTPException(409, public_exception_code(exc, "task_conflict")) from exc
+            except ValueError as exc:
+                raise HTTPException(422, public_exception_code(exc, "task_request_invalid")) from exc
+        else:
+            accepted = {"confirmed", "deployed"} if value.action == "approve" else {"cancelled", "rejected"}
+            if action["status"] in accepted:
+                return {"accepted": True}
+            if action["status"] != "awaiting_confirmation":
+                raise HTTPException(409, "task_action_not_pending")
+            handlers = {"media": (confirm_media_draft, cancel_media_draft),
+                        "site": (confirm_site_draft, cancel_site_draft),
+                        "jobs": (confirm_job_group_draft, reject_job_group_draft)}
+            approve, reject = handlers[action["kind"]]
+            await (approve if value.action == "approve" else reject)(action_id, request)
+        return {"accepted": True}
+
+    @app.get("/api/tasks/{task_id}/artifacts/{artifact_id}")
+    @app.get("/internal/v1/tasks/{task_id}/artifacts/{artifact_id}")
+    async def get_internal_task_artifact(task_id: str, artifact_id: str, request: Request):
+        owner_id = await require_task(task_id, request)
+        value = await store.get_artifact_for_owner(artifact_id, owner_id)
+        turns = await store.list_turns(task_id, owner_id)
+        if value is None:
+            for job in await store.list_jobs_for_thread(task_id):
+                artifact = next((file for file in await store.list_job_artifacts(job.id)
+                                 if file.artifact_id == artifact_id), None)
+                if artifact:
+                    return await immutable_object_response(artifact, maximum=settings.max_artifact_bytes,
+                        request=request, filename=artifact.filename, inline=False)
+        if value is None or not any(turn.id == value.turn_id for turn in turns):
+            raise HTTPException(404, "artifact_not_found")
+        return await immutable_object_response(value, maximum=settings.max_artifact_bytes,
+            request=request, filename=Path(value.path).name, inline=False)
 
     return app

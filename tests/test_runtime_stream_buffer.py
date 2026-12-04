@@ -53,6 +53,17 @@ async def test_text_after_tool_boundary_targets_a_new_agent_item():
         ('item-1','before'),('item-3','after')]
 
 
+async def test_non_live_task_buffer_keeps_no_pending_live_text():
+    persisted=[]
+    async def persist(value):persisted.append(value)
+    buffer=RuntimeStreamBuffer(execution_id='task',persist_event=persist,
+        persist_seconds=5,live_seconds=.01,publish_live=None)
+    await buffer.add(RuntimeEvent(kind=EventKind.TEXT_DELTA,payload={'text':'private'},runtime_sequence=1))
+    assert buffer._live_parts==[]
+    await buffer.close()
+    assert persisted[0].payload['text']=='private'
+
+
 async def test_runtime_stream_buffer_never_acknowledges_failed_persistence():
     acked=[]
     async def persist(_value):raise RuntimeError('database_unavailable')

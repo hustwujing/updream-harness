@@ -259,6 +259,10 @@ def test_ali_service_runner_limits_database_credentials_per_component():
                       "media-worker)","site-worker)","image-inference)","gpu-scheduler)"):
         assert component in source
     assert "SANDBOX_HARNESS_GPU_DATABASE_URL" in source
+    assert 'if [[ "$component" != api ]]; then' in source
+    assert "unset SANDBOX_HARNESS_INTERNAL_TASK_CLIENTS" in source
+    assert 'if [[ "$component" != platform-worker ]]; then' in source
+    assert "unset SANDBOX_HARNESS_INTERNAL_TASK_WEBHOOKS" in source
 
 
 def test_ali_image_builder_uses_only_ali_checkout_and_namespaces():

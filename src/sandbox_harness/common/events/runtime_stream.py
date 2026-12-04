@@ -72,7 +72,8 @@ class RuntimeStreamBuffer:
             return
         async with self._lock:
             self._append_text(text,value.runtime_sequence)
-            self._append_live(text,value.runtime_sequence)
+            if self.publish_live:
+                self._append_live(text,value.runtime_sequence)
             first=not self._first_text_committed
         if first:
             await self._flush_persisted()

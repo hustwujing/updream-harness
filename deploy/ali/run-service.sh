@@ -32,6 +32,12 @@ restrict_database_credentials() {
     unset SANDBOX_HARNESS_ALIYUN_OPENAPI_ACCESS_KEY_SECRET
     unset SANDBOX_HARNESS_ALIYUN_OPENAPI_SECURITY_TOKEN
   fi
+  if [[ "$component" != api ]]; then
+    unset SANDBOX_HARNESS_INTERNAL_TASK_CLIENTS
+  fi
+  if [[ "$component" != platform-worker ]]; then
+    unset SANDBOX_HARNESS_INTERNAL_TASK_WEBHOOKS
+  fi
   case "$component" in
     api|platform-worker) ;;
     sandbox-gateway-opensandbox|sandbox-gateway-aliyun)

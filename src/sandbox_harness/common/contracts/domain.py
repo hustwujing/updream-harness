@@ -327,6 +327,7 @@ class TurnView(BaseModel):
 
 
 class Event(BaseModel):
+    task_mode: bool = Field(default=False, exclude=True)
     turn_id: str
     sequence: int = Field(ge=1)
     kind: EventKind

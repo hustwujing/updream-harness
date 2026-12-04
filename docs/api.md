@@ -1,5 +1,8 @@
 # Client API
 
+See [Internal Task API](internal-task-api.md) for signed application requests
+and the standalone task mode.
+
 ## Durable Thread Pause
 
 - `GET /api/threads/{thread_id}/pause` returns the Thread control generation and all pause participants.

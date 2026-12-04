@@ -85,6 +85,9 @@ claims made by documentation.
   response and public-text character counts. It never carries reasoning, tool
   arguments or other non-public content. Redis delivery is best effort, PostgreSQL is the durable
   baseline, and progress publication must never delay or fail Provider output.
+- Standalone task mode persists transcript, activity and result state in
+  PostgreSQL and suppresses live text, tool-output and model-character Redis
+  publication. Redis ready notifications continue to wake execution workers.
 - Model health treats a stable protocol mismatch as unavailable, while 429,
   5xx and transport failures remain transient. Confirmed unavailable routes use
   a configurable slow reprobe interval instead of every catalog refresh.

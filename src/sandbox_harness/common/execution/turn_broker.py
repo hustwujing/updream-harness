@@ -937,7 +937,7 @@ class Broker:
                         recovery_generation=generation)
         return recorded
 
-    def _runtime_stream_buffer(self,thread_id:str,turn_id:str,execution_id:str,sandbox):
+    def _runtime_stream_buffer(self,thread_id:str,turn_id:str,execution_id:str,sandbox,*,live=True):
         async def persist(value):
             return await self._record_runtime_event(thread_id,turn_id,value,execution_id)
         async def publish(value):
@@ -948,11 +948,13 @@ class Broker:
         return RuntimeStreamBuffer(execution_id=execution_id,persist_event=persist,
             persist_seconds=self.settings.stream_persist_seconds,
             live_seconds=self.settings.stream_live_publish_seconds,
-            publish_live=publish,acknowledge=acknowledge)
+            publish_live=publish if live else None,acknowledge=acknowledge)
 
     async def _consume_runtime_stream(self,stream,*,thread_id:str,turn_id:str,
                                       execution_id:str,sandbox):
-        buffer=self._runtime_stream_buffer(thread_id,turn_id,execution_id,sandbox)
+        task_lookup = getattr(self.store, "is_internal_task", None)
+        live = not (task_lookup and await task_lookup(thread_id))
+        buffer=self._runtime_stream_buffer(thread_id,turn_id,execution_id,sandbox,live=live)
         try:
             async for value in stream:
                 if isinstance(value,RuntimeResult):

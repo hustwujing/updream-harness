@@ -1,0 +1,69 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+
+(async()=>{
+ let browser;
+ try{
+  browser=await chromium.launch({headless:true,args:['--no-sandbox'],ignoreDefaultArgs:['--disable-dev-shm-usage']});
+  const page=await browser.newPage({viewport:{width:1180,height:860}});
+  const errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  const id='saved-task';
+  let stage=0, submits=0, actionResponses=0, streamRequests=0;
+  const catalog=[{id:'codex',label:'Codex',available:true,default_model:'gpt-5.6',models:[{id:'gpt-5.6',label:'GPT-5.6',available:true,reasoning:[{id:'standard',label:'标准'}]}]}];
+  await page.route('**/api/**',async route=>{
+   const request=route.request(),url=new URL(request.url()),path=url.pathname;
+   const respond=(value,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(value)});
+   if(path.endsWith('/session'))return respond({ready:true});
+   if(path.endsWith('/catalog/harnesses'))return respond(catalog);
+  if(path.endsWith('/tasks/catalog'))return respond({operations:[{descriptor_id:'audio.process',descriptor_version:'1',descriptor_digest:'d'.repeat(64)}]});
+   if(path.endsWith('/uploads'))return respond({name:url.searchParams.get('name'),size:12,mime:'text/csv',sha256:'a'.repeat(64),object_ref:'sha256:'+'a'.repeat(64)});
+   if(path.endsWith('/tasks')&&request.method()==='POST'){
+    submits++;
+    const value=request.postDataJSON();
+    if(submits===1)assert.equal(value.attachments[0].name,'orders.csv');
+    else{
+     assert.equal(value.operation.descriptor_id,'audio.process');
+     assert.equal(value.operation.descriptor_version,'1');
+     assert.equal(value.input_roles['tone.wav'],'source');
+    }
+    return respond({task_id:submits===1?id:'audio-task'},202);
+   }
+   if(path.endsWith('/tasks'))return respond(submits?[{task_id:id,title:'经营数据审计'}]:[]);
+   if(path.endsWith('/respond')){
+    actionResponses++;
+    assert.equal(request.postDataJSON().action,'approve');
+    stage=2;
+    return respond({accepted:true},202);
+   }
+   if(path.endsWith('/tasks/'+id)){
+    if(stage===0){stage++;return respond({task_id:id,status:'QUEUED',queue:{position:3,priority:2},pending_actions:[]});}
+    if(stage===1)return respond({task_id:id,status:'ACTION_REQUIRED',pending_actions:[
+     {action_id:'action-1',version:'b'.repeat(64),summary:'确认执行',decisions:['approve','reject'],questions:[]}]});
+    return respond({task_id:id,status:'SUCCEEDED',pending_actions:[],result:{text:'审计完成',artifacts:[]}});
+   }
+   if(path.endsWith('/events'))streamRequests++;
+   return respond([]);
+  });
+  await page.goto(process.env.TEST_BASE_URL||'http://127.0.0.1:24783/');
+  await page.getByRole('link',{name:'任务模式'}).click();
+  await page.getByLabel('加载案例').selectOption('data-audit');
+  await page.getByText('orders.csv',{exact:true}).waitFor();
+  assert.equal(submits,0);
+  await page.getByRole('button',{name:'提交任务'}).click();
+  await page.getByText('同优先级第 3 位 · 优先级 2',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'确认',exact:true}).click();
+  await page.getByText('审计完成',{exact:true}).waitFor();
+  await page.getByLabel('加载案例').selectOption('audio-pipeline');
+  await page.getByText('tone.wav',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'提交任务'}).click();
+  await page.waitForFunction(()=>new URL(location.href).searchParams.get('task')==='audio-task');
+  assert.equal(submits,2);
+  await page.setViewportSize({width:390,height:844});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  assert.equal(actionResponses,1);
+  assert.equal(streamRequests,0);
+  assert.deepEqual(errors,[]);
+  console.log('Task mode browser flow passed');
+ }finally{await browser?.close()}
+})().catch(error=>{console.error(error);process.exit(1)});

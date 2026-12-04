@@ -1,0 +1,53 @@
+[
+  {
+    "id": "data-audit",
+    "title": "经营数据审计",
+    "description": "附件 · 两个子 Agent · 复核 · 报告交付",
+    "files": [{"name":"orders.csv","type":"text/csv","content":"id,region,amount,status\n1,华东,120,paid\n2,华南,85,refund\n3,华东,60,paid\n3,华东,60,paid\n4,华北,-10,paid\n5,华南,99,paid\n"}],
+    "input": "审计附件 orders.csv。将「独立核验订单重复和异常金额」与「按照已支付订单汇总各区域收入」作为两个独立子 Agent 工作单元，按平台规则并行委托。主 Agent 复核两份结果并说明口径。保留原始附件，分别交付 report.md、clean-orders.csv 和 region-totals.json。报告中列出每个异常的订单编号及处理理由。"
+  },
+  {
+    "id": "media-kit",
+    "title": "商品宣传素材",
+    "description": "图像 · 音频 · 视频 · 3D · 用户确认",
+    "files": [{"name":"brief.txt","type":"text/plain","content":"产品：浅绿色无品牌陶瓷马克杯。视觉：温暖自然光，米色背景。文案：给每个清晨留一点温度。"}],
+    "input": "根据 brief.txt 制作商品宣传素材。使用平台已注册的生成能力，准备一张商品图、一段普通话宣传配音、一段短视频和一个可预览的三维模型的任务草稿。展示需要用户确认的真实参数。批准后执行，收集已生成的文件，并交付带成果清单的说明。若任一能力不可用，说明对应错误和已取得的成果。"
+  },
+  {
+    "id": "site-release",
+    "title": "交互报告与站点发布",
+    "description": "项目文件 · HTML 预览 · 发布确认",
+    "files": [{"name":"metrics.csv","type":"text/csv","content":"week,orders,revenue\n1,18,520\n2,25,740\n3,21,610\n4,32,970\n"}],
+    "input": "用 metrics.csv 制作一个中文交互报告。支持周次筛选，页面显示订单量和营收数据，包含校验口径。将完整静态站点放进独立目录，交付 ZIP 或 HTML 文件，并使用平台站点发布工具准备发布草稿。等待用户确认后发布，最终返回交付文件和站点链接。"
+  },
+  {
+    "id": "audio-pipeline",
+    "title": "音频处理与交付",
+    "description": "直接执行固定操作 · 音频和测量报告",
+    "files": [{"name":"tone.wav","type":"audio/wav","fixture":"tone"}],
+    "input": "将附件 tone.wav 调整 3 dB 并转换为 MP3，交付处理后的音频和测量报告。",
+    "operation": {
+      "local_job_id":"process-audio","kind":"operation","descriptor_id":"audio.process",
+      "parameters":{"recipe":{"operation":"audio.process","input_role":"source","format":"mp3","gain_db":3,"output_filename":"processed-tone.mp3"}},
+      "expected_outputs":[
+        {"artifact_role":"processed_audio","output_disposition":"delivery","min_items":1},
+        {"artifact_role":"measurement_report","output_disposition":"delivery","min_items":1}
+      ]
+    },
+    "inputRoles":{"tone.wav":"source"}
+  },
+  {
+    "id": "pause-resume-drill",
+    "title": "暂停与恢复演练",
+    "description": "长任务 · 检查点 · 原任务继续",
+    "files": [],
+    "input": "在工作区创建 pause_probe.py。程序以独占创建模式生成 pause-once.marker，打印 STARTED 并 flush，等待 35 秒，写入 /workspace/outputs/pause-resume.json，内容为 {\"executions\":1,\"result\":\"resumed\"}，打印 FINISHED 并 flush。只执行一次，读取并验证输出后再回复。不要删除或覆盖 marker。"
+  },
+  {
+    "id": "cancel-drill",
+    "title": "取消任务演练",
+    "description": "长任务 · 用户取消 · 终态确认",
+    "files": [],
+    "input": "在前台运行一个 60 秒的 Python 等待任务，每秒输出一次心跳。等待结束后才写 /workspace/outputs/should-not-exist.txt。"
+  }
+]

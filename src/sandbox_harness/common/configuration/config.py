@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="SANDBOX_HARNESS_", env_file=".env", extra="ignore")
 
     data_root: Path = Path(".data")
+    internal_task_clients: dict[str, dict[str, str]] = Field(default_factory=dict, repr=False)
+    internal_task_webhooks: dict[str, dict[str, str]] = Field(default_factory=dict, repr=False)
     deployment_environment: Literal["local","test","production"] = "local"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     log_file_enabled: bool = True
@@ -352,6 +354,21 @@ def load_persistent_workspace_policy(value:Settings):
 
 def validate_service_settings(value: Settings) -> None:
     load_persistent_workspace_policy(value)
+    import re
+    from urllib.parse import urlsplit
+    for appid, client in value.internal_task_clients.items():
+        if (not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", appid)
+                or set(client) - {"appkey", "network_access"}
+                or len(client.get("appkey", "")) < 32
+                or client.get("network_access", "restricted") not in {"restricted", "public"}):
+            raise ValueError("internal_task_client_invalid")
+    for appid, webhook_config in value.internal_task_webhooks.items():
+        webhook = urlsplit(webhook_config.get("webhook_url", ""))
+        if (not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", appid)
+                or set(webhook_config) != {"webhook_url", "webhook_secret"}
+                or webhook.scheme != "https" or not webhook.hostname or webhook.username
+                or len(webhook_config.get("webhook_secret", "")) < 32):
+            raise ValueError("internal_task_webhook_invalid")
     for provider in ("fake", "aliyun", "opensandbox"):
         ttl = sandbox_duration(value, provider, "sandbox_timeout_seconds")
         interval = sandbox_duration(value, provider, "sandbox_renew_interval_seconds")

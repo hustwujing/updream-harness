@@ -85,6 +85,9 @@ must not depend on Redis.
   File preparation, Harness start or a terminal state. Other SSE event kinds
   retain their existing refresh/overlay paths.
 - Only active Items animate. Terminal Items retain a fixed elapsed duration.
+- Task mode is a separate page and contract. It polls the committed task view,
+  displays task actions and results, and never opens the chat SSE stream.
+  Ordinary chat retains its existing live transcript and character progress.
 - Turn execution stage distinguishes `sandbox_wait` (provider allocation) from
   `environment_restore` (Runtime configuration, checkpoint restore and managed
   Project File materialization). Do not label the latter as provider capacity

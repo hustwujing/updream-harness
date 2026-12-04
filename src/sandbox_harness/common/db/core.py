@@ -30,6 +30,7 @@ from .threads import ThreadsTransactions
 from .sandbox import SandboxTransactions
 from .turns import TurnsTransactions
 from .turn_admission import TurnAdmissionTransactions
+from .internal_tasks import InternalTaskTransactions
 from .files import FilesTransactions
 from .interactions import InteractionsTransactions
 from .leaders import PlatformLeaderTransactions
@@ -39,7 +40,7 @@ from .checkpoints import CheckpointTransactions
 from .persistent_workspaces import PersistentWorkspaceTransactions
 
 
-class CoreRepository(CoreThreadLifecycle, DomainDatabase, BaseConnections, CapabilitiesTransactions, ViewsTransactions, PauseTransactions, BudgetsTransactions, JobActivityTransactions, JobGroupsTransactions, JobAttemptsTransactions, AllocationsTransactions, CleanupTransactions, JobTerminalTransactions, JobArtifactsTransactions, EventsTransactions, ThreadsTransactions, SandboxTransactions, TurnsTransactions, TurnAdmissionTransactions, FilesTransactions, InteractionsTransactions, PlatformLeaderTransactions, UsageTransactions, ProviderCircuitTransactions, CheckpointTransactions, PersistentWorkspaceTransactions):
+class CoreRepository(CoreThreadLifecycle, DomainDatabase, BaseConnections, CapabilitiesTransactions, ViewsTransactions, PauseTransactions, BudgetsTransactions, JobActivityTransactions, JobGroupsTransactions, JobAttemptsTransactions, AllocationsTransactions, CleanupTransactions, JobTerminalTransactions, JobArtifactsTransactions, EventsTransactions, ThreadsTransactions, SandboxTransactions, TurnsTransactions, TurnAdmissionTransactions, InternalTaskTransactions, FilesTransactions, InteractionsTransactions, PlatformLeaderTransactions, UsageTransactions, ProviderCircuitTransactions, CheckpointTransactions, PersistentWorkspaceTransactions):
     def __init__(self, database_url: str, redis_url: str = "", redis_prefix: str = "sandbox-harness:", *,
                  namespace: str, handoff_max_attempts: int = 8,
                  handoff_max_age_seconds: int = 900):

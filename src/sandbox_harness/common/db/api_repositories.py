@@ -23,7 +23,7 @@ MEDIA_METHODS = frozenset({
     "ensure_media_reference_asset", "finish_media_batch", "finish_media_reference_upload",
     "get_media_draft", "get_media_draft_snapshot", "get_media_job",
     "get_media_reference_upload", "list_media_drafts", "list_media_drafts_for_turn",
-    "list_media_jobs", "media_continuation_group", "request_media_cancel",
+    "list_media_jobs", "media_batch_status", "media_continuation_group", "request_media_cancel",
     "request_media_refresh", "update_media_draft",
 })
 
@@ -73,7 +73,8 @@ class ApiRepositories:
     async def list_thread_summaries(self, owner_id, *, archived=False):
         threads = await self.core.list_thread_summaries(owner_id, archived=archived)
         deletions = await self.core.committing_thread_deletions(owner_id)
-        return [thread for thread in threads if thread["id"] not in deletions]
+        tasks = await self.core.internal_task_ids(owner_id)
+        return [thread for thread in threads if thread["id"] not in deletions and thread["id"] not in tasks]
 
     async def get_visible_thread(self, thread_id, owner_id):
         thread = await self.core.get_thread(thread_id, owner_id)

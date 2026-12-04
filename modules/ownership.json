@@ -258,6 +258,14 @@
       "owner": "common/db",
       "target": "src/sandbox_harness/common/db/interactions.py"
     },
+    "src/sandbox_harness/common/db/internal_task_migration.py": {
+      "owner": "common/db",
+      "target": "src/sandbox_harness/common/db/internal_task_migration.py"
+    },
+    "src/sandbox_harness/common/db/internal_tasks.py": {
+      "owner": "common/db",
+      "target": "src/sandbox_harness/common/db/internal_tasks.py"
+    },
     "src/sandbox_harness/common/db/job_activity.py": {
       "owner": "common/db",
       "target": "src/sandbox_harness/common/db/job_activity.py"
@@ -397,6 +405,14 @@
     "src/sandbox_harness/common/execution/job_worker.py": {
       "owner": "common/execution",
       "target": "src/sandbox_harness/common/execution/job_worker.py"
+    },
+    "src/sandbox_harness/common/execution/internal_task_view.py": {
+      "owner": "common/execution",
+      "target": "src/sandbox_harness/common/execution/internal_task_view.py"
+    },
+    "src/sandbox_harness/common/execution/internal_task_webhooks.py": {
+      "owner": "common/execution",
+      "target": "src/sandbox_harness/common/execution/internal_task_webhooks.py"
     },
     "src/sandbox_harness/common/execution/platform_components.py": {
       "owner": "common/execution",
@@ -549,6 +565,10 @@
     "src/sandbox_harness/common/security/auth.py": {
       "owner": "common/security",
       "target": "src/sandbox_harness/common/security/auth.py"
+    },
+    "src/sandbox_harness/common/security/internal_task_signing.py": {
+      "owner": "common/security",
+      "target": "src/sandbox_harness/common/security/internal_task_signing.py"
     },
     "src/sandbox_harness/common/security/capability.py": {
       "owner": "common/security",

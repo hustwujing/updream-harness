@@ -6,7 +6,8 @@ from datetime import datetime
 from sqlalchemy import (func, select, text, update)
 from sqlalchemy.ext.asyncio import (AsyncSession)
 from sandbox_harness.common.contracts.domain import (RuntimeEvent, Event, EventKind, Item, ItemType, TurnState, identifier, now)
-from .models import (EventRow, InteractionRow, ItemRow, ThreadRow, TurnRow, utc_datetime)
+from .models import (EventRow, InteractionRow, InternalTaskRow, ItemRow, ThreadRow,
+                     TurnRow, canonical_digest, utc_datetime)
 
 
 class EventsTransactions:
@@ -143,6 +144,10 @@ class EventsTransactions:
                             status="pending", request_json=json.dumps(payload), response_json="{}", response_key="",
                             created_at=timestamp, updated_at=timestamp)
                         db.add(interaction)
+                        if turn.task_mode:
+                            task = await db.get(InternalTaskRow, thread_id)
+                            await self.enqueue_internal_task_webhook(db, task, "task.action_required",
+                                identity=canonical_digest([interaction.id, payload]), action_id=interaction.id)
                     elif interaction.runtime_execution_id != execution_id:
                         raise RuntimeError("interaction_execution_mismatch")
                     payload["interaction_id"] = interaction.id
@@ -166,13 +171,13 @@ class EventsTransactions:
                     .values(status="interrupted" if payload.get("is_error") else "completed", updated_at=timestamp))
             last = (await db.execute(select(func.max(EventRow.sequence)).where(EventRow.turn_id == turn_id))).scalar() or 0
             event = Event(turn_id=turn_id, sequence=last + 1, kind=value.kind, payload=payload,
-                item_id=item.id if item else "", created_at=timestamp)
+                item_id=item.id if item else "", created_at=timestamp, task_mode=turn.task_mode)
             db.add(EventRow(turn_id=turn_id, sequence=event.sequence, kind=value.kind.value,
                 item_id=event.item_id, payload_json=json.dumps(payload, ensure_ascii=False),
                 source_execution_id=execution_id, source_sequence=value.runtime_sequence, created_at=timestamp))
             if value.runtime_sequence:
                 turn.runtime_sequence = max(turn.runtime_sequence, value.runtime_sequence)
-        if self.events:
+        if self.events and not turn.task_mode:
             await self.events.publish(event)
         return event
 
@@ -280,7 +285,7 @@ class EventsTransactions:
             db.add(EventRow(turn_id=turn_id, sequence=event.sequence, kind=kind.value, item_id=item_id,
                 payload_json=json.dumps(payload, ensure_ascii=False), source_execution_id=source_execution_id,
                 source_sequence=source_sequence, created_at=event.created_at))
-        if self.events:
+        if self.events and not (turn and turn.task_mode):
             await self.events.publish(event)
         return event
 

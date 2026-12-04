@@ -3,6 +3,9 @@
 React browser application for conversations, confirmations, execution graph, files,
 media/site progress, account settings and the sandbox inspector.
 
+Task mode opens as a separate page with selectable complex fixtures, committed
+progress polling, approvals, pause/resume/cancel controls and result downloads.
+
 Active transcript output keeps one Turn-scoped cumulative public-character
 counter mounted across tool calls. Harness round details animate content-free
 character totals received from the API's live model-progress projection.

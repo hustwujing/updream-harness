@@ -8,7 +8,7 @@ from sandbox_harness.common.observability.observability import (observed)
 from sandbox_harness.common.contracts.domain import (Event, EventKind, ItemType, ThreadControlState, TurnCreate, TurnInputCreate, TurnInputView, TurnState, TurnView, TERMINAL, identifier, now)
 from sandbox_harness.common.catalog.catalog import (ResolvedProfile)
 from sandbox_harness.common.contracts.job_contracts import (TERMINAL_JOB_STATES)
-from .models import (ArtifactRow, EventRow, InteractionRow, ItemRow, JobRow, MediaBatchRow, OwnerAdmissionRow, ProjectFileRow, ThreadControlRow, ThreadRow, TurnInputRow, TurnOrderRow, TurnRow, canonical_json, utc_datetime)
+from .models import (ArtifactRow, EventRow, InteractionRow, InternalTaskRow, ItemRow, JobRow, MediaBatchRow, OwnerAdmissionRow, ProjectFileRow, ThreadControlRow, ThreadRow, TurnInputRow, TurnOrderRow, TurnRow, canonical_json, utc_datetime)
 
 
 _INTERNAL_CONTEXT_FORWARDED = "forwarded:"
@@ -38,7 +38,7 @@ class TurnsTransactions:
                           traceparent: str = "", network_access: str = "restricted",
                           internal: bool = False, runtime_image_digest: str = "",
                           runtime_bundle_digest: str = "",
-                          runtime_code_bundle_digest: str = "") -> tuple[TurnView, bool, bool]:
+                          runtime_code_bundle_digest: str = "", task_anchor: bool = False) -> tuple[TurnView, bool, bool]:
         if network_access not in {"restricted", "public"}:
             raise ValueError("Invalid Turn network access")
         async with self.connections.begin() as db:
@@ -114,10 +114,13 @@ class TurnsTransactions:
                 harness=resolved.harness.value, model=resolved.model, reasoning_level=resolved.reasoning_level,
                 reasoning_effort=resolved.reasoning_effort, delivery_mode=value.delivery_mode,
                 network_access=network_access, internal=internal,
+                task_mode=(await db.get(InternalTaskRow, thread_id)) is not None
+                    if "internal_tasks" in db.info.get("owned_tables", ()) else False,
                 runtime_image_digest=runtime_image_digest,
                 runtime_code_bundle_digest=runtime_code_bundle_digest,
                 runtime_bundle_digest=runtime_bundle_digest,
-                state=TurnState.QUEUED.value, submit_traceparent=traceparent, created_at=timestamp, updated_at=timestamp,
+                state=TurnState.WAITING_USER.value if task_anchor else TurnState.QUEUED.value,
+                submit_traceparent=traceparent, created_at=timestamp, updated_at=timestamp,
             )
             db.add(row)
             item_sequence = await self.next_item_sequence(db, thread_id)
@@ -128,7 +131,7 @@ class TurnsTransactions:
                 payload_json=json.dumps({"attachments":[item.model_dump(mode="json") for item in value.attachments],
                     "internal": internal}),
                 created_at=timestamp, updated_at=timestamp))
-            if not active_running:
+            if not active_running and not task_anchor:
                 thread.active_turn_id = row.id
             thread.updated_at = timestamp
             if consume_resume_context:

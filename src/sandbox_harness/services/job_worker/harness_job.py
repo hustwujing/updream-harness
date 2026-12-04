@@ -596,6 +596,8 @@ class SandboxChildBackend(SandboxAllocationOwner):
 
     async def _collect(self,context:JobExecutionContext,sandbox,execution_id:str)->None:
         cursor=await self.store.job_runtime_sequence(context.job.id,execution_id)
+        task_lookup = getattr(self.store, "is_internal_task", None)
+        live = not (task_lookup and await task_lookup(context.job.thread_id))
         async def persist(value):
             kind=value.kind.value if hasattr(value.kind,'value') else str(value.kind)
             status=('completed' if kind in {'step_finished','tool_finished'} else
@@ -610,7 +612,7 @@ class SandboxChildBackend(SandboxAllocationOwner):
         buffer=RuntimeStreamBuffer(execution_id=execution_id,persist_event=persist,
             persist_seconds=self.settings.stream_persist_seconds,
             live_seconds=self.settings.stream_live_publish_seconds,
-            publish_live=publish,acknowledge=acknowledge)
+            publish_live=publish if live else None,acknowledge=acknowledge)
         try:
             async for value in self.runtime.resume(sandbox,execution_id,cursor):
                 if hasattr(value,'kind'):await buffer.add(value)

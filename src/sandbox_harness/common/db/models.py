@@ -60,6 +60,45 @@ class ThreadRow(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class InternalTaskNonceRow(Base):
+    __tablename__ = "internal_task_nonces"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class ExternalTaskPrincipalRow(Base):
+    __tablename__ = "external_task_principals"
+    appid: Mapped[str] = mapped_column(String(64), primary_key=True)
+    extern_user_id: Mapped[str] = mapped_column(String(160), primary_key=True)
+    principal_owner_id: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class InternalTaskRow(Base):
+    __tablename__ = "internal_tasks"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(String(64), index=True)
+    client_id: Mapped[str] = mapped_column(String(64))
+    request_digest: Mapped[str] = mapped_column(String(64))
+    execution_kind: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class InternalTaskWebhookRow(Base):
+    __tablename__ = "internal_task_webhooks"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    client_id: Mapped[str] = mapped_column(String(64))
+    task_id: Mapped[str] = mapped_column(String(32), index=True)
+    payload_json: Mapped[str] = mapped_column(Text)
+    attempts: Mapped[int] = mapped_column(Integer)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    claim_id: Mapped[str] = mapped_column(String(32))
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class CheckpointVersionRow(Base):
     __tablename__ = "checkpoint_versions"
     __table_args__ = (UniqueConstraint("thread_id", "source_turn_id", "object_ref"),)
@@ -129,6 +168,7 @@ class TurnRow(Base):
     delivery_mode: Mapped[str] = mapped_column(String(20))
     network_access: Mapped[str] = mapped_column(String(20), default="restricted", server_default="restricted")
     internal: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    task_mode: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     state: Mapped[str] = mapped_column(String(24), index=True)
     admitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     sandbox_id: Mapped[str] = mapped_column(String(200), default="")
@@ -1055,7 +1095,7 @@ class JobDisplayActivityRow(Base):
 
 
 OWNER_MIGRATION_ROWS = (
-    ThreadRow, CheckpointVersionRow, ThreadControlRow, PauseParticipantRow, UploadRow,
+    ThreadRow, InternalTaskRow, CheckpointVersionRow, ThreadControlRow, PauseParticipantRow, UploadRow,
     MediaDraftRow, MediaReferenceUploadRow, MediaVoiceCloneRow, MediaBatchRow, MediaJobRow,
     SiteProjectRow, SiteDraftRow, SiteDeployJobRow,
     SandboxControlRow, SandboxPortGrantRow, SandboxAuditRow,

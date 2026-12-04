@@ -179,6 +179,7 @@ class ModelActivity:
         self.live_character_target=0
         self.live_output_character_target=0
         self.live_character_task=None
+        self.publish_live_progress=True
 
     async def _observe(self, awaitable):
         try:
@@ -198,6 +199,7 @@ class ModelActivity:
             }), 'gateway:' + self.request_id))
         if event:
             self.item_id = event.item_id
+            self.publish_live_progress = not getattr(event, "task_mode", False)
         self.started = time.monotonic()
         self.last_character_update_at = self.started
         self.span=obs._PROVIDER.get_tracer('updream-harness').start_span('model.request',kind=SpanKind.CLIENT,
@@ -239,7 +241,7 @@ class ModelActivity:
                 response_characters=self.probe.response_characters)
 
     def _queue_live_character_progress(self)->None:
-        if not hasattr(self.store,'publish_model_activity_progress'):return
+        if not self.publish_live_progress or not hasattr(self.store,'publish_model_activity_progress'):return
         self.live_character_target=max(self.live_character_target,
             self.probe.response_characters)
         self.live_output_character_target=max(self.live_output_character_target,

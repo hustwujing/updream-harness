@@ -469,6 +469,13 @@ active work and published sites before committing. Images, videos, text files
 and interactive HTML sites open in ownership-checked previews, and every file
 retains a download action.
 
+The separate task-mode page exercises standalone work through the same durable
+execution plane. It polls committed PostgreSQL state, shows same-tier queue
+position, approvals, subtask totals and results, and includes selectable real
+case fixtures. Task-mode Turns and Child Harnesses suppress live text and
+character publication to Redis while retaining durable transcript, activity,
+artifact and recovery records.
+
 When the latest Turn fails, the conversation shows one dismissible public
 failure tip below the top bar. It uses only the sanitized Error Item, never raw
 Turn diagnostics. Dismissal is remembered for that Turn; a later failure is

@@ -224,6 +224,12 @@ configured by `job_claim_poll_seconds` (15 seconds by default). It must not be
 reused for accepted external status polling or Sandbox allocation
 reconciliation, which have separate bounded settings.
 
+Standalone task mode uses Redis ready notifications for dispatch. Runtime text,
+tool output, model character progress and Child live fragments remain durable
+in PostgreSQL but are not published to live Redis streams. The task client
+polls the committed task projection. Webhook delivery is independently
+persisted in Core and retried by the PlatformWorker leader.
+
 Runtime assigns every normalized event a monotonic sequence and appends it to a
 private segmented execution journal before publication. Primary and Child
 consumers retain only an in-memory aggregation window, publish bounded live text
