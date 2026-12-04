@@ -122,6 +122,22 @@ def test_queued_task_can_pause_and_resume_once_under_the_same_id(tmp_path):
         assert client.get(path).json()["status"] == "QUEUED"
 
 
+def test_task_does_not_report_paused_before_turn_checkpoint_commit(tmp_path):
+    app=make_app(tmp_path);store=app.state.store
+    with TestClient(app) as client:
+        task_id=client.post("/api/tasks",json={
+            "message":"Pause race","idempotency_key":"pause-race"}).json()["task_id"]
+        assert client.post(f"/api/tasks/{task_id}/pause").status_code==202
+        turn=client.portal.call(store.core.list_turns,task_id)[0]
+        async def regress():
+            async with store.core.transaction() as db:
+                row=await db.get(TurnRow,turn.id,with_for_update=True)
+                row.state=TurnState.RUNNING.value;row.runtime_execution_id="execution"
+        client.portal.call(regress)
+        value=client.get(f"/api/tasks/{task_id}").json()
+        assert value["status"]=="PAUSING" and not value["controls"]["can_resume"]
+
+
 def test_direct_audio_case_creates_worker_job_without_primary_execution(tmp_path):
     app = make_app(tmp_path)
     with TestClient(app) as client:

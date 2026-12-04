@@ -90,7 +90,15 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
     if control.state.value == "PAUSING":
         status = "PAUSING"
     elif control.state.value == "PAUSED":
-        status = "PAUSED"
+        participants = await store.list_pause_participants(task_id, control.generation)
+        primary = next((row for row in participants if row.kind == "primary_harness"), None)
+        paused_turn = next((row for row in turns
+            if primary and row.id == primary.participant_id), None)
+        if (paused_turn and paused_turn.state == TurnState.PAUSED
+                and (not paused_turn.runtime_execution_id or primary.checkpoint_ref)):
+            status = "PAUSED"
+        elif paused_turn and paused_turn.state not in TERMINAL:
+            status = "PAUSING"
     if task.cancel_requested_at:
         status = "CANCELLING" if child_active or external_active or turn and state not in TERMINAL else "CANCELLED"
         actions = []
