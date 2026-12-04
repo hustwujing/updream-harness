@@ -850,14 +850,15 @@ async def test_provider_renewal_does_not_block_turn_lease_or_overtake_cleanup():
         lease_checks.append(True)
         return True
     async def get_turn(*args):
-        return SimpleNamespace(state=TurnState.RUNNING,cancel_requested=False)
+        return SimpleNamespace(thread_id="thread",state=TurnState.RUNNING,cancel_requested=False)
     async def owns_lease(*args):return True
+    async def pause_requested(*args):return False
     broker=object.__new__(Broker)
     broker.settings=Settings(backend="fake",turn_heartbeat_seconds=2,turn_lease_seconds=10,
         sandbox_renew_interval_seconds=1)
     broker.pool=SimpleNamespace(backend=backend)
     broker.store=SimpleNamespace(renew_turn_lease=renew_lease,get_turn=get_turn,
-        owns_turn_lease=owns_lease)
+        owns_turn_lease=owns_lease,pause_requested_for_turn=pause_requested)
     broker.instance_id="worker";broker.tasks={};broker.reconciliation_tasks={}
     broker.cancellation_handlers=set();broker.active_sandboxes={"turn":sandbox}
     broker._provider_renew_locks={};broker._provider_renew_stopped=set()
