@@ -43,6 +43,15 @@ registration, or any committed/aborted barrier is final for that operation and
 must never be reopened. Re-evaluation reuses the existing barrier and must not
 duplicate participant effects.
 
+For Thread deletion, `LifecycleCoordinator.advance` moves the operation to
+`committing` after the required participants prepare. API uses Core's
+`committing_thread_deletions` projection to hide the Thread and expose
+`deletion_committed: true` on the pending operation. A retry returns the same
+operation ID. The cleanup worker retains the durable Thread and ownership
+records until provider absence is confirmed and the lifecycle can finish.
+Test the visible list, direct Thread routes and operation polling while cleanup
+is pending. Also check that a prepare refusal leaves the Thread visible.
+
 ## Tests
 
 Add transaction tests for the exact race, Broker recovery tests for each

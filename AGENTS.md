@@ -91,6 +91,10 @@ claims made by documentation.
 - A cross-domain lifecycle may re-evaluate an immediate local prepare refusal
   under the same operation identity only before any participant command leaves
   Core. A remote, committed or aborted decision is never reopened.
+- A committed Thread deletion hides the Thread from browser lists and Thread
+  routes. Its durable operation continues cleanup and retains sandbox ownership
+  until confirmed absence. Repeated deletes during cleanup return the same
+  owner-scoped operation.
 - Media terminal outbox delivery is acknowledged only after its authoritative
   consumer has committed: the sealed batch continuation for direct media, or
   the terminal Core Job for delegated Provider work.

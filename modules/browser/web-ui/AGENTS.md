@@ -1,7 +1,8 @@
 # Web UI Module Rules
 
 - Use API public contracts and stable error codes; never infer database state.
-- Poll durable pending lifecycle operations before changing local navigation state.
+- Base lifecycle navigation on durable API status. Thread deletion can clear the
+  selection when the API returns `deletion_committed: true` or completion.
 - Preserve responsive layout, accessibility labels and inspector workflow ergonomics.
 - Render preparation only from API phase codes and numeric progress. Never infer
   provider waiting, checkpoint work or Project File synchronization from time or

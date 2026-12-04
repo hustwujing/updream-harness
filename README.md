@@ -460,7 +460,14 @@ If terminal work changed `project/assets` or `project/artifacts`, release
 requires an explicit choice: discard and rematerialize, preserve the changed
 files under `project/work`, or register them as new managed versions.
 
-The browser keeps the selected Thread in `?thread=<id>`, restores it after refresh and supports history navigation. Users may delete terminal Threads; deletion first removes any retained Session Sandbox, then removes the owner's conversation records. Images, videos, text files and interactive HTML sites open in ownership-checked previews, while every file retains an explicit download action. A Thread with an active published site must first downline that site before deletion.
+The browser keeps the selected Thread in `?thread=<id>`, restores it after
+refresh, and supports history navigation. A Thread disappears from the browser
+when Core commits its deletion. PlatformWorker reconciles and removes its
+Sandbox in the background, then finishes deleting the conversation records.
+Repeated requests during cleanup reuse the same operation. Deletion checks for
+active work and published sites before committing. Images, videos, text files
+and interactive HTML sites open in ownership-checked previews, and every file
+retains a download action.
 
 When the latest Turn fails, the conversation shows one dismissible public
 failure tip below the top bar. It uses only the sanitized Error Item, never raw

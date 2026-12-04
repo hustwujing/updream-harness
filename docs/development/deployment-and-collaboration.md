@@ -31,6 +31,11 @@ cross-domain SQL session.
 8. Run the full Python gate, frontend tests/build and the 235-case catalog gate
    before publication.
 
+For an API release with new web assets, compute `SANDBOX_HARNESS_WEB_DIST_DIGEST`
+from the selected release's bundled distribution using
+`services.api.app.web_distribution_digest`. Update the pinned deployment value
+before restarting API and verify the reported digest at `/api/health`.
+
 `deploy/ali/start.sh` starts missing services. Use `deploy/ali/stop.sh` before a
 sandbox provider switch. Do not start both provider gateways together.
 

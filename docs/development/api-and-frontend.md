@@ -41,6 +41,10 @@ must not depend on Redis.
 - Thread navigation commits the selection and URL only after the target's
   primary workspace payload loads. Failure preserves the previous Thread and
   URL and presents a retryable sidebar error.
+- Thread deletion leaves the list and selection intact during prepare. Once the
+  DELETE response or lifecycle status carries `deletion_committed: true`, the
+  browser removes the Thread and clears its selection. The API omits it on
+  subsequent list requests while cleanup continues.
 - Refresh uses last-known-good state per data slice. A failed or malformed
   optional response marks that slice stale; it never becomes an authoritative
   empty list. Primary message/interaction/file/pause failures gate dependent
