@@ -246,17 +246,20 @@ class TurnsTransactions:
                     .values(active_turn_id=next_id or ""))
 
 
-    async def recoverable_turns(self) -> list[TurnView]:
+    async def recoverable_turns(self, *, only_admitted: bool = False) -> list[TurnView]:
         # Repair the crash window between committing a terminal Turn and advancing
         # its Thread, before selecting work. Queued followers are never claimable.
         await self.repair_thread_heads()
         terminal = [state.value for state in TERMINAL]
         async with self.connections() as db:
-            rows = (await db.execute(select(TurnRow).join(ThreadRow,
+            query = select(TurnRow).join(ThreadRow,
                 ThreadRow.active_turn_id == TurnRow.id).join(TurnOrderRow,
                 TurnOrderRow.turn_id == TurnRow.id).where(TurnRow.state.not_in(terminal),
                 or_(TurnRow.lease_expires_at.is_(None), TurnRow.lease_expires_at <= now()))
-                .order_by(TurnRow.created_at,TurnRow.id,TurnOrderRow.sequence))).scalars().all()
+            if only_admitted:
+                query = query.where(or_(TurnRow.state != TurnState.QUEUED.value,
+                    TurnRow.admitted_at.is_not(None), TurnRow.cancel_requested.is_(True)))
+            rows = (await db.scalars(query.order_by(TurnRow.created_at, TurnRow.id, TurnOrderRow.sequence))).all()
         return [self.turn_view(row) for row in rows]
 
 
@@ -269,12 +272,15 @@ class TurnsTransactions:
 
 
     async def claim_turn(self, turn_id: str, owner: str, lease_seconds: int,
-                         owner_limit: int = 0) -> TurnView | None:
+                         owner_limit: int = 0, *, require_admission: bool = False) -> TurnView | None:
         timestamp = now()
         terminal = [state.value for state in TERMINAL]
         async with self.transaction() as db:
             row=await db.get(TurnRow,turn_id,with_for_update=True)
             if not row or row.state in terminal:return None
+            if (require_admission and row.state == TurnState.QUEUED.value
+                    and row.admitted_at is None and not row.cancel_requested):
+                return None
             thread=await db.get(ThreadRow,row.thread_id,with_for_update=True)
             if not thread or thread.active_turn_id!=row.id:return None
             if (row.lease_owner not in {"",owner} and row.lease_expires_at
@@ -307,6 +313,8 @@ class TurnsTransactions:
             if row.lease_owner!=owner:row.recovery_generation+=1
             row.lease_owner=owner
             row.lease_expires_at=timestamp+timedelta(seconds=lease_seconds)
+            if require_admission and row.state != TurnState.QUEUED.value and row.admitted_at is None:
+                row.admitted_at = timestamp
             row.updated_at=timestamp
         return self.turn_view(row) if row else None
 

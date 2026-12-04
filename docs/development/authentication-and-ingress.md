@@ -81,6 +81,11 @@ Direct authenticated users may upload a PNG, JPEG, WebP or GIF avatar up to
 only the object reference, detected MIME and a monotonically increasing version.
 Preview reads are account-scoped and never expose object-store URLs.
 
+The account panel reads and writes the authenticated owner's scheduling
+preference through `/api/auth/turn-priority`. API bounds the preference by
+the configured number of priority levels. Core applies it when admitting
+queued Turns. Guest owners use level 1 by default.
+
 ## Required checks
 
 - Direct anonymous Cookie behavior remains unchanged.

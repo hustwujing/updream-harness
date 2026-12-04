@@ -28,6 +28,25 @@ class SandboxOwnership:
     def identity(self, provider, allocation_id):
         return canonical_digest([self.namespace, provider, allocation_id])
 
+    async def lock_capacity(self, db):
+        await self.core.handoff._identity_lock(db, "sandbox-ownership-capacity", self.namespace)
+
+    def live_allocations(self):
+        return select(SandboxOwnershipRow.id).where(
+            SandboxOwnershipRow.namespace == self.namespace, SandboxOwnershipRow.state != "RELEASED")
+
+    async def occupied_capacity(self, db, *, exclude_reservation_for: str | None = None) -> int:
+        allocations = self.live_allocations()
+        reservations = select(TurnRow.id).where(
+            TurnRow.admitted_at.is_not(None),
+            TurnRow.state.not_in([state.value for state in TERMINAL]),
+            ~allocations.where(SandboxOwnershipRow.thread_id == TurnRow.thread_id).exists())
+        if exclude_reservation_for is not None:
+            reservations = reservations.where(TurnRow.id != exclude_reservation_for)
+        occupied = select(func.count()).select_from(allocations.subquery()).scalar_subquery()
+        reserved = select(func.count()).select_from(reservations.subquery()).scalar_subquery()
+        return await db.scalar(select(occupied + reserved))
+
     @staticmethod
     def _usage_identity(row):
         handle=json.loads(row.handle_json or '{}')
@@ -145,12 +164,8 @@ class SandboxOwnership:
                     return identity
                 raise RuntimeError("sandbox_creation_requires_reconciliation")
             if capacity_limit:
-                await self.core.handoff._identity_lock(
-                    db, "sandbox-ownership-capacity", self.namespace)
-                occupied = await db.scalar(select(func.count()).select_from(
-                    SandboxOwnershipRow).where(
-                        SandboxOwnershipRow.namespace == self.namespace,
-                        SandboxOwnershipRow.state != "RELEASED"))
+                await self.lock_capacity(db)
+                occupied = await self.occupied_capacity(db, exclude_reservation_for=request.allocation_id)
                 if occupied >= capacity_limit:
                     raise RuntimeError("sandbox_ownership_capacity_wait")
             version = await self.core.lifecycle.admit(db, owner_id, thread_id)
@@ -192,6 +207,7 @@ class SandboxOwnership:
         digest = canonical_digest(json.loads(encoded))
         async with self.core.transaction() as db:
             await self.core.handoff._identity_lock(db, "sandbox-ownership", identity)
+            await self.lock_capacity(db)
             version = await self.core.lifecycle.admit(db, owner_id, thread_id)
             row = await db.get(SandboxOwnershipRow, identity)
             if row:

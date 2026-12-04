@@ -33,6 +33,7 @@ from sandbox_harness.services.api.execution_graph import (ExecutionGraphProjecto
 from sandbox_harness.common.catalog.execution_readiness import (ExecutionReadiness)
 from sandbox_harness.common.contracts.job_contracts import (JobGroupCreate, JobView)
 from sandbox_harness.common.contracts.public_errors import public_job_result
+from sandbox_harness.common.contracts.domain import TurnPriorityUpdate
 from sandbox_harness.common.contracts.errors import error_reference, public_exception_code
 from sandbox_harness.common.configuration.config import (
     Settings,load_persistent_workspace_policy,load_settings,sandbox_duration,
@@ -881,6 +882,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except RuntimeError as exc:
             raise HTTPException(409, public_exception_code(exc,"request_conflict"))
         return {"authenticated": True, "user": updated.model_dump(mode="json")}
+
+    @app.get("/api/auth/turn-priority")
+    async def get_turn_priority(request: Request):
+        account = request.state.account
+        if not account:
+            raise HTTPException(401, "authentication_required")
+        priority = await store.get_owner_turn_priority(account.owner_id)
+        return {"priority": min(priority, settings.turn_priority_levels),
+                "max_priority": settings.turn_priority_levels}
+
+    @app.put("/api/auth/turn-priority")
+    async def set_turn_priority(value: TurnPriorityUpdate, request: Request):
+        account = request.state.account
+        if not account:
+            raise HTTPException(401, "authentication_required")
+        if value.priority > settings.turn_priority_levels:
+            raise HTTPException(422, "turn_priority_invalid")
+        await store.set_owner_turn_priority(account.owner_id, value.priority)
+        return {"priority": value.priority, "max_priority": settings.turn_priority_levels}
 
     @app.get("/api/auth/avatar")
     async def get_avatar(request: Request):

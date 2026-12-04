@@ -43,6 +43,10 @@ export const logoutAccount=()=>api('auth/logout',{method:'POST'});
 export const changeAccountUsername=value=>api('auth/change-username',{method:'POST',body:JSON.stringify(value)});
 export const changeAccountPassword=value=>api('auth/change-password',{method:'POST',body:JSON.stringify(value)});
 export const updateAccountProfile=value=>api('auth/profile',{method:'POST',body:JSON.stringify(value)});
+export const getAccountTurnPriority=()=>api('auth/turn-priority');
+export const updateAccountTurnPriority=priority=>api('auth/turn-priority',{
+ method:'PUT',body:JSON.stringify({priority}),
+});
 export const uploadAccountAvatar=file=>api('auth/avatar',{method:'POST',body:file,headers:{'Content-Type':file.type||'application/octet-stream'}});
 export const deleteAccountAvatar=()=>api('auth/avatar',{method:'DELETE'});
 export const getHarnessCatalog=()=>api('catalog/harnesses');

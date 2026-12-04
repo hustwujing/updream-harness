@@ -205,6 +205,9 @@ class Settings(BaseSettings):
     job_worker_concurrency: int = Field(default=8,ge=1,le=128)
     job_owner_concurrency: int = Field(default=4,ge=1,le=128)
     turn_owner_concurrency: int = Field(default=2,ge=1,le=128)
+    turn_global_concurrency: int = Field(default=8, ge=1, le=128)
+    turn_priority_levels: int = Field(default=3, ge=1, le=32)
+    turn_priority_max_wait_seconds: int = Field(default=120, ge=1, le=86400)
     job_recovery_concurrency: int = Field(default=1,ge=1,le=128)
     job_lease_seconds: int = Field(default=60,ge=15,le=600)
     controlled_runtime_root: Path = Path(

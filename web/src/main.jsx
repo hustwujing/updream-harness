@@ -1,7 +1,7 @@
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Archive,ArchiveRestore,ArrowDown,AudioLines,Box,ChevronDown,ChevronRight,CircleAlert,CircleCheck,CircleX,Clock3,Download,ExternalLink,EyeOff,File,Film,Globe2,Image as ImageIcon,KeyRound,LoaderCircle,LogIn,LogOut,Maximize2,Menu,MessageSquare,Paperclip,PanelRight,Pause,Pencil,Play,Plus,RotateCcw,Search,Send,Square,Trash2,Upload,UserRound,X} from 'lucide-react';
-import {activateSiteVersion,apiUrl,appendTurnInput,cancelBackgroundJob,cancelMediaBatch,cancelMediaDraft,cancelSiteDraft,compareProjectFiles,confirmJobGroupDraft,confirmMediaBatch,confirmMediaDraft,confirmSiteDraft,createPortGrant,createThread,createTurn,deleteAccountAvatar,deleteProjectFile,deleteThread,editJobGroupDraft,ensureSession,getHarnessCatalog,getMediaJob,getThreadPause,interruptTurn,listBackgroundJobs,listInteractions,listItems,listJobGroupDrafts,listJobWaits,listMediaDrafts,listMediaJobs,listProjectFiles,listSiteDrafts,listSiteJobs,listSiteProjects,listThreads,listTurnProjectFiles,listTurns,loginAccount,pauseThread,registerAccount,rejectJobGroupDraft,resumeThread,retrySiteJob,revokePortGrant,logoutAccount,markThreadRead,projectFileHistory,refreshMediaJob,renameProjectFile,respondInteraction,restoreProjectFile,setThreadArchived,stopAllThread,stopBackgroundService,unpublishSite,updateAccountProfile,upload,uploadAccountAvatar,uploadProjectFile,cancelMediaJob} from './api';
+import {activateSiteVersion,apiUrl,appendTurnInput,cancelBackgroundJob,cancelMediaBatch,cancelMediaDraft,cancelSiteDraft,compareProjectFiles,confirmJobGroupDraft,confirmMediaBatch,confirmMediaDraft,confirmSiteDraft,createPortGrant,createThread,createTurn,deleteAccountAvatar,deleteProjectFile,deleteThread,editJobGroupDraft,ensureSession,getHarnessCatalog,getMediaJob,getThreadPause,interruptTurn,listBackgroundJobs,listInteractions,listItems,listJobGroupDrafts,listJobWaits,listMediaDrafts,listMediaJobs,listProjectFiles,listSiteDrafts,listSiteJobs,listSiteProjects,listThreads,listTurnProjectFiles,listTurns,loginAccount,pauseThread,registerAccount,rejectJobGroupDraft,resumeThread,retrySiteJob,revokePortGrant,logoutAccount,markThreadRead,projectFileHistory,refreshMediaJob,renameProjectFile,respondInteraction,restoreProjectFile,setThreadArchived,stopAllThread,stopBackgroundService,unpublishSite,updateAccountProfile,getAccountTurnPriority,updateAccountTurnPriority,upload,uploadAccountAvatar,uploadProjectFile,cancelMediaJob} from './api';
 import AgentMarkdown from './AgentMarkdown';
 import ExecutionGraph from './ExecutionGraph';
 import {modelHealthLabel,loadModelChoice,saveModelChoice} from './model-choice';
@@ -273,6 +273,50 @@ function SiteProjects({projects,onRefresh}){
 function accountAvatarUrl(user){return user?.avatar_version?`${apiUrl('auth/avatar')}?v=${user.avatar_version}`:''}
 function AccountAvatar({user,size=52}){const url=accountAvatarUrl(user);return <span className={`account-avatar ${url?'has-image':''}`} style={{width:size,height:size,backgroundImage:url?`url(${JSON.stringify(url)})`:undefined}}>{!url&&<UserRound size={Math.round(size*.45)}/>}</span>}
 
+function AccountTurnPriority(){
+ const [setting,setSetting]=useState(null),[priority,setPriority]=useState(1);
+ const [saving,setSaving]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState(false);
+ useEffect(()=>{
+  let active=true;
+  getAccountTurnPriority().then(value=>{
+   if(!active)return;
+   setSetting(value);
+   setPriority(value.priority);
+  }).catch(error=>{if(active)setError(error.message||'调度优先级加载失败')});
+  return()=>{active=false};
+ },[]);
+ async function save(event){
+  event.preventDefault();
+  setSaving(true);
+  setSaved(false);
+  setError('');
+  try{
+   const value=await updateAccountTurnPriority(priority);
+   setSetting(value);
+   setPriority(value.priority);
+   setSaved(true);
+  }catch(error){setError(error.message||'调度优先级保存失败')}
+  finally{setSaving(false)}
+ }
+ return <form className="schedule-priority-form" onSubmit={save}>
+  <h2>任务调度</h2>
+  <label><span>调度优先级</span>
+   <select value={priority} disabled={!setting||saving} onChange={event=>{
+    setPriority(Number(event.target.value));setSaved(false);
+   }}>
+    {Array.from({length:setting?.max_priority||0},(_,index)=>
+     <option key={index+1} value={index+1}>{index+1} 档</option>)}
+   </select>
+  </label>
+  <p className="schedule-priority-help">档位越高，排队任务越容易先被选中。</p>
+  {error&&<p className="auth-error" role="alert">{error}</p>}
+  {saved&&<p className="auth-notice" role="status">调度优先级已保存</p>}
+  <button disabled={!setting||saving||setting.priority===priority}>
+   {saving?'正在保存':'保存优先级'}
+  </button>
+ </form>;
+}
+
 function AccountPanel({session,required=false,onClose,onSession}){
  const [mode,setMode]=useState('login'),[username,setUsername]=useState(session?.user?.username||''),[loginPassword,setLoginPassword]=useState(''),[registerPassword,setRegisterPassword]=useState(''),[registerRepeat,setRegisterRepeat]=useState(''),[nextUsername,setNextUsername]=useState(session?.user?.username||''),[currentPassword,setCurrentPassword]=useState(''),[newPassword,setNewPassword]=useState(''),[repeatPassword,setRepeatPassword]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const avatarInput=useRef(null),authenticated=Boolean(session?.authenticated),direct=session?.ingress!=='frpc';
@@ -282,7 +326,7 @@ function AccountPanel({session,required=false,onClose,onSession}){
  const saveProfile=event=>{event.preventDefault();const usernameChanged=direct&&nextUsername!==session.user.username,newPasswordSet=Boolean(newPassword);if(!usernameChanged&&!newPasswordSet){setError('请修改用户名或填写新密码');return}if(newPasswordSet&&newPassword!==repeatPassword){setError('两次输入的新密码不一致');return}submit(async()=>{const result=await updateAccountProfile({current_password:currentPassword,...(usernameChanged?{username:nextUsername}:{}),...(newPasswordSet?{new_password:newPassword}:{})});onSession({...session,user:result.user});setCurrentPassword('');setNewPassword('');setRepeatPassword('');setNotice('账号资料已更新')})};
  const setAvatar=file=>{if(!file)return;if(file.size>5*1024*1024){setError('头像不能超过 5 MB');return}submit(async()=>{const result=await uploadAccountAvatar(file);onSession({...session,user:result.user});setNotice('头像已更新')})};
  const anonymous=<div className="auth-form"><div className="auth-title"><img src={brandMark} alt=""/><div><h1>{mode==='login'?'登录':'注册'} Updream Conductor</h1><p>{mode==='login'?'登录后访问你的会话与工作区':'创建账号并保存当前匿名数据'}</p></div></div>{direct&&<div className="auth-switch"><button type="button" className={mode==='login'?'active':''} onClick={()=>{setMode('login');setError('')}}>登录</button><button type="button" className={mode==='register'?'active':''} onClick={()=>{setMode('register');setError('')}}>注册</button></div>}<form onSubmit={mode==='login'?login:register}><label><span>账号</span><input autoFocus autoComplete="username" value={username} onChange={event=>setUsername(event.target.value)}/></label>{mode==='login'?<label><span>密码</span><input type="password" autoComplete="current-password" value={loginPassword} onChange={event=>setLoginPassword(event.target.value)}/></label>:<><label><span>密码</span><input type="password" autoComplete="new-password" value={registerPassword} onChange={event=>setRegisterPassword(event.target.value)}/></label><label><span>再次输入</span><input type="password" autoComplete="new-password" value={registerRepeat} onChange={event=>setRegisterRepeat(event.target.value)}/></label></>}{error&&<p className="auth-error" role="alert">{error}</p>}<button className="auth-primary" disabled={busy||username.length<3||(mode==='login'?!loginPassword:registerPassword.length<8||!registerRepeat)}>{mode==='login'?<LogIn size={15}/>:<UserRound size={15}/>} {busy?'正在处理':mode==='login'?'登录':'创建账号'}</button></form></div>;
- const settings=authenticated?<div className="account-settings"><header className="profile-header"><button type="button" className="avatar-control" disabled={!direct||busy} onClick={()=>direct&&avatarInput.current?.click()} aria-label={direct?'更换头像':'当前头像'}><AccountAvatar user={session.user}/>{direct&&<span className="avatar-edit-badge"><Upload size={12}/></span>}</button><input ref={avatarInput} hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={event=>{setAvatar(event.target.files?.[0]);event.target.value=''}}/><div><h1>{session.user.username}</h1><p>{session.ingress==='frpc'?'FRPC':'直连'} · 公网访问</p></div></header>{direct&&session.user.avatar_version>0&&<button className="avatar-remove" type="button" onClick={()=>submit(async()=>{const result=await deleteAccountAvatar();onSession({...session,user:result.user});setNotice('已移除头像')})}>移除头像</button>}<form className="profile-form" onSubmit={saveProfile}><h2>账号与安全</h2>{direct&&<label><span>用户名</span><input value={nextUsername} autoComplete="username" onChange={event=>setNextUsername(event.target.value)}/></label>}<label><span>当前密码</span><input type="password" autoComplete="current-password" value={currentPassword} onChange={event=>setCurrentPassword(event.target.value)}/></label><div className="profile-passwords"><label><span>新密码</span><input type="password" autoComplete="new-password" placeholder="不修改可留空" value={newPassword} onChange={event=>setNewPassword(event.target.value)}/></label><label><span>确认新密码</span><input type="password" autoComplete="new-password" value={repeatPassword} onChange={event=>setRepeatPassword(event.target.value)}/></label></div><button className="profile-save" disabled={busy||!currentPassword||(newPassword&&newPassword.length<8)}><KeyRound size={14}/>保存更改</button></form>{notice&&<p className="auth-notice" role="status">{notice}</p>}{error&&<p className="auth-error" role="alert">{error}</p>}<footer className="profile-footer"><button className="auth-logout" onClick={()=>submit(async()=>{await logoutAccount();location.reload()})}><LogOut size={14}/>退出登录</button></footer></div>:null;
+ const settings=authenticated?<div className="account-settings"><header className="profile-header"><button type="button" className="avatar-control" disabled={!direct||busy} onClick={()=>direct&&avatarInput.current?.click()} aria-label={direct?'更换头像':'当前头像'}><AccountAvatar user={session.user}/>{direct&&<span className="avatar-edit-badge"><Upload size={12}/></span>}</button><input ref={avatarInput} hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={event=>{setAvatar(event.target.files?.[0]);event.target.value=''}}/><div><h1>{session.user.username}</h1><p>{session.ingress==='frpc'?'FRPC':'直连'} · 公网访问</p></div></header>{direct&&session.user.avatar_version>0&&<button className="avatar-remove" type="button" onClick={()=>submit(async()=>{const result=await deleteAccountAvatar();onSession({...session,user:result.user});setNotice('已移除头像')})}>移除头像</button>}<form className="profile-form" onSubmit={saveProfile}><h2>账号与安全</h2>{direct&&<label><span>用户名</span><input value={nextUsername} autoComplete="username" onChange={event=>setNextUsername(event.target.value)}/></label>}<label><span>当前密码</span><input type="password" autoComplete="current-password" value={currentPassword} onChange={event=>setCurrentPassword(event.target.value)}/></label><div className="profile-passwords"><label><span>新密码</span><input type="password" autoComplete="new-password" placeholder="不修改可留空" value={newPassword} onChange={event=>setNewPassword(event.target.value)}/></label><label><span>确认新密码</span><input type="password" autoComplete="new-password" value={repeatPassword} onChange={event=>setRepeatPassword(event.target.value)}/></label></div><button className="profile-save" disabled={busy||!currentPassword||(newPassword&&newPassword.length<8)}><KeyRound size={14}/>保存更改</button></form><AccountTurnPriority key={session.user.id}/>{notice&&<p className="auth-notice" role="status">{notice}</p>}{error&&<p className="auth-error" role="alert">{error}</p>}<footer className="profile-footer"><button className="auth-logout" onClick={()=>submit(async()=>{await logoutAccount();location.reload()})}><LogOut size={14}/>退出登录</button></footer></div>:null;
  return <div className={`auth-overlay ${required?'required':''}`} role="dialog" aria-modal="true"><div className="auth-panel">{!required&&<button className="auth-close" aria-label="关闭账号设置" onClick={onClose}><X size={17}/></button>}{authenticated?settings:anonymous}</div></div>;
 }
 

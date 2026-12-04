@@ -12,9 +12,10 @@ refresh, expiry and orphan cleanup.
 
 The API persists requests but does not run PlatformWorker loops.
 After a committed startable Turn, API publishes its ID to the bounded Redis
-ready stream. Every PlatformWorker may observe that hint and race through the
-authoritative PostgreSQL lease; duplicate hints are harmless. Redis loss never
-loses work because the periodic PostgreSQL recovery scan remains active.
+ready stream. Every PlatformWorker may observe the hint and compete in
+PostgreSQL weighted-priority admission. Core checks Thread order and capacity
+before committing the lease. Periodic PostgreSQL scans also dispatch eligible
+work when Redis is unavailable.
 
 Primary Runtime streams use the shared event buffer. Public text is available
 through bounded Redis live deltas while PostgreSQL receives aggregated batches

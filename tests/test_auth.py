@@ -217,6 +217,30 @@ def test_direct_registration_migrates_anonymous_threads_and_rotates_identity(tmp
         assert removed.json()['user']['avatar_version']==2 and client.get('/api/auth/avatar').status_code==404
 
 
+def test_account_turn_priority_is_private_persistent_and_bounded(tmp_path):
+    settings = Settings(data_root=tmp_path, database_url="sqlite+aiosqlite:///" + str(tmp_path / "core.db"),
+        redis_url="", backend="fake", object_backend="local", model_catalog_discovery=False,
+        session_signing_key="priority-account-session-secret", turn_priority_levels=4)
+    with TestClient(create_app(settings)) as client:
+        path = "/api/auth/turn-priority"
+        assert client.get(path).status_code == 401
+        assert client.put(path, json={"priority": 3}).status_code == 401
+        credentials = {"username": "priority.first", "password": "first account password"}
+        assert client.post("/api/auth/register", json=credentials).status_code == 200
+        assert client.get(path).json() == {"priority": 1, "max_priority": 4}
+        for value in ({"priority": 5}, {"priority": "3"}, {"priority": 3, "owner_id": "other"}):
+            assert client.put(path, json=value).status_code == 422
+        response = client.put(path, json={"priority": 4}, headers={"X-Updream-Ingress": "frpc"})
+        assert response.json() == {"priority": 4, "max_priority": 4}
+        assert client.post("/api/auth/logout").status_code == 200
+        assert client.post("/api/auth/register", json={
+            "username": "priority.second", "password": "second account password"}).status_code == 200
+        assert client.get(path).json() == {"priority": 1, "max_priority": 4}
+        assert client.post("/api/auth/logout").status_code == 200
+        assert client.post("/api/auth/login", json=credentials).status_code == 200
+        assert client.get(path).json() == {"priority": 4, "max_priority": 4}
+
+
 def test_registration_response_loss_can_replay_same_credentials(tmp_path):
     settings=Settings(data_root=tmp_path,database_url='sqlite+aiosqlite:///'+str(tmp_path/'register-replay.db'),
         redis_url='',backend='fake',object_backend='local',model_catalog_discovery=False,

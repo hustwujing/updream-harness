@@ -189,13 +189,32 @@ external side effect. Those paths retain their accepted-handle reconciliation
 contracts instead.
 
 API commits a startable Turn to PostgreSQL before publishing its Turn ID to the
-bounded Redis `ready:turn` stream. The stream is only a low-latency wake-up hint:
-every PlatformWorker replica may observe the same entry and must still acquire
-the authoritative PostgreSQL Turn lease before executing. Duplicate entries are
-harmless. The Worker captures the current stream cursor before startup
-reconciliation so a Turn committed during that boundary is neither skipped nor
-replayed. Redis failure, truncation or restart must not lose work; the configured
-periodic `recoverable_turns()` scan remains active as the durable fallback.
+bounded Redis `ready:turn` stream. Each PlatformWorker replica treats the
+entry as a wake-up hint and runs PostgreSQL admission. The Worker captures
+the stream cursor before startup reconciliation. Periodic reconciliation
+recovers expired leases and scans for new admission, including when Redis
+is unavailable.
+
+Core's `claim_ready_turn` considers the oldest eligible queue head in each
+configured priority level and draws from the available weights `1..N`. The
+oldest eligible Turn above the configured wait threshold gets the next
+compatible slot. Per-owner, global and sandbox capacity are checked before
+the admission and lease commit. Accepted work keeps its admission on takeover.
+Terminalization frees the execution slot. Recorded sandbox ownership stays
+charged until provider absence is confirmed.
+
+The controls are `SANDBOX_HARNESS_TURN_PRIORITY_LEVELS` (default 3),
+`SANDBOX_HARNESS_TURN_PRIORITY_MAX_WAIT_SECONDS` (default 120),
+`SANDBOX_HARNESS_TURN_OWNER_CONCURRENCY`, and
+`SANDBOX_HARNESS_TURN_GLOBAL_CONCURRENCY` (default 8). All Worker replicas
+use the same settings. Signed-in users can set their default under Task
+Scheduling in the account panel. Guest owners default to level 1. The
+Worker reads the current preference when admitting queued work. With the
+Core database environment loaded, run
+`.venv/bin/python tools/set_thread_priority.py THREAD_ID PRIORITY`
+to set a conversation override for queued work. Apply
+`tools/migrate_turn_admission.py` explicitly during the Core schema rollout
+with no active work and coordinate the new schema digest across Core consumers.
 
 The same non-authoritative pattern applies to committed Jobs through the Redis
 `ready:job` stream. `create_job_group` and confirmed drafts publish only after

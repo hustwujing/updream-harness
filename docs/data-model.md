@@ -8,7 +8,9 @@ every domain concept has a separate table.
 
 `threads` stores browser owner, frozen Harness defaults, title, checkpoint
 reference, native Harness thread ID, active Turn pointer, last-read Turn, the
-next transcript Item sequence and nullable `archived_at`.
+next transcript Item sequence, an optional scheduling `priority` override and
+nullable `archived_at`. Turn admission reads the override first, then the
+owner's `owner_admission.priority`, with 1 as the default.
 
 One Thread belongs to one hashed browser owner. `active_turn_id` serializes
 execution; a queued follower is not claimable until this pointer advances.
@@ -23,6 +25,12 @@ recovery generation, Runtime execution/cursor, capability nonce, trace context,
 cancellation intent and pending final state.
 `project_files_frozen` distinguishes an intentionally empty ProjectFile
 snapshot from a Turn that has not frozen inputs yet.
+
+`admitted_at` records the first execution admission. Core commits it with the
+Turn lease. It counts toward execution capacity until the Turn is terminal
+and survives lease expiry and Worker takeover. An admitted Turn without an
+ownership record also reserves sandbox capacity until its sandbox is recorded
+or the Turn ends.
 
 `network_access` is frozen as `public` for a Turn submitted with a valid account
 Session. Anonymous direct submissions are `restricted`. It is part

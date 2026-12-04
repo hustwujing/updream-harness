@@ -306,6 +306,10 @@
 .account-settings .profile-form{padding:18px 26px 20px;border-top:0}
 .profile-form h2{font-size:12px!important}.profile-passwords{display:grid;grid-template-columns:1fr 1fr;gap:9px}.profile-passwords label{min-width:0}
 .account-settings .profile-save{margin:5px 0 0 auto}
+.account-settings .schedule-priority-form{padding:18px 26px}
+.schedule-priority-form select{width:100%;height:36px;border:1px solid #d5d5d0;border-radius:6px;padding:0 10px;background:#fff;color:#292a27;font-size:12px}
+.schedule-priority-form select:focus-visible{outline:2px solid #74756f;outline-offset:1px}
+.schedule-priority-help{margin:0 0 10px;color:#777872;font-size:11px}
 .profile-footer{display:flex;justify-content:flex-end;padding:14px 26px;border-top:1px solid #ecece8;background:#fafaf8}
 .account-settings>.auth-notice,.account-settings>.auth-error{margin-left:26px;margin-right:26px}
 body[data-has-avatar="true"] .top-actions>.account-button{border-radius:50%;background:var(--account-avatar) center/cover no-repeat;box-shadow:inset 0 0 0 1px #00000014}
@@ -313,7 +317,7 @@ body[data-has-avatar="true"] .top-actions>.account-button>svg{opacity:0}
 .topbar>div:nth-child(2)>span::after{font-weight:550}
 body[data-network-access="public"] .topbar>div:nth-child(2)>span::after{content:" · 公网访问";color:#38735c}
 body[data-network-access="restricted"] .topbar>div:nth-child(2)>span::after{content:" · 网络受限";color:#8a6a35}
-@media(max-width:520px){.auth-overlay{padding:8px}.auth-panel{max-height:calc(100dvh - 16px)}.profile-header{padding:22px 18px 16px}.account-settings .profile-form{padding:17px 18px}.profile-passwords{grid-template-columns:1fr}.profile-footer{padding:12px 18px}.account-settings>.auth-notice,.account-settings>.auth-error{margin-left:18px;margin-right:18px}}
+@media(max-width:520px){.auth-overlay{padding:8px}.auth-panel{max-height:calc(100dvh - 16px)}.profile-header{padding:22px 18px 16px}.account-settings .profile-form,.account-settings .schedule-priority-form{padding:17px 18px}.profile-passwords{grid-template-columns:1fr}.profile-footer{padding:12px 18px}.account-settings>.auth-notice,.account-settings>.auth-error{margin-left:18px;margin-right:18px}}
 
 .activity-history > summary { padding: 8px 0; color: #858680; font-size: 9px; cursor: pointer; }
 

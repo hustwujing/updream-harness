@@ -102,6 +102,8 @@ class Broker:
         self.codec = CapabilityCodec.from_settings(settings)
         self.catalog = catalog
         self.execution_enabled = execution_enabled
+        self.admits_ready_turns = callable(getattr(store, "claim_ready_turn", None))
+        self.admission_lock = asyncio.Lock()
         selected_policy=load_persistent_workspace_policy(settings)
         self.workspace_policy=(selected_policy if selected_policy
             and settings.backend in selected_policy.sandbox_providers else None)
@@ -188,6 +190,41 @@ class Broker:
         if task and not task.done():
             return
         self.tasks[turn_id] = asyncio.create_task(self._process(turn_id), name="turn-" + turn_id)
+
+    async def _dispatch_ready_turns(self) -> None:
+        if not self.execution_enabled or self.closing:
+            return
+        async with self.admission_lock:
+            sandbox_limit = (self.pool.max_sandboxes - sum(self.pool.targets.values())
+                             if self.pool.ownership else 0)
+
+            async def claim_and_schedule():
+                turn = await self.store.claim_ready_turn(self.instance_id, self.settings.turn_lease_seconds,
+                    owner_limit=self.settings.turn_owner_concurrency,
+                    global_limit=self.settings.turn_global_concurrency,
+                    priority_levels=self.settings.turn_priority_levels,
+                    max_wait_seconds=self.settings.turn_priority_max_wait_seconds,
+                    sandbox_limit=sandbox_limit)
+                if turn:
+                    self.leases[turn.id] = turn.recovery_generation
+                    if self.closing:
+                        await self._release_turn_lease_safely(turn.id, turn.recovery_generation)
+                    else:
+                        self._schedule(turn.id)
+                return turn
+
+            for _ in range(self.settings.turn_global_concurrency):
+                if self.closing or not await self._database_call(claim_and_schedule()):
+                    break
+
+    async def _advance_thread_queue(self, thread_id: str, completed_turn_id: str) -> None:
+        next_turn = await self.store.claim_next_turn(thread_id, completed_turn_id)
+        if self.admits_ready_turns:
+            if self.store.events:
+                await self.store.events.publish_turn_ready(next_turn.id if next_turn else completed_turn_id)
+            await self._dispatch_ready_turns()
+        elif next_turn:
+            self._schedule(next_turn.id)
 
     def status(self) -> dict:
         return {
@@ -298,6 +335,13 @@ class Broker:
     async def _ready_loop(self,cursor:str)->None:
         while True:
             cursor,turn_ids=await self.store.events.wait_turn_ready(cursor)
+            if self.admits_ready_turns:
+                if turn_ids:
+                    try:
+                        await self._dispatch_ready_turns()
+                    except Exception:
+                        logger.exception("Ready Turn dispatch failed")
+                continue
             for turn_id in dict.fromkeys(turn_ids):
                 if turn_id not in self.tasks and turn_id not in self.reconciliation_tasks:
                     self._schedule(turn_id)
@@ -312,7 +356,9 @@ class Broker:
 
     async def reconcile(self) -> None:
         pending=[]
-        for turn in await self.store.recoverable_turns():
+        recoverable = (await self.store.recoverable_turns(only_admitted=True)
+                       if self.admits_ready_turns else await self.store.recoverable_turns())
+        for turn in recoverable:
             if turn.id in self.tasks or turn.id in self.reconciliation_tasks:
                 continue
             async def run(value=turn):
@@ -339,6 +385,8 @@ class Broker:
             pending.append(task)
         if pending:
             await asyncio.gather(*pending,return_exceptions=True)
+        if self.admits_ready_turns:
+            await self._dispatch_ready_turns()
 
     @observed("turn.recover", new_trace=True)
     async def _reconcile_turn(self, turn) -> None:
@@ -397,9 +445,7 @@ class Broker:
                 await self._state(turn.id, target, sandbox_id="", error_code=claimed.error_code, error_detail=claimed.error_detail)
                 await self._release_turn_lease_safely(turn.id,claimed.recovery_generation)
                 self.leases.pop(turn.id, None)
-                next_turn = await self.store.claim_next_turn(turn.thread_id, turn.id)
-                if next_turn:
-                    self._schedule(next_turn.id)
+                await self._advance_thread_queue(turn.thread_id, turn.id)
                 return
             if claimed.state in {TurnState.RESTORING, TurnState.STARTING}:
                 if claimed.state == TurnState.RESTORING and not claimed.sandbox_id and not claimed.runtime_execution_id:
@@ -457,9 +503,7 @@ class Broker:
                 error_detail="Harness execution was interrupted and was not replayed because external side effects may already exist")
             await self._release_turn_lease_safely(turn.id,claimed.recovery_generation)
             self.leases.pop(turn.id, None)
-            next_turn = await self.store.claim_next_turn(turn.thread_id, turn.id)
-            if next_turn:
-                self._schedule(next_turn.id)
+            await self._advance_thread_queue(turn.thread_id, turn.id)
         finally:
             heartbeat.cancel()
             await asyncio.gather(heartbeat, return_exceptions=True)
@@ -634,7 +678,10 @@ class Broker:
                         provider=self.workspace_policy.provider,exc=exc)
         event("turn.accepted",thread_id=thread_id,turn_id=turn.id,harness=turn.harness,model=turn.model,reasoning_effort=turn.reasoning_effort,reused=not created,state=turn.state)
         if created and start_now:
-            self._schedule(turn.id)
+            if self.admits_ready_turns:
+                await self._dispatch_ready_turns()
+            else:
+                self._schedule(turn.id)
             if not self.execution_enabled and self.store.events:
                 await self.store.events.publish_turn_ready(turn.id)
         return turn
@@ -678,9 +725,7 @@ class Broker:
             task.cancel()
         if turn.state == TurnState.CANCELLED:
             await self.store.append_event(turn_id, EventKind.STATE, {"state": turn.state.value})
-            next_turn = await self.store.claim_next_turn(turn.thread_id, turn.id)
-            if next_turn:
-                self._schedule(next_turn.id)
+            await self._advance_thread_queue(turn.thread_id, turn.id)
 
     async def pause_thread(self, thread_id: str, owner_id: str):
         control = await self.store.request_thread_pause(thread_id, owner_id)
@@ -858,9 +903,13 @@ class Broker:
 
     async def _claim_turn_safely(self,turn_id:str):
         async def claim_and_record():
-            claimed=await self.store.claim_turn(
-                turn_id,self.instance_id,self.settings.turn_lease_seconds,
-                owner_limit=self.settings.turn_owner_concurrency)
+            if self.admits_ready_turns:
+                claimed = await self.store.claim_turn(turn_id, self.instance_id,
+                    self.settings.turn_lease_seconds, require_admission=True)
+            else:
+                claimed=await self.store.claim_turn(
+                    turn_id,self.instance_id,self.settings.turn_lease_seconds,
+                    owner_limit=self.settings.turn_owner_concurrency)
             if claimed:self.leases[turn_id]=claimed.recovery_generation
             return claimed
         try:return await self._database_call(claim_and_record())
@@ -1887,9 +1936,7 @@ class Broker:
                             lease_owner=self.instance_id, recovery_generation=generation)
                     await self._state(turn.id, final_state, sandbox_id=sandbox.id if sandbox else "", error_code=error_code, error_detail=error_detail)
                     self.active_sandboxes.pop(turn.id, None)
-                    next_turn = await self.store.claim_next_turn(turn.thread_id, turn.id)
-                    if next_turn:
-                        self._schedule(next_turn.id)
+                    await self._advance_thread_queue(turn.thread_id, turn.id)
                     await self._release_turn_lease_safely(turn.id,generation)
                     self.leases.pop(turn.id, None)
                     self.tasks.pop(turn.id, None)

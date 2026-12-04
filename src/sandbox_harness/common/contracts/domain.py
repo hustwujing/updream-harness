@@ -151,6 +151,11 @@ class ChangePasswordRequest(BaseModel):
     new_password: str = Field(min_length=8, max_length=256)
 
 
+class TurnPriorityUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    priority: int = Field(strict=True, ge=1, le=32)
+
+
 class UpdateAccountRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     current_password: str = Field(min_length=1, max_length=256)

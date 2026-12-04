@@ -196,11 +196,12 @@ class DomainDatabase:
             sync_session_class=OwnedSession,
             info={"owned_tables": self.owned_tables, "domain": domain})
 
-    def _check_shape(self, connection):
+    def _check_shape(self, connection, expected_shape=None):
+        expected_shape = self.shape if expected_shape is None else expected_shape
         inspector = inspect(connection)
-        if set(inspector.get_table_names()) != self.owned_tables:
+        if set(inspector.get_table_names()) != set(expected_shape):
             raise RuntimeError("database_schema_mismatch")
-        for name, expected in self.shape.items():
+        for name, expected in expected_shape.items():
             primary = set(inspector.get_pk_constraint(name)["constrained_columns"])
             columns = {c["name"]: (_type_shape(c["type"], connection.dialect.name), bool(c["nullable"]),
                                    c["name"] in primary) for c in inspector.get_columns(name)}

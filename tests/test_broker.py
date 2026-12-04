@@ -1894,7 +1894,8 @@ async def test_request_only_broker_persists_turn_without_starting_execution(tmp_
         await broker.close();await pool.close();await store.close()
 
 
-async def test_request_only_submission_immediately_wakes_execution_broker(tmp_path):
+@pytest.mark.parametrize("weighted_dispatch", [False, True])
+async def test_request_only_submission_immediately_wakes_execution_broker(tmp_path, weighted_dispatch):
     class ReadyBus:
         def __init__(self):self.rows=[];self.changed=asyncio.Condition()
         async def latest_turn_ready_id(self):return str(len(self.rows))+"-0"
@@ -1914,7 +1915,13 @@ async def test_request_only_submission_immediately_wakes_execution_broker(tmp_pa
         tmp_path/'ready-turn.db'),backend='fake',gateway_signing_key='k'*32,
         gateway_url='http://127.0.0.1:9',recovery_scan_seconds=300,
         session_keepalive_seconds=0)
-    store=Store(settings.database_url);await store.initialize();store.events=ReadyBus()
+    if weighted_dispatch:
+        from sandbox_harness.common.db.core import CoreRepository
+        store = CoreRepository(settings.database_url, namespace="ready-turn")
+    else:
+        store = Store(settings.database_url)
+    await store.initialize()
+    store.events=ReadyBus()
     objects=ObjectStore(tmp_path/'objects');backend=FakeSandboxBackend()
     pool=SandboxPool(backend,{h:'' for h in Harness},{h:0 for h in Harness})
     catalog=HarnessCatalog();request_broker=Broker(settings,store,objects,pool,Runtime(),catalog,

@@ -49,6 +49,7 @@ class ThreadRow(Base):
     reasoning_level: Mapped[str] = mapped_column(String(32))
     reasoning_effort: Mapped[str] = mapped_column(String(20))
     title: Mapped[str] = mapped_column(String(200))
+    priority: Mapped[int | None] = mapped_column(Integer, nullable=True)
     checkpoint_ref: Mapped[str] = mapped_column(Text, default="")
     native_thread_id: Mapped[str] = mapped_column(String(300), default="")
     active_turn_id: Mapped[str] = mapped_column(String(32), default="")
@@ -129,6 +130,7 @@ class TurnRow(Base):
     network_access: Mapped[str] = mapped_column(String(20), default="restricted", server_default="restricted")
     internal: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     state: Mapped[str] = mapped_column(String(24), index=True)
+    admitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     sandbox_id: Mapped[str] = mapped_column(String(200), default="")
     sandbox_handle_json: Mapped[str] = mapped_column(Text, default="", server_default="")
     error_code: Mapped[str] = mapped_column(String(100), default="")
@@ -780,6 +782,7 @@ class ProviderCircuitRow(Base):
 class OwnerAdmissionRow(Base):
     __tablename__ = "owner_admission"
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    priority: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
