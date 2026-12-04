@@ -263,6 +263,8 @@ def test_ali_service_runner_limits_database_credentials_per_component():
     assert "unset SANDBOX_HARNESS_INTERNAL_TASK_CLIENTS" in source
     assert 'if [[ "$component" != platform-worker ]]; then' in source
     assert "unset SANDBOX_HARNESS_INTERNAL_TASK_WEBHOOKS" in source
+    configure=(ROOT/"deploy/ali/configure.py").read_text()
+    assert '"SANDBOX_HARNESS_INTERNAL_TASK_CLIENTS","SANDBOX_HARNESS_INTERNAL_TASK_WEBHOOKS"' in configure
 
 
 def test_ali_image_builder_uses_only_ali_checkout_and_namespaces():
