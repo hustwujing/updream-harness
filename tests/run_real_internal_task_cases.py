@@ -73,7 +73,8 @@ async def main():
                 "harness":args.harness,"attachments":attachments}
             if operation:=case.get("operation"):
                 catalog=(await client.get("api/tasks/catalog")).json()["operations"]
-                descriptor=next(row for row in catalog if row["id"]==operation["descriptor_id"])
+                descriptor=next(row for row in catalog
+                    if row["descriptor_id"]==operation["descriptor_id"])
                 request.update(operation={**operation,**descriptor,"idempotency_key":uuid.uuid4().hex},
                     input_roles=case.get("inputRoles",{}))
             response=await client.post("api/tasks",json=request);response.raise_for_status()
