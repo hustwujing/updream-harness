@@ -308,7 +308,7 @@ class TurnView(BaseModel):
     project_files_frozen: bool = False
     execution_stage: Literal["queued","sandbox_wait","environment_restore","harness","provider","collection",
         "recovery","blocked","completed","cancelled"] = "queued"
-    environment_phase: Literal["","allocating_sandbox","configuring_runtime",
+    environment_phase: Literal["","allocating_sandbox","reconciling_sandbox","retiring_sandbox","configuring_runtime",
         "restoring_checkpoint","verifying_project_files","reusing_project_files",
         "updating_project_files","adding_project_files","deleting_project_files",
         "materializing_project_files","mounting_project_files","materializing_input",

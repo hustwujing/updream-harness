@@ -8,7 +8,7 @@ import uuid
 from contextlib import suppress
 from types import SimpleNamespace
 
-from sandbox_harness.common.configuration.config import Settings, load_settings, validate_service_settings
+from sandbox_harness.common.configuration.config import Settings, load_settings, sandbox_duration, validate_service_settings
 from sandbox_harness.common.contracts.domain import (ThreadControlState,TurnCreate)
 from sandbox_harness.common.execution.platform_components import (
     PlatformComponents, build_platform_components,
@@ -93,7 +93,9 @@ class PlatformWorker:
         except asyncio.TimeoutError:pass
 
     async def _domain_protocols(self)->None:
-        cleanup=OwnershipCleanup(self.store.core.ownership,self.pool.backend,self.pool)
+        cleanup=OwnershipCleanup(self.store.core.ownership,self.pool.backend,self.pool,
+            expiry_safety_seconds=sandbox_duration(self.settings,self.pool.backend.provider,
+                "sandbox_expiry_safety_seconds"))
         delay=self.settings.supervisor_retry_initial_seconds
         while not self.stop_event.is_set():
             try:

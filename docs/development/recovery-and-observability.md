@@ -1,5 +1,19 @@
 # Recovery and Observability
 
+## Primary sandbox allocation
+
+The Primary Turn's first persisted allocation phase starts
+`SANDBOX_HARNESS_PRIMARY_SANDBOX_ALLOCATION_TIMEOUT_SECONDS` (default 120).
+The budget covers capacity waits, create and reconciliation across Worker
+takeover. Queue time before allocation is excluded. An uncertain create emits
+`reconciling_sandbox` and subsequent observations reuse the original allocation.
+At the deadline the Turn surfaces `sandbox_allocation_timeout` through the
+normal terminal state and transcript error. Any potentially accepted create
+remains charged and moves to durable cleanup. A matching instance is deleted.
+Without a handle, an empty scoped inventory can prove absence only after the
+terminal Turn timestamp plus the frozen sandbox lifetime and the provider's
+configured expiry safety window. A failed inventory lookup retains ownership.
+
 ## Sandbox Job allocation ownership
 
 `job_allocation.SandboxAllocationOwner` is shared by Child/Reviewer execution and

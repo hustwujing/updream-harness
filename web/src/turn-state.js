@@ -2,6 +2,7 @@ const terminalStages={COMPLETED:'completed',WAITING_USER:'blocked',FAILED:'block
  CANCELLED:'cancelled',PAUSED:'blocked'};
 const environmentFields=['environment_phase','environment_current','environment_total',
  'environment_bytes_current','environment_bytes_total'];
+const sandboxWaitPhases=['allocating_sandbox','reconciling_sandbox','retiring_sandbox'];
 
 function applyPayload(turn,payload){
  let next={...turn};
@@ -10,10 +11,9 @@ function applyPayload(turn,payload){
   for(const key of environmentFields.slice(1)){
    if(Number.isFinite(Number(payload[key])))next[key]=Number(payload[key]);
   }
-  next.execution_stage=['allocating_sandbox','retiring_sandbox'].includes(payload.environment_phase)
-   ?'sandbox_wait':'environment_restore';
-  if(next.state==='QUEUED')next.state=['allocating_sandbox','retiring_sandbox'].includes(payload.environment_phase)
-   ?'RESTORING':'STARTING';
+  const waitingForSandbox=sandboxWaitPhases.includes(payload.environment_phase);
+  next.execution_stage=waitingForSandbox?'sandbox_wait':'environment_restore';
+  if(next.state==='QUEUED')next.state=waitingForSandbox?'RESTORING':'STARTING';
  }
  if(typeof payload?.state==='string'&&payload.state){
   next.state=payload.state;

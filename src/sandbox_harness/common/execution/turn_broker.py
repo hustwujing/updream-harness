@@ -32,7 +32,8 @@ from sandbox_harness.common.sandbox.runtime import (
     RuntimeClient,RuntimeStreamInterrupted,RuntimeTransferError)
 from sandbox_harness.common.sandbox.sandbox import (SandboxNotFound)
 from sandbox_harness.common.sandbox.sandbox_factory import (SandboxProfileResolver)
-from sandbox_harness.common.contracts.sandbox_contracts import (SandboxCreateOutcomeUnknown, SandboxHandle)
+from sandbox_harness.common.contracts.sandbox_contracts import (
+    SandboxCreateOutcomeUnknown, SandboxHandle, SandboxProviderUnavailable)
 from sandbox_harness.common.db.models import utc_datetime
 from sandbox_harness.common.events.runtime_stream import RuntimeStreamBuffer
 from sandbox_harness.common.sites.site_bundle import (build_site_archive_from_paths, normalize_site_slug)
@@ -45,6 +46,10 @@ ROUTES = {
 }
 
 logger = logging.getLogger(__name__)
+
+
+class SandboxAllocationTimeout(RuntimeError):
+    error_code = "sandbox_allocation_timeout"
 
 
 @dataclass(frozen=True)
@@ -356,6 +361,10 @@ class Broker:
             if claimed.state == TurnState.QUEUED:
                 self._schedule(turn.id); return
             if claimed.state == TurnState.CLEANING and claimed.pending_final_state:
+                if not claimed.sandbox_id and not claimed.runtime_execution_id and self.pool.ownership:
+                    thread = await self.store.get_thread(claimed.thread_id)
+                    await self.pool.ownership.abandon_unstarted_binding(thread.owner_id, thread.id,
+                        claimed.id, self.instance_id, claimed.recovery_generation)
                 if claimed.capability_nonce:
                     try:
                         async with observed_async_client('sandbox-gateway',timeout=5, trust_env=False) as client:
@@ -393,6 +402,9 @@ class Broker:
                     self._schedule(next_turn.id)
                 return
             if claimed.state in {TurnState.RESTORING, TurnState.STARTING}:
+                if claimed.state == TurnState.RESTORING and not claimed.sandbox_id and not claimed.runtime_execution_id:
+                    self._schedule(turn.id)
+                    return
                 for sandbox in await self._turn_inventory(claimed):
                     await self.pool.retire(sandbox,turn_lease=(turn.id,self.instance_id,
                         claimed.recovery_generation))
@@ -698,25 +710,55 @@ class Broker:
         return turn
 
     async def _environment_phase(self,turn_id:str,phase:str,*,current:int=0,total:int=0,
-            bytes_current:int=0,bytes_total:int=0)->None:
+            bytes_current:int=0,bytes_total:int=0):
         generation=self.leases.get(turn_id)
         if generation is None:raise RuntimeError("turn_environment_phase_without_lease")
-        await self.store.set_turn_environment_phase(turn_id,phase,current=current,total=total,
+        return await self.store.set_turn_environment_phase(turn_id,phase,current=current,total=total,
             bytes_current=bytes_current,bytes_total=bytes_total,
             lease_owner=self.instance_id,recovery_generation=generation)
 
     async def _acquire_for_turn(self, thread, turn, workspace):
-        waiting=False
+        started_at, phase = await self.store.turn_sandbox_allocation_window(turn.id)
+        if started_at is None:
+            started = await self._environment_phase(turn.id, "allocating_sandbox")
+            started_at, phase = utc_datetime(started.created_at), "allocating_sandbox"
+        remaining = self.settings.primary_sandbox_allocation_timeout_seconds - (now() - started_at).total_seconds()
+        if remaining <= 0:
+            raise SandboxAllocationTimeout("sandbox_allocation_timeout")
+        deadline = asyncio.timeout(remaining)
+        try:
+            async with deadline:
+                return await self._acquire_with_reconciliation(thread, turn, workspace, phase)
+        except TimeoutError as exc:
+            if not deadline.expired():
+                raise
+            raise SandboxAllocationTimeout("sandbox_allocation_timeout") from exc
+
+    async def _acquire_with_reconciliation(self, thread, turn, workspace, phase):
         while True:
             try:
-                sandbox=await self.pool.acquire(
+                sandbox = await self.pool.acquire(
                     thread_id=thread.id,turn_id=turn.id,harness=turn.harness,
                     environment={},image=turn.runtime_image_digest or
                     self.settings.image_for(turn.harness.value),
                     ownership_owner_id=thread.owner_id,workspace=workspace)
-                if waiting:
-                    await self._environment_phase(turn.id,"allocating_sandbox")
+                if phase == "retiring_sandbox":
+                    await self._environment_phase(turn.id, "allocating_sandbox")
                 return sandbox
+            except (SandboxCreateOutcomeUnknown, SandboxProviderUnavailable) as exc:
+                if isinstance(exc, SandboxProviderUnavailable) and phase != "reconciling_sandbox":
+                    raise
+                if phase != "reconciling_sandbox":
+                    await self._environment_phase(turn.id, "reconciling_sandbox")
+                    phase = "reconciling_sandbox"
+                    event("turn.sandbox.reconciliation_wait", level=logging.WARNING,
+                        turn_id=turn.id, generation=self.leases[turn.id],
+                        error_code="sandbox_creation_outcome_unknown")
+                if not self.pool.ownership:
+                    # Without durable identity another call could issue a fresh create.
+                    await asyncio.Future()
+                await asyncio.sleep(self.settings.recovery_scan_seconds)
+                continue
             except (RuntimeError, ValueError) as exc:
                 if (str(exc) not in {"sandbox_retained_cleanup_claimed",
                         "sandbox_ownership_binding_conflict",
@@ -725,9 +767,9 @@ class Broker:
                         or not await self.pool.ownership.thread_cleanup_pending(
                             thread.owner_id, thread.id)):
                     raise
-                if not waiting:
-                    await self._environment_phase(turn.id,"retiring_sandbox")
-                    waiting=True
+                if phase != "retiring_sandbox":
+                    await self._environment_phase(turn.id, "retiring_sandbox")
+                    phase = "retiring_sandbox"
                 current = await self.store.get_turn(turn.id)
                 if current and current.cancel_requested:
                     raise asyncio.CancelledError()
@@ -1447,8 +1489,8 @@ class Broker:
                         business_metric('updream.turn.queue.duration',
                             max(0,(now()-utc_datetime(turn.created_at)).total_seconds()*1000),
                             outcome='started')
-                    await self._state(turn.id, TurnState.RESTORING)
-                    await self._environment_phase(turn.id,"allocating_sandbox")
+                    if turn.state != TurnState.RESTORING:
+                        await self._state(turn.id, TurnState.RESTORING)
                     sandbox = await self._acquire_for_turn(thread,turn,workspace)
                     workspace=self._sandbox_workspace(sandbox,workspace)
                     token, claims = self.codec.issue(
@@ -1744,17 +1786,12 @@ class Broker:
                     self.leases.pop(turn_id, None)
                     self.tasks.pop(turn.id, None)
                     return
-                if (sandbox is None and not lost_lease and not turn.runtime_execution_id
-                        and self.pool.ownership):
-                    try:
-                        await self.pool.ownership.abandon_unstarted_binding(
-                            thread.owner_id,thread.id,turn.id,self.instance_id,generation)
-                    except RuntimeError as exc:
-                        if str(exc)!="stale_turn_lease":
-                            raise
                 try:
                     cleaning = await self.store.begin_turn_cleanup(turn.id, final_state, error_code=error_code,
                         error_detail=error_detail, owner=self.instance_id, generation=generation)
+                    if sandbox is None and not lost_lease and not turn.runtime_execution_id and self.pool.ownership:
+                        await self.pool.ownership.abandon_unstarted_binding(
+                            thread.owner_id,thread.id,turn.id,self.instance_id,generation)
                     lock=self._provider_renew_locks.setdefault(turn.id,asyncio.Lock())
                     async with lock:
                         self._provider_renew_stopped.add(turn.id)

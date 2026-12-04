@@ -142,6 +142,8 @@ def public_failure(code: str, detail: str) -> tuple[str, str]:
         return code, '本轮发送给模型的内容超过大小上限。请减少图片预览或长工具输出后继续；已保存的成果仍可在工作区查看。'
     if code == 'sandbox_workspace_restore_unavailable':
         return code, '恢复工作区时与沙箱的连接暂时中断，工作区快照仍安全保存，本轮尚未开始执行。'
+    if code == 'sandbox_allocation_timeout':
+        return code, '等待沙箱超时，本轮未开始执行。请稍后重新发送消息。'
     if code == 'checkpoint_restore_failed':
         return code, '沙箱可达，但已保存的工作区快照校验或解包失败，本轮尚未开始执行。'
     if code == 'checkpoint_version_rolled_back':

@@ -20,7 +20,7 @@ from sandbox_harness.common.sandbox.pool import (SandboxPool)
 from sandbox_harness.common.sandbox.runtime import (RuntimeStreamInterrupted, StagedRuntimeObject)
 from sandbox_harness.common.sandbox.sandbox import (FakeSandboxBackend)
 from sandbox_harness.common.contracts.sandbox_contracts import (SandboxCapabilities,
-    SandboxCreateRequest, SandboxHandle)
+    SandboxCreateOutcomeUnknown, SandboxCreateRequest, SandboxHandle, SandboxProviderUnavailable)
 from sandbox_harness.common.sandbox.sandbox_factory import (SandboxProfileResolver)
 from test_support.legacy_store import (Store)
 from test_support.checkpoints import (checkpoint_bytes)
@@ -866,11 +866,13 @@ async def test_turn_waits_for_retained_sandbox_deletion_before_reacquiring():
         return True
     async def current(turn_id):
         return SimpleNamespace(cancel_requested=False)
+    async def window(turn_id):
+        return now(), "allocating_sandbox"
     broker=object.__new__(Broker)
     broker.settings=Settings(backend="fake")
     broker.pool=SimpleNamespace(ownership=SimpleNamespace(thread_cleanup_pending=pending),
         acquire=acquire)
-    broker.store=SimpleNamespace(get_turn=current)
+    broker.store=SimpleNamespace(get_turn=current,turn_sandbox_allocation_window=window)
     async def phase(turn_id,value):
         calls.append(value)
     broker._environment_phase=phase
@@ -1507,6 +1509,90 @@ async def test_success_cleanup_failure_keeps_durable_completed_intent_until_reco
     finally:
         monkeypatch.setattr(backend,'delete',original)
         await broker.close();await pool.close();await store.close()
+
+
+@pytest.mark.parametrize("lost_response", [True, False])
+async def test_primary_allocation_deadline_stops_before_runtime_and_preserves_ownership(
+        tmp_path, lost_response):
+    from sqlalchemy import update
+    from sandbox_harness.common.db.core import CoreRepository
+    from sandbox_harness.common.db.models import EventRow, TurnRow
+    from sandbox_harness.common.db.ownership_models import SandboxOwnershipRow
+    from sandbox_harness.common.sandbox.ownership_cleanup import OwnershipCleanup
+
+    class Backend(FakeSandboxBackend):
+        creates = 0
+        fail_inventory = False
+
+        async def create(self, request):
+            self.creates += 1
+            if lost_response:
+                raise SandboxCreateOutcomeUnknown("lost reply", provider=self.provider)
+            await asyncio.Event().wait()
+
+        async def reconcile_create(self, scope, allocation_id):
+            if self.fail_inventory:
+                raise SandboxProviderUnavailable("inventory offline", provider=self.provider)
+            return await super().reconcile_create(scope, allocation_id)
+
+    settings = Settings(data_root=tmp_path, backend="fake", gateway_signing_key="k"*32,
+        primary_sandbox_allocation_timeout_seconds=120 if lost_response else 1)
+    backend = Backend()
+    core = CoreRepository("sqlite+aiosqlite:///" + str(tmp_path / "allocation.db"),
+        namespace=backend.namespace)
+    await core.initialize()
+    catalog = HarnessCatalog()
+    pool = SandboxPool(backend, {h: "" for h in Harness}, {h: 0 for h in Harness},
+        ownership=core.ownership)
+    broker = Broker(settings, core, ObjectStore(tmp_path / "objects"), pool, Runtime(), catalog)
+    try:
+        profile = catalog.resolve("codex", "gpt-5.6", "standard")
+        thread = await core.create_thread(ThreadCreate(harness=Harness.CODEX, model=profile.model),
+            profile, "owner")
+        turn = await broker.submit(thread.id, TurnCreate(message="start", idempotency_key="allocation"))
+        if lost_response:
+            async with asyncio.timeout(4):
+                while (await core.latest_turn_environment_phases([turn.id])).get(turn.id, {}).get(
+                        "environment_phase") != "reconciling_sandbox":
+                    await asyncio.sleep(.01)
+            assert (await core.get_turn(turn.id)).state == TurnState.RESTORING
+            await broker.close()
+            async with core.transaction() as db:
+                await db.execute(update(EventRow).where(EventRow.turn_id == turn.id)
+                    .values(created_at=now() - timedelta(seconds=121)))
+            broker = Broker(settings, core, ObjectStore(tmp_path / "objects"), pool, Runtime(), catalog)
+            await broker.reconcile()
+        await asyncio.wait_for(broker.tasks[turn.id], 4)
+        current = await core.get_turn(turn.id)
+        assert current.state == TurnState.FAILED
+        assert current.error_code == "sandbox_allocation_timeout"
+        assert not current.runtime_execution_id and backend.creates == 1
+        assert not (await core.get_thread(thread.id)).active_turn_id
+        errors = [item for item in await core.items_after(thread.id) if item.type.value == "error"]
+        assert len(errors) == 1 and "等待沙箱超时，本轮未开始执行" in errors[0].summary
+
+        identity = core.ownership.identity(backend.provider, turn.id)
+        assert (await core.ownership.get(identity))["state"] == "DELETE_PENDING"
+        cleanup = OwnershipCleanup(core.ownership, backend, pool)
+        backend.fail_inventory = False
+        assert await cleanup.run_retained_once() == {"released": 0, "pending": 1}
+        async with core.transaction() as db:
+            await db.execute(update(TurnRow).where(TurnRow.id == turn.id)
+                .values(updated_at=now() - timedelta(days=2)))
+            await db.execute(update(SandboxOwnershipRow).where(SandboxOwnershipRow.id == identity)
+                .values(next_attempt_at=None, created_at=now() - timedelta(days=2)))
+        backend.fail_inventory = True
+        assert await cleanup.run_retained_once() == {"released": 0, "pending": 1}
+        async with core.transaction() as db:
+            await db.execute(update(SandboxOwnershipRow).where(SandboxOwnershipRow.id == identity)
+                .values(next_attempt_at=None))
+        backend.fail_inventory = False
+        assert await cleanup.run_retained_once() == {"released": 1, "pending": 0}
+        assert (await core.ownership.get(identity))["state"] == "RELEASED"
+    finally:
+        await broker.close()
+        await pool.close()
+        await core.close()
 
 
 async def test_cleanup_retry_retires_stale_same_pool_attachment_and_releases_capacity(tmp_path):

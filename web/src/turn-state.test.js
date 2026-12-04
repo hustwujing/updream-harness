@@ -1,7 +1,20 @@
 import {describe,expect,it} from 'vitest';
 import {mergeTurnStateEvents,recordTurnStateEvent} from './turn-state';
+import {environmentStageLabel} from './environment-stage';
 
 describe('durable Turn state overlay',()=>{
+ it('shows create reconciliation and clears the waiting label on terminal failure',()=>{
+  const base=[{id:'turn',state:'RESTORING',execution_stage:'sandbox_wait'}];
+  const reconciling=recordTurnStateEvent(new Map(),{turn_id:'turn',sequence:5,payload:{
+   environment_phase:'reconciling_sandbox'}});
+  expect(environmentStageLabel(mergeTurnStateEvents(base,reconciling)[0]))
+   .toBe('正在确认沙箱创建结果');
+  const failed=recordTurnStateEvent(reconciling,{turn_id:'turn',sequence:8,payload:{state:'FAILED'}});
+  const turn=mergeTurnStateEvents(base,failed)[0];
+  expect(turn.state).toBe('FAILED');
+  expect(environmentStageLabel(turn)).toBe('');
+ });
+
  it('advances preparation immediately and clears checkpoint state at RUNNING',()=>{
   const base=[{id:'turn',state:'STARTING',execution_stage:'environment_restore'}];
   let events=recordTurnStateEvent(new Map(),{turn_id:'turn',sequence:5,payload:{

@@ -1,8 +1,8 @@
 """Durable Thread sandbox intent, binding and fenced cleanup accounting.
 
-This repository does no provider I/O. A cleanup worker may confirm absence only
-after deleting or observing authoritative absence of the frozen known handle.
-Unknown creation without a handle remains owned until reconciliation finds it.
+This repository does no provider I/O. Cleanup requires confirmed deletion or
+absence. For a finished primary Turn with an unknown create outcome, a scoped
+empty observation may prove absence once the frozen sandbox lifetime has elapsed.
 """
 from __future__ import annotations
 
@@ -89,13 +89,15 @@ class SandboxOwnership:
 
     async def abandon_unstarted_binding(self, owner_id: str, thread_id: str, turn_id: str,
                                         lease_owner: str, generation: int) -> None:
-        """Retire a binding if its Turn ended before receiving a sandbox handle."""
+        """Hand off pre-Runtime ownership to cleanup under the ending Turn's lease."""
         async with self.core.transaction() as db:
             row=await db.scalar(select(SandboxOwnershipRow).where(
                 SandboxOwnershipRow.namespace==self.namespace,
                 SandboxOwnershipRow.owner_id==owner_id,
                 SandboxOwnershipRow.thread_id==thread_id,
-                SandboxOwnershipRow.state=="LIVE",
+                or_(SandboxOwnershipRow.state=="LIVE",
+                    (SandboxOwnershipRow.allocation_id==turn_id)
+                    & SandboxOwnershipRow.state.in_(["CREATING", "ALLOCATED"])),
                 SandboxOwnershipRow.operation_id=="").with_for_update())
             turn=await db.get(TurnRow,turn_id,with_for_update=True)
             if (turn is None or turn.thread_id!=thread_id or turn.lease_owner!=lease_owner
@@ -434,13 +436,25 @@ class SandboxOwnership:
             raise RuntimeError("stale_sandbox_cleanup_claim")
         return row
 
-    async def confirm_absent(self, identity, owner, generation):
+    async def confirm_absent(self, identity, owner, generation, *,
+                             empty_inventory_at=None, expiry_safety_seconds=0):
         async with self.core.transaction() as db:
             row = await self._claimed(db, identity, owner, generation)
-            if not row.handle_json:
-                raise RuntimeError("sandbox_absence_not_proven")
             if row.state not in {"DELETE_PENDING", "ABSENT"}:
                 raise RuntimeError("sandbox_cleanup_state_conflict")
+            if not row.handle_json:
+                turn = await db.get(TurnRow, row.allocation_id)
+                lifetime = int(json.loads(row.request_json)["ttl_seconds"])
+                if (empty_inventory_at is None or expiry_safety_seconds <= 0 or turn is None
+                        or turn.thread_id != row.thread_id
+                        or turn.state not in {TurnState.FAILED.value, TurnState.CANCELLED.value}
+                        or turn.runtime_execution_id):
+                    raise RuntimeError("sandbox_absence_not_proven")
+                # Terminalization is later than dispatch. Use both timestamps to
+                # keep the bound conservative if this allocation ID was reused.
+                settled_at = max(utc_datetime(row.created_at), utc_datetime(turn.updated_at))
+                if empty_inventory_at < settled_at + timedelta(seconds=lifetime + expiry_safety_seconds):
+                    raise RuntimeError("sandbox_absence_not_proven")
             row.state, row.absent_confirmed_at, row.updated_at = "ABSENT", row.absent_confirmed_at or now(), now()
             row.retained_until = None
 
@@ -453,11 +467,12 @@ class SandboxOwnership:
             row.state, row.capacity_released_at, row.updated_at = "RELEASED", timestamp, timestamp
             row.claim_owner, row.claim_expires_at = "", None
             row.retained_until, row.next_attempt_at = None, None
-            await self.core._record_usage_locked(db,idempotency_key=self._usage_identity(row),
-                owner_id=row.owner_id,thread_id=row.thread_id,turn_id="",job_id="",
-                kind="sandbox_seconds",amount=max(0,int((timestamp-
-                    utc_datetime(row.created_at)).total_seconds())),unit="second",
-                source="sandbox")
+            if row.handle_json:
+                await self.core._record_usage_locked(db,idempotency_key=self._usage_identity(row),
+                    owner_id=row.owner_id,thread_id=row.thread_id,turn_id="",job_id="",
+                    kind="sandbox_seconds",amount=max(0,int((timestamp-
+                        utc_datetime(row.created_at)).total_seconds())),unit="second",
+                    source="sandbox")
 
     async def renew_cleanup(self, identity, owner, generation, lease_seconds=30):
         async with self.core.transaction() as db:

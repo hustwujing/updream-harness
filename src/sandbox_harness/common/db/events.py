@@ -2,6 +2,7 @@
 from __future__ import annotations
 import json
 import re
+from datetime import datetime
 from sqlalchemy import (func, select, text, update)
 from sqlalchemy.ext.asyncio import (AsyncSession)
 from sandbox_harness.common.contracts.domain import (RuntimeEvent, Event, EventKind, Item, ItemType, TurnState, identifier, now)
@@ -297,7 +298,7 @@ class EventsTransactions:
     async def set_turn_environment_phase(self,turn_id:str,phase:str,*,current:int=0,
             total:int=0,bytes_current:int=0,bytes_total:int=0,
             lease_owner:str,recovery_generation:int)->Event:
-        allowed={"allocating_sandbox","retiring_sandbox","configuring_runtime","restoring_checkpoint",
+        allowed={"allocating_sandbox","reconciling_sandbox","retiring_sandbox","configuring_runtime","restoring_checkpoint",
             "verifying_project_files","reusing_project_files","updating_project_files",
             "adding_project_files","deleting_project_files","materializing_project_files",
             "mounting_project_files",
@@ -326,6 +327,18 @@ class EventsTransactions:
             if isinstance(value,dict) and value.get("environment_phase"):
                 result[row.turn_id]=value
         return result
+
+    async def turn_sandbox_allocation_window(self, turn_id: str) -> tuple[datetime | None, str]:
+        phases = ("allocating_sandbox", "reconciling_sandbox", "retiring_sandbox")
+        async with self.connections() as db:
+            rows = (await db.execute(select(EventRow.created_at, EventRow.payload_json).where(
+                EventRow.turn_id == turn_id, EventRow.kind == EventKind.STATE.value,
+                EventRow.payload_json.like('%"environment_phase"%')).order_by(EventRow.sequence))).all()
+        allocation_phases = [(timestamp, phase) for timestamp, payload in rows
+                             if (phase := json.loads(payload).get("environment_phase")) in phases]
+        if not allocation_phases:
+            return None, ""
+        return utc_datetime(allocation_phases[0][0]), allocation_phases[-1][1]
 
 
     async def append_item(self, thread_id: str, turn_id: str, item_type: ItemType, *, status: str,
