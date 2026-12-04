@@ -350,6 +350,14 @@
       "owner": "common/db",
       "target": "src/sandbox_harness/common/db/threads.py"
     },
+    "src/sandbox_harness/common/db/turn_admission.py": {
+      "owner": "common/db",
+      "target": "src/sandbox_harness/common/db/turn_admission.py"
+    },
+    "src/sandbox_harness/common/db/turn_admission_migration.py": {
+      "owner": "common/db",
+      "target": "src/sandbox_harness/common/db/turn_admission_migration.py"
+    },
     "src/sandbox_harness/common/db/turns.py": {
       "owner": "common/db",
       "target": "src/sandbox_harness/common/db/turns.py"
