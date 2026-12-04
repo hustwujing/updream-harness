@@ -670,6 +670,31 @@ async def test_broker_pause_quiesces_and_checkpoints_primary_harness(tmp_path):
         await broker.close(); await pool.close(); await store.close()
 
 
+async def test_request_only_broker_pause_reaches_remote_execution_owner(tmp_path):
+    settings=Settings(data_root=tmp_path,database_url="sqlite+aiosqlite:///"+str(tmp_path/"remote-pause.db"),
+        backend="fake",gateway_signing_key="k"*32,gateway_url="http://127.0.0.1:9",
+        session_keepalive_seconds=0,turn_heartbeat_seconds=2,turn_lease_seconds=10)
+    store=Store(settings.database_url);await store.initialize();objects=ObjectStore(tmp_path/"objects")
+    backend=FakeSandboxBackend();pool=SandboxPool(backend,{h:"" for h in Harness},{h:0 for h in Harness})
+    runtime=PausableRuntime();catalog=HarnessCatalog()
+    worker=Broker(settings,store,objects,pool,runtime,catalog)
+    requester=Broker(settings,store,objects,pool,runtime,catalog,execution_enabled=False)
+    try:
+        profile=catalog.resolve("codex","gpt-5.6","standard");owner="a"*64
+        thread=await store.create_thread(ThreadCreate(harness=Harness.CODEX,model=profile.model,
+            reasoning_level="standard",title="Remote pause"),profile,owner)
+        turn=await worker.submit(thread.id,TurnCreate(message="long",idempotency_key="remote-pause-turn"))
+        await asyncio.wait_for(runtime.started.wait(),3)
+        await requester.pause_thread(thread.id,owner)
+        async with asyncio.timeout(7):
+            while (await store.get_turn(turn.id)).state!=TurnState.PAUSED:
+                await asyncio.sleep(.05)
+        control=await store.get_thread_control(thread.id)
+        assert control.state.value=="PAUSED" and runtime.cancelled==1
+    finally:
+        await requester.close();await worker.close();await pool.close();await store.close()
+
+
 async def test_native_input_completion_receipt_survives_later_input_failure(tmp_path):
     settings=Settings(data_root=tmp_path,database_url='sqlite+aiosqlite:///'+str(tmp_path/'input-receipts.db'),
         backend='fake',gateway_signing_key='k'*32,gateway_url='http://127.0.0.1:9')

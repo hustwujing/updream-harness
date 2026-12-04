@@ -870,7 +870,11 @@ class Broker:
                 turn = await self._database_call(self.store.get_turn(turn_id))
                 task = self.tasks.get(turn_id)
                 task = task or self.reconciliation_tasks.get(turn_id)
-                if (turn and turn.cancel_requested and turn.state != TurnState.CLEANING
+                pause_requested = bool(turn and turn.state != TurnState.CLEANING
+                    and await self._database_call(self.store.pause_requested_for_turn(
+                        turn.thread_id, turn_id)))
+                if (turn and (turn.cancel_requested or pause_requested)
+                        and turn.state != TurnState.CLEANING
                         and turn_id not in self.cancellation_handlers
                         and task and not task.cancelling()):
                     task.cancel()

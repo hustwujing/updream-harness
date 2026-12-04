@@ -80,6 +80,16 @@ class PauseTransactions:
                 PauseParticipantRow.generation.desc()).limit(1))).scalar_one_or_none()
             return self.pause_participant_view(row) if row else None
 
+    async def pause_requested_for_turn(self, thread_id: str, turn_id: str) -> bool:
+        async with self.connections() as db:
+            return (await db.scalar(select(PauseParticipantRow.id).join(
+                ThreadControlRow, ThreadControlRow.thread_id == PauseParticipantRow.thread_id).where(
+                PauseParticipantRow.thread_id == thread_id,
+                PauseParticipantRow.participant_id == turn_id,
+                PauseParticipantRow.kind == "primary_harness",
+                PauseParticipantRow.state == PauseParticipantState.REQUESTED.value,
+                ThreadControlRow.state == ThreadControlState.PAUSING.value).limit(1))) is not None
+
 
     async def request_thread_pause(self, thread_id: str, owner_id: str) -> ThreadControlView:
         async with self.job_lock(f"thread-pause:{thread_id}"):
