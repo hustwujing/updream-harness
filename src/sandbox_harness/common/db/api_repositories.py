@@ -70,6 +70,17 @@ class ApiRepositories:
             await self.media.healthcheck(), await self.sites.healthcheck(),
         ])
 
+    async def list_thread_summaries(self, owner_id, *, archived=False):
+        threads = await self.core.list_thread_summaries(owner_id, archived=archived)
+        deletions = await self.core.committing_thread_deletions(owner_id)
+        return [thread for thread in threads if thread["id"] not in deletions]
+
+    async def get_visible_thread(self, thread_id, owner_id):
+        thread = await self.core.get_thread(thread_id, owner_id)
+        if thread and not await self.core.committing_thread_deletions(owner_id, thread_id=thread_id):
+            return thread
+        return None
+
     async def create_media_draft(self, *args, **kwargs):
         return await self.commands.create_media_draft(*args, **kwargs)
 

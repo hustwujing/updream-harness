@@ -24,10 +24,10 @@ export async function api(path,options={}){
 
 const wait=milliseconds=>new Promise(resolve=>setTimeout(resolve,milliseconds));
 function operationError(code){const error=new Error(errorLabels[code]||'操作未能完成，请重试。');error.code=code||'operation_refused';return error}
-async function waitOperation(path){
+async function waitOperation(path,{acceptCommittedDeletion=false}={}){
  for(let attempt=0;attempt<240;attempt++){
   const value=await api(path);
-  if(value.state==='completed')return value;
+  if(value.state==='completed'||(acceptCommittedDeletion&&value.deletion_committed===true))return value;
   if(value.state==='refused')throw operationError(value.error_code);
   await wait(500);
  }
@@ -72,7 +72,13 @@ export const activateSiteVersion=(projectId,versionId)=>api(`sites/${projectId}/
 export const unpublishSite=projectId=>api(`sites/${projectId}/unpublish`,{method:'POST'});
 export const createThread=value=>api('threads',{method:'POST',body:JSON.stringify(value)});
 export const setThreadArchived=async(id,archived)=>{const result=await api(`threads/${id}/${archived?'archive':'unarchive'}`,{method:'POST'});if(result?.state!=='pending')return result;await waitOperation(`lifecycle/${result.operation_id}`);return api(`threads/${id}`)};
-export const deleteThread=async id=>{const result=await api(`threads/${id}`,{method:'DELETE'});if(result?.state==='pending')await waitOperation(`lifecycle/${result.operation_id}`);return null};
+export async function deleteThread(id){
+ const result=await api(`threads/${id}`,{method:'DELETE'});
+ if(result?.state==='pending'&&result.deletion_committed!==true){
+  await waitOperation(`lifecycle/${result.operation_id}`,{acceptCommittedDeletion:true});
+ }
+ return null;
+}
 export const listTurns=id=>api(`threads/${id}/turns`);
 export async function listItems(id,after=0){const items=[];let cursor=after;while(true){const page=await api(`threads/${id}/items?after=${cursor}&limit=500`);items.push(...page);if(page.length<500)return items;const next=page.at(-1).sequence;if(next<=cursor)throw new Error('会话记录分页未能继续');cursor=next;}}
 export const listProjectFiles=id=>api(`threads/${id}/project-files`);

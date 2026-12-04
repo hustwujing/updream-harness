@@ -7,6 +7,21 @@ import {activityTiming,formatDuration,timestamp} from './activity-time';
 afterEach(()=>{vi.restoreAllMocks();delete globalThis.document;delete globalThis.fetch});
 
 describe('API boundary',()=>{
+ it('finishes foreground deletion as soon as the server commits the decision',async()=>{
+  globalThis.document={baseURI:'https://example.test/app/'};
+  const committed={state:'pending',operation_id:'delete-op',deletion_committed:true};
+  const json=(value,status=200)=>new Response(JSON.stringify(value),{status});
+  globalThis.fetch=vi.fn()
+   .mockResolvedValueOnce(json(committed,202))
+   .mockResolvedValueOnce(json({state:'pending',operation_id:'delete-op'},202))
+   .mockResolvedValueOnce(json(committed));
+  await expect(deleteThread('thread')).resolves.toBeNull();
+  expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  await expect(deleteThread('thread')).resolves.toBeNull();
+  expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+  expect(globalThis.fetch.mock.calls[2][0]).toBe('https://example.test/app/api/lifecycle/delete-op');
+ });
+
  it('keeps every request under the deployed base path',()=>{
   globalThis.document={baseURI:'https://example.test/sandbox-harness-platform-parallel/'};
   expect(apiUrl('threads')).toBe('https://example.test/sandbox-harness-platform-parallel/api/threads');

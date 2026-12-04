@@ -51,8 +51,12 @@ DELETE /api/threads/{thread_id}
 
 Creating a Thread freezes its Harness. A Turn may choose another configured
 model/reasoning level for that Harness, but switching Harness requires a new
-Thread. Deletion rejects nonterminal work and removes the retained Thread
-sandbox before deleting durable records.
+Thread. Deletion rejects nonterminal work. Once the deletion decision commits,
+the Thread disappears from both lists and from the Thread detail endpoint.
+The delete endpoint and lifecycle polling expose `deletion_committed: true`
+on the pending operation while cleanup finishes. Retrying the delete during
+that period returns the same operation. Durable records are removed after
+sandbox cleanup has confirmed absence.
 
 The read endpoint acknowledges only the exact latest `COMPLETED` Turn shown to
 the browser; a stale request cannot consume a newer unread marker.

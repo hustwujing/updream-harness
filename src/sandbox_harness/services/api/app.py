@@ -337,7 +337,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/job-group-drafts")
     async def prepare_job_group(value: JobGroupCreate, request: Request):
-        thread = await store.get_thread(value.thread_id, request.state.owner_id)
+        thread = await store.get_visible_thread(value.thread_id, request.state.owner_id)
         turn = await store.get_turn_for_owner(value.origin_turn_id, request.state.owner_id)
         if not thread or not turn or turn.thread_id != thread.id:
             raise HTTPException(404, "Thread or origin Turn not found")
@@ -358,7 +358,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/threads/{thread_id}/job-group-drafts")
     async def list_job_group_drafts(thread_id: str, request: Request):
-        if not await store.get_thread(thread_id, request.state.owner_id):
+        if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
         result = []
         for draft in await store.list_job_group_drafts(thread_id, request.state.owner_id):
@@ -431,7 +431,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/threads/{thread_id}/media/reference-uploads")
     async def create_media_reference_upload(thread_id: str, value: MediaReferenceUploadCreate,
                                             request: Request):
-        if not await store.get_thread(thread_id, request.state.owner_id):
+        if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
         try:
             prepared = await asyncio.to_thread(objects.prepare_media_upload, kind=value.kind,
@@ -486,7 +486,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/threads/{thread_id}/media/drafts")
     async def create_media_draft(thread_id: str, value: MediaDraftCreate, request: Request):
-        if not await store.get_thread(thread_id, request.state.owner_id):
+        if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
         try:
             spec = media_catalog.resolve(value.kind, value.model)
@@ -518,7 +518,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/threads/{thread_id}/media/drafts")
     async def list_media_drafts(thread_id: str, request: Request):
-        if not await store.get_thread(thread_id, request.state.owner_id):
+        if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
         return await store.list_media_drafts(thread_id, request.state.owner_id)
 
@@ -602,7 +602,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/threads/{thread_id}/media/jobs")
     async def list_media_jobs(thread_id: str, request: Request):
-        if not await store.get_thread(thread_id, request.state.owner_id):
+        if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
         return await store.list_media_jobs(thread_id, request.state.owner_id)
 
@@ -629,7 +629,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/threads/{thread_id}/sites/drafts")
     async def list_site_drafts(thread_id: str, request: Request):
-        if not await store.get_thread(thread_id, request.state.owner_id):
+        if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
         return await store.list_site_drafts(thread_id, request.state.owner_id)
 
@@ -683,7 +683,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/threads/{thread_id}/sites/jobs")
     async def list_site_jobs(thread_id: str, request: Request):
-        if not await store.get_thread(thread_id, request.state.owner_id):
+        if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
         return await store.list_site_jobs(thread_id, request.state.owner_id)
 
@@ -705,7 +705,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/threads/{thread_id}/sites")
     async def list_site_projects(thread_id: str, request: Request):
-        if not await store.get_thread(thread_id, request.state.owner_id):
+        if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
         return await store.list_site_projects(thread_id, request.state.owner_id)
 
@@ -927,7 +927,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/threads/{thread_id}")
     async def get_thread(thread_id: str, request: Request):
-        value = await store.get_thread(thread_id, request.state.owner_id)
+        value = await store.get_visible_thread(thread_id, request.state.owner_id)
         if not value:
             raise HTTPException(404, "Thread not found")
         return value
@@ -968,13 +968,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.delete("/api/threads/{thread_id}")
     async def delete_thread(thread_id: str, request: Request):
+        owner_id = request.state.owner_id
+
+        async def accepted_delete():
+            deletions = await store.committing_thread_deletions(owner_id, thread_id=thread_id)
+            if operation_id := deletions.get(thread_id):
+                return JSONResponse({"operation_id": operation_id, "state": "pending",
+                    "deletion_committed": True}, status_code=202)
+
+        if response := await accepted_delete():
+            return response
         try:
-            result = await broker.delete_thread(thread_id, request.state.owner_id)
+            result = await broker.delete_thread(thread_id, owner_id)
         except KeyError:
             raise HTTPException(404, "Thread not found")
         except RuntimeError as exc:
+            if str(exc) == "lifecycle_admission_blocked":
+                if response := await accepted_delete():
+                    return response
             raise HTTPException(409, public_exception_code(exc,"request_conflict"))
         if result.state == "pending":
+            if response := await accepted_delete():
+                return response
             return JSONResponse({"operation_id":result.operation_id,"state":"pending"},
                 status_code=202)
         return Response(status_code=204)
@@ -985,12 +1000,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             result = await store.lifecycle_status(operation_id, request.state.owner_id)
         except KeyError:
             raise HTTPException(404, "lifecycle_operation_not_found")
-        return {"operation_id":result.operation_id,"state":result.state,
-                "error_code":result.error_code}
+        payload = {"operation_id": result.operation_id, "state": result.state, "error_code": result.error_code}
+        if result.state == "pending" and await store.committing_thread_deletions(
+                request.state.owner_id, operation_id=operation_id):
+            payload["deletion_committed"] = True
+        return payload
 
     @app.post("/api/threads/{thread_id}/turns")
     async def create_turn(thread_id: str, value: TurnCreate, request: Request):
-        if not await store.get_thread(thread_id, request.state.owner_id):
+        if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
         if not await store.attachments_owned(request.state.owner_id, value.attachments):
             raise HTTPException(404, "Attachment not found")
@@ -1008,13 +1026,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/threads/{thread_id}/turns")
     async def list_turns(thread_id: str, request: Request):
-        if not await store.get_thread(thread_id, request.state.owner_id):
+        if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
         return await store.project_turn_stages(thread_id, request.state.owner_id)
 
     @app.get("/api/threads/{thread_id}/items")
     async def list_items(thread_id: str, request: Request, after: int = 0, limit: int = 200):
-        if not await store.get_thread(thread_id, request.state.owner_id):
+        if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
         return await store.items_after(thread_id, after, min(max(limit, 1), 500), request.state.owner_id)
 
@@ -1046,7 +1064,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/threads/{thread_id}/project-files")
     async def list_project_files(thread_id: str, request: Request):
-        if not await store.get_thread(thread_id, request.state.owner_id):
+        if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
         return await store.current_project_files(thread_id, request.state.owner_id)
 
@@ -1056,7 +1074,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/threads/{thread_id}/project-files")
     async def upload_project_file(thread_id: str, request: Request, path: str, mime: str = "application/octet-stream"):
-        if not await store.get_thread(thread_id, request.state.owner_id):
+        if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
         await ensure_project_files_mutable(thread_id, request.state.owner_id)
         try:
@@ -1071,7 +1089,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/threads/{thread_id}/project-files/history")
     async def project_file_history(thread_id: str, path: str, request: Request):
-        if not await store.get_thread(thread_id, request.state.owner_id):
+        if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
         try:
             path = managed_project_path(path)
@@ -1081,7 +1099,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/threads/{thread_id}/interactions")
     async def list_interactions(thread_id: str, request: Request):
-        if not await store.get_thread(thread_id, request.state.owner_id):
+        if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
         return await store.list_interactions(thread_id, request.state.owner_id)
 
@@ -1156,7 +1174,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/threads/{thread_id}/stop-all")
     async def stop_all_thread_work(thread_id: str, request: Request):
-        thread = await store.get_thread(thread_id, request.state.owner_id)
+        thread = await store.get_visible_thread(thread_id, request.state.owner_id)
         if not thread:
             raise HTTPException(404, "Thread not found")
         jobs = await store.stop_all_jobs(thread_id, request.state.owner_id)
@@ -1346,7 +1364,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/threads/{thread_id}/sandbox/audit")
     async def sandbox_audit(thread_id: str, request: Request):
-        if not await store.get_thread(thread_id, request.state.owner_id):
+        if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
         return {"items": await store.list_sandbox_audit(thread_id, request.state.owner_id)}
 

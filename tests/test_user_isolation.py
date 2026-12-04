@@ -3,6 +3,8 @@ import httpx
 
 from sandbox_harness.services.api.app import (create_app)
 from sandbox_harness.common.configuration.config import (Settings)
+from sandbox_harness.common.contracts.domain import Harness
+from sandbox_harness.common.contracts.sandbox_contracts import SandboxCreateRequest
 from sandbox_harness.services.api.sessions import (COOKIE, Sessions)
 
 
@@ -39,6 +41,48 @@ def test_threads_and_uploads_are_scoped_to_signed_browser_owner(tmp_path):
         assert [row["id"] for row in client.get("/api/threads").json()] == [thread_a["id"]]
         assert client.delete(f"/api/threads/{thread_a['id']}").status_code == 204
         assert client.get("/api/threads").json() == []
+
+
+def test_thread_delete_hides_committed_thread_while_sandbox_cleanup_is_pending(tmp_path):
+    secret = "background-delete-session-secret"
+    settings = Settings(data_root=tmp_path, database_url="sqlite+aiosqlite:///" + str(tmp_path / "core.db"),
+        redis_url="", backend="fake", object_backend="local", model_catalog_discovery=False,
+        session_signing_key=secret)
+    sessions = Sessions(secret)
+    owner, token, _ = sessions.resolve(None)
+    _, foreign_token, _ = sessions.resolve(None)
+    app = create_app(settings)
+    store = app.state.store
+
+    with TestClient(app) as client:
+        client.cookies.set(COOKIE, token)
+        created = client.post("/api/threads", json={"harness": "claude", "model": "claude-4.6-sonnet",
+            "reasoning_level": "standard", "title": "Delete in background"})
+        assert created.status_code == 200
+        thread_id = created.json()["id"]
+        path = f"/api/threads/{thread_id}"
+        backend = app.state.pool.backend.active
+        request = SandboxCreateRequest(harness=Harness.CLAUDE,
+            profile=backend.legacy_profile(Harness.CLAUDE, "image"), environment={},
+            ttl_seconds=3600, allocation_id="create-without-receipt")
+        ownership_id = client.portal.call(store.core.ownership.begin_create, owner, thread_id, request)
+        response = client.delete(path)
+        assert response.status_code == 202
+        pending = response.json()
+        assert pending["state"] == "pending" and pending["deletion_committed"] is True
+        assert client.delete(path).json() == pending
+        assert client.get("/api/threads").json() == []
+        assert client.get("/api/threads?archived=true").json() == []
+        assert client.get(path).status_code == 404
+        assert client.get(f"{path}/items").status_code == 404
+        lifecycle = f"/api/lifecycle/{pending['operation_id']}"
+        assert client.get(lifecycle).json()["deletion_committed"] is True
+        assert client.portal.call(store.core.get_thread, thread_id, owner) is not None
+        assert client.portal.call(store.core.ownership.get, ownership_id)["state"] == "DELETE_PENDING"
+
+        client.cookies.set(COOKIE, foreign_token)
+        assert client.delete(path).status_code == 404
+        assert client.get(lifecycle).status_code == 404
 
 
 def test_thread_archive_and_restore_are_owner_scoped(tmp_path):

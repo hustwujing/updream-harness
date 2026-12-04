@@ -183,6 +183,21 @@ class CoreRepository(CoreThreadLifecycle, DomainDatabase, BaseConnections, Capab
                     raise KeyError("thread_not_found")
             return ScopeVersion(owner.generation, scope.generation)
 
+    async def committing_thread_deletions(self, owner_id: str, *, thread_id: str | None = None,
+                                         operation_id: str | None = None) -> dict[str, str]:
+        query = select(DomainScope.thread_id, DomainLifecycle.id, DomainLifecycle.proposal_json).join(
+            DomainLifecycle, DomainLifecycle.id == DomainScope.frozen_by).where(
+            DomainScope.owner_id == owner_id, DomainLifecycle.owner_id == owner_id,
+            DomainScope.thread_id != "", DomainLifecycle.phase == "committing")
+        if thread_id is not None:
+            query = query.where(DomainScope.thread_id == thread_id)
+        if operation_id is not None:
+            query = query.where(DomainLifecycle.id == operation_id)
+        async with self.connections() as db:
+            rows = (await db.execute(query)).all()
+        return {scope_thread_id: operation for scope_thread_id, operation, proposal in rows
+                if json.loads(proposal)["action"] == "delete"}
+
     async def enqueue_remote(self, db, *, command_id, target, kind, aggregate_id,
                              owner_id, thread_id, generation, payload):
         await self.handoff.enqueue(db, command_id=command_id, target=target, kind=kind,
