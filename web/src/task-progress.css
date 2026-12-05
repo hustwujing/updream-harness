@@ -1,14 +1,36 @@
+.task-overview{margin:2px 0 14px;border:1px solid #e1e3de;border-radius:8px;padding:14px;background:#fafbf9}
+.task-overview-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.task-overview-top .task-status{margin:0}
+.task-overview-top time{color:#858780;font-size:9px}
+.task-overview h3{margin:13px 0 5px;font-size:15px;font-weight:600;line-height:1.35}
+.task-overview>p{margin:0;color:#656861;font-size:11px;line-height:1.6}
+.task-facts{display:flex;flex-wrap:wrap;gap:6px;margin-top:11px}
+.task-facts span{min-height:23px;border-radius:12px;padding:5px 8px;background:#f0f1ed;color:#5d6059;font-size:9px;line-height:1.35}
+.task-subtask-progress{height:4px;margin-top:10px;overflow:hidden;border-radius:2px;background:#e5e7e2}
+.task-subtask-progress span{display:block;height:100%;border-radius:inherit;background:#637e6b;transition:width .25s ease}
+.task-actions{margin:0 0 14px}
 .task-progress{margin:14px 0;border-top:1px solid #e7e7e3;padding-top:14px}
-.task-progress-header{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:9px}
+.task-progress-header{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:5px}
 .task-progress-header h3{margin:0}
-.task-progress-header time,.task-progress-message small,.task-progress-steps time{color:#777a73;font-size:10px}
-.task-progress-message{margin-bottom:12px;border:1px solid #e4e8e1;border-radius:7px;padding:11px;background:#f7faf6}
-.task-progress-message .markdown-copy{margin-top:5px;color:#363a34;font-size:12px;line-height:1.65;overflow-wrap:anywhere}
-.task-progress-message .markdown-copy>*:first-child{margin-top:0}
-.task-progress-message .markdown-copy>*:last-child{margin-bottom:0}
+.task-progress-header time,.task-progress-steps time,.task-agent-update time{color:#858780;font-size:9px}
 .task-progress-steps{display:grid;gap:0;margin:0;padding:0;list-style:none}
-.task-progress-steps li{display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-top:1px solid #efefec;padding:8px 0;color:#4b4f49;font-size:11px}
+.task-progress-steps li{display:grid;grid-template-columns:12px minmax(0,1fr) auto;align-items:start;gap:8px;border-bottom:1px solid #efefec;padding:9px 0;color:#4b4f49;font-size:11px}
+.task-progress-steps li i{width:7px;height:7px;margin-top:4px;border:1.5px solid #a3a69f;border-radius:50%;background:#fff}
+.task-progress-steps li.in_progress i,.task-progress-steps li.running i,.task-progress-steps li.waiting_external i{border-color:#60806d;background:#60806d;box-shadow:0 0 0 3px #60806d16}
+.task-progress-steps li.completed i,.task-progress-steps li.succeeded i{border-color:#60806d;background:#edf3ed}
+.task-progress-steps li.failed i,.task-progress-steps li.cancelled i{border-color:#a65b52;background:#f7ecea}
 .task-progress-steps li>span{min-width:0}
-.task-progress-steps li small{display:block;margin-top:2px;color:#777a73;font-size:10px}
-.task-progress-steps time{flex:none}
-@media(max-width:700px){.task-grid.has-selected>.task-card:last-child{order:-1}}
+.task-progress-steps li small{display:block;margin-top:2px;color:#858780;font-size:9px}
+.task-progress-steps time{padding-top:1px;white-space:nowrap}
+.task-agent-update{margin-top:10px;border:1px solid #e4e6e1;border-radius:7px;background:#fafbf9}
+.task-agent-update summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:34px;padding:0 10px;color:#555851;font-size:10px;font-weight:600;cursor:pointer;list-style:none}
+.task-agent-update summary::-webkit-details-marker{display:none}
+.task-agent-update summary span::before{content:"";display:inline-block;width:5px;height:5px;margin:0 7px 1px 0;border-radius:50%;background:#789082}
+.task-agent-update .markdown-copy{border-top:1px solid #e9ebe6;padding:10px;color:#40433e;font-size:11px;line-height:1.65;overflow-wrap:anywhere}
+.task-agent-update .markdown-copy>*:first-child{margin-top:0}
+.task-agent-update .markdown-copy>*:last-child{margin-bottom:0}
+.task-diagnostic{margin-top:12px;border-radius:6px;background:#faf4f2;padding:8px 10px;color:#8b4b43;font-size:9px}
+.task-diagnostic summary{cursor:pointer;font-weight:600}
+.task-diagnostic p{margin:7px 0 3px;line-height:1.5}.task-diagnostic small{color:#8b6a65}
+@media(prefers-reduced-motion:reduce){.task-subtask-progress span{transition:none}}
+@media(max-width:700px){.task-grid.has-selected>.task-card:last-child{order:-1}.task-overview{padding:12px}.task-overview h3{font-size:14px}}

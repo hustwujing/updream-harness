@@ -8,41 +8,117 @@ import './task-progress.css';
 
 const statusLabels={
  QUEUED:'排队中',RUNNING:'执行中',ACTION_REQUIRED:'等待确认',PAUSING:'正在暂停',PAUSED:'已暂停',
- RESUMING:'正在恢复',CANCELLING:'正在取消',PROJECTION_PENDING:'正在恢复任务状态',
+ RESUMING:'正在继续',CANCELLING:'正在取消',PROJECTION_PENDING:'正在同步任务状态',
  SUCCEEDED:'已完成',FAILED:'失败',CANCELLED:'已取消',
 };
 const stageLabels={
- sandbox_wait:'正在准备沙箱',environment_restore:'正在恢复环境',provider:'等待外部服务',
- collection:'正在保存结果',recovery:'正在恢复执行',harness:'正在执行',
+ sandbox_wait:'正在准备任务',environment_restore:'正在加载任务资料',provider:'正在生成内容',
+ collection:'正在保存结果',recovery:'正在继续上次进度',harness:'正在处理任务',
 };
 const complete=new Set(['SUCCEEDED','FAILED','CANCELLED']);
 const makeKey=()=>globalThis.crypto.randomUUID?.()||globalThis.crypto.getRandomValues(new Uint32Array(4)).join('-');
-const jobLabels={CREATED:'任务已创建',QUEUED:'等待调度',RUNNING:'正在执行',WAITING_EXTERNAL:'等待外部服务',
+const jobLabels={CREATED:'任务已创建',QUEUED:'等待开始',RUNNING:'正在处理',WAITING_EXTERNAL:'正在生成内容',
  CANCELLING:'正在取消',PAUSING:'正在暂停',PAUSED:'已暂停',SUCCEEDED:'执行完成',
  FAILED:'执行失败',CANCELLED:'已取消',BLOCKED:'执行受阻',UNKNOWN:'结果待确认'};
+const clock=value=>new Date(value).toLocaleTimeString('zh-CN',{
+ hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false,
+});
+const stageDetails={
+ sandbox_wait:'正在准备任务所需资源。',environment_restore:'正在加载任务资料与已有进度。',
+ provider:'内容生成已开始，正在等待结果。',collection:'处理已结束，正在保存结果与文件。',
+ recovery:'正在从上次保存的进度继续。',harness:'正在处理任务要求。',
+};
+const activityLabels={
+ '正在等待模型响应':'正在整理任务内容','正在读取资料':'正在读取任务资料',
+ '正在处理文件':'正在处理文件','正在执行工具':'正在处理任务内容',
+};
+
+function queueText(queue){
+ if(!queue)return '正在排队，稍后开始';
+ if(queue.available===false||queue.position==null)return '排队中，位次暂不可用';
+ return queue.scope==='operation'?'同类任务第 '+queue.position+' 位':
+  '同级队列第 '+queue.position+' 位';
+}
+
+function taskHeadline(task){
+ if(task.status==='RUNNING')return activityLabels[task.activity]||stageLabels[task.stage]||'正在处理任务';
+ return {
+  PROJECTION_PENDING:'正在同步任务状态',QUEUED:'任务正在等待开始',
+  ACTION_REQUIRED:'需要确认 '+(task.pending_actions?.length||1)+' 项操作',
+  PAUSING:'正在安全暂停任务',PAUSED:'任务已暂停',RESUMING:'正在继续任务',
+  CANCELLING:'正在停止任务',SUCCEEDED:'任务已完成',FAILED:'任务执行失败',
+  CANCELLED:'任务已取消',
+ }[task.status]||statusLabels[task.status]||task.status;
+}
+
+function taskDetail(task){
+ if(task.status==='PROJECTION_PENDING')return '正在同步最新任务状态，页面会自动重试。';
+ if(task.status==='QUEUED')return queueText(task.queue);
+ if(task.status==='RUNNING')return stageDetails[task.stage]||'任务仍在执行，完成后会自动更新结果。';
+ if(task.status==='ACTION_REQUIRED')return '任务已停在安全边界，确认后才会继续相关操作。';
+ if(task.status==='PAUSING')return '正在保存当前执行位置并暂停参与任务。';
+ if(task.status==='PAUSED')return task.pause_degraded?'任务已暂停，部分参与任务未能保存完整状态。':'执行位置已保存，可以继续或取消。';
+ if(task.status==='RESUMING')return '正在继续上次进度并等待开始。';
+ if(task.status==='CANCELLING')return '正在停止执行并回收相关资源。';
+ if(task.status==='SUCCEEDED')return '结果和交付文件已经保存。';
+ if(task.status==='FAILED')return task.error?.message||'任务未能完成，已保留可用记录和成果。';
+ if(task.status==='CANCELLED')return '执行已停止，不会继续产生任务结果。';
+ return '';
+}
+
+function TaskOverview({task}){
+ const subtasks=task.subtasks||{},hasProgress=subtasks.total>0;
+ const progress=hasProgress?Math.min(100,Math.round(subtasks.finished/subtasks.total*100)):0;
+ const updated=task.progress?.last_activity_at||task.updated_at;
+ return <section className="task-overview" aria-label="当前任务状态">
+  <div className="task-overview-top">
+   <div className={'task-status '+String(task.status).toLowerCase()} role="status">
+    {statusLabels[task.status]||task.status}
+   </div>
+   {updated&&<time dateTime={updated}>更新于 {clock(updated)}</time>}
+  </div>
+  <h3>{taskHeadline(task)}</h3>
+  <p>{taskDetail(task)}</p>
+  <div className="task-facts">
+   {task.status==='QUEUED'&&<span>{queueText(task.queue)}</span>}
+   {hasProgress&&<span>{subtasks.finished}/{subtasks.total} 项处理已返回</span>}
+   {hasProgress&&subtasks.succeeded>0&&<span>{subtasks.succeeded} 项成功</span>}
+  </div>
+  {hasProgress&&<div className="task-subtask-progress"
+   aria-label={'处理进度 '+subtasks.finished+'/'+subtasks.total}>
+   <span style={{width:progress+'%'}}/>
+  </div>}
+ </section>;
+}
 
 function TaskProgress({progress,terminal}){
  const steps=progress?.recent_steps||[],message=progress?.latest_message;
  if(!steps.length&&(!message||terminal))return null;
- const clock=value=>new Date(value).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
  const stepText=step=>{
   if(step.kind==='job')return jobLabels[step.status]||'任务状态更新';
-  if(step.kind==='tool')return step.status==='in_progress'?'正在执行工具':step.status==='failed'?'工具执行失败':'工具执行完成';
-  return step.status==='in_progress'?'模型正在响应':step.status==='failed'?'模型请求失败':'模型响应完成';
+  if(step.kind==='tool')return step.status==='in_progress'?'正在处理任务内容':step.status==='failed'?'处理步骤失败':'处理步骤已完成';
+  return step.status==='in_progress'?'正在生成回复':step.status==='failed'?'内容生成失败':'回复生成完成';
  };
+ const milestones=steps.reduce((rows,step)=>{
+  const key=step.kind+':'+step.status;
+  if(rows.at(-1)?.key===key)rows[rows.length-1]={key,step};
+  else rows.push({key,step});
+  return rows;
+ },[]);
  return <section className="task-progress" aria-label="最近进展">
   <div className="task-progress-header"><h3>最近进展</h3>
    {progress.last_activity_at&&<time dateTime={progress.last_activity_at}>最近活动 {clock(progress.last_activity_at)}</time>}
   </div>
-  {!terminal&&message&&<div className="task-progress-message">
-   <small>最新公开回复 · {clock(message.updated_at)}</small>
-   <div className="markdown-copy"><AgentMarkdown text={message.text} artifacts={[]} files={[]}/></div>
-  </div>}
-  {steps.length>0&&<ol className="task-progress-steps">{steps.map(step=><li key={step.id}>
-   <span>{stepText(step)}{step.kind==='model'&&step.response_characters>0&&
-    <small>模型响应 {step.response_characters} 字 · 公开回复 {step.output_characters} 字</small>}</span>
+  {milestones.length>0&&<ol className="task-progress-steps">{milestones.map(({key,step})=><li
+   className={String(step.status).toLowerCase()} key={step.id||key}>
+   <i aria-hidden="true"/><span>{stepText(step)}{step.kind==='model'&&step.output_characters>0&&
+    <small>已生成公开回复 {step.output_characters} 字</small>}</span>
    <time dateTime={step.updated_at}>{clock(step.updated_at)}</time>
   </li>)}</ol>}
+  {!terminal&&message&&<details className="task-agent-update" open={!milestones.length}>
+   <summary><span>处理说明</span><time dateTime={message.updated_at}>{clock(message.updated_at)}</time></summary>
+   <div className="markdown-copy"><AgentMarkdown text={message.text} artifacts={[]} files={[]}/></div>
+  </details>}
  </section>;
 }
 
@@ -50,6 +126,7 @@ function TaskAction({action,onRespond,busy}){
  const [answers,setAnswers]=useState({});
  const responding=action.status==='responding';
  return <section className="task-action">
+  <small className="task-action-eyebrow">需要你的确认</small>
   <h3>{action.summary}</h3>
   {responding&&<p>正在确认回答是否送达</p>}
   {action.expires_at&&<p>截止 {new Date(action.expires_at).toLocaleString()}</p>}
@@ -63,7 +140,8 @@ function TaskAction({action,onRespond,busy}){
    </select>:<input value={answers[question.id]||''}
     onChange={event=>setAnswers({...answers,[question.id]:event.target.value})}/>}</label>)}
   <div className="task-buttons">
-   {action.decisions.map(decision=><button type="button" key={decision} disabled={busy||responding||
+   {action.decisions.map(decision=><button type="button" className={'decision-'+decision}
+    key={decision} disabled={busy||responding||
     (decision==='answer'&&action.questions.some(question=>!answers[question.id]?.trim()))}
     onClick={()=>onRespond(action,decision,answers)}>
     {{approve:'确认',reject:'拒绝',answer:'提交回答'}[decision]}
@@ -184,7 +262,7 @@ export default function TaskMode(){
  return <main className="task-mode">
   <header className="task-header">
    <a href={globalThis.__ALI_CHAT_URL__||'../'}><ArrowLeft size={16}/>返回聊天</a>
-   <span><ClipboardList size={17}/>任务模式</span>
+   <span><ClipboardList size={17}/>任务中心</span>
   </header>
   <div className={`task-grid ${selected?'has-selected':''}`}>
    <section className="task-card">
@@ -225,25 +303,17 @@ export default function TaskMode(){
     {!selected&&<p className="task-muted">提交或选择一条任务查看进度。</p>}
     {selected&&!task&&<p role="status">正在读取任务状态</p>}
     {task&&<>
-     <div className={`task-status ${String(task.status).toLowerCase()}`} role="status">
-      {statusLabels[task.status]||task.status}
-     </div>
-     {task.queue&&<p>{task.queue.scope==='operation'
-      ?`同类操作第 ${task.queue.position} 位入队`
-      :`同优先级第 ${task.queue.position} 位 · 优先级 ${task.queue.priority}`}</p>}
-     {task.status==='QUEUED'&&!task.queue&&<p>等待调度</p>}
-     {task.status==='RUNNING'&&<p>{task.activity||stageLabels[task.stage]||'正在执行'}</p>}
-     {task.status==='PROJECTION_PENDING'&&<p>投影正在从权威任务状态恢复，页面会自动重试。</p>}
-     {task.status==='PAUSING'&&<p>正在安全暂停当前执行。</p>}
-     {task.status==='RESUMING'&&<p>正在恢复任务并重新进入调度。</p>}
-     {task.status==='CANCELLING'&&<p>正在停止执行并回收资源。</p>}
-     {task.status==='ACTION_REQUIRED'&&<p>任务正在等待你的决定，不会继续执行相关操作。</p>}
-     {task.subtasks?.total>0&&<p>{task.subtasks.finished}/{task.subtasks.total} 项子任务已返回</p>}
+     <TaskOverview task={task}/>
+     {task.pending_actions?.length>0&&<section className="task-actions" aria-label="待确认事项">
+      {task.pending_actions.map(action=><TaskAction key={action.action_id+action.version} action={action}
+       onRespond={respond} busy={busy}/>)}</section>}
      <TaskProgress progress={task.progress} terminal={complete.has(task.status)}/>
-     {task.pending_actions?.map(action=><TaskAction key={action.action_id+action.version} action={action}
-      onRespond={respond} busy={busy}/>)}
-     {task.error&&<p className="task-error">{task.error.message||task.error.code}
-      {task.error.troubleshooting_id&&`（排查编号 ${task.error.troubleshooting_id}）`}</p>}
+     {task.error&&<details className="task-diagnostic">
+      <summary>查看排查信息</summary>
+      <p>{task.error.message||'任务未能完成。'}</p>
+      <small>{task.error.code&&'错误代码 '+task.error.code}
+       {task.error.troubleshooting_id&&' · 排查编号 '+task.error.troubleshooting_id}</small>
+     </details>}
      {task.result?.text&&<div className="task-result"><AgentMarkdown text={task.result.text} artifacts={[]} files={[]}/></div>}
      {task.result?.artifacts?.map(file=><a key={file.id} className="task-artifact"
       href={apiUrl(`tasks/${task.task_id}/artifacts/${file.id}`)}>{file.path}</a>)}

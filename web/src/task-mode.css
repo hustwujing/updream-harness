@@ -28,11 +28,12 @@
 .task-history,.task-result{margin-top:18px;border-top:1px solid #e7e7e3;padding-top:14px}
 .task-history button{display:block;width:100%;min-height:34px;margin:3px 0;border:0;background:transparent;text-align:left}
 .task-history button:hover,.task-history button[aria-pressed=true]{background:#eeeeeb}
-.task-action{margin:12px 0;border:1px solid #deded9;border-radius:7px;padding:13px;background:#fafaf8}
+.task-action{margin:8px 0;border:1px solid #e5dccb;border-radius:7px;padding:13px;background:#fcfaf5}
+.task-action-eyebrow{display:block;margin-bottom:5px;color:#8a6b36;font-size:9px;font-weight:600}
 .task-action>p{margin:5px 0 10px;color:#858680;font-size:9px;line-height:1.5}
 .task-action dl{display:grid;gap:5px;margin:8px 0 11px}.task-action dl>div{display:grid;grid-template-columns:72px minmax(0,1fr);gap:8px;font-size:9px}
 .task-action dt{color:#8a8b85}.task-action dd{margin:0;color:#4f504c}
-.task-buttons{display:flex;flex-wrap:wrap;gap:6px}.task-action .task-buttons button:last-child{border-color:#343531;background:#343531;color:#fff}
+.task-buttons{display:flex;flex-wrap:wrap;gap:6px}.task-action .task-buttons .decision-approve,.task-action .task-buttons .decision-answer{border-color:#343531;background:#343531;color:#fff}
 .task-error{margin:8px 0;color:#a14d43;font-size:9px;line-height:1.55}
 .task-result{font-size:12px;line-height:1.7}
 .task-artifact{display:flex;align-items:center;min-height:34px;border-bottom:1px solid #ecece8;color:#3f6f52;font-size:10px;text-decoration:none}

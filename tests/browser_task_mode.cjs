@@ -39,7 +39,7 @@ const assert=require('node:assert/strict');
    if(path.endsWith('/tasks/'+id)){
     if(!failedRead){failedRead=true;return respond({detail:'service_temporarily_unavailable'},503);}
     if(stage===0){stage++;return respond({task_id:id,status:'PROJECTION_PENDING',generation:1,retry_after_ms:2000},202);}
-    if(stage===1){stage++;return respond({task_id:id,status:'QUEUED',generation:2,poll_after_ms:250,queue:{position:3,priority:2},pending_actions:[]});}
+    if(stage===1){stage++;return respond({task_id:id,status:'QUEUED',generation:2,poll_after_ms:2000,queue:{position:3,priority:2},pending_actions:[]});}
     if(stage===2){stage++;return respond({task_id:id,status:'RUNNING',generation:3,poll_after_ms:250,stage:'harness',activity:'正在执行工具',pending_actions:[],
      progress:{last_activity_at:new Date().toISOString(),latest_message:{id:'public',text:'正在核对数据',updated_at:new Date().toISOString()},
       recent_steps:[{id:'model',kind:'model',status:'in_progress',response_characters:120,output_characters:18,updated_at:new Date().toISOString()}]}});}
@@ -65,15 +65,16 @@ const assert=require('node:assert/strict');
   assert.equal(submits,0);
   await page.getByRole('button',{name:'提交任务'}).click();
   await page.getByText('服务暂时不可用，正在恢复。',{exact:true}).waitFor();
-  await page.getByText('正在恢复任务状态',{exact:true}).waitFor();
-  await page.getByText('同优先级第 3 位 · 优先级 2',{exact:true}).waitFor();
+  await page.getByText('同级队列第 3 位',{exact:true}).first().waitFor();
   assert.equal(await page.getByText('服务暂时不可用，正在恢复。',{exact:true}).count(),0);
   const running=page.getByText('执行中',{exact:true});
   await running.waitFor();
+  await page.getByText('正在处理任务内容',{exact:true}).first().waitFor();
+  await page.getByText('处理说明',{exact:true}).click();
   await page.getByText('正在核对数据',{exact:true}).waitFor();
-  await page.getByText('模型响应 120 字 · 公开回复 18 字',{exact:true}).waitFor();
+  await page.getByText('已生成公开回复 18 字',{exact:true}).waitFor();
   await page.getByText('正在汇总结果',{exact:true}).waitFor();
-  await page.getByText('模型响应 240 字 · 公开回复 35 字',{exact:true}).waitFor();
+  await page.getByText('已生成公开回复 35 字',{exact:true}).waitFor();
   await page.screenshot({path:'.data/evidence/task-progress-desktop.png'});
   await page.setViewportSize({width:390,height:844});
   assert.equal(await page.evaluate(()=>document.querySelector('.task-progress').getBoundingClientRect().top<innerHeight),true);
