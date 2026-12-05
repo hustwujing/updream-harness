@@ -13,7 +13,7 @@ MODULE_IDS = {
     "controlled-worker", "site-worker", "sandbox-runtime", "sandbox-bootstrap",
     "gpu-scheduler",
     "sandbox-content", "sandbox-images", "controlled-runtime", "image-inference",
-    "web-ui",
+    "web-ui", "task-projector", "task-client",
 }
 
 
@@ -29,7 +29,7 @@ def loader():
 def test_all_deployment_locations_have_explicit_owners():
     manifests = loader().load_manifests(ROOT)
     assert set(manifests) == MODULE_IDS
-    assert sum(value["kind"] == "service" for value in manifests.values()) == 10
+    assert sum(value["kind"] == "service" for value in manifests.values()) == 12
     assert manifests["sandbox-gateway"]["location"] == "host"
     assert manifests["sandbox-runtime"]["location"] == "sandbox"
     assert manifests["controlled-runtime"]["location"] == "controlled"

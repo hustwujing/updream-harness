@@ -2,10 +2,7 @@ import hashlib
 import json
 import time
 import uuid
-import hmac
-
 from fastapi.testclient import TestClient
-import httpx
 from sqlalchemy import update
 from types import SimpleNamespace
 
@@ -13,11 +10,13 @@ from sandbox_harness.common.configuration.config import Settings
 from sandbox_harness.common.contracts.domain import EventKind, RuntimeEvent, TurnState
 from sandbox_harness.common.db.domain_database import DomainDatabase, DomainIdentity
 from sandbox_harness.common.db.internal_task_migration import TASK_TABLES, migrate_internal_tasks
-from sandbox_harness.common.db.models import TurnRow, canonical_digest
-from sandbox_harness.common.execution.internal_task_webhooks import deliver_internal_task_webhooks
+from sandbox_harness.common.db.models import TaskProjectionDirtyRow, TurnRow, canonical_digest
+from sandbox_harness.common.db.task_projection_migration import migrate_task_projections
 from sandbox_harness.common.models.model_activity import ModelActivity
 from sandbox_harness.common.security.internal_task_signing import canonical_query, sign_internal_task_request
 from sandbox_harness.services.api.app import create_app
+from sandbox_harness.common.execution.task_projection_cache import projection_policy_digest
+from sandbox_harness.services.task_projector.task_projector import TaskProjector, process_concurrency
 
 
 SECRET = "test-app-secret-with-at-least-32-bytes"
@@ -43,10 +42,33 @@ def headers(target, *, method="GET", body=b"", stamp=None, content_type=None):
             "sign": signature, **({"content-type": content_type} if content_type else {})}
 
 
-def make_app(tmp_path):
-    return create_app(Settings(data_root=tmp_path, database_url="sqlite+aiosqlite:///" + str(tmp_path / "core.db"),
+def make_app(tmp_path, *, settings_update=None, cache=None):
+    settings=Settings(data_root=tmp_path, database_url="sqlite+aiosqlite:///" + str(tmp_path / "core.db"),
         redis_url="", backend="fake", object_backend="local", model_catalog_discovery=False,
-        internal_task_clients={"test-app": {"appkey": SECRET}}))
+        internal_task_clients={"test-app": {"appkey": SECRET}}, **(settings_update or {}))
+    return create_app(settings,task_projection_cache_override=cache)
+
+
+class FakeProjectionCache:
+    def __init__(self, policy_digest):
+        self.policy_digest=policy_digest;self.values={}
+    async def initialize(self):pass
+    async def close(self):pass
+    async def read(self,owner_id,task_id,known_generation=None):
+        value=self.values.get((owner_id,task_id))
+        if not value:return None
+        if value["state"]=="pending":return dict(value)
+        if known_generation==value["generation"]:
+            return {"state":"not_modified","generation":known_generation}
+        return {"state":"ready","generation":value["generation"],"body":value["body"]}
+    async def mark_pending(self,owner_id,task_id,generation):
+        self.values.setdefault((owner_id,task_id),{"state":"pending","generation":generation})
+    async def write(self,owner_id,task_id,generation,body,ttl):
+        current=self.values.get((owner_id,task_id),{}).get("generation",-1)
+        if current>generation:return False
+        self.values[(owner_id,task_id)]={"state":"ready","generation":generation,"body":body}
+        return True
+    async def delete(self,owner_id,task_id):self.values.pop((owner_id,task_id),None)
 
 
 def test_signed_tasks_are_idempotent_isolated_and_polled(tmp_path):
@@ -265,44 +287,110 @@ async def test_internal_task_migration_preserves_prior_core_schema(tmp_path):
         await database.close()
 
 
-def test_webhook_is_signed_deduplicated_and_retried(tmp_path):
-    settings = Settings(_env_file=None, data_root=tmp_path,
-        database_url="sqlite+aiosqlite:///" + str(tmp_path / "webhook.db"), redis_url="",
-        backend="fake", object_backend="local", model_catalog_discovery=False,
-        internal_task_clients={"webhook-app": {"appkey": "a" * 32}},
-        internal_task_webhooks={"webhook-app": {
-            "webhook_url": "https://business.test/events", "webhook_secret": "w" * 32}})
-    app = create_app(settings)
-    store = app.state.store
-    requests=[]
+async def test_task_projection_migration_upgrades_existing_task_schema(tmp_path):
+    database_url = "sqlite+aiosqlite:///" + str(tmp_path / "projection-migration.db")
+    database = DomainDatabase("core", database_url)
+    await database.initialize()
+    previous = {name:value for name,value in database.shape.items()
+                if name != "task_projection_dirty"}
+    previous["internal_tasks"] = {**previous["internal_tasks"], "columns": {
+        name:value for name,value in previous["internal_tasks"]["columns"].items()
+        if name != "projection_generation"}}
+    try:
+        async with database.engine.begin() as db:
+            await db.run_sync(database.tables["task_projection_dirty"].drop)
+            await db.exec_driver_sql("ALTER TABLE internal_tasks DROP COLUMN projection_generation")
+            await db.execute(update(DomainIdentity.__table__).values(
+                schema_digest=canonical_digest(previous)))
+        assert await migrate_task_projections(database_url)
+        assert not await migrate_task_projections(database_url)
+        await database.initialize()
+    finally:
+        await database.close()
 
-    def handler(request):
-        requests.append(request)
-        signature=hmac.new(("w"*32).encode(),request.headers["x-webhook-timestamp"].encode()+
-            b"."+request.content,hashlib.sha256).hexdigest()
-        assert hmac.compare_digest(signature,request.headers["x-webhook-signature"])
-        return httpx.Response(503 if len(requests)==1 else 204)
 
-    async def exercise():
-        owner = await store.external_task_owner("webhook-app", "customer", create=True)
-        profile = app.state.broker.catalog.resolve("codex", None, None)
-        task_id = await store.reserve_internal_task(owner, "webhook-app", "webhook-idem",
-            "d"*64, profile, "Webhook task")
-        await store.record_internal_task_status(task_id, {"status":"ACTION_REQUIRED",
-            "pending_actions":[{"version":"v1","action_id":"action-1"}]})
-        transport=httpx.MockTransport(handler)
-        await deliver_internal_task_webhooks(store, settings, transport=transport)
-        assert len(requests)==1
-        async with store.core.transaction() as db:
-            from sandbox_harness.common.db.models import InternalTaskWebhookRow
-            from sandbox_harness.common.contracts.domain import now
-            await db.execute(update(InternalTaskWebhookRow).values(due_at=now()))
-        await deliver_internal_task_webhooks(store, settings, transport=transport)
-        await deliver_internal_task_webhooks(store, settings, transport=transport)
-        assert len(requests)==2
-        values=[json.loads(request.content) for request in requests]
-        assert values[0]["event_id"]==values[1]["event_id"]
-        assert values[1]["extern_user_id"]=="customer"
-
+def test_task_projection_dirty_generation_fences_stale_completion(tmp_path):
+    app=make_app(tmp_path);store=app.state.store
     with TestClient(app) as client:
-        client.portal.call(exercise)
+        task_id=client.post("/api/tasks",json={
+            "message":"Projection race","idempotency_key":"projection-race"}).json()["task_id"]
+        first=client.portal.call(lambda:store.core.claim_internal_task_projections(
+            "worker-a",limit=1,lease_seconds=30))[0]
+        assert first["generation"]==2 and first["urgency"]==0
+        generation=client.portal.call(lambda:store.core.mark_internal_task_projection(
+            task_id,urgency=1,delay_milliseconds=800))
+        assert generation==3
+        assert client.portal.call(lambda:store.core.finish_internal_task_projection(
+            task_id,first["claim_id"],2,completed=True))=="updated"
+        second=client.portal.call(lambda:store.core.claim_internal_task_projections(
+            "worker-b",limit=1,lease_seconds=30))[0]
+        assert second["generation"]==3
+        assert client.portal.call(lambda:store.core.finish_internal_task_projection(
+            task_id,second["claim_id"],3,completed=True))=="completed"
+        assert client.portal.call(lambda:store.core.claim_internal_task_projections(
+            "worker-c",limit=1,lease_seconds=30))==[]
+
+
+def test_task_projection_process_concurrency_is_exactly_distributed():
+    assert [process_concurrency(4,32,index) for index in range(4)]==[8,8,8,8]
+    assert [process_concurrency(4,34,index) for index in range(4)]==[9,9,8,8]
+
+
+def test_signed_task_projection_is_pending_cached_and_conditional(tmp_path):
+    settings_update={"task_projection_enabled":True,"task_projection_processes":1,
+        "task_projection_global_concurrency":1}
+    settings=Settings(_env_file=None,backend="fake",**settings_update)
+    cache=FakeProjectionCache(projection_policy_digest(settings))
+    app=make_app(tmp_path,settings_update=settings_update,cache=cache);store=app.state.store
+    with TestClient(app) as client:
+        body=json.dumps({"message":"Cached task","idempotency_key":"cache-idem-1",
+            "extern_user_id":"customer"}).encode()
+        created=client.post(ROOT,content=body,headers=headers(ROOT,method="POST",body=body))
+        task_id=created.json()["task_id"]
+        path=f"{ROOT}/{task_id}?extern_user_id=customer"
+        pending=client.get(path,headers=headers(path))
+        assert pending.status_code==202 and pending.json()["status"]=="PROJECTION_PENDING"
+        claim=client.portal.call(lambda:store.core.claim_internal_task_projections(
+            "projector",limit=1,lease_seconds=30))[0]
+        projector=TaskProjector(store,cache,app.state.settings,process_index=0,owner="projector")
+        client.portal.call(projector._project,claim)
+        current=client.get(path,headers=headers(path))
+        assert current.status_code==200 and current.json()["status"]=="QUEUED"
+        etag=current.headers["etag"]
+        unchanged=client.get(path,headers={**headers(path),"if-none-match":etag})
+        assert unchanged.status_code==304
+
+
+def test_projection_updates_waiting_confirmation_and_cancel_states(tmp_path):
+    settings_update={"task_projection_enabled":True,"task_projection_processes":1,
+        "task_projection_global_concurrency":1}
+    settings=Settings(_env_file=None,backend="fake",**settings_update)
+    cache=FakeProjectionCache(projection_policy_digest(settings))
+    app=make_app(tmp_path,settings_update=settings_update,cache=cache);store=app.state.store
+    async def project_next():
+        claim=(await store.core.claim_internal_task_projections(
+            "projector",limit=1,lease_seconds=30))[0]
+        await TaskProjector(store,cache,app.state.settings,
+            process_index=0,owner="projector")._project(claim)
+    async def ask(task_id,turn_id):
+        async with store.core.transaction() as db:
+            turn=await db.get(TurnRow,turn_id,with_for_update=True)
+            turn.runtime_execution_id="execution";turn.state=TurnState.AWAITING_USER.value
+        await store.persist_runtime_event(task_id,turn_id,RuntimeEvent(kind=EventKind.WAITING_USER,
+            payload={"interaction_id":"projection-question","interaction_kind":"approval",
+                "prompt":"确认继续"}),"execution")
+    with TestClient(app) as client:
+        task_id=client.post("/api/tasks",json={"message":"Confirm projection",
+            "idempotency_key":"confirm-projection"}).json()["task_id"]
+        client.portal.call(project_next)
+        turn=client.portal.call(store.core.list_turns,task_id)[0]
+        client.portal.call(ask,task_id,turn.id)
+        client.portal.call(project_next)
+        value=client.get(f"/api/tasks/{task_id}").json()
+        assert value["status"]=="ACTION_REQUIRED"
+        assert value["pending_actions"][0]["summary"]=="确认继续"
+        assert client.post(f"/api/tasks/{task_id}/cancel").status_code==202
+        client.portal.call(project_next)
+        cancelled=client.get(f"/api/tasks/{task_id}").json()
+        assert cancelled["status"] in {"CANCELLING","CANCELLED"}
+        assert cancelled["pending_actions"]==[]

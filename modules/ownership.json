@@ -266,6 +266,14 @@
       "owner": "common/db",
       "target": "src/sandbox_harness/common/db/internal_tasks.py"
     },
+    "src/sandbox_harness/common/db/task_projection_migration.py": {
+      "owner": "common/db",
+      "target": "src/sandbox_harness/common/db/task_projection_migration.py"
+    },
+    "src/sandbox_harness/common/db/task_projection_repositories.py": {
+      "owner": "common/db",
+      "target": "src/sandbox_harness/common/db/task_projection_repositories.py"
+    },
     "src/sandbox_harness/common/db/job_activity.py": {
       "owner": "common/db",
       "target": "src/sandbox_harness/common/db/job_activity.py"
@@ -410,9 +418,13 @@
       "owner": "common/execution",
       "target": "src/sandbox_harness/common/execution/internal_task_view.py"
     },
-    "src/sandbox_harness/common/execution/internal_task_webhooks.py": {
+    "src/sandbox_harness/common/execution/task_projection.py": {
       "owner": "common/execution",
-      "target": "src/sandbox_harness/common/execution/internal_task_webhooks.py"
+      "target": "src/sandbox_harness/common/execution/task_projection.py"
+    },
+    "src/sandbox_harness/common/execution/task_projection_cache.py": {
+      "owner": "common/execution",
+      "target": "src/sandbox_harness/common/execution/task_projection_cache.py"
     },
     "src/sandbox_harness/common/execution/platform_components.py": {
       "owner": "common/execution",
@@ -789,6 +801,30 @@
     "src/sandbox_harness/services/site_worker/site_worker.py": {
       "owner": "SiteWorker",
       "target": "src/sandbox_harness/services/site_worker/site_worker.py"
+    },
+    "src/sandbox_harness/services/task_projector/__init__.py": {
+      "owner": "namespace initializer",
+      "target": "src/sandbox_harness/services/task_projector/__init__.py"
+    },
+    "src/sandbox_harness/services/task_projector/task_projector.py": {
+      "owner": "TaskProjector",
+      "target": "src/sandbox_harness/services/task_projector/task_projector.py"
+    },
+    "src/sandbox_harness/services/task_projector/task_projector_service.py": {
+      "owner": "TaskProjector",
+      "target": "src/sandbox_harness/services/task_projector/task_projector_service.py"
+    },
+    "src/updream_task_client/__init__.py": {
+      "owner": "namespace initializer",
+      "target": "src/updream_task_client/__init__.py"
+    },
+    "src/updream_task_client/app.py": {
+      "owner": "TaskClient",
+      "target": "src/updream_task_client/app.py"
+    },
+    "src/updream_task_client/main.py": {
+      "owner": "TaskClient",
+      "target": "src/updream_task_client/main.py"
     },
     "src/sandbox_harness/tools/__init__.py": {
       "owner": "namespace initializer",

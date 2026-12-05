@@ -58,7 +58,9 @@ async def task_actions(store, task_id, owner_id, *, include_completed=False):
             and (action["expires_at"] is None or action["expires_at"] > now())]
 
 
-async def internal_task_view(store, task_id, owner_id, max_priority, *, include_result=False):
+async def internal_task_view(store, task_id, owner_id, max_priority, *, include_result=False,
+                             recent_steps_limit=6, latest_message_max_characters=4000,
+                             pending_actions_limit=20):
     task = await store.get_internal_task(task_id, owner_id)
     if task is None:
         raise KeyError("task_not_found")
@@ -87,8 +89,11 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
             status = "RUNNING"
         if turn.cancel_requested and state not in TERMINAL:
             status = "CANCELLING"
+    actions = actions[:pending_actions_limit]
     if control.state.value == "PAUSING":
         status = "PAUSING"
+    elif control.state.value == "RESUMING":
+        status = "RESUMING"
     elif control.state.value == "PAUSED":
         participants = await store.list_pause_participants(task_id, control.generation)
         primary = next((row for row in participants if row.kind == "primary_harness"), None)
@@ -108,7 +113,8 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
         elif jobs:
             status = "SUCCEEDED" if all(job.state.value == "SUCCEEDED" for job in jobs) else "FAILED"
     items, messages = await asyncio.gather(
-        store.internal_task_items(task_id, [ItemType.TOOL.value, ItemType.PLAN.value], 16),
+        store.internal_task_items(task_id, [ItemType.TOOL.value, ItemType.PLAN.value],
+            max(16, recent_steps_limit * 2)),
         store.internal_task_items(task_id, [ItemType.AGENT_MESSAGE.value], 5))
     activity = ""
     for item in items:
@@ -136,11 +142,11 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
         elif item.type == ItemType.TOOL.value:
             recent_steps.append({"id": item.id, "kind": "tool", "status": item.status,
                 "updated_at": item.updated_at})
-    recent_steps = recent_steps[:6]
+    recent_steps = recent_steps[:recent_steps_limit]
     if task.execution_kind == "operation":
         recent_steps = [{"id": job.id, "kind": "job", "status": job.state.value,
             "updated_at": job.updated_at} for job in sorted(
-                jobs, key=lambda value: value.updated_at, reverse=True)[:6]]
+                jobs, key=lambda value: value.updated_at, reverse=True)[:recent_steps_limit]]
     latest_message = next((item for item in messages if item.summary and
         (item.summary != EventKind.TEXT_DELTA.value or json.loads(item.payload_json).get("text"))), None)
     activity_times = [value["updated_at"] for value in recent_steps]
@@ -148,7 +154,8 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
         activity_times.append(latest_message.updated_at)
     progress = {"recent_steps": recent_steps,
         "latest_message": ({"id": latest_message.id,
-            "text": latest_message.summary[:4000] + ("…" if len(latest_message.summary) > 4000 else ""),
+            "text": latest_message.summary[:latest_message_max_characters] + (
+                "…" if len(latest_message.summary) > latest_message_max_characters else ""),
             "updated_at": latest_message.updated_at}
             if latest_message else None),
         "last_activity_at": max(activity_times, default=None)}
@@ -167,7 +174,7 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
     response["controls"] = {"can_pause": task.execution_kind == "agent" and status in {"QUEUED", "RUNNING"},
         "can_resume": task.execution_kind == "agent" and status == "PAUSED" and not control.degraded,
         "can_cancel": status not in {"SUCCEEDED", "FAILED", "CANCELLED", "CANCELLING"}}
-    if status in {"PAUSING", "PAUSED"}:
+    if status in {"PAUSING", "PAUSED", "RESUMING"}:
         response["pause_generation"] = control.generation
         response["pause_degraded"] = control.degraded
     if status == "FAILED" and task.execution_kind == "operation" and jobs:

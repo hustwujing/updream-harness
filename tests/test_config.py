@@ -14,24 +14,15 @@ def test_opensandbox_environment_contract(monkeypatch):
     assert settings.opensandbox_api_key == "secret-key"
 
 
-def test_internal_task_clients_require_secrets_and_https_webhooks():
+def test_internal_task_clients_require_secrets():
     valid = Settings(_env_file=None, backend="fake", internal_task_clients={"billing.worker": {
-        "appkey": "a" * 32, "network_access": "public"}}, internal_task_webhooks={
-        "billing.worker":{"webhook_url":"https://business.test/task-events",
-                          "webhook_secret":"b" * 32}})
+        "appkey": "a" * 32, "network_access": "public"}})
     validate_service_settings(valid)
     for clients in ({"bad/id": {"appkey": "a" * 32}},
             {"app": {"appkey": "short"}},
             {"app": {"appkey": "a" * 32, "network_access": "all"}}):
         with pytest.raises(ValueError, match="internal_task_client_invalid"):
             validate_service_settings(Settings(_env_file=None, backend="fake", internal_task_clients=clients))
-    for webhooks in ({"bad/id":{"webhook_url":"https://business.test/events",
-                                 "webhook_secret":"b"*32}},
-            {"app":{"webhook_url":"http://business.test/events","webhook_secret":"b"*32}},
-            {"app":{"webhook_url":"https://business.test/events","webhook_secret":"short"}}):
-        with pytest.raises(ValueError,match="internal_task_webhook_invalid"):
-            validate_service_settings(Settings(_env_file=None,backend="fake",
-                internal_task_webhooks=webhooks))
 
 
 def test_aliyun_sandbox_environment_contract(monkeypatch):

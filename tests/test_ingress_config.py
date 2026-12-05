@@ -9,6 +9,8 @@ def test_shared_frpc_location_preserves_ali_prefix_and_isolated_upstream():
     assert "absolute_redirect off" in source
     assert "location ^~ /sandbox-harness-platform-parallel-ali/" in source
     assert "proxy_pass http://127.0.0.1:24767/;" in source
+    assert "location ^~ /sandbox-harness-platform-parallel-ali/task-client/" in source
+    assert "proxy_pass http://127.0.0.1:24768/;" in source
     assert "X-Forwarded-Prefix /sandbox-harness-platform-parallel-ali" in source
     assert "X-Updream-Ingress frpc" in source
     assert "X-Real-IP $proxy_protocol_addr" in source
@@ -26,6 +28,8 @@ def test_direct_ali_nginx_preserves_prefix_and_isolated_upstream():
     assert "absolute_redirect off" in source
     assert "location ^~ /sandbox-harness-platform-parallel-ali/" in source
     assert "proxy_pass http://127.0.0.1:24767/;" in source
+    assert "location ^~ /sandbox-harness-platform-parallel-ali/task-client/" in source
+    assert "proxy_pass http://127.0.0.1:24768/;" in source
     assert "X-Forwarded-Prefix /sandbox-harness-platform-parallel-ali" in source
     assert "X-Updream-Ingress direct" in source
     assert "X-Real-IP $remote_addr" in source

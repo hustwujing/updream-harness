@@ -163,6 +163,7 @@ class PauseTransactions:
                         for row in await self._pause_rows_locked(db, thread_id, generation)):
                     control.state = ThreadControlState.PAUSED.value
                     control.completed_at = timestamp
+                await self._mark_internal_task_projection(db, thread_id, urgency=0)
                 await db.flush()
                 return self.thread_control_view(control)
 
@@ -252,6 +253,7 @@ class PauseTransactions:
                         "failed": sum(value.state == PauseParticipantState.FAILED.value for value in rows)})
                     control.completed_at = timestamp
                     control.updated_at = timestamp
+                await self._mark_internal_task_projection(db, thread_id, urgency=0)
                 await db.flush()
                 return self.pause_participant_view(row)
 
@@ -271,7 +273,9 @@ class PauseTransactions:
                         operation_id="", degraded=False, detail_json="{}",
                         requested_at=None, completed_at=timestamp,
                         created_at=timestamp, updated_at=timestamp)
-                    db.add(control);await db.flush();return self.thread_control_view(control)
+                    db.add(control)
+                    await self._mark_internal_task_projection(db, thread_id, urgency=0)
+                    await db.flush();return self.thread_control_view(control)
                 if control.state == ThreadControlState.RUNNING.value:
                     return self.thread_control_view(control)
                 if control.state == ThreadControlState.PAUSING.value:
@@ -295,6 +299,7 @@ class PauseTransactions:
                 })
                 control.completed_at = now()
                 control.updated_at = now()
+                await self._mark_internal_task_projection(db, thread_id, urgency=0)
                 await db.flush()
                 return self.thread_control_view(control)
 

@@ -20,10 +20,16 @@ ROOT = Path(__file__).resolve().parents[1]
     "sandbox_harness.services.media_worker.media_service",
     "sandbox_harness.services.controlled_worker.controlled_service",
     "sandbox_harness.services.site_worker.site_service",
+    "sandbox_harness.services.task_projector.task_projector_service",
 ])
 def test_service_entry_points_import_from_owned_packages(module):
     value = importlib.import_module(module)
-    assert Path(value.__file__).is_relative_to(ROOT / "src/sandbox_harness/services")
+    assert Path(value.__file__).resolve().is_relative_to((ROOT / "src/sandbox_harness/services").resolve())
+
+
+def test_task_client_entry_point_is_independent_of_ali_service_package():
+    value=importlib.import_module("updream_task_client.main")
+    assert Path(value.__file__).resolve().is_relative_to((ROOT/"src/updream_task_client").resolve())
 
 
 def test_host_source_migration_is_complete():

@@ -83,6 +83,16 @@ constraints. Status is `pending`, `delivered`, `unknown`, `applied` or `failed`.
 `delivery_mode` records the native delivery result such as an immediate steer or
 deferred safe point.
 
+## Standalone task projection
+
+`internal_tasks.projection_generation` is the monotonic source fence for the
+current public B-side task view. `task_projection_dirty` contains at most one
+row per task with its newest generation, urgency, due time and bounded claim
+lease. Peer TaskProjector processes publish an owner-scoped Redis projection
+with generation CAS and delete the dirty row only when that same generation was
+stored. Redis contains no projection history and is never execution authority;
+cache loss is repaired only for a subsequently changed or requested task.
+
 ## Items and events
 
 `items` is the durable Thread transcript. `(thread_id, sequence)` is unique.

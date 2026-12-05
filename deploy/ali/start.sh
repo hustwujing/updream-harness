@@ -125,7 +125,12 @@ start_transient sandbox-harness-parallel-ali-site-worker sandbox-harness \
   "$root/deploy/ali/run-service.sh" site-worker
 start_transient sandbox-harness-parallel-ali-platform-worker sandbox-harness \
   "$root/deploy/ali/run-service.sh" platform-worker
+start_transient sandbox-harness-parallel-ali-task-projector sandbox-harness \
+  "$root/deploy/ali/run-service.sh" task-projector
 start_transient sandbox-harness-parallel-ali-api sandbox-harness \
   "$root/deploy/ali/run-service.sh" api
 wait_port 127.0.0.1 24767
+start_transient sandbox-harness-parallel-ali-task-client sandbox-harness \
+  "$root/deploy/ali/run-service.sh" task-client
+wait_port 127.0.0.1 24768
 "$root/deploy/ali/status.sh"

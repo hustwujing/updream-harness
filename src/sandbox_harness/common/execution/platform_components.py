@@ -47,7 +47,9 @@ def build_platform_components(settings: Settings, *, execution_enabled: bool,
             "sites":"sqlite+aiosqlite:///"+str(settings.data_root/"api-sites.db"),
         }
     core=CoreRepository(databases["core"],settings.redis_url,settings.redis_prefix,
-        namespace=settings.namespace,**settings.handoff_options)
+        namespace=settings.namespace,
+        task_projection_coalesce_milliseconds=settings.task_projection_coalesce_milliseconds,
+        **settings.handoff_options)
     store=ApiRepositories(AccountsRepository(databases["accounts"],**settings.handoff_options),core,
         MediaRepository(databases["media"],**settings.handoff_options),
         SiteRepository(databases["sites"],**settings.handoff_options))

@@ -28,6 +28,7 @@ DOMAIN_TABLES = {
         "budget_reservations", "capability_ledger", "child_job_continuations", "events",
         "checkpoint_versions",
         "external_task_principals", "interactions", "internal_tasks", "internal_task_nonces", "internal_task_webhooks",
+        "task_projection_dirty",
         "items", "job_activities", "job_artifacts", "job_attempts",
         "job_cleanups", "job_display_activities", "job_group_drafts", "job_groups",
         "job_leases", "job_outbox", "jobs", "model_token_reservations", "nodes",

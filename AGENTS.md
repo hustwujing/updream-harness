@@ -56,6 +56,14 @@ claims made by documentation.
   ownership. A Worker restart must not turn an unresolved dependency into a
   hot retry loop or release its capacity.
 - PostgreSQL is authoritative. Redis is a bounded notification/replay aid.
+- Signed internal tasks bind every request, upload, action and artifact to the
+  stable owner mapped from `(appid, extern_user_id)`; callers send an HMAC
+  signature and never the provisioned appkey. Task state, queue position,
+  confirmations, progress and results remain authoritative in PostgreSQL.
+  An owner-scoped, generation-fenced Redis projection is a bounded read cache;
+  cache miss returns `202` and creates one durable dirty row. External clients
+  poll REST with generation/ETag. Ali task SSE, Webhook and bulk cache rebuild
+  are not part of this contract.
 - Checkpoint commit precedes successful or waiting publication. Artifact and
   checkpoint writes remain lease-fenced and content-addressed.
 - Persistent-workspace operations are single-flight per binding. A delete
@@ -87,7 +95,9 @@ claims made by documentation.
   baseline, and progress publication must never delay or fail Provider output.
 - Standalone task mode persists transcript, activity and result state in
   PostgreSQL and suppresses live text, tool-output and model-character Redis
-  publication. Redis ready notifications continue to wake execution workers.
+  publication. The independent example B-side service holds app credentials,
+  signs every request and serves the task page; the browser never calls an
+  internal Session task route or receives the appkey.
 - Model health treats a stable protocol mismatch as unavailable, while 429,
   5xx and transport failures remain transient. Confirmed unavailable routes use
   a configurable slow reprobe interval instead of every catalog refresh.

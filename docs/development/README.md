@@ -65,6 +65,7 @@ retains the original split-database evidence.
 | Add a non-model Gateway capability | [Adding a Gateway capability](add-gateway-capability.md), [Gateway, security and Providers](gateway-security-providers.md) |
 | Public network or proxy policy | [Gateway, security and Providers](gateway-security-providers.md), [Changing public network policy](change-public-network-policy.md) |
 | Account, Cookie, ingress or FRPC authentication | [Authentication and ingress](authentication-and-ingress.md), [Database migrations](database-migration.md) |
+| Signed internal task API, task mode, external-user mapping, Webhook or task progress | [API and frontend](api-and-frontend.md), [Authentication and ingress](authentication-and-ingress.md), [State and data contracts](state-and-data-contracts.md), [Recovery and observability](recovery-and-observability.md), [External execution error contract](external-error-contracts.md) |
 | API, SSE or browser behavior | [API and frontend](api-and-frontend.md), [State and data contracts](state-and-data-contracts.md) when persistence changes |
 | Live sandbox files, terminal, processes, ports or takeover | [Sandbox Inspector](sandbox-inspector.md), [Sandbox and Harness](sandbox-and-harness.md), [Recovery and observability](recovery-and-observability.md) |
 | Upload, file card or online document preview | [File upload and preview](file-upload-and-preview.md), [API and frontend](api-and-frontend.md) |

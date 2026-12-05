@@ -11,6 +11,8 @@ the summary.
 | --- | --- |
 | `app.py` | FastAPI routes, browser identity middleware, owner checks, uploads/downloads, SSE and static web serving |
 | `platform_service.py` | Multi-active Turn/continuation claims and database-fenced singleton supervisors |
+| `task_projector_service.py` | peer dirty-generation claims and bounded owner-scoped Redis task projections |
+| `updream_task_client` | independent signed B-side proxy and task-mode page serving; no Ali database or Redis access |
 | `domain.py` | Public Pydantic contracts, enums and identifier helpers |
 | `common/db/accounts.py` | account, session and anonymous-principal registration authority |
 | `common/db/core.py` | Thread, Turn, Job, artifact, lifecycle and sandbox-ownership authority |

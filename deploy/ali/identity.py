@@ -4,7 +4,7 @@ from pathlib import Path
 ROOT=Path("/data/wujing02/sandbox-harness-platform-parallel-ali")
 BRANCH="sandbox-harness-platform-parallel-ali"
 DATA_ROOT=ROOT/".data"
-PORTS={"api":24767,"postgres":28433,"gateway":29882,"proxy":29883,"gpu_scheduler":8913}
+PORTS={"api":24767,"task_client":24768,"postgres":28433,"gateway":29882,"proxy":29883,"gpu_scheduler":8913}
 POSTGRES_IDENTITY="sandbox_harness_parallel_ali"
 NAMESPACE="sandbox-harness-platform-parallel-ali-wujing02"
 REDIS_PREFIX=NAMESPACE+":"

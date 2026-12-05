@@ -8,7 +8,8 @@ import './task-progress.css';
 
 const statusLabels={
  QUEUED:'排队中',RUNNING:'执行中',ACTION_REQUIRED:'等待确认',PAUSING:'正在暂停',PAUSED:'已暂停',
- CANCELLING:'正在取消',SUCCEEDED:'已完成',FAILED:'失败',CANCELLED:'已取消',
+ RESUMING:'正在恢复',CANCELLING:'正在取消',PROJECTION_PENDING:'正在恢复任务状态',
+ SUCCEEDED:'已完成',FAILED:'失败',CANCELLED:'已取消',
 };
 const stageLabels={
  sandbox_wait:'正在准备沙箱',environment_restore:'正在恢复环境',provider:'等待外部服务',
@@ -76,7 +77,7 @@ export default function TaskMode(){
  const [catalog,setCatalog]=useState([]),[harness,setHarness]=useState(''),[operations,setOperations]=useState([]);
  const [tasks,setTasks]=useState([]),[selected,setSelected]=useState(new URLSearchParams(location.search).get('task')||'');
  const [task,setTask]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
- const [refresh,setRefresh]=useState(0),request=useRef(null),decisions=useRef(new Map());
+ const [refresh,setRefresh]=useState(0),request=useRef(null),decisions=useRef(new Map()),taskRef=useRef(null);
  useEffect(()=>{
   (async()=>{
    const session=await ensureSession();
@@ -91,22 +92,34 @@ export default function TaskMode(){
  useEffect(()=>{
   if(!selected)return;
   let active=true,timer;
+  const schedule=milliseconds=>{timer=setTimeout(load,document.hidden?Math.max(30000,milliseconds):milliseconds)};
   async function load(){
    try{
-    const value=await api(`tasks/${selected}`);
+    const generation=taskRef.current?.generation;
+    const value=await api(`tasks/${selected}`,{headers:generation!=null?{'If-None-Match':`"task-generation-${generation}"`}:{}});
     if(!active)return;
-    setTask(value);
-    if(!complete.has(value.status))timer=setTimeout(load,2500);
+    if(value.__not_modified){schedule(value.poll_after_ms||taskRef.current?.poll_after_ms||3000);return;}
+    if(value.status==='PROJECTION_PENDING'){
+     const pending={...taskRef.current,...value,status:'PROJECTION_PENDING'};taskRef.current=pending;setTask(pending);
+     schedule(value.retry_after_ms||1000);return;
+    }
+    let next=value;
+    if(complete.has(value.status)&&!value.result){
+     try{next={...value,result:await api(`tasks/${selected}/result`)};}catch{}
+    }
+    taskRef.current=next;setTask(next);
+    if(!complete.has(next.status))schedule(next.poll_after_ms||3000);
    }catch(error){
     if(!active)return;
     setError(error.message);
-    timer=setTimeout(load,5000);
+    schedule(5000);
    }
   }
   load();
   return()=>{active=false;clearTimeout(timer)};
  },[selected,refresh]);
  function selectTask(id){
+  taskRef.current=null;
   setTask(null);
   setSelected(id);
   const url=new URL(location.href);
@@ -143,6 +156,15 @@ export default function TaskMode(){
   try{
    await api(`tasks/${selected}/${path}`,{method:'POST',
     ...(payload?{body:JSON.stringify(payload)}:{})});
+   if(taskRef.current){
+    let next=taskRef.current;
+    if(path==='pause')next={...next,status:'PAUSING',controls:{}};
+    else if(path==='resume')next={...next,status:'RESUMING',controls:{can_cancel:true}};
+    else if(path==='cancel')next={...next,status:'CANCELLING',pending_actions:[],controls:{}};
+    else if(path.includes('/respond'))next={...next,pending_actions:(next.pending_actions||[]).map(
+     action=>path.includes(`/actions/${action.action_id}/`)?{...action,status:'responding'}:action)};
+    taskRef.current=next;setTask(next);
+   }
    setRefresh(value=>value+1);
   }catch(error){setError(error.message)}
   finally{setBusy(false)}
@@ -157,7 +179,7 @@ export default function TaskMode(){
  }
  return <main className="task-mode">
   <header className="task-header">
-   <a href="?"><ArrowLeft size={16}/>返回聊天</a>
+   <a href={globalThis.__ALI_CHAT_URL__||'../'}><ArrowLeft size={16}/>返回聊天</a>
    <span><ClipboardList size={17}/>任务模式</span>
   </header>
   <div className={`task-grid ${selected?'has-selected':''}`}>
@@ -207,6 +229,11 @@ export default function TaskMode(){
       :`同优先级第 ${task.queue.position} 位 · 优先级 ${task.queue.priority}`}</p>}
      {task.status==='QUEUED'&&!task.queue&&<p>等待调度</p>}
      {task.status==='RUNNING'&&<p>{task.activity||stageLabels[task.stage]||'正在执行'}</p>}
+     {task.status==='PROJECTION_PENDING'&&<p>投影正在从权威任务状态恢复，页面会自动重试。</p>}
+     {task.status==='PAUSING'&&<p>正在安全暂停当前执行。</p>}
+     {task.status==='RESUMING'&&<p>正在恢复任务并重新进入调度。</p>}
+     {task.status==='CANCELLING'&&<p>正在停止执行并回收资源。</p>}
+     {task.status==='ACTION_REQUIRED'&&<p>任务正在等待你的决定，不会继续执行相关操作。</p>}
      {task.subtasks?.total>0&&<p>{task.subtasks.finished}/{task.subtasks.total} 项子任务已返回</p>}
      <TaskProgress progress={task.progress} terminal={complete.has(task.status)}/>
      {task.pending_actions?.map(action=><TaskAction key={action.action_id+action.version} action={action}

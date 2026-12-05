@@ -15,7 +15,18 @@ class Settings(BaseSettings):
 
     data_root: Path = Path(".data")
     internal_task_clients: dict[str, dict[str, str]] = Field(default_factory=dict, repr=False)
-    internal_task_webhooks: dict[str, dict[str, str]] = Field(default_factory=dict, repr=False)
+    task_projection_enabled: bool = False
+    task_projection_processes: int = Field(default=4, ge=1, le=32)
+    task_projection_global_concurrency: int = Field(default=32, ge=1, le=512)
+    task_projection_coalesce_milliseconds: int = Field(default=800, ge=0, le=10_000)
+    task_projection_claim_lease_seconds: int = Field(default=30, ge=5, le=300)
+    task_projection_dirty_poll_seconds: float = Field(default=1, ge=.05, le=60)
+    task_projection_active_ttl_seconds: int = Field(default=86400, ge=60, le=7 * 86400)
+    task_projection_terminal_ttl_seconds: int = Field(default=3600, ge=60, le=7 * 86400)
+    task_projection_max_bytes: int = Field(default=16 * 1024, ge=4096, le=256 * 1024)
+    task_projection_recent_steps_limit: int = Field(default=6, ge=1, le=50)
+    task_projection_latest_message_max_characters: int = Field(default=4000, ge=0, le=32_000)
+    task_projection_pending_actions_limit: int = Field(default=20, ge=1, le=100)
     deployment_environment: Literal["local","test","production"] = "local"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     log_file_enabled: bool = True
@@ -354,21 +365,15 @@ def load_persistent_workspace_policy(value:Settings):
 
 def validate_service_settings(value: Settings) -> None:
     load_persistent_workspace_policy(value)
+    if value.task_projection_global_concurrency < value.task_projection_processes:
+        raise ValueError("task_projection_concurrency_invalid")
     import re
-    from urllib.parse import urlsplit
     for appid, client in value.internal_task_clients.items():
         if (not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", appid)
                 or set(client) - {"appkey", "network_access"}
                 or len(client.get("appkey", "")) < 32
                 or client.get("network_access", "restricted") not in {"restricted", "public"}):
             raise ValueError("internal_task_client_invalid")
-    for appid, webhook_config in value.internal_task_webhooks.items():
-        webhook = urlsplit(webhook_config.get("webhook_url", ""))
-        if (not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", appid)
-                or set(webhook_config) != {"webhook_url", "webhook_secret"}
-                or webhook.scheme != "https" or not webhook.hostname or webhook.username
-                or len(webhook_config.get("webhook_secret", "")) < 32):
-            raise ValueError("internal_task_webhook_invalid")
     for provider in ("fake", "aliyun", "opensandbox"):
         ttl = sandbox_duration(value, provider, "sandbox_timeout_seconds")
         interval = sandbox_duration(value, provider, "sandbox_renew_interval_seconds")

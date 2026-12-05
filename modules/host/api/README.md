@@ -5,8 +5,12 @@ request APIs, inspector proxy routes, SSE, uploads, public projections and web a
 It does not run Turn execution, recovery or singleton supervisors.
 
 The signed internal task API maps each `(appid, extern_user_id)` to one Core
-owner. Its browser task page uses the same task projection through the current
-Session and remains separate from chat Threads and SSE.
+owner. PostgreSQL owns task state, actions and results. TaskProjector stores one
+bounded generation-fenced read projection in Redis; signed conditional GETs hit
+that cache, while a miss returns `202` and marks a durable rebuild. External
+requests send `appid` and an HMAC signature, never the provisioned `appkey`.
+Ali exposes neither task SSE nor Webhook; the independent example B-side client
+polls this REST contract and serves the test page.
 
 - Entry: `sandbox_harness.services.api.main:run`
 - Databases: accounts, core, media and sites through `ApiRepositories`

@@ -24,7 +24,7 @@ def test_ali_identity_matrix_is_disjoint_from_parallel():
     assert identity.ROOT==ALI_ROOT
     assert identity.BRANCH=="sandbox-harness-platform-parallel-ali"
     assert identity.DATA_ROOT==ALI_ROOT/".data"
-    assert identity.PORTS=={"api":24767,"postgres":28433,"gateway":29882,"proxy":29883,
+    assert identity.PORTS=={"api":24767,"task_client":24768,"postgres":28433,"gateway":29882,"proxy":29883,
         "gpu_scheduler":8913}
     assert identity.POSTGRES_IDENTITY=="sandbox_harness_parallel_ali"
     assert identity.NAMESPACE=="sandbox-harness-platform-parallel-ali-wujing02"
@@ -32,7 +32,7 @@ def test_ali_identity_matrix_is_disjoint_from_parallel():
     assert identity.OBJECT_PREFIX=="sandbox-harness-platform-parallel-ali-wujing02/"
     assert identity.MEDIA_REFERENCE_PREFIX=="aniforge/wujing02"
     assert identity.REGISTRY_PREFIX=="127.0.0.1:25001/sandbox-harness-platform-parallel-ali-wujing02"
-    assert not {24767,28433,29882,29883}&{24766,28432,29880,29881}
+    assert not {24767,24768,28433,29882,29883}&{24766,28432,29880,29881}
 
 
 def test_ali_environment_regenerates_service_secrets_and_isolates_paths():
@@ -51,7 +51,7 @@ def test_ali_environment_regenerates_service_secrets_and_isolates_paths():
         "SANDBOX_HARNESS_DATABASE_URL":"postgresql+asyncpg://source:secret@127.0.0.1:28432/source",
         "SANDBOX_HARNESS_DATA_ROOT":"/data2/wujing03/sandbox-harness-platform-parallel/.data",
     }
-    tokens=iter(("db-secret","gateway-secret","control-secret","session-secret","gpu-secret"))
+    tokens=iter(("db-secret","gateway-secret","control-secret","session-secret","gpu-secret","task-client-secret"))
     values=configure.build_environment(source,token=lambda:next(tokens))
     assert values["SANDBOX_HARNESS_BACKEND"]=="opensandbox"
     assert values["SANDBOX_HARNESS_DATA_ROOT"]==str(ALI_ROOT/".data")
@@ -70,6 +70,9 @@ def test_ali_environment_regenerates_service_secrets_and_isolates_paths():
     assert values["SANDBOX_HARNESS_GATEWAY_SIGNING_KEY"]=="gateway-secret"
     assert values["SANDBOX_HARNESS_GPU_SCHEDULER_TOKEN"]=="gpu-secret"
     assert values["SANDBOX_HARNESS_GPU_SCHEDULER_ENABLED"]=="true"
+    assert values["SANDBOX_HARNESS_TASK_PROJECTION_ENABLED"]=="true"
+    assert values["SANDBOX_HARNESS_TASK_CLIENT_APPKEY"]=="task-client-secret"
+    assert "task-client-secret" in values["SANDBOX_HARNESS_INTERNAL_TASK_CLIENTS"]
     assert values["SANDBOX_HARNESS_UPSTREAM_CODEX_KEY"]=="shared-provider-key"
     assert values["SANDBOX_HARNESS_OPENSANDBOX_API_KEY"]=="shared-opensandbox-key"
     assert values["SANDBOX_HARNESS_ALIYUN_SANDBOX_API_KEY"]=="shared-aliyun-key"
@@ -174,7 +177,8 @@ def test_ali_transient_service_graph_is_complete_and_root_partition_free():
     combined=start+stop+status+runner
     for service in ("postgresql","network","sandbox-gateway-opensandbox","sandbox-gateway-aliyun",
                     "gpu-scheduler","image-inference","job-worker","controlled-worker",
-                    "media-worker","site-worker","api"):
+                    "media-worker","site-worker","platform-worker","task-projector",
+                    "task-client","api"):
         assert f"sandbox-harness-parallel-ali-{service}" in combined
     assert "systemd-run" in start and "--collect" in start
     assert 'load_state=$(systemctl show -p LoadState --value "$unit.service"' in start
@@ -261,10 +265,9 @@ def test_ali_service_runner_limits_database_credentials_per_component():
     assert "SANDBOX_HARNESS_GPU_DATABASE_URL" in source
     assert 'if [[ "$component" != api ]]; then' in source
     assert "unset SANDBOX_HARNESS_INTERNAL_TASK_CLIENTS" in source
-    assert 'if [[ "$component" != platform-worker ]]; then' in source
-    assert "unset SANDBOX_HARNESS_INTERNAL_TASK_WEBHOOKS" in source
     configure=(ROOT/"deploy/ali/configure.py").read_text()
-    assert '"SANDBOX_HARNESS_INTERNAL_TASK_CLIENTS","SANDBOX_HARNESS_INTERNAL_TASK_WEBHOOKS"' in configure
+    assert '"SANDBOX_HARNESS_INTERNAL_TASK_CLIENTS"' in configure
+    assert "SANDBOX_HARNESS_INTERNAL_TASK_WEBHOOKS" not in configure
 
 
 def test_ali_image_builder_uses_only_ali_checkout_and_namespaces():

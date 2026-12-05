@@ -226,9 +226,11 @@ reconciliation, which have separate bounded settings.
 
 Standalone task mode uses Redis ready notifications for dispatch. Runtime text,
 tool output, model character progress and Child live fragments remain durable
-in PostgreSQL but are not published to live Redis streams. The task client
-polls the committed task projection. Webhook delivery is independently
-persisted in Core and retried by the PlatformWorker leader.
+in PostgreSQL but are not published to live Redis streams. Public state changes
+increment one Core projection generation and coalesce into one durable dirty
+row. Peer TaskProjector processes use leased `SKIP LOCKED` claims and Redis
+generation CAS. The independent B-side client conditionally polls that cache;
+Ali provides no task SSE, Webhook or bulk projection rebuild.
 
 Runtime assigns every normalized event a monotonic sequence and appends it to a
 private segmented execution journal before publication. Primary and Child

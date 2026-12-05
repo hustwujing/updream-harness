@@ -1,15 +1,114 @@
 """Persistence and lease-fenced delivery for standalone tasks."""
 from datetime import timedelta
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import case, delete, func, or_, select
 
 from sandbox_harness.common.contracts.domain import identifier, now
-from .models import (ArtifactRow, ExternalTaskPrincipalRow, InternalTaskNonceRow, InternalTaskRow, InternalTaskWebhookRow, ItemRow, JobGroupRow, JobRow, OwnerAdmissionRow,
-                     ThreadRow, TurnRow, canonical_digest, canonical_json)
+from .models import (ArtifactRow, ExternalTaskPrincipalRow, InternalTaskNonceRow, InternalTaskRow,
+                     ItemRow, JobGroupRow, JobRow, OwnerAdmissionRow, TaskProjectionDirtyRow,
+                     ThreadRow, TurnRow, canonical_digest)
 
 
 class InternalTaskTransactions:
+    async def _mark_internal_task_projection(self, db, task_id, *, urgency=1,
+                                             delay_milliseconds=None):
+        if delay_milliseconds is None:
+            delay_milliseconds = (0 if urgency == 0 else
+                getattr(self, "task_projection_coalesce_milliseconds", 800))
+        if urgency not in {0, 1} or delay_milliseconds < 0:
+            raise ValueError("task_projection_dirty_invalid")
+        task = await db.get(InternalTaskRow, task_id, with_for_update=True)
+        if task is None:
+            return None
+        timestamp = now()
+        task.projection_generation += 1
+        due_at = timestamp + timedelta(milliseconds=delay_milliseconds)
+        if db.bind.dialect.name == "postgresql":
+            from sqlalchemy.dialects.postgresql import insert
+        else:
+            from sqlalchemy.dialects.sqlite import insert
+        statement = insert(TaskProjectionDirtyRow).values(task_id=task.id,
+            owner_id=task.owner_id, generation=task.projection_generation,
+            urgency=urgency, due_at=due_at, claim_id="", claim_owner="",
+            claim_expires_at=None, created_at=timestamp, updated_at=timestamp)
+        statement = statement.on_conflict_do_update(
+            index_elements=[TaskProjectionDirtyRow.task_id], set_={
+                "generation": task.projection_generation,
+                "urgency": case((TaskProjectionDirtyRow.urgency > urgency, urgency),
+                    else_=TaskProjectionDirtyRow.urgency),
+                "due_at": case((TaskProjectionDirtyRow.due_at > due_at, due_at),
+                    else_=TaskProjectionDirtyRow.due_at),
+                "updated_at": timestamp,
+            })
+        await db.execute(statement)
+        return task.projection_generation
+
+    async def mark_internal_task_projection(self, task_id, *, urgency=1,
+                                            delay_milliseconds=None):
+        async with self.transaction() as db:
+            return await self._mark_internal_task_projection(db, task_id,
+                urgency=urgency, delay_milliseconds=delay_milliseconds)
+
+    async def claim_internal_task_projections(self, owner, *, limit, lease_seconds):
+        if not owner or not 1 <= limit <= 512 or not 5 <= lease_seconds <= 300:
+            raise ValueError("task_projection_claim_invalid")
+        timestamp = now()
+        async with self.transaction() as db:
+            rows = list((await db.scalars(select(TaskProjectionDirtyRow).where(
+                TaskProjectionDirtyRow.due_at <= timestamp,
+                or_(TaskProjectionDirtyRow.claim_expires_at.is_(None),
+                    TaskProjectionDirtyRow.claim_expires_at <= timestamp))
+                .order_by(TaskProjectionDirtyRow.urgency, TaskProjectionDirtyRow.due_at,
+                    TaskProjectionDirtyRow.task_id).limit(limit)
+                .with_for_update(skip_locked=True))).all())
+            for row in rows:
+                row.claim_id = identifier()
+                row.claim_owner = owner
+                row.claim_expires_at = timestamp + timedelta(seconds=lease_seconds)
+                row.updated_at = timestamp
+            return [{"task_id":row.task_id, "owner_id":row.owner_id,
+                     "generation":row.generation, "urgency":row.urgency,
+                     "claim_id":row.claim_id} for row in rows]
+
+    async def finish_internal_task_projection(self, task_id, claim_id, generation, *,
+                                              completed, retry_seconds=0):
+        timestamp = now()
+        async with self.transaction() as db:
+            row = await db.get(TaskProjectionDirtyRow, task_id, with_for_update=True)
+            if row is None or row.claim_id != claim_id:
+                return "stale"
+            if completed and row.generation == generation:
+                await db.delete(row)
+                return "completed"
+            row.claim_id = ""
+            row.claim_owner = ""
+            row.claim_expires_at = None
+            row.due_at = timestamp + timedelta(seconds=max(0, retry_seconds))
+            row.updated_at = timestamp
+            return "updated" if row.generation != generation else "retry"
+
+    async def task_projection_source(self, task_id):
+        async with self.connections() as db:
+            task = await db.get(InternalTaskRow, task_id)
+            return ({"task_id":task.id, "owner_id":task.owner_id,
+                     "generation":task.projection_generation,
+                     "terminal":task.finished_at is not None}
+                    if task else None)
+
+    async def record_internal_task_projected(self, task_id, generation, status):
+        async with self.transaction() as db:
+            task=await db.get(InternalTaskRow,task_id,with_for_update=True)
+            if not task or task.projection_generation!=generation:
+                return False
+            task.observed_at=now()
+            if status in {"SUCCEEDED","FAILED","CANCELLED"} and task.finished_at is None:
+                task.finished_at=now()
+            return True
+
     async def claim_internal_task_nonce(self, appid, nonce, expires_at):
+        if getattr(self, "events", None):
+            ttl=max(1,int((expires_at-now()).total_seconds()))
+            return await self.events.claim_task_nonce(appid,nonce,ttl)
         nonce_id = canonical_digest(["internal-task-nonce", appid, nonce])
         async with self.transaction() as db:
             if db.bind.dialect.name == "postgresql":
@@ -29,9 +128,7 @@ class InternalTaskTransactions:
         key = (appid, extern_user_id)
         candidate_id = canonical_digest(["internal-task-client", *key])
         if not create:
-            async with self.connections() as db:
-                principal = await db.get(ExternalTaskPrincipalRow, key)
-                return principal.principal_owner_id if principal else candidate_id
+            return candidate_id
         async with self.transaction() as db:
             await self.handoff._identity_lock(db, "external-task-principal", candidate_id)
             principal = await db.get(ExternalTaskPrincipalRow, key)
@@ -58,7 +155,11 @@ class InternalTaskTransactions:
                 reasoning_effort=profile.reasoning_effort, title=title,
                 created_at=timestamp, updated_at=timestamp))
             db.add(InternalTaskRow(id=task_id, owner_id=owner_id, client_id=client_id,
-                request_digest=digest, execution_kind=execution_kind, created_at=timestamp))
+                request_digest=digest, execution_kind=execution_kind,
+                projection_generation=1, created_at=timestamp))
+            db.add(TaskProjectionDirtyRow(task_id=task_id, owner_id=owner_id,
+                generation=1, urgency=0, due_at=timestamp, claim_id="", claim_owner="",
+                claim_expires_at=None, created_at=timestamp, updated_at=timestamp))
         return task_id
 
     async def bind_internal_task_inputs(self, turn_id, attachments):
@@ -95,32 +196,12 @@ class InternalTaskTransactions:
         async with self.connections() as db:
             return set(await db.scalars(select(InternalTaskRow.id).where(InternalTaskRow.owner_id == owner_id)))
 
-    async def internal_tasks_to_observe(self, client_ids, limit=16):
-        async with self.connections() as db:
-            return (await db.scalars(select(InternalTaskRow).where(
-                InternalTaskRow.client_id.in_(client_ids), InternalTaskRow.finished_at.is_(None))
-                .order_by(InternalTaskRow.observed_at.asc().nulls_first(), InternalTaskRow.created_at)
-                .limit(limit))).all()
-
-    async def record_internal_task_status(self, task_id, value):
-        async with self.transaction() as db:
-            task = await db.get(InternalTaskRow, task_id, with_for_update=True)
-            if not task or task.finished_at:
-                return
-            task.observed_at = now()
-            for action in value["pending_actions"]:
-                await self.enqueue_internal_task_webhook(db, task, "task.action_required",
-                    identity=action["version"], action_id=action["action_id"])
-            if value["status"] in {"SUCCEEDED", "FAILED", "CANCELLED"}:
-                await self.enqueue_internal_task_webhook(db, task, "task.finished",
-                    identity=task.id, status=value["status"])
-                task.finished_at = now()
-
     async def request_internal_task_cancel(self, task_id):
         async with self.transaction() as db:
             task = await db.get(InternalTaskRow, task_id, with_for_update=True)
             if task.cancel_requested_at is None:
                 task.cancel_requested_at = now()
+            await self._mark_internal_task_projection(db, task_id, urgency=0)
 
     async def internal_task_items(self, task_id, types, limit):
         async with self.connections() as db:
@@ -160,44 +241,3 @@ class InternalTaskTransactions:
             return bool(await db.scalar(select(JobGroupRow.id).where(
                 JobGroupRow.thread_id == task_id, JobGroupRow.suppress_continuation.is_(False),
                 JobGroupRow.continued_at.is_(None)).limit(1)))
-
-    async def enqueue_internal_task_webhook(self, db, task, kind, *, identity, **payload):
-        if not task or not task.client_id:
-            return
-        event_id = canonical_digest(["internal-task-webhook", task.id, kind, identity])
-        await self.handoff._identity_lock(db, "internal-task-webhook", event_id)
-        if await db.get(InternalTaskWebhookRow, event_id) is None:
-            extern_user_id = await db.scalar(select(ExternalTaskPrincipalRow.extern_user_id).where(
-                ExternalTaskPrincipalRow.principal_owner_id == task.owner_id,
-                ExternalTaskPrincipalRow.appid == task.client_id))
-            event = {"event_id": event_id, "type": kind, "task_id": task.id,
-                     "extern_user_id": extern_user_id, **payload}
-            db.add(InternalTaskWebhookRow(id=event_id, client_id=task.client_id,
-                task_id=task.id, payload_json=canonical_json(event), attempts=0,
-                due_at=now(), claim_id=""))
-
-    async def claim_internal_task_webhooks(self, client_ids, limit=16):
-        timestamp = now()
-        async with self.transaction() as db:
-            rows = (await db.scalars(select(InternalTaskWebhookRow).where(
-                InternalTaskWebhookRow.client_id.in_(client_ids),
-                InternalTaskWebhookRow.delivered_at.is_(None),
-                InternalTaskWebhookRow.attempts < 12, InternalTaskWebhookRow.due_at <= timestamp)
-                .order_by(InternalTaskWebhookRow.due_at).limit(limit)
-                .with_for_update(skip_locked=True))).all()
-            for row in rows:
-                row.claim_id = identifier()
-                row.due_at = timestamp + timedelta(seconds=30)
-            return rows
-
-    async def finish_internal_task_webhook(self, event_id, claim_id, delivered):
-        async with self.transaction() as db:
-            row = await db.get(InternalTaskWebhookRow, event_id, with_for_update=True)
-            if row and row.claim_id == claim_id and row.delivered_at is None:
-                timestamp = now()
-                row.attempts += 1
-                row.claim_id = ""
-                if delivered:
-                    row.delivered_at = timestamp
-                else:
-                    row.due_at = timestamp + timedelta(seconds=min(300, 2 ** row.attempts))

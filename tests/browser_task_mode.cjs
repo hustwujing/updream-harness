@@ -33,30 +33,36 @@ const assert=require('node:assert/strict');
    if(path.endsWith('/respond')){
     actionResponses++;
     assert.equal(request.postDataJSON().action,'approve');
-    stage=4;
+    stage=5;
     return respond({accepted:true},202);
    }
    if(path.endsWith('/tasks/'+id)){
-    if(stage===0){stage++;return respond({task_id:id,status:'QUEUED',queue:{position:3,priority:2},pending_actions:[]});}
-    if(stage===1){stage++;return respond({task_id:id,status:'RUNNING',stage:'harness',activity:'正在执行工具',pending_actions:[],
+    if(stage===0){stage++;return respond({task_id:id,status:'PROJECTION_PENDING',generation:1,retry_after_ms:10},202);}
+    if(stage===1){stage++;return respond({task_id:id,status:'QUEUED',generation:2,poll_after_ms:250,queue:{position:3,priority:2},pending_actions:[]});}
+    if(stage===2){stage++;return respond({task_id:id,status:'RUNNING',generation:3,poll_after_ms:250,stage:'harness',activity:'正在执行工具',pending_actions:[],
      progress:{last_activity_at:new Date().toISOString(),latest_message:{id:'public',text:'正在核对数据',updated_at:new Date().toISOString()},
       recent_steps:[{id:'model',kind:'model',status:'in_progress',response_characters:120,output_characters:18,updated_at:new Date().toISOString()}]}});}
-    if(stage===2){stage++;return respond({task_id:id,status:'RUNNING',stage:'harness',activity:'正在执行工具',pending_actions:[],
+    if(stage===3){stage++;return respond({task_id:id,status:'RUNNING',generation:4,poll_after_ms:250,stage:'harness',activity:'正在执行工具',pending_actions:[],
      progress:{last_activity_at:new Date().toISOString(),latest_message:{id:'public',text:'正在汇总结果',updated_at:new Date().toISOString()},
       recent_steps:[{id:'model',kind:'model',status:'in_progress',response_characters:240,output_characters:35,updated_at:new Date().toISOString()}]}});}
-    if(stage===3)return respond({task_id:id,status:'ACTION_REQUIRED',pending_actions:[
+    if(stage===4)return respond({task_id:id,status:'ACTION_REQUIRED',generation:5,poll_after_ms:10,pending_actions:[
      {action_id:'action-1',version:'b'.repeat(64),summary:'确认执行',decisions:['approve','reject'],questions:[]}]});
     return respond({task_id:id,status:'SUCCEEDED',pending_actions:[],result:{text:'审计完成',artifacts:[]}});
    }
    if(path.endsWith('/events'))streamRequests++;
    return respond([]);
   });
-  await page.goto(process.env.TEST_BASE_URL||'http://127.0.0.1:24783/');
-  await page.getByRole('link',{name:'任务模式'}).click();
+  const base=process.env.TEST_BASE_URL||'http://127.0.0.1:24783/';
+  await page.goto(base);
+  assert.match(await page.getByRole('link',{name:'任务模式'}).getAttribute('href'),/task-client\/$/);
+  await page.addInitScript(()=>{globalThis.__TASK_CLIENT_MODE__=true;globalThis.__ALI_CHAT_URL__='../';});
+  await page.reload();
+  await page.getByRole('heading',{name:'提交任务'}).waitFor();
   await page.getByLabel('加载案例').selectOption('data-audit');
   await page.getByText('orders.csv',{exact:true}).waitFor();
   assert.equal(submits,0);
   await page.getByRole('button',{name:'提交任务'}).click();
+  await page.getByText('正在恢复任务状态',{exact:true}).waitFor();
   await page.getByText('同优先级第 3 位 · 优先级 2',{exact:true}).waitFor();
   const running=page.getByText('执行中',{exact:true});
   await running.waitFor();

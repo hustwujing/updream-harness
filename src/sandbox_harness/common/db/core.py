@@ -43,11 +43,13 @@ from .persistent_workspaces import PersistentWorkspaceTransactions
 class CoreRepository(CoreThreadLifecycle, DomainDatabase, BaseConnections, CapabilitiesTransactions, ViewsTransactions, PauseTransactions, BudgetsTransactions, JobActivityTransactions, JobGroupsTransactions, JobAttemptsTransactions, AllocationsTransactions, CleanupTransactions, JobTerminalTransactions, JobArtifactsTransactions, EventsTransactions, ThreadsTransactions, SandboxTransactions, TurnsTransactions, TurnAdmissionTransactions, InternalTaskTransactions, FilesTransactions, InteractionsTransactions, PlatformLeaderTransactions, UsageTransactions, ProviderCircuitTransactions, CheckpointTransactions, PersistentWorkspaceTransactions):
     def __init__(self, database_url: str, redis_url: str = "", redis_prefix: str = "sandbox-harness:", *,
                  namespace: str, handoff_max_attempts: int = 8,
-                 handoff_max_age_seconds: int = 900):
+                 handoff_max_age_seconds: int = 900,
+                 task_projection_coalesce_milliseconds: int = 800):
         DomainDatabase.__init__(self, "core", database_url)
         self.events = RedisEventBus(redis_url, redis_prefix) if redis_url else None
         self._initialize_locks()
         self.sandbox_namespace = namespace
+        self.task_projection_coalesce_milliseconds = task_projection_coalesce_milliseconds
         self.ownership = SandboxOwnership(self, namespace)
         self.lifecycle = LifecycleParticipant(self, self._check_lifecycle, self._apply_lifecycle,
             prepare_commit=self.ownership.request_cleanup, commit_ready=self.ownership.cleanup_ready,

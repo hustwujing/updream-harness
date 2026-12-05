@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "task-client",
+  "kind": "service",
+  "location": "host",
+  "sources": [
+    "src/updream_task_client/__init__.py",
+    "src/updream_task_client/app.py",
+    "src/updream_task_client/main.py"
+  ],
+  "source_roots": [],
+  "entry_points": {"task-client": "updream_task_client.main:run"},
+  "common_modules": [],
+  "python_dependencies": [
+    "fastapi>=0.115,<1",
+    "httpx>=0.28,<1",
+    "pydantic>=2.10,<3",
+    "pydantic-settings>=2.7,<3",
+    "uvicorn[standard]>=0.34,<1"
+  ],
+  "native_requirements": [],
+  "external_inputs": [],
+  "resources": ["web/dist"],
+  "host_credentials_allowed": true,
+  "verification": ["signed external API only", "server-side credential", "browser polling"],
+  "compatibility": {"wire_protocol": "task-api-v1", "schema": "none", "baseline": "72ca5c2"},
+  "migration_stage": "isolated"
+}

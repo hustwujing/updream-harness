@@ -38,6 +38,8 @@ from sandbox_harness.common.contracts.job_contracts import (JobArtifactInput, Jo
 from sandbox_harness.common.contracts.public_errors import public_job_result
 from sandbox_harness.common.db.models import canonical_digest
 from sandbox_harness.common.execution.internal_task_view import internal_task_view, task_actions
+from sandbox_harness.common.execution.task_projection_cache import (
+    TaskProjectionCache, TaskProjectionCacheUnavailable, projection_policy_digest)
 from sandbox_harness.common.contracts.domain import TurnPriorityUpdate, TurnState
 from sandbox_harness.common.contracts.errors import error_reference, public_exception_code
 from sandbox_harness.common.configuration.config import (
@@ -207,7 +209,7 @@ def components(settings: Settings):
         value.media_catalog,value.broker)
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, task_projection_cache_override=None) -> FastAPI:
     settings = settings or load_settings()
     validate_service_settings(settings)
     store, objects, pool, catalog, discovery, media_catalog, broker = components(settings)
@@ -233,6 +235,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     account_auth = AccountAuth(store, settings.auth_session_ttl_seconds)
     inspector = SandboxInspector(settings, store, objects, pool, broker.runtime, broker)
     login_failures: dict[str, deque[float]] = defaultdict(deque)
+    task_projection_cache = task_projection_cache_override or (TaskProjectionCache(settings.redis_url, settings.redis_prefix,
+        policy_digest=projection_policy_digest(settings))
+        if settings.task_projection_enabled and settings.redis_url else None)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -247,7 +252,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.media_outbox_status = "external"
         app.state.media_outbox_last_error = ""
         app.state.media_outbox_failures = 0
+        if task_projection_cache:
+            try:
+                await task_projection_cache.initialize()
+            except TaskProjectionCacheUnavailable as exc:
+                event("task.projection.api_cache_unavailable", level=30, exc=exc)
         yield
+        if task_projection_cache:
+            await task_projection_cache.close()
         await broker.close()
         await pool.close(preserve_sandbox_keys=await store.active_sandbox_keys())
         await pool.backend.aclose()
@@ -264,6 +276,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.inspector = inspector
     app.state.job_coordinator = job_coordinator
     app.state.execution_graph = execution_graph
+    app.state.task_projection_cache = task_projection_cache
 
     def cookie_path(request: Request) -> str:
         prefix = request.headers.get("x-forwarded-prefix", "").rstrip("/")
@@ -1923,6 +1936,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, "task_not_found")
         return owner_id
 
+    def task_projection_headers(generation, poll_after_ms=0):
+        return {"ETag":f'"task-generation-{generation}"',
+            "Cache-Control":"private, no-cache",
+            "X-Task-Poll-After-Ms":str(max(0, int(poll_after_ms or 0)))}
+
+    def requested_task_generation(request):
+        value=request.headers.get("if-none-match", "").strip()
+        match=re.fullmatch(r'W/?"task-generation-([0-9]+)"',value) or re.fullmatch(
+            r'"task-generation-([0-9]+)"',value)
+        return int(match.group(1)) if match else None
+
     @app.get("/api/tasks")
     @app.get("/internal/v1/tasks")
     async def list_internal_tasks_route(request: Request):
@@ -1934,7 +1958,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def internal_task_catalog(request: Request):
         if request.url.path.startswith("/internal/"):
             await task_principal(request)
-        return {"operations": [{"descriptor_id": value.id,
+        harnesses = [row for row in catalog.public() if row.get("available") is not False]
+        return {"harnesses":harnesses, "operations": [{"descriptor_id": value.id,
             "descriptor_version": value.version, "descriptor_digest": value.digest}
             for value in job_catalog.payload.operations]}
 
@@ -1975,6 +2000,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     jobs=(job,), suppress_continuation=True))
             else:
                 await broker.submit(task_id, turn_value, network_access=network_access)
+            await store.mark_internal_task_projection(task_id,urgency=0,delay_milliseconds=0)
         except KeyError as exc:
             raise HTTPException(422, public_exception_code(exc, "task_operation_invalid")) from exc
         except ValueError as exc:
@@ -1991,9 +2017,50 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/tasks/{task_id}")
     @app.get("/internal/v1/tasks/{task_id}")
     async def get_internal_task_route(task_id: str, request: Request):
+        owner_id, _ = await task_principal(request)
+        if task_projection_cache:
+            known=requested_task_generation(request)
+            try:
+                cached=await task_projection_cache.read(owner_id,task_id,
+                    known_generation=known)
+            except TaskProjectionCacheUnavailable:
+                cached=None
+            if cached and cached["state"]=="not_modified":
+                return Response(status_code=304,headers=task_projection_headers(
+                    cached["generation"]))
+            if cached and cached["state"]=="ready":
+                body=cached["body"]
+                return JSONResponse(body,headers=task_projection_headers(cached["generation"],
+                    body.get("poll_after_ms",0)))
+            if cached and cached["state"]=="pending":
+                return JSONResponse({"task_id":task_id,"status":"PROJECTION_PENDING",
+                    "generation":cached["generation"],"retry_after_ms":1000},status_code=202,
+                    headers={"Retry-After":"1","X-Task-Poll-After-Ms":"1000"})
+            if cached and cached["state"]=="stale":
+                try:await task_projection_cache.delete(owner_id,task_id)
+                except TaskProjectionCacheUnavailable:pass
+            if not await store.get_internal_task(task_id, owner_id):
+                raise HTTPException(404, "task_not_found")
+            generation=await store.mark_internal_task_projection(task_id,urgency=0,
+                delay_milliseconds=0)
+            try:await task_projection_cache.mark_pending(owner_id,task_id,generation)
+            except TaskProjectionCacheUnavailable:pass
+            return JSONResponse({"task_id":task_id,"status":"PROJECTION_PENDING",
+                "generation":generation,"retry_after_ms":1000},status_code=202,
+                headers={"Retry-After":"1","X-Task-Poll-After-Ms":"1000"})
         owner_id = await require_task(task_id, request)
         return await internal_task_view(store, task_id, owner_id, settings.turn_priority_levels,
                                         include_result=True)
+
+    @app.get("/api/tasks/{task_id}/result")
+    @app.get("/internal/v1/tasks/{task_id}/result")
+    async def get_internal_task_result(task_id: str, request: Request):
+        owner_id = await require_task(task_id, request)
+        value=await internal_task_view(store,task_id,owner_id,settings.turn_priority_levels,
+            include_result=True)
+        if value["status"] not in {"SUCCEEDED","FAILED","CANCELLED"}:
+            raise HTTPException(409,"task_not_terminal")
+        return value.get("result",{"text":"","artifacts":[]})
 
     @app.post("/api/tasks/{task_id}/cancel", status_code=202)
     @app.post("/internal/v1/tasks/{task_id}/cancel", status_code=202)
@@ -2025,6 +2092,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     await store.unpublish_site(project.id, owner_id)
             await store.relay_pending()
             result = await broker.delete_thread(task_id, owner_id)
+            if task_projection_cache:
+                try:await task_projection_cache.delete(owner_id,task_id)
+                except TaskProjectionCacheUnavailable:pass
         except RuntimeError as exc:
             raise HTTPException(409, public_exception_code(exc, "task_cleanup_pending")) from exc
         return {"operation_id": result.operation_id, "state": result.state}
@@ -2114,6 +2184,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         "jobs": (confirm_job_group_draft, reject_job_group_draft)}
             approve, reject = handlers[action["kind"]]
             await (approve if value.action == "approve" else reject)(action_id, request)
+            await store.mark_internal_task_projection(task_id,urgency=0,delay_milliseconds=0)
         return {"accepted": True}
 
     @app.get("/api/tasks/{task_id}/artifacts/{artifact_id}")

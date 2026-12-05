@@ -49,5 +49,12 @@
     "description": "长任务 · 用户取消 · 终态确认",
     "files": [],
     "input": "在前台运行一个 60 秒的 Python 等待任务，每秒输出一次心跳。等待结束后才写 /workspace/outputs/should-not-exist.txt。"
+  },
+  {
+    "id": "confirmation-drill",
+    "title": "外部确认事项演练",
+    "description": "真实交互 · B 端轮询 · 版本化回答",
+    "files": [],
+    "input": "开始任何文件写入之前，必须使用原生用户确认能力询问：是否生成 confirmation-result.json？只有用户明确确认后，才在 /workspace/outputs/confirmation-result.json 写入 {\"confirmed\":true,\"source\":\"external-b-client\"}。随后读取并验证该文件再回复。不得跳过确认，不得用普通文本假装确认。"
   }
 ]

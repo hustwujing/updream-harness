@@ -1,0 +1,10 @@
+# Task Client
+
+Independent example B-side backend and page for exercising the signed Ali task API.
+It holds one provisioned app credential, signs every upstream request, injects the
+required external user ID and serves the shared task-mode web bundle.
+
+- Entry: `updream_task_client.main:run`
+- Databases: none
+- Upstream: signed `/internal/v1/tasks` REST only
+- Verification: signature, external-user isolation, polling, actions and responsive browser flow

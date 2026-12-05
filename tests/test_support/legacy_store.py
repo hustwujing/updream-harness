@@ -20,6 +20,7 @@ from sandbox_harness.common.db.sandbox import SandboxTransactions
 from sandbox_harness.common.db.turns import TurnsTransactions
 from sandbox_harness.common.db.files import FilesTransactions
 from sandbox_harness.common.db.interactions import InteractionsTransactions
+from sandbox_harness.common.db.internal_tasks import InternalTaskTransactions
 from sandbox_harness.common.db.media_references import MediaReferencesTransactions
 from sandbox_harness.common.db.media_drafts import MediaDraftsTransactions
 from sandbox_harness.common.db.media_jobs import MediaJobsTransactions
@@ -38,7 +39,7 @@ class Store(BaseConnections, UpgradesTransactions, CapabilitiesTransactions,
             ProviderCircuitTransactions,
             CheckpointTransactions,
             ThreadsTransactions, SandboxTransactions, TurnsTransactions,
-            FilesTransactions, InteractionsTransactions, MediaReferencesTransactions,
+            InternalTaskTransactions, FilesTransactions, InteractionsTransactions, MediaReferencesTransactions,
             MediaDraftsTransactions, MediaJobsTransactions, SitesTransactions):
     """Preserves historical transaction tests without shipping a production facade."""
 

@@ -7,6 +7,7 @@ under its `.data` directory.
 | Resource | Current identity |
 | --- | --- |
 | API | `127.0.0.1:24767` |
+| Example B-side task client | `127.0.0.1:24768` |
 | PostgreSQL | `127.0.0.1:28433` |
 | Databases | `sandbox_harness_ali_accounts`, `sandbox_harness_ali_core`, `sandbox_harness_ali_media`, `sandbox_harness_ali_sites`, `sandbox_harness_ali_gpu` |
 | Namespace | `sandbox-harness-platform-parallel-ali` |
@@ -15,11 +16,13 @@ under its `.data` directory.
 
 ## Services
 
-`deploy/ali/start.sh` manages ten independent application services plus the
+`deploy/ali/start.sh` manages twelve independent application services plus the
 project PostgreSQL and network units:
 
 - API
 - PlatformWorker
+- TaskProjector
+- TaskClient
 - sandbox-gateway
 - JobWorker
 - AllocationWorker
@@ -29,7 +32,7 @@ project PostgreSQL and network units:
 - SiteWorker
 - image-inference
 
-Nine Python services resolve one immutable descriptor each from
+Eleven Python services resolve one immutable descriptor each from
 `.data/service-current/`. image-inference resolves its external descriptor from
 the same directory while referencing model files by verified digest without
 copying them. Each service receives only the database credentials declared for
@@ -58,7 +61,8 @@ services never receive the administrator URL.
 - `deploy/nginx-ali.conf` is the direct ingress location.
 - `deploy/nginx-frpc-ali-shared-location.conf` is the PROXY v2/FRPC location.
 
-Both forward only to port 24767 and expose no database, Redis or Gateway port.
+The main path forwards to 24767 and the nested `/task-client/` path forwards to
+24768. Neither exposes a database, Redis or Gateway port.
 
 ## Release
 

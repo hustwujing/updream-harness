@@ -2,7 +2,7 @@
 from sqlalchemy import delete, or_, select, update
 from sandbox_harness.common.contracts.domain import TERMINAL, now
 from sandbox_harness.common.contracts.job_contracts import JobState, JobGroupState, TERMINAL_JOB_STATES
-from .models import (ArtifactRow, AuthorizationSnapshotRow, BudgetAccountRow, BudgetLedgerRow, BudgetReservationRow, CheckpointVersionRow, EventRow, InteractionRow, InternalTaskRow, InternalTaskWebhookRow, ItemRow, JobActivityRow, JobArtifactRow, JobAttemptRow, JobCleanupRow, JobDisplayActivityRow, JobGroupDraftRow, JobGroupRow, JobLeaseRow, JobOutboxRow, JobRow, PauseParticipantRow, ProjectFileRow, ResourceReservationRow, ReviewGateRow, SandboxAllocationRow, SandboxAuditRow, SandboxControlRow, SandboxPortGrantRow, ThreadControlRow, ThreadRow, TurnInputRow, TurnOrderRow, TurnProjectFileRow, TurnRow)
+from .models import (ArtifactRow, AuthorizationSnapshotRow, BudgetAccountRow, BudgetLedgerRow, BudgetReservationRow, CheckpointVersionRow, EventRow, InteractionRow, InternalTaskRow, InternalTaskWebhookRow, ItemRow, JobActivityRow, JobArtifactRow, JobAttemptRow, JobCleanupRow, JobDisplayActivityRow, JobGroupDraftRow, JobGroupRow, JobLeaseRow, JobOutboxRow, JobRow, PauseParticipantRow, ProjectFileRow, ResourceReservationRow, ReviewGateRow, SandboxAllocationRow, SandboxAuditRow, SandboxControlRow, SandboxPortGrantRow, TaskProjectionDirtyRow, ThreadControlRow, ThreadRow, TurnInputRow, TurnOrderRow, TurnProjectFileRow, TurnRow)
 from .domain_database import DomainOutbox
 from .ownership_models import RemoteObligationRow
 
@@ -129,6 +129,8 @@ class CoreThreadLifecycle:
             RemoteObligationRow.thread_id == thread_id))
         task = await db.get(InternalTaskRow, thread_id, with_for_update=True)
         if task:
+            await db.execute(delete(TaskProjectionDirtyRow).where(
+                TaskProjectionDirtyRow.task_id == thread_id))
             await db.execute(delete(InternalTaskWebhookRow).where(
                 InternalTaskWebhookRow.task_id == thread_id))
             await db.delete(task)

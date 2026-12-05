@@ -83,9 +83,10 @@ after SIGKILL, generation-correct Media cancellation after JobWorker takeover,
 replayable Runtime restore, exact-once recovery of an undelivered internal completion,
 and cross-database Direct Media promotion before Primary continuation.
 
-The candidate deploys as ten independently restartable services:
-API, PlatformWorker, sandbox-gateway, JobWorker, AllocationWorker, ControlledWorker,
-MediaWorker, SiteWorker, gpu-scheduler and image-inference. Nine Python services resolve immutable descriptors
+The candidate deploys as twelve independently restartable services:
+API, PlatformWorker, TaskProjector, TaskClient, sandbox-gateway, JobWorker,
+AllocationWorker, ControlledWorker, MediaWorker, SiteWorker, gpu-scheduler and
+image-inference. Eleven Python services resolve immutable descriptors
 under `.data/service-current/` and run from per-service source digests under
 `.data/service-releases/`; image-inference retains its separately materialized
 model/runtime boundary. Accounts, core execution, media, sites and GPU scheduling use five distinct
@@ -469,12 +470,29 @@ active work and published sites before committing. Images, videos, text files
 and interactive HTML sites open in ownership-checked previews, and every file
 retains a download action.
 
-The separate task-mode page exercises standalone work through the same durable
-execution plane. It polls committed PostgreSQL state, shows same-tier queue
-position, approvals, subtask totals and results, and includes selectable real
-case fixtures. Task-mode Turns and Child Harnesses suppress live text and
-character publication to Redis while retaining durable transcript, activity,
-artifact and recovery records.
+The separate task-mode page is served by an independent example B-side service.
+That service holds a provisioned app credential, signs the public REST API and
+injects the required external-user identity; the browser receives no appkey and
+never uses the internal Session task route. It shows same-tier queue
+position, bounded public progress, approvals, subtask totals and results, and
+includes selectable real case fixtures. Running state is explicit rather than
+an indefinite page spinner: the status badge breathes gently, carries a compact
+activity spinner, and respects the browser's reduced-motion preference.
+Task-mode Turns and Child Harnesses suppress live text and character publication
+while retaining durable transcript, activity, artifact and recovery records.
+PostgreSQL remains authoritative. Peer TaskProjector processes build one bounded,
+owner-scoped current projection in Redis; polling reads that cache with
+generation/ETag and returns `202` while a missing projection is rebuilt.
+
+The 2B task API authenticates an application with `appid` plus an HMAC `sign`;
+the `appkey` is provisioned out of band and is never sent in a request. Required
+`extern_user_id` values map to stable internal owners, keeping every task,
+upload, action and artifact tenant-scoped. The API supports idempotent submit,
+polling, pause, resume, cancellation, durable terminal cleanup and versioned
+responses to pending confirmations. Ali exposes no task SSE or Webhook; B-side
+services use adaptive conditional polling against Redis-backed projections. See the
+[Internal Task API](docs/internal-task-api.md) for canonical signing, routes,
+queue semantics and delivery behavior.
 
 When the latest Turn fails, the conversation shows one dismissible public
 failure tip below the top bar. It uses only the sanitized Error Item, never raw

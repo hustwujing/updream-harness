@@ -4,7 +4,7 @@ import json
 import hashlib
 from datetime import (datetime, timezone)
 from pathlib import (PurePosixPath)
-from sqlalchemy import (BigInteger, Boolean, DateTime, Integer, String, Text, UniqueConstraint)
+from sqlalchemy import (BigInteger, Boolean, DateTime, Index, Integer, String, Text, UniqueConstraint)
 from sqlalchemy.orm import (DeclarativeBase, Mapped, mapped_column)
 
 
@@ -81,10 +81,26 @@ class InternalTaskRow(Base):
     client_id: Mapped[str] = mapped_column(String(64))
     request_digest: Mapped[str] = mapped_column(String(64))
     execution_kind: Mapped[str] = mapped_column(String(16))
+    projection_generation: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TaskProjectionDirtyRow(Base):
+    __tablename__ = "task_projection_dirty"
+    __table_args__ = (Index("ix_task_projection_dirty_due", "urgency", "due_at", "task_id"),)
+    task_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(String(64), index=True)
+    generation: Mapped[int] = mapped_column(BigInteger)
+    urgency: Mapped[int] = mapped_column(Integer)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    claim_id: Mapped[str] = mapped_column(String(32), default="", server_default="")
+    claim_owner: Mapped[str] = mapped_column(String(160), default="", server_default="")
+    claim_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class InternalTaskWebhookRow(Base):
@@ -1095,7 +1111,7 @@ class JobDisplayActivityRow(Base):
 
 
 OWNER_MIGRATION_ROWS = (
-    ThreadRow, InternalTaskRow, CheckpointVersionRow, ThreadControlRow, PauseParticipantRow, UploadRow,
+    ThreadRow, InternalTaskRow, TaskProjectionDirtyRow, CheckpointVersionRow, ThreadControlRow, PauseParticipantRow, UploadRow,
     MediaDraftRow, MediaReferenceUploadRow, MediaVoiceCloneRow, MediaBatchRow, MediaJobRow,
     SiteProjectRow, SiteDraftRow, SiteDeployJobRow,
     SandboxControlRow, SandboxPortGrantRow, SandboxAuditRow,

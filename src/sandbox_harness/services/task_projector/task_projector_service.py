@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+import asyncio
+import multiprocessing
+import os
+import signal
+import time
+
+from sandbox_harness.common.configuration.config import load_settings
+from sandbox_harness.common.configuration.databases import DatabaseSettings
+from sandbox_harness.common.db.core import CoreRepository
+from sandbox_harness.common.db.media_repository import MediaRepository
+from sandbox_harness.common.db.site_repository import SiteRepository
+from sandbox_harness.common.db.task_projection_repositories import TaskProjectionRepositories
+from sandbox_harness.common.execution.task_projection_cache import (
+    TaskProjectionCache, projection_policy_digest)
+from sandbox_harness.common.observability.observability import configure
+from .task_projector import TaskProjector
+
+
+async def serve_process(settings, process_index: int, stop_event: asyncio.Event | None = None):
+    databases = DatabaseSettings().for_service("task-projector")
+    core = CoreRepository(databases["core"], settings.redis_url, settings.redis_prefix,
+        namespace=settings.namespace,
+        task_projection_coalesce_milliseconds=settings.task_projection_coalesce_milliseconds,
+        **settings.handoff_options)
+    store = TaskProjectionRepositories(core, MediaRepository(databases["media"],
+        **settings.handoff_options), SiteRepository(databases["sites"],
+        **settings.handoff_options))
+    cache = TaskProjectionCache(settings.redis_url, settings.redis_prefix,
+        policy_digest=projection_policy_digest(settings))
+    await store.initialize()
+    await cache.initialize()
+    projector = TaskProjector(store, cache, settings, process_index=process_index,
+        owner=f"task-projector-{process_index}-{os.getpid()}-{int(time.time())}")
+    stop = stop_event or asyncio.Event()
+    loop = asyncio.get_running_loop()
+    if stop_event is None:
+        for name in (signal.SIGTERM, signal.SIGINT):
+            try: loop.add_signal_handler(name, stop.set)
+            except NotImplementedError: pass
+    run_task = asyncio.create_task(projector.run())
+    stop_task = asyncio.create_task(stop.wait())
+    try:
+        done, _ = await asyncio.wait((run_task, stop_task),
+            return_when=asyncio.FIRST_COMPLETED)
+        if run_task in done and run_task.exception():
+            raise run_task.exception()
+    finally:
+        projector.stop_event.set()
+        await asyncio.gather(run_task, return_exceptions=True)
+        stop_task.cancel()
+        await asyncio.gather(stop_task, return_exceptions=True)
+        await cache.close()
+        await store.close()
+
+
+def _child(index: int):
+    settings = load_settings()
+    configure("task-projector", settings.data_root / "logs", settings)
+    asyncio.run(serve_process(settings, index))
+
+
+def run():
+    settings = load_settings()
+    if not settings.task_projection_enabled:
+        raise RuntimeError("task_projection_disabled")
+    configure("task-projector", settings.data_root / "logs", settings)
+    context = multiprocessing.get_context("spawn")
+    children = [context.Process(target=_child, args=(index,),
+        name=f"task-projector-{index}") for index in range(settings.task_projection_processes)]
+    stopping = False
+    def stop(*_):
+        nonlocal stopping
+        stopping = True
+        for child in children:
+            if child.is_alive(): child.terminate()
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    for child in children: child.start()
+    try:
+        while not stopping:
+            for child in children:
+                child.join(timeout=.25)
+                if child.exitcode is not None:
+                    raise RuntimeError(f"task_projector_child_exited:{child.name}:{child.exitcode}")
+    finally:
+        stop()
+        for child in children: child.join(timeout=10)
+
+
+if __name__ == "__main__":
+    run()

@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "id": "task-projector",
+  "kind": "service",
+  "location": "host",
+  "sources": [
+    "src/sandbox_harness/services/task_projector/__init__.py",
+    "src/sandbox_harness/services/task_projector/task_projector.py",
+    "src/sandbox_harness/services/task_projector/task_projector_service.py"
+  ],
+  "source_roots": [],
+  "entry_points": {
+    "task-projector": "sandbox_harness.services.task_projector.task_projector_service:run"
+  },
+  "common_modules": [
+    "common/artifacts",
+    "common/catalog",
+    "common/configuration",
+    "common/contracts",
+    "common/db",
+    "common/events",
+    "common/execution",
+    "common/jobs",
+    "common/models",
+    "common/observability",
+    "common/sandbox",
+    "common/scheduling",
+    "common/security",
+    "common/sites",
+    "common/storage"
+  ],
+  "python_dependencies": [
+    "opentelemetry-sdk==1.45.2",
+    "opentelemetry-exporter-otlp-proto-http==1.45.2",
+    "aiosqlite>=0.20,<1",
+    "asyncpg>=0.30,<1",
+    "pydantic>=2.10,<3",
+    "pydantic-settings>=2.7,<3",
+    "redis>=5,<7",
+    "sqlalchemy[asyncio]>=2.0,<3"
+  ],
+  "native_requirements": [],
+  "external_inputs": [],
+  "resources": [],
+  "host_credentials_allowed": true,
+  "verification": [
+    "generation fenced dirty claims",
+    "bounded owner-scoped Redis projection",
+    "peer process restart recovery"
+  ],
+  "compatibility": {
+    "wire_protocol": "task-projection-v1",
+    "schema": "task-projection-v1",
+    "baseline": "72ca5c2"
+  },
+  "migration_stage": "isolated"
+}

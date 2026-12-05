@@ -245,6 +245,7 @@ class JobGroupsTransactions:
             db.add(row)
             await self._ensure_review_gate_locked(db,row,request)
             rows.append(row)
+        await self._mark_internal_task_projection(db, value.thread_id, urgency=1)
         await db.flush()
         return group, rows
 

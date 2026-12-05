@@ -18,7 +18,6 @@ from sandbox_harness.common.observability.observability import (
     add_link, canonical_traceparent, configure, event, operation,
 )
 from sandbox_harness.common.sandbox.ownership_cleanup import OwnershipCleanup
-from sandbox_harness.common.execution.internal_task_webhooks import deliver_internal_task_webhooks
 from sandbox_harness.common.storage.object_gc import (
     ObjectGarbageCollector, authoritative_object_references,
 )
@@ -168,21 +167,11 @@ class PlatformWorker:
                     self.leader_identity,self.owner,generation,lease):
                 raise RuntimeError("platform_leader_lost")
 
-    async def _internal_task_webhooks(self):
-        while not self.stop_event.is_set():
-            try:
-                await deliver_internal_task_webhooks(self.store, self.settings)
-            except Exception as exc:
-                event("task.webhook.processing_failed", level=40, exc=exc)
-            await self._wait(2)
-
     async def _run_as_leader(self,generation:int)->None:
         self.leader_generation=generation
         await self.inspector.start()
         loops=[self._domain_protocols(),self._draft_expiry(),self._orphan_reaper(),
             self._leader_renewal(generation)]
-        if self.settings.internal_task_webhooks:
-            loops.append(self._internal_task_webhooks())
         if self.settings.model_catalog_discovery:loops.append(self._catalog_refresh())
         if self.pool.backend.provider!="fake":loops.append(self._warm_pool())
         if self.settings.object_gc_enabled:loops.append(self._object_gc())

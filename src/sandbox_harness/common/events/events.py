@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 
@@ -36,6 +37,20 @@ class RedisEventBus:
 
     def job_ready_key(self)->str:
         return self.prefix+"ready:job"
+
+    async def claim_task_nonce(self, appid: str, nonce: str, ttl_seconds: int) -> bool:
+        digest=hashlib.sha256((appid+"\0"+nonce).encode()).hexdigest()
+        try:
+            async with asyncio.timeout(REDIS_IO_TIMEOUT):
+                claimed=await self.redis.set(self.prefix+"task-nonce:"+digest,"1",
+                    ex=ttl_seconds,nx=True)
+            self.available=True
+            return bool(claimed)
+        except (RedisError,TimeoutError) as exc:
+            self.available=False
+            log_event("redis.task_nonce.claim_failed",level=logging.WARNING,exc=exc,
+                reason="authentication_fail_closed")
+            return False
 
     async def latest_turn_ready_id(self)->str:
         try:

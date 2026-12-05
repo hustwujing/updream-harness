@@ -726,6 +726,8 @@ class TurnsTransactions:
                 row.error_code = "cancelled"
                 row.error_detail = "Queued Turn was cancelled"
                 await self._finish_turn_records(db, turn_id)
+            if row.task_mode:
+                await self._mark_internal_task_projection(db, row.thread_id, urgency=0)
         return self.turn_view(row)
 
 
@@ -761,6 +763,9 @@ class TurnsTransactions:
                 row.pending_final_state = ""
                 await self._finish_turn_records(db, turn_id)
             row.updated_at = now()
+            if row.task_mode:
+                await self._mark_internal_task_projection(db, row.thread_id,
+                    urgency=0 if state in TERMINAL else 1)
         return self.turn_view(row)
 
 
@@ -777,6 +782,9 @@ class TurnsTransactions:
             row.error_code = error_code
             row.error_detail = error_detail[:4000]
             row.updated_at = now()
+            if row.task_mode:
+                await self._mark_internal_task_projection(db, row.thread_id,
+                    urgency=0 if final_state == TurnState.CANCELLED else 1)
         return self.turn_view(row)
 
 

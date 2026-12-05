@@ -24,6 +24,7 @@ mkdir -p "$log_root" "$root/.data/tmp"
 
 restrict_database_credentials() {
   unset SANDBOX_HARNESS_ADMIN_DATABASE_URL SANDBOX_HARNESS_DATABASE_URL
+  unset SANDBOX_HARNESS_INTERNAL_TASK_WEBHOOKS
   if [[ "$component" != gpu-scheduler ]]; then
     unset SANDBOX_HARNESS_GPU_DATABASE_URL
   fi
@@ -35,11 +36,21 @@ restrict_database_credentials() {
   if [[ "$component" != api ]]; then
     unset SANDBOX_HARNESS_INTERNAL_TASK_CLIENTS
   fi
-  if [[ "$component" != platform-worker ]]; then
-    unset SANDBOX_HARNESS_INTERNAL_TASK_WEBHOOKS
+  if [[ "$component" != task-client ]]; then
+    unset SANDBOX_HARNESS_TASK_CLIENT_APPID SANDBOX_HARNESS_TASK_CLIENT_APPKEY
+    unset SANDBOX_HARNESS_TASK_CLIENT_ALI_BASE_URL SANDBOX_HARNESS_TASK_CLIENT_DEFAULT_EXTERN_USER_ID
   fi
   case "$component" in
     api|platform-worker) ;;
+    task-projector)
+      unset SANDBOX_HARNESS_ACCOUNTS_DATABASE_URL
+      ;;
+    task-client)
+      unset SANDBOX_HARNESS_ACCOUNTS_DATABASE_URL
+      unset SANDBOX_HARNESS_CORE_DATABASE_URL
+      unset SANDBOX_HARNESS_MEDIA_DATABASE_URL
+      unset SANDBOX_HARNESS_SITES_DATABASE_URL
+      ;;
     sandbox-gateway-opensandbox|sandbox-gateway-aliyun)
       unset SANDBOX_HARNESS_ACCOUNTS_DATABASE_URL
       ;;
@@ -105,7 +116,7 @@ export TRITON_CACHE_DIR="$root/.data/cache/triton"
 
 case "$component" in
   sandbox-gateway-opensandbox|sandbox-gateway-aliyun) service=sandbox-gateway ;;
-  api|platform-worker|job-worker|allocation-worker|controlled-worker|media-worker|site-worker|gpu-scheduler) service="$component" ;;
+  api|platform-worker|task-projector|task-client|job-worker|allocation-worker|controlled-worker|media-worker|site-worker|gpu-scheduler) service="$component" ;;
   image-inference) service="" ;;
   *) echo "unknown Ali service: $component" >&2; exit 2 ;;
 esac
@@ -124,6 +135,8 @@ fi
 case "$component" in
   api) command=("$release_python" -m sandbox_harness.services.api.main) ;;
   platform-worker) command=("$release_python" -m sandbox_harness.services.platform_worker.platform_service) ;;
+  task-projector) command=("$release_python" -m sandbox_harness.services.task_projector.task_projector_service) ;;
+  task-client) command=("$release_python" -m updream_task_client.main) ;;
   sandbox-gateway-opensandbox)
     export SANDBOX_HARNESS_GATEWAY_BIND_HOST="172.31.0.1"
     export SANDBOX_HARNESS_GATEWAY_URL="http://172.31.0.1:${SANDBOX_HARNESS_GATEWAY_BIND_PORT}"

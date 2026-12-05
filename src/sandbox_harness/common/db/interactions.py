@@ -36,6 +36,7 @@ class InteractionsTransactions:
                 kind=kind, status="pending", request_json=json.dumps(request, ensure_ascii=False),
                 response_json="{}", response_key="", created_at=timestamp, updated_at=timestamp)
             db.add(row)
+            await self._mark_internal_task_projection(db, thread_id, urgency=0)
         return self.interaction_view(row), True
 
 
@@ -86,6 +87,7 @@ class InteractionsTransactions:
                 row.response_owner = claim_owner
                 row.response_expires_at = timestamp + timedelta(seconds=lease_seconds)
                 row.updated_at = timestamp
+            await self._mark_internal_task_projection(db, row.thread_id, urgency=0)
         if expired:
             raise RuntimeError("interaction_expired")
         return self.interaction_view(row), True
@@ -108,6 +110,7 @@ class InteractionsTransactions:
                 if delivered is None:
                     row.response_expires_at = now() + timedelta(seconds=5)
                 row.updated_at = now()
+                await self._mark_internal_task_projection(db, row.thread_id, urgency=0)
         return self.interaction_view(row)
 
 
@@ -135,11 +138,15 @@ class InteractionsTransactions:
 
     async def resume_interaction_turn(self, turn_id: str, execution_id: str) -> bool:
         async with self.connections.begin() as db:
-            result = await db.execute(update(TurnRow).where(TurnRow.id == turn_id,
+            turn = (await db.execute(select(TurnRow).where(TurnRow.id == turn_id,
                 TurnRow.runtime_execution_id == execution_id,
-                TurnRow.state == TurnState.AWAITING_USER.value
-            ).values(state=TurnState.RUNNING.value, updated_at=now()))
-            return result.rowcount == 1
+                TurnRow.state == TurnState.AWAITING_USER.value).with_for_update()
+                )).scalar_one_or_none()
+            if turn is None:
+                return False
+            turn.state = TurnState.RUNNING.value; turn.updated_at = now()
+            await self._mark_internal_task_projection(db, turn.thread_id, urgency=0)
+            return True
 
 
     async def finish_interaction_item(self, turn_id: str, interaction_id: str, response: dict) -> None:
@@ -153,3 +160,4 @@ class InteractionsTransactions:
                 payload = json.loads(row.payload_json); payload["response"] = response
                 row.payload_json = json.dumps(payload, ensure_ascii=False)
                 row.status = "completed"; row.updated_at = now()
+                await self._mark_internal_task_projection(db, row.thread_id, urgency=0)

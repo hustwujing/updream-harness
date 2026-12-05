@@ -74,7 +74,9 @@ def sandbox_pool(settings: Settings) -> SandboxPool:
 async def serve(settings: Settings, *, stop_event: asyncio.Event | None = None) -> None:
     databases=DatabaseSettings().for_service("job-worker")
     store=CoreRepository(databases["core"],settings.redis_url,settings.redis_prefix,
-        namespace=settings.namespace,**settings.handoff_options)
+        namespace=settings.namespace,
+        task_projection_coalesce_milliseconds=settings.task_projection_coalesce_milliseconds,
+        **settings.handoff_options)
     media=MediaRepository(databases["media"],**settings.handoff_options)
     pool=sandbox_pool(settings);objects=object_store(settings)
     runtime=RuntimeClient(timeout_seconds=sandbox_duration(

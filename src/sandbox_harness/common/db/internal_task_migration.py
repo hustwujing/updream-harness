@@ -6,7 +6,8 @@ from .domain_database import DomainDatabase, DomainIdentity
 from .models import SCHEMA_INITIALIZATION_LOCK_ID, TurnRow, canonical_digest
 
 
-TASK_TABLES = ("external_task_principals", "internal_tasks", "internal_task_webhooks", "internal_task_nonces")
+TASK_TABLES = ("external_task_principals", "internal_tasks", "internal_task_webhooks",
+               "internal_task_nonces", "task_projection_dirty")
 
 
 async def migrate_internal_tasks(url):

@@ -17,7 +17,9 @@ async function responseError(response){
 
 export async function api(path,options={}){
   let response;
-  try{response=await fetch(apiUrl(path),{...options,headers:{...(options.body instanceof Blob?{}:{'Content-Type':'application/json'}),...(options.headers||{})}})}catch{const error=new Error('服务连接暂时中断，正在重试。');error.code='service_connection_failed';throw error}
+  const clientHeaders=globalThis.__TASK_CLIENT_MODE__?{'X-Extern-User-Id':globalThis.__TASK_CLIENT_DEFAULT_EXTERN_USER_ID__||'internal-task-demo'}:{};
+  try{response=await fetch(apiUrl(path),{...options,headers:{...(options.body instanceof Blob?{}:{'Content-Type':'application/json'}),...clientHeaders,...(options.headers||{})}})}catch{const error=new Error('服务连接暂时中断，正在重试。');error.code='service_connection_failed';throw error}
+  if(response.status===304)return {__not_modified:true,poll_after_ms:Number(response.headers.get('x-task-poll-after-ms')||0)};
   if(!response.ok)throw await responseError(response);
   return response.status===204?null:response.json();
 }

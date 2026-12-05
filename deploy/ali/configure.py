@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import importlib.util
+import json
 import os
 from pathlib import Path
 import pwd
@@ -66,7 +67,7 @@ SHARED_KEYS={
     "SANDBOX_HARNESS_RUNTIME_CHECKPOINT_DOWNLOAD_CONCURRENCY",
     "SANDBOX_HARNESS_RUNTIME_CHECKPOINT_DOWNLOAD_TIMEOUT_SECONDS",
     "SANDBOX_HARNESS_RUNTIME_PROJECT_FILE_CONCURRENCY",
-    "SANDBOX_HARNESS_INTERNAL_TASK_CLIENTS","SANDBOX_HARNESS_INTERNAL_TASK_WEBHOOKS",
+    "SANDBOX_HARNESS_INTERNAL_TASK_CLIENTS",
     "SANDBOX_HARNESS_LOG_LEVEL","SANDBOX_HARNESS_LOG_FILE_ENABLED",
     "SANDBOX_HARNESS_LOG_STDOUT_ENABLED","SANDBOX_HARNESS_LOG_FILE_TEMPLATE",
     "SANDBOX_HARNESS_LOG_QUEUE_SIZE","SANDBOX_HARNESS_LOG_RING_CAPACITY",
@@ -97,7 +98,10 @@ def render_environment(values:dict[str,str])->str:
 def build_environment(source:dict[str,str],*,token=lambda:secrets.token_urlsafe(48))->dict[str,str]:
     values={key:source[key] for key in SHARED_KEYS if source.get(key)}
     database_secret=token();gateway_secret=token();control_secret=token();session_secret=token()
-    gpu_scheduler_secret=token()
+    gpu_scheduler_secret=token();task_client_secret=token()
+    try:internal_clients=json.loads(source.get("SANDBOX_HARNESS_INTERNAL_TASK_CLIENTS","{}"))
+    except (TypeError,ValueError):raise ValueError("internal_task_clients_invalid") from None
+    internal_clients["internal-task-demo"]={"appkey":task_client_secret,"network_access":"restricted"}
     values.update({
         "SANDBOX_HARNESS_DATA_ROOT":str(DATA_ROOT),
         "SANDBOX_HARNESS_LOG_DIR":str(DATA_ROOT/"logs"),
@@ -105,6 +109,16 @@ def build_environment(source:dict[str,str],*,token=lambda:secrets.token_urlsafe(
         "SANDBOX_HARNESS_DIAGNOSTIC_DIR":str(DATA_ROOT/"diagnostics"),
         "SANDBOX_HARNESS_API_BIND_HOST":"127.0.0.1",
         "SANDBOX_HARNESS_API_BIND_PORT":str(identity.PORTS["api"]),
+        "SANDBOX_HARNESS_TASK_CLIENT_BIND_HOST":"127.0.0.1",
+        "SANDBOX_HARNESS_TASK_CLIENT_BIND_PORT":str(identity.PORTS["task_client"]),
+        "SANDBOX_HARNESS_TASK_CLIENT_ALI_BASE_URL":f"http://127.0.0.1:{identity.PORTS['api']}",
+        "SANDBOX_HARNESS_TASK_CLIENT_APPID":"internal-task-demo",
+        "SANDBOX_HARNESS_TASK_CLIENT_APPKEY":task_client_secret,
+        "SANDBOX_HARNESS_TASK_CLIENT_DEFAULT_EXTERN_USER_ID":"internal-task-demo-user",
+        "SANDBOX_HARNESS_INTERNAL_TASK_CLIENTS":json.dumps(internal_clients,separators=(',',':')),
+        "SANDBOX_HARNESS_TASK_PROJECTION_ENABLED":"true",
+        "SANDBOX_HARNESS_TASK_PROJECTION_PROCESSES":"4",
+        "SANDBOX_HARNESS_TASK_PROJECTION_GLOBAL_CONCURRENCY":"32",
         "SANDBOX_HARNESS_ADMIN_DATABASE_URL":(
             f"postgresql+asyncpg://{identity.POSTGRES_IDENTITY}:"
             f"{quote(database_secret,safe='')}@127.0.0.1:{identity.PORTS['postgres']}/"

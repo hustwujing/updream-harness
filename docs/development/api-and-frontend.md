@@ -85,11 +85,27 @@ must not depend on Redis.
   File preparation, Harness start or a terminal state. Other SSE event kinds
   retain their existing refresh/overlay paths.
 - Only active Items animate. Terminal Items retain a fixed elapsed duration.
-- Task mode is a separate page and contract. It polls the committed task view,
-  displays recent public progress, task actions and results, and never opens the
-  chat SSE stream. The progress projection uses bounded committed Agent messages,
-  model character totals, tool states and Operation Job states.
+- Task mode is served by the independent example B-side service. That service
+  injects `extern_user_id`, signs `/internal/v1/tasks` with its server-held
+  appkey and exposes its own page API. The browser never calls `/api/tasks` on
+  Ali directly. Ali task SSE and Webhook are unsupported; conditional REST
+  polling reads the bounded Redis projection and uses `202`, `200` and `304`.
+  The projection uses committed Agent messages, model character totals, semantic
+  tool states and Operation Job states; PostgreSQL remains authoritative.
   Ordinary chat retains its existing live transcript and character progress.
+- Task mode reuses the chat application's font stack, neutral palette, control
+  density, radii and responsive breakpoints. Do not introduce a second visual
+  system or expose the browser's native English file-input label. At 390 CSS
+  pixels it remains a single column with no horizontal overflow.
+- `RUNNING`, `PAUSING` and `CANCELLING` must be visibly active without implying
+  a fabricated percentage. The running badge combines a compact spinner with a
+  restrained breathing treatment. All task animations stop under
+  `prefers-reduced-motion: reduce`; terminal states never animate.
+- Queue position, stage, activity, subtask totals, latest public message and
+  recent steps come only from the committed task projection. Polling failure
+  preserves the last known state and presents a retryable error; elapsed time
+  must not invent progress, and an unbounded loading spinner must not replace a
+  durable queued, waiting-for-confirmation, paused or terminal status.
 - Turn execution stage distinguishes `sandbox_wait` (provider allocation) from
   `environment_restore` (Runtime configuration, checkpoint restore and managed
   Project File materialization). Do not label the latter as provider capacity

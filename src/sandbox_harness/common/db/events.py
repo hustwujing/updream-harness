@@ -6,8 +6,7 @@ from datetime import datetime
 from sqlalchemy import (func, select, text, update)
 from sqlalchemy.ext.asyncio import (AsyncSession)
 from sandbox_harness.common.contracts.domain import (RuntimeEvent, Event, EventKind, Item, ItemType, TurnState, identifier, now)
-from .models import (EventRow, InteractionRow, InternalTaskRow, ItemRow, ThreadRow,
-                     TurnRow, canonical_digest, utc_datetime)
+from .models import (EventRow, InteractionRow, ItemRow, ThreadRow, TurnRow, utc_datetime)
 
 
 class EventsTransactions:
@@ -144,10 +143,6 @@ class EventsTransactions:
                             status="pending", request_json=json.dumps(payload), response_json="{}", response_key="",
                             created_at=timestamp, updated_at=timestamp)
                         db.add(interaction)
-                        if turn.task_mode:
-                            task = await db.get(InternalTaskRow, thread_id)
-                            await self.enqueue_internal_task_webhook(db, task, "task.action_required",
-                                identity=canonical_digest([interaction.id, payload]), action_id=interaction.id)
                     elif interaction.runtime_execution_id != execution_id:
                         raise RuntimeError("interaction_execution_mismatch")
                     payload["interaction_id"] = interaction.id
@@ -177,6 +172,9 @@ class EventsTransactions:
                 source_execution_id=execution_id, source_sequence=value.runtime_sequence, created_at=timestamp))
             if value.runtime_sequence:
                 turn.runtime_sequence = max(turn.runtime_sequence, value.runtime_sequence)
+            if turn.task_mode:
+                await self._mark_internal_task_projection(db, thread_id,
+                    urgency=0 if value.kind == EventKind.WAITING_USER else 1)
         if self.events and not turn.task_mode:
             await self.events.publish(event)
         return event

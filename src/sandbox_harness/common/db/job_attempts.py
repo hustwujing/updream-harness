@@ -323,6 +323,7 @@ class JobAttemptsTransactions:
                         expires_at=now() + timedelta(seconds=lease_seconds), updated_at=now(),
                     )
                     db.add(lease)
+                await self._mark_internal_task_projection(db, job.thread_id, urgency=1)
                 await db.flush()
                 origin=await db.get(TurnRow,job.origin_turn_id)
                 traceparent=(canonical_traceparent(origin.last_traceparent)

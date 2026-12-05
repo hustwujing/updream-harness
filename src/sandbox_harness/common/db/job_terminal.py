@@ -242,6 +242,7 @@ class JobTerminalTransactions:
                                 continuation_turn_id="",
                                 created_at=now(), updated_at=now(),
                             ))
+                    await self._mark_internal_task_projection(db, job.thread_id, urgency=0)
                     await db.flush()
                     view=self.job_view(job)
         if transition_metric:

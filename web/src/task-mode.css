@@ -19,9 +19,10 @@
 .task-attachment{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;min-height:34px;border-top:1px solid #ecece8;color:#666761;font-size:9px}
 .task-attachment span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.task-attachment button{min-height:24px;border:0;background:transparent;color:#8b554d;font-size:9px}
 .task-status{display:inline-flex;align-items:center;gap:6px;min-height:24px;margin:2px 0 7px;border-radius:12px;padding:0 9px;background:#edf3ed;color:#3d6850;font-size:9px;font-weight:600}
-.task-status.running::before,.task-status.pausing::before,.task-status.cancelling::before{content:"";width:8px;height:8px;border:1.5px solid #8ea99a;border-top-color:#35654f;border-radius:50%;animation:task-spin .8s linear infinite}
+.task-status.running::before,.task-status.pausing::before,.task-status.resuming::before,.task-status.cancelling::before,.task-status.projection_pending::before{content:"";width:8px;height:8px;border:1.5px solid #8ea99a;border-top-color:#35654f;border-radius:50%;animation:task-spin .8s linear infinite}
 .task-status.running{animation:task-breathe 1.8s ease-in-out infinite}
 .task-status.action_required{background:#f5eee1;color:#795e2d}
+.task-status.projection_pending{background:#f0f0ed;color:#686963}
 .task-status.paused,.task-status.cancelled,.task-status.failed{background:#f0f0ed;color:#686963}
 .task-status.succeeded{background:#edf3ed;color:#3d6850}
 .task-history,.task-result{margin-top:18px;border-top:1px solid #e7e7e3;padding-top:14px}
@@ -38,5 +39,5 @@
 .task-cancel{margin-top:16px}
 @keyframes task-spin{to{transform:rotate(360deg)}}
 @keyframes task-breathe{0%,100%{box-shadow:0 0 0 0 #5d8a4d22}50%{box-shadow:0 0 0 4px #5d8a4d18}}
-@media(prefers-reduced-motion:reduce){.task-status.running,.task-status.running::before,.task-status.pausing::before,.task-status.cancelling::before{animation:none}}
+@media(prefers-reduced-motion:reduce){.task-status.running,.task-status.running::before,.task-status.pausing::before,.task-status.resuming::before,.task-status.cancelling::before,.task-status.projection_pending::before{animation:none}}
 @media(max-width:700px){.task-header{padding:0 10px}.task-grid{grid-template-columns:1fr;gap:10px;width:calc(100% - 20px);padding:10px 0 22px}.task-card{border-radius:8px;padding:14px;box-shadow:none}.task-card h1{font-size:14px}.task-card textarea{min-height:116px}}

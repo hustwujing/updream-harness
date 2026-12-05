@@ -1,8 +1,10 @@
 # Internal Task API
 
-Use the browser's **任务模式** entry to open the separate task page. It submits
-standalone tasks, polls committed progress, shows the position in the current
-priority tier, and presents approvals and results. The case selector loads
+Use the browser's **任务模式** entry to open the independent example B-side page.
+Its server holds an app credential, signs this API and injects the required
+external-user identity. The page polls the B-side server; it never receives an
+appkey or calls an Ali Session task route. It shows the position in the current
+priority tier and presents approvals and results. The case selector loads
 repeatable inputs and generated fixtures for analysis, media generation, site
 publishing, and audio processing. Press **提交任务** to submit the loaded case.
 
@@ -10,9 +12,9 @@ publishing, and audio processing. Press **提交任务** to submit the loaded ca
 
 Register each application in `SANDBOX_HARNESS_INTERNAL_TASK_CLIENTS`. Each
 client entry contains its `appkey` and `network_access` set to `restricted` or
-`public`. Register optional webhook URL and secret for the same appid in
-`SANDBOX_HARNESS_INTERNAL_TASK_WEBHOOKS`. The default network access is
-restricted. Configure these through the deployment's secret distribution.
+`public`. The default network access is restricted. Configure these through the
+deployment's secret distribution. Ali task SSE and Webhook are intentionally
+unsupported; clients use conditional REST polling.
 The `appid` and `extern_user_id` identify
 one row in Core's `external_task_principals`, with its own stable internal
 owner ID. Task, attachment, and result access are bound to this internal owner.
@@ -59,11 +61,12 @@ The timestamp and nonce follow the replay protections described by
 | `GET /internal/v1/tasks` | List recent tasks for the authenticated application and external user. |
 | `GET /internal/v1/tasks/catalog` | Get registered Operation identities used when submitting a direct non-Agent task. |
 | `POST /internal/v1/tasks/uploads` | Upload raw file bytes with `name` and `mime` query parameters. Use the returned descriptor in `attachments`. |
-| `GET /internal/v1/tasks/{task_id}` | Get committed state, queue position, recent activity, pending actions and terminal result. |
+| `GET /internal/v1/tasks/{task_id}` | Get the current bounded Redis projection. Returns `202` while a missing projection is rebuilt, `304` when the supplied ETag generation is current, otherwise `200`. |
 | `POST /internal/v1/tasks/{task_id}/actions/{action_id}/respond` | Submit the provided `version`, `action`, and an `idempotency_key`, plus `answers` for questions. |
 | `POST /internal/v1/tasks/{task_id}/cancel` | Request cancellation. Poll the same task ID for the outcome. |
 | `POST /internal/v1/tasks/{task_id}/pause` | Request a pause. Poll for `PAUSED` and its pause generation. |
 | `POST /internal/v1/tasks/{task_id}/resume` | Send the current `pause_generation` from a safe pause. The platform requeues the work under the same task ID. |
+| `GET /internal/v1/tasks/{task_id}/result` | Fetch complete terminal text and result manifests once the projection is terminal. |
 | `GET /internal/v1/tasks/{task_id}/artifacts/{artifact_id}` | Download an artifact from this task. |
 | `DELETE /internal/v1/tasks/{task_id}` | Begin durable cleanup of a terminal task. |
 
@@ -74,23 +77,28 @@ position among same-tier queued conversation heads. Weighted scheduling
 determines the cross-tier order. `queue.scope=operation` describes submission
 order among pending jobs for the same registered adapter.
 
-The task view's `progress` contains up to six recent committed model, tool or
+The task projection's `progress` contains up to the configured number of recent committed model, tool or
 Operation Job steps, the latest public Agent message, and the time of the last
 recorded activity. Model steps expose only cumulative response and public-text
 character counts. Tool arguments and outputs are not included. The browser
-keeps its 2.5-second polling interval and updates these fields on each read.
+uses `poll_after_ms` and generation/ETag. `RUNNING`, queueing, control transitions
+and waiting-for-confirmation have distinct suggested intervals; terminal state
+stops polling. Cache miss returns immediately with `PROJECTION_PENDING` and
+`Retry-After`; no server request waits for projection computation.
 
-When configured, the worker delivers `task.action_required` and
-`task.finished` to the registered webhook endpoint. Verify the lowercase
-HMAC-SHA256 signature against `timestamp + "." + raw_body` with the webhook
-secret. Read the timestamp and signature from `X-Webhook-Timestamp` and
-`X-Webhook-Signature`. Deduplicate by `event_id` and query the task API for
-the current state. A non-2xx response or a transport failure is retried with
-the same event ID. The event includes `extern_user_id` for the subsequent
-signed task query.
+Task Turns persist transcript, tools and execution receipts in Core. Each public
+change increments `projection_generation` and upserts one durable dirty row.
+Peer TaskProjector processes claim with `SKIP LOCKED`, write Redis with generation
+CAS and delete dirty only when the same generation was published. Redis loss
+never changes execution; a later client read recreates only the requested task.
+Deploy `tools/migrate_task_projections.py` during a zero-active-work rollout and
+coordinate Core consumers on the new schema digest.
 
-Task Turns persist their transcript, tools and execution receipts in Core.
-Redis supports ready notifications. The task page polls the persisted task
-view. Deploy the additive Core migration through
-`tools/migrate_internal_tasks.py` during a zero-active-work rollout, and
-coordinate all Core consumers on the new schema digest.
+## Projection configuration
+
+The deployment controls process count, aggregate concurrency, coalescing, claim
+lease, fallback polling, active/terminal TTL, encoded size and the bounded recent
+step, latest-message and pending-action limits through the corresponding
+`SANDBOX_HARNESS_TASK_PROJECTION_*` settings. The configured global concurrency
+is divided deterministically across peer processes; there is no Projector leader,
+reserved interactive slot, RPS limiter or bulk rebuild worker.
