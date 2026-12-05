@@ -29,7 +29,7 @@ const assert=require('node:assert/strict');
     }
     return respond({task_id:submits===1?id:'audio-task'},202);
    }
-   if(path.endsWith('/tasks'))return respond(submits?[{task_id:id,title:'经营数据审计'}]:[]);
+   if(path.endsWith('/tasks'))return respond(submits?[{task_id:id,title:'经营数据审计',created_at:new Date().toISOString()}]:[]);
    if(path.endsWith('/respond')){
     actionResponses++;
     assert.equal(request.postDataJSON().action,'approve');
@@ -48,8 +48,11 @@ const assert=require('node:assert/strict');
       recent_steps:[{id:'model',kind:'model',status:'in_progress',response_characters:240,output_characters:35,updated_at:new Date().toISOString()}]}});}
     if(stage===4){actionReads++;if(actionReads>1)await new Promise(resolve=>setTimeout(resolve,200));
      return respond({task_id:id,status:'ACTION_REQUIRED',generation:5,poll_after_ms:10,pending_actions:[
-      {action_id:'action-1',version:'b'.repeat(64),summary:'确认执行',decisions:['approve','reject'],questions:[]}]});}
-    return respond({task_id:id,status:'SUCCEEDED',pending_actions:[],result:{text:'审计完成',artifacts:[]}});
+      {action_id:'action-1',version:'b'.repeat(64),kind:'media',summary:'video · 营销短片',
+       details:{prompt:'突出关键经营结论',duration:15,generate_audio:true},
+       decisions:['approve','reject'],questions:[]}]});}
+    return respond({task_id:id,status:'SUCCEEDED',pending_actions:[],result:{text:'审计完成',artifacts:[
+     {id:'report',path:'outputs/audit-report.md',mime:'text/markdown',size:1536}]}});
    }
    if(path.endsWith('/events'))streamRequests++;
    return respond([]);
@@ -67,7 +70,7 @@ const assert=require('node:assert/strict');
   await page.getByText('服务暂时不可用，正在恢复。',{exact:true}).waitFor();
   await page.getByText('同级队列第 3 位',{exact:true}).first().waitFor();
   assert.equal(await page.getByText('服务暂时不可用，正在恢复。',{exact:true}).count(),0);
-  const running=page.getByText('执行中',{exact:true});
+  const running=page.locator('.task-status.running',{hasText:'执行中'});
   await running.waitFor();
   await page.getByText('正在处理任务内容',{exact:true}).first().waitFor();
   await page.getByText('处理说明',{exact:true}).click();
@@ -82,13 +85,24 @@ const assert=require('node:assert/strict');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.setViewportSize({width:1180,height:860});
   assert.match(await running.evaluate(node=>getComputedStyle(node).animationName),/task-breathe/);
+  await page.getByRole('heading',{name:'生成视频'}).waitFor();
+  await page.getByText('营销短片',{exact:true}).waitFor();
+  await page.getByText('生成要求',{exact:true}).waitFor();
+  await page.getByText('15 秒',{exact:true}).waitFor();
+  await page.getByText('生成声音',{exact:true}).waitFor();
+  await page.screenshot({path:'.data/evidence/task-confirmation-desktop.png'});
   await page.getByRole('button',{name:'确认',exact:true}).click();
   await page.getByText('审计完成',{exact:true}).waitFor();
+  await page.getByRole('link',{name:/报告.*audit-report\.md.*1\.5 KB.*下载/}).waitFor();
+  await page.screenshot({path:'.data/evidence/task-completed-desktop.png'});
+  assert.equal(await page.getByRole('heading',{name:'提交任务'}).count(),0);
+  await page.getByRole('button',{name:'新建任务'}).click();
   await page.getByLabel('加载案例').selectOption('audio-pipeline');
   await page.getByText('tone.wav',{exact:true}).waitFor();
   await page.getByRole('button',{name:'提交任务'}).click();
   await page.waitForFunction(()=>new URL(location.href).searchParams.get('task')==='audio-task');
   assert.equal(submits,2);
+  await page.getByRole('button',{name:'新建任务'}).click();
   await page.getByLabel('加载案例').selectOption('video-edit-extend-chain');
   await page.getByText('edit-direction.md',{exact:true}).waitFor();
   assert.match(await page.getByLabel('任务要求').inputValue(),/edit_video.*extend_video/);

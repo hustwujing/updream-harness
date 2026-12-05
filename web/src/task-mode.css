@@ -3,8 +3,13 @@
 .task-header a,.task-header span{display:flex;align-items:center;gap:7px;color:#454642;font-size:11px;font-weight:550;text-decoration:none;white-space:nowrap}
 .task-header a{height:32px;border-radius:6px;padding:0 8px}.task-header a:hover{background:#ededeb}
 .task-grid{display:grid;grid-template-columns:minmax(320px,.88fr) minmax(0,1.12fr);align-items:start;gap:16px;width:min(960px,calc(100% - 40px));min-height:0;margin:0 auto;padding:24px 0 36px;overflow:auto}
+.task-grid.has-selected{grid-template-columns:minmax(220px,.58fr) minmax(0,1.42fr);width:min(1120px,calc(100% - 40px))}
 .task-card{min-width:0;overflow-wrap:anywhere;border:1px solid #deded9;border-radius:8px;padding:18px;background:#fff;box-shadow:0 4px 18px #00000008}
 .task-card h1{margin:0 0 17px;font-size:15px;font-weight:600}.task-card h2{margin:0 0 12px;font-size:12px;font-weight:600}.task-card h3{margin:0 0 6px;font-size:11px;font-weight:600}
+.task-card-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:15px}
+.task-card-heading h1{margin:0}.task-card-heading button{min-height:27px}
+.task-detail-heading{margin-bottom:12px}.task-detail-heading small{display:block;margin-bottom:4px;color:#858780;font-size:9px}
+.task-detail-heading h2{max-width:100%;margin:0;font-size:14px;line-height:1.4;display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .task-card label{display:grid;gap:4px;margin:0 0 11px;color:#666761;font-size:9px;font-weight:600}
 .task-card textarea,.task-card select,.task-card input:not([type=file]){width:100%;border:1px solid #d7d7d2;border-radius:6px;padding:0 9px;outline:0;background:#fff;color:#343531;font-family:inherit;font-size:11px;font-weight:400;line-height:1.5}
 .task-card select,.task-card input:not([type=file]){height:32px}.task-card textarea{min-height:126px;resize:vertical;padding:9px 10px;font-size:12px;line-height:1.6}
@@ -26,19 +31,30 @@
 .task-status.paused,.task-status.cancelled,.task-status.failed{background:#f0f0ed;color:#686963}
 .task-status.succeeded{background:#edf3ed;color:#3d6850}
 .task-history,.task-result{margin-top:18px;border-top:1px solid #e7e7e3;padding-top:14px}
-.task-history button{display:block;width:100%;min-height:34px;margin:3px 0;border:0;background:transparent;text-align:left}
+.task-history button{display:grid;width:100%;min-height:42px;margin:3px 0;border:0;background:transparent;text-align:left}
+.task-history button b{font-size:10px;font-weight:500;line-height:1.45;display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.task-history button small{margin-top:3px;color:#858780;font-size:8px}
 .task-history button:hover,.task-history button[aria-pressed=true]{background:#eeeeeb}
 .task-action{margin:8px 0;border:1px solid #e5dccb;border-radius:7px;padding:13px;background:#fcfaf5}
 .task-action-eyebrow{display:block;margin-bottom:5px;color:#8a6b36;font-size:9px;font-weight:600}
+.task-action-source{margin:0 0 8px;color:#858780;font-size:9px}
 .task-action>p{margin:5px 0 10px;color:#858680;font-size:9px;line-height:1.5}
 .task-action dl{display:grid;gap:5px;margin:8px 0 11px}.task-action dl>div{display:grid;grid-template-columns:72px minmax(0,1fr);gap:8px;font-size:9px}
 .task-action dt{color:#8a8b85}.task-action dd{margin:0;color:#4f504c}
 .task-buttons{display:flex;flex-wrap:wrap;gap:6px}.task-action .task-buttons .decision-approve,.task-action .task-buttons .decision-answer{border-color:#343531;background:#343531;color:#fff}
 .task-error{margin:8px 0;color:#a14d43;font-size:9px;line-height:1.55}
-.task-result{font-size:12px;line-height:1.7}
+.task-result{font-size:12px;line-height:1.7}.task-result h3{margin-bottom:9px}
+.task-deliverables{margin-top:16px;border-top:1px solid #e7e7e3;padding-top:14px}
+.task-deliverables h3{display:flex;align-items:baseline;justify-content:space-between}.task-deliverables h3 small{color:#858780;font-size:9px;font-weight:400}
+.task-deliverables>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.task-artifact-card{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px 8px;min-height:58px;border:1px solid #e4e6e1;border-radius:7px;padding:9px;background:#fafbf9;color:#3f433d;text-decoration:none}
+.task-artifact-card>span{grid-row:1/3;align-self:center;border-radius:10px;padding:4px 6px;background:#edf2ed;color:#53705d;font-size:8px}
+.task-artifact-card b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;font-weight:600}.task-artifact-card small{grid-column:2;color:#858780;font-size:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.task-artifact-card em{grid-column:3;grid-row:1/3;color:#4f705a;font-size:9px;font-style:normal}
+.task-control-bar{position:sticky;bottom:0;z-index:2;display:flex;justify-content:flex-end;gap:6px;margin:16px -6px -8px;padding:10px 6px 8px;border-top:1px solid #e7e7e3;background:#fffffff2;backdrop-filter:blur(8px)}
 .task-artifact{display:flex;align-items:center;min-height:34px;border-bottom:1px solid #ecece8;color:#3f6f52;font-size:10px;text-decoration:none}
 .task-cancel{margin-top:16px}
 @keyframes task-spin{to{transform:rotate(360deg)}}
 @keyframes task-breathe{0%,100%{box-shadow:0 0 0 0 #5d8a4d22}50%{box-shadow:0 0 0 4px #5d8a4d18}}
 @media(prefers-reduced-motion:reduce){.task-status.running,.task-status.running::before,.task-status.pausing::before,.task-status.resuming::before,.task-status.cancelling::before,.task-status.projection_pending::before{animation:none}}
-@media(max-width:700px){.task-header{padding:0 10px}.task-grid{grid-template-columns:1fr;gap:10px;width:calc(100% - 20px);padding:10px 0 22px}.task-card{border-radius:8px;padding:14px;box-shadow:none}.task-card h1{font-size:14px}.task-card textarea{min-height:116px}}
+@media(max-width:700px){.task-header{padding:0 10px}.task-grid,.task-grid.has-selected{grid-template-columns:1fr;gap:10px;width:calc(100% - 20px);padding:10px 0 22px}.task-card{border-radius:8px;padding:14px;box-shadow:none}.task-card h1{font-size:14px}.task-card textarea{min-height:116px}.task-deliverables>div{grid-template-columns:1fr}.task-control-bar{bottom:-1px}}

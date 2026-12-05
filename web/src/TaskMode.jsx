@@ -32,6 +32,53 @@ const activityLabels={
  '正在等待模型响应':'正在整理任务内容','正在读取资料':'正在读取任务资料',
  '正在处理文件':'正在处理文件','正在执行工具':'正在处理任务内容',
 };
+const detailLabels={
+ prompt:'生成要求',duration:'时长',resolution:'清晰度',aspect_ratio:'画面比例',
+ generate_audio:'生成声音',voice_id:'音色',speed:'语速',audio_format:'音频格式',
+ format:'文件格式',size:'画面尺寸',extend_direction:'延展方向',
+};
+const mediaActionLabels={image:'生成图片',video:'生成视频',audio:'生成配音',model3d:'生成三维模型'};
+const relativeTime=value=>{
+ const seconds=Math.max(0,Math.round((Date.now()-new Date(value).getTime())/1000));
+ if(seconds<10)return '刚刚';
+ if(seconds<60)return seconds+' 秒前';
+ const minutes=Math.floor(seconds/60);if(minutes<60)return minutes+' 分钟前';
+ const hours=Math.floor(minutes/60);if(hours<24)return hours+' 小时前';
+ return Math.floor(hours/24)+' 天前';
+};
+const formatDetailValue=(label,value)=>{
+ if(value===true)return '是';if(value===false)return '否';
+ if(Array.isArray(value))return value.join('、');
+ if(label==='duration')return value+' 秒';
+ if(label==='speed')return value+' 倍';
+ return String(value);
+};
+const formatBytes=value=>{
+ const bytes=Number(value)||0;if(bytes<1024)return bytes+' B';
+ if(bytes<1024*1024)return (bytes/1024).toFixed(1)+' KB';
+ return (bytes/1024/1024).toFixed(1)+' MB';
+};
+const artifactKind=file=>{
+ const path=String(file.path||'').toLowerCase(),mime=String(file.mime||'');
+ if(mime.startsWith('video/'))return '视频';
+ if(mime.startsWith('audio/'))return '音频';
+ if(mime.startsWith('image/'))return '图片';
+ if(path.endsWith('.srt')||path.endsWith('.vtt'))return '字幕';
+ if(path.endsWith('.json')||path.endsWith('.md')||path.endsWith('.pdf'))return '报告';
+ return '文件';
+};
+const actionTitle=action=>{
+ if(action.kind==='media'){
+  const mediaKind=String(action.summary||'').split('·')[0].trim();
+  return mediaActionLabels[mediaKind]||'生成内容';
+ }
+ return action.summary;
+};
+const actionSource=action=>{
+ if(action.kind!=='media')return '';
+ const parts=String(action.summary||'').split('·').map(value=>value.trim()).filter(Boolean);
+ return parts.length>1?parts.slice(1).join(' · '):'';
+};
 
 function queueText(queue){
  if(!queue)return '正在排队，稍后开始';
@@ -75,7 +122,7 @@ function TaskOverview({task}){
    <div className={'task-status '+String(task.status).toLowerCase()} role="status">
     {statusLabels[task.status]||task.status}
    </div>
-   {updated&&<time dateTime={updated}>更新于 {clock(updated)}</time>}
+   {updated&&<time dateTime={updated} title={new Date(updated).toLocaleString()}>更新于 {relativeTime(updated)}</time>}
   </div>
   <h3>{taskHeadline(task)}</h3>
   <p>{taskDetail(task)}</p>
@@ -107,7 +154,8 @@ function TaskProgress({progress,terminal}){
  },[]);
  return <section className="task-progress" aria-label="最近进展">
   <div className="task-progress-header"><h3>最近进展</h3>
-   {progress.last_activity_at&&<time dateTime={progress.last_activity_at}>最近活动 {clock(progress.last_activity_at)}</time>}
+   {progress.last_activity_at&&<time dateTime={progress.last_activity_at}
+    title={new Date(progress.last_activity_at).toLocaleString()}>最近活动 {relativeTime(progress.last_activity_at)}</time>}
   </div>
   {milestones.length>0&&<ol className="task-progress-steps">{milestones.map(({key,step})=><li
    className={String(step.status).toLowerCase()} key={step.id||key}>
@@ -122,16 +170,32 @@ function TaskProgress({progress,terminal}){
  </section>;
 }
 
-function TaskAction({action,onRespond,busy}){
+function TaskDeliverables({task}){
+ const files=task.result?.artifacts||[];
+ if(!files.length)return null;
+ return <section className="task-deliverables" aria-label="交付成果">
+  <h3>交付成果 <small>{files.length} 个文件</small></h3>
+  <div>{files.map(file=><a key={file.id} className="task-artifact-card"
+   href={apiUrl(`tasks/${task.task_id}/artifacts/${file.id}`)}>
+   <span>{artifactKind(file)}</span>
+   <b>{String(file.path||'文件').split('/').at(-1)}</b>
+   <small>{formatBytes(file.size)}{file.mime?' · '+file.mime:''}</small>
+   <em>下载</em>
+  </a>)}</div>
+ </section>;
+}
+
+function TaskAction({action,onRespond,busy,position,total}){
  const [answers,setAnswers]=useState({});
  const responding=action.status==='responding';
  return <section className="task-action">
-  <small className="task-action-eyebrow">需要你的确认</small>
-  <h3>{action.summary}</h3>
+  <small className="task-action-eyebrow">需要你的确认{total>1?' · '+position+'/'+total:''}</small>
+  <h3>{actionTitle(action)}</h3>
+  {actionSource(action)&&<p className="task-action-source">{actionSource(action)}</p>}
   {responding&&<p>正在确认回答是否送达</p>}
   {action.expires_at&&<p>截止 {new Date(action.expires_at).toLocaleString()}</p>}
   {action.details&&<dl>{Object.entries(action.details).map(([label,value])=><div key={label}>
-   <dt>{label}</dt><dd>{String(value)}</dd>
+   <dt>{detailLabels[label]||label}</dt><dd>{formatDetailValue(label,value)}</dd>
   </div>)}</dl>}
   {action.questions.map(question=><label key={question.id}>{question.label}
    {question.options.length>0?<select value={answers[question.id]||''}
@@ -155,6 +219,7 @@ export default function TaskMode(){
  const [catalog,setCatalog]=useState([]),[harness,setHarness]=useState(''),[operations,setOperations]=useState([]);
  const [tasks,setTasks]=useState([]),[selected,setSelected]=useState(new URLSearchParams(location.search).get('task')||'');
  const [task,setTask]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const [creating,setCreating]=useState(!selected);
  const [refresh,setRefresh]=useState(0),request=useRef(null),decisions=useRef(new Map()),taskRef=useRef(null),mutationEpoch=useRef(0);
  useEffect(()=>{
   (async()=>{
@@ -203,9 +268,14 @@ export default function TaskMode(){
   taskRef.current=null;
   setTask(null);
   setSelected(id);
+  setCreating(false);
   const url=new URL(location.href);
   url.searchParams.set('task',id);
   history.replaceState(null,'',url);
+ }
+ function beginCreate(){
+  taskRef.current=null;setTask(null);setSelected('');setCreating(true);setError('');
+  const url=new URL(location.href);url.searchParams.delete('task');history.replaceState(null,'',url);
  }
  function loadCase(id){
   const entry=taskCases.find(value=>value.id===id);
@@ -228,7 +298,8 @@ export default function TaskMode(){
    const {task_id}=await api('tasks',{method:'POST',body:JSON.stringify(request.current)});
    request.current=null;
    selectTask(task_id);
-   setTasks(rows=>[{task_id,title:message.slice(0,72)},...rows.filter(row=>row.task_id!==task_id)]);
+   setTasks(rows=>[{task_id,title:message.slice(0,72),created_at:new Date().toISOString()},
+    ...rows.filter(row=>row.task_id!==task_id)]);
   }catch(error){setError(error.message)}
   finally{setBusy(false)}
  }
@@ -259,15 +330,19 @@ export default function TaskMode(){
    idempotency_key:decisions.current.get(identity),
   });
  }
+ const selectedTitle=tasks.find(row=>row.task_id===selected)?.title||'任务详情';
  return <main className="task-mode">
   <header className="task-header">
    <a href={globalThis.__ALI_CHAT_URL__||'../'}><ArrowLeft size={16}/>返回聊天</a>
    <span><ClipboardList size={17}/>任务中心</span>
   </header>
   <div className={`task-grid ${selected?'has-selected':''}`}>
-   <section className="task-card">
-    <h1>提交任务</h1>
-    <form onSubmit={submit}>
+   <section className="task-card task-sidebar">
+    <div className="task-card-heading">
+     <h1>{creating?'提交任务':'任务列表'}</h1>
+     {!creating&&<button type="button" onClick={beginCreate}>新建任务</button>}
+    </div>
+    {creating&&<form onSubmit={submit}>
      <label>加载案例<select value={casesKey} disabled={busy} onChange={event=>loadCase(event.target.value)}>
       <option value="">自定义任务</option>
       {taskCases.map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
@@ -290,23 +365,27 @@ export default function TaskMode(){
      <button className="task-primary" disabled={busy||!message.trim()||!harness}>
       <Play size={15}/>{busy?'正在处理':'提交任务'}
      </button>
-    </form>
+    </form>}
     {tasks.length>0&&<section className="task-history">
      <h2>最近任务</h2>
      {tasks.map(row=><button key={row.task_id} type="button" aria-pressed={selected===row.task_id}
-      onClick={()=>selectTask(row.task_id)}>{row.title}</button>)}
+      onClick={()=>selectTask(row.task_id)}><b>{row.title}</b><small>
+       {selected===row.task_id&&task?statusLabels[task.status]||task.status:
+        row.created_at?relativeTime(row.created_at):'查看任务'}
+      </small></button>)}
     </section>}
    </section>
    <section className="task-card" aria-label="任务进度">
-    <h2>任务进度</h2>
+    <div className="task-detail-heading"><small>任务进度</small><h2>{selected?selectedTitle:'任务详情'}</h2></div>
     {error&&<p className="task-error" role="alert">{error}</p>}
     {!selected&&<p className="task-muted">提交或选择一条任务查看进度。</p>}
     {selected&&!task&&<p role="status">正在读取任务状态</p>}
     {task&&<>
      <TaskOverview task={task}/>
      {task.pending_actions?.length>0&&<section className="task-actions" aria-label="待确认事项">
-      {task.pending_actions.map(action=><TaskAction key={action.action_id+action.version} action={action}
-       onRespond={respond} busy={busy}/>)}</section>}
+      {task.pending_actions.map((action,index)=><TaskAction key={action.action_id+action.version}
+       action={action} onRespond={respond} busy={busy} position={index+1}
+       total={task.pending_actions.length}/>)}</section>}
      <TaskProgress progress={task.progress} terminal={complete.has(task.status)}/>
      {task.error&&<details className="task-diagnostic">
       <summary>查看排查信息</summary>
@@ -314,23 +393,23 @@ export default function TaskMode(){
       <small>{task.error.code&&'错误代码 '+task.error.code}
        {task.error.troubleshooting_id&&' · 排查编号 '+task.error.troubleshooting_id}</small>
      </details>}
-     {task.result?.text&&<div className="task-result"><AgentMarkdown text={task.result.text} artifacts={[]} files={[]}/></div>}
-     {task.result?.artifacts?.map(file=><a key={file.id} className="task-artifact"
-      href={apiUrl(`tasks/${task.task_id}/artifacts/${file.id}`)}>{file.path}</a>)}
-     {!complete.has(task.status)&&<div className="task-buttons task-cancel">
+     {task.result?.text&&<section className="task-result"><h3>任务结果</h3>
+      <AgentMarkdown text={task.result.text} artifacts={[]} files={[]}/></section>}
+     <TaskDeliverables task={task}/>
+     {!complete.has(task.status)&&<div className="task-buttons task-control-bar">
       {task.controls?.can_pause&&<button disabled={busy} onClick={()=>act('pause')}>暂停任务</button>}
       {task.controls?.can_resume&&<button disabled={busy}
        onClick={()=>act('resume',{pause_generation:task.pause_generation})}>继续任务</button>}
       {task.controls?.can_cancel&&<button disabled={busy} onClick={()=>act('cancel')}>取消任务</button>}
      </div>}
-     {complete.has(task.status)&&<button className="task-cancel" disabled={busy} onClick={async()=>{
+     {complete.has(task.status)&&<div className="task-control-bar"><button disabled={busy} onClick={async()=>{
       setBusy(true);setError('');
       try{
        await api(`tasks/${selected}`,{method:'DELETE'});
-       setTasks(rows=>rows.filter(row=>row.task_id!==selected));setSelected('');setTask(null);
+       setTasks(rows=>rows.filter(row=>row.task_id!==selected));setSelected('');setTask(null);setCreating(true);
        const url=new URL(location.href);url.searchParams.delete('task');history.replaceState(null,'',url);
       }catch(error){setError(error.message)}finally{setBusy(false)}
-     }}>删除任务</button>}
+     }}>删除任务</button></div>}
     </>}
    </section>
   </div>
