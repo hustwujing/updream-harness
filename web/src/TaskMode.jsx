@@ -170,7 +170,9 @@ export default function TaskMode(){
     {!selected&&<p className="task-muted">提交或选择一条任务查看进度。</p>}
     {selected&&!task&&<p role="status">正在读取任务状态</p>}
     {task&&<>
-     <div className="task-status" role="status">{statusLabels[task.status]||task.status}</div>
+     <div className={`task-status ${String(task.status).toLowerCase()}`} role="status">
+      {statusLabels[task.status]||task.status}
+     </div>
      {task.queue&&<p>{task.queue.scope==='operation'
       ?`同类操作第 ${task.queue.position} 位入队`
       :`同优先级第 ${task.queue.position} 位 · 优先级 ${task.queue.priority}`}</p>}
