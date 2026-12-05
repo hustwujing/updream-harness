@@ -86,7 +86,9 @@ must not depend on Redis.
   retain their existing refresh/overlay paths.
 - Only active Items animate. Terminal Items retain a fixed elapsed duration.
 - Task mode is a separate page and contract. It polls the committed task view,
-  displays task actions and results, and never opens the chat SSE stream.
+  displays recent public progress, task actions and results, and never opens the
+  chat SSE stream. The progress projection uses bounded committed Agent messages,
+  model character totals, tool states and Operation Job states.
   Ordinary chat retains its existing live transcript and character progress.
 - Turn execution stage distinguishes `sandbox_wait` (provider allocation) from
   `environment_restore` (Runtime configuration, checkpoint restore and managed

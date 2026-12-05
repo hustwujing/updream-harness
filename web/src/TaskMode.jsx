@@ -4,6 +4,7 @@ import {api,apiUrl,ensureSession,getHarnessCatalog,upload} from './api';
 import AgentMarkdown from './AgentMarkdown';
 import {caseFiles,taskCases} from './task-cases';
 import './task-mode.css';
+import './task-progress.css';
 
 const statusLabels={
  QUEUED:'排队中',RUNNING:'执行中',ACTION_REQUIRED:'等待确认',PAUSING:'正在暂停',PAUSED:'已暂停',
@@ -15,6 +16,34 @@ const stageLabels={
 };
 const complete=new Set(['SUCCEEDED','FAILED','CANCELLED']);
 const makeKey=()=>globalThis.crypto.randomUUID?.()||globalThis.crypto.getRandomValues(new Uint32Array(4)).join('-');
+const jobLabels={CREATED:'任务已创建',QUEUED:'等待调度',RUNNING:'正在执行',WAITING_EXTERNAL:'等待外部服务',
+ CANCELLING:'正在取消',PAUSING:'正在暂停',PAUSED:'已暂停',SUCCEEDED:'执行完成',
+ FAILED:'执行失败',CANCELLED:'已取消',BLOCKED:'执行受阻',UNKNOWN:'结果待确认'};
+
+function TaskProgress({progress,terminal}){
+ const steps=progress?.recent_steps||[],message=progress?.latest_message;
+ if(!steps.length&&(!message||terminal))return null;
+ const clock=value=>new Date(value).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+ const stepText=step=>{
+  if(step.kind==='job')return jobLabels[step.status]||'任务状态更新';
+  if(step.kind==='tool')return step.status==='in_progress'?'正在执行工具':step.status==='failed'?'工具执行失败':'工具执行完成';
+  return step.status==='in_progress'?'模型正在响应':step.status==='failed'?'模型请求失败':'模型响应完成';
+ };
+ return <section className="task-progress" aria-label="最近进展">
+  <div className="task-progress-header"><h3>最近进展</h3>
+   {progress.last_activity_at&&<time dateTime={progress.last_activity_at}>最近活动 {clock(progress.last_activity_at)}</time>}
+  </div>
+  {!terminal&&message&&<div className="task-progress-message">
+   <small>最新公开回复 · {clock(message.updated_at)}</small>
+   <div className="markdown-copy"><AgentMarkdown text={message.text} artifacts={[]} files={[]}/></div>
+  </div>}
+  {steps.length>0&&<ol className="task-progress-steps">{steps.map(step=><li key={step.id}>
+   <span>{stepText(step)}{step.kind==='model'&&step.response_characters>0&&
+    <small>模型响应 {step.response_characters} 字 · 公开回复 {step.output_characters} 字</small>}</span>
+   <time dateTime={step.updated_at}>{clock(step.updated_at)}</time>
+  </li>)}</ol>}
+ </section>;
+}
 
 function TaskAction({action,onRespond,busy}){
  const [answers,setAnswers]=useState({});
@@ -131,7 +160,7 @@ export default function TaskMode(){
    <a href="?"><ArrowLeft size={16}/>返回聊天</a>
    <span><ClipboardList size={17}/>任务模式</span>
   </header>
-  <div className="task-grid">
+  <div className={`task-grid ${selected?'has-selected':''}`}>
    <section className="task-card">
     <h1>提交任务</h1>
     <form onSubmit={submit}>
@@ -179,6 +208,7 @@ export default function TaskMode(){
      {task.status==='QUEUED'&&!task.queue&&<p>等待调度</p>}
      {task.status==='RUNNING'&&<p>{task.activity||stageLabels[task.stage]||'正在执行'}</p>}
      {task.subtasks?.total>0&&<p>{task.subtasks.finished}/{task.subtasks.total} 项子任务已返回</p>}
+     <TaskProgress progress={task.progress} terminal={complete.has(task.status)}/>
      {task.pending_actions?.map(action=><TaskAction key={action.action_id+action.version} action={action}
       onRespond={respond} busy={busy}/>)}
      {task.error&&<p className="task-error">{task.error.message||task.error.code}

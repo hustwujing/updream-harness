@@ -33,13 +33,18 @@ const assert=require('node:assert/strict');
    if(path.endsWith('/respond')){
     actionResponses++;
     assert.equal(request.postDataJSON().action,'approve');
-    stage=3;
+    stage=4;
     return respond({accepted:true},202);
    }
    if(path.endsWith('/tasks/'+id)){
     if(stage===0){stage++;return respond({task_id:id,status:'QUEUED',queue:{position:3,priority:2},pending_actions:[]});}
-    if(stage===1){stage++;return respond({task_id:id,status:'RUNNING',stage:'harness',activity:'正在执行工具',pending_actions:[]});}
-    if(stage===2)return respond({task_id:id,status:'ACTION_REQUIRED',pending_actions:[
+    if(stage===1){stage++;return respond({task_id:id,status:'RUNNING',stage:'harness',activity:'正在执行工具',pending_actions:[],
+     progress:{last_activity_at:new Date().toISOString(),latest_message:{id:'public',text:'正在核对数据',updated_at:new Date().toISOString()},
+      recent_steps:[{id:'model',kind:'model',status:'in_progress',response_characters:120,output_characters:18,updated_at:new Date().toISOString()}]}});}
+    if(stage===2){stage++;return respond({task_id:id,status:'RUNNING',stage:'harness',activity:'正在执行工具',pending_actions:[],
+     progress:{last_activity_at:new Date().toISOString(),latest_message:{id:'public',text:'正在汇总结果',updated_at:new Date().toISOString()},
+      recent_steps:[{id:'model',kind:'model',status:'in_progress',response_characters:240,output_characters:35,updated_at:new Date().toISOString()}]}});}
+    if(stage===3)return respond({task_id:id,status:'ACTION_REQUIRED',pending_actions:[
      {action_id:'action-1',version:'b'.repeat(64),summary:'确认执行',decisions:['approve','reject'],questions:[]}]});
     return respond({task_id:id,status:'SUCCEEDED',pending_actions:[],result:{text:'审计完成',artifacts:[]}});
    }
@@ -55,6 +60,16 @@ const assert=require('node:assert/strict');
   await page.getByText('同优先级第 3 位 · 优先级 2',{exact:true}).waitFor();
   const running=page.getByText('执行中',{exact:true});
   await running.waitFor();
+  await page.getByText('正在核对数据',{exact:true}).waitFor();
+  await page.getByText('模型响应 120 字 · 公开回复 18 字',{exact:true}).waitFor();
+  await page.getByText('正在汇总结果',{exact:true}).waitFor();
+  await page.getByText('模型响应 240 字 · 公开回复 35 字',{exact:true}).waitFor();
+  await page.screenshot({path:'.data/evidence/task-progress-desktop.png'});
+  await page.setViewportSize({width:390,height:844});
+  assert.equal(await page.evaluate(()=>document.querySelector('.task-progress').getBoundingClientRect().top<innerHeight),true);
+  await page.screenshot({path:'.data/evidence/task-progress-mobile.png'});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await page.setViewportSize({width:1180,height:860});
   assert.match(await running.evaluate(node=>getComputedStyle(node).animationName),/task-breathe/);
   await page.getByRole('button',{name:'确认',exact:true}).click();
   await page.getByText('审计完成',{exact:true}).waitFor();

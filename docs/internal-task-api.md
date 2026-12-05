@@ -74,6 +74,12 @@ position among same-tier queued conversation heads. Weighted scheduling
 determines the cross-tier order. `queue.scope=operation` describes submission
 order among pending jobs for the same registered adapter.
 
+The task view's `progress` contains up to six recent committed model, tool or
+Operation Job steps, the latest public Agent message, and the time of the last
+recorded activity. Model steps expose only cumulative response and public-text
+character counts. Tool arguments and outputs are not included. The browser
+keeps its 2.5-second polling interval and updates these fields on each read.
+
 When configured, the worker delivers `task.action_required` and
 `task.finished` to the registered webhook endpoint. Verify the lowercase
 HMAC-SHA256 signature against `timestamp + "." + raw_body` with the webhook

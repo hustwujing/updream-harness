@@ -162,6 +162,7 @@ def test_direct_audio_case_creates_worker_job_without_primary_execution(tmp_path
         assert len(jobs) == 1 and jobs[0].kind.value == "operation"
         projected=client.get(f"/api/tasks/{task_id}").json()
         assert projected["status"] == "QUEUED" and not projected["controls"]["can_pause"]
+        assert projected["progress"]["recent_steps"][0]["kind"] == "job"
 
 
 def test_task_question_is_versioned_and_response_is_idempotent(tmp_path):
@@ -212,9 +213,17 @@ def test_task_runtime_events_commit_without_redis_publication(tmp_path):
         try:
             await store.persist_runtime_event(task_id, turn_id,
                 RuntimeEvent(kind=EventKind.TEXT_DELTA, payload={"text": "durable answer"}), "execution")
+            await store.persist_runtime_event(task_id, turn_id,
+                RuntimeEvent(kind=EventKind.STEP_FINISHED, payload={
+                    "name": "Input completed", "input_completed": True}), "execution")
+            await store.persist_runtime_event(task_id, turn_id,
+                RuntimeEvent(kind=EventKind.TEXT_DELTA, payload={"text": ""}), "execution")
             activity = ModelActivity(store, SimpleNamespace(thread_id=task_id, turn_id=turn_id,
                 model="test-model", job_id="", harness="codex"))
             await activity.start()
+            await store.persist_runtime_event(task_id, turn_id,
+                RuntimeEvent(kind=EventKind.TOOL_STARTED, payload={
+                    "name": "commandExecution", "detail": "PRIVATE_TOOL_ARGUMENT"}), "execution")
             assert not activity.publish_live_progress
             activity._queue_live_character_progress()
             assert activity.live_character_task is None
@@ -229,6 +238,11 @@ def test_task_runtime_events_commit_without_redis_publication(tmp_path):
             "message": "Persist progress", "idempotency_key": "durability-1"}).json()["task_id"]
         turn = client.portal.call(store.core.list_turns, task_id)[0]
         client.portal.call(receive, task_id, turn.id)
+        progress = client.get(f"/api/tasks/{task_id}").json()["progress"]
+        assert progress["latest_message"]["text"] == "durable answer"
+        assert {step["kind"] for step in progress["recent_steps"]} == {"model", "tool"}
+        assert progress["last_activity_at"]
+        assert "PRIVATE_TOOL_ARGUMENT" not in json.dumps(progress)
 
 
 async def test_internal_task_migration_preserves_prior_core_schema(tmp_path):

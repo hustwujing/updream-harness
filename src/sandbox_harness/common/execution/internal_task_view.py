@@ -2,7 +2,7 @@
 import asyncio
 import json
 
-from sandbox_harness.common.contracts.domain import ItemType, TERMINAL, TurnState, now
+from sandbox_harness.common.contracts.domain import EventKind, ItemType, TERMINAL, TurnState, now
 from sandbox_harness.common.contracts.job_contracts import TERMINAL_JOB_STATES
 from sandbox_harness.common.contracts.public_errors import public_job_result
 from sandbox_harness.common.db.models import canonical_digest
@@ -107,7 +107,9 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
             status = "QUEUED" if all(job.state.value in {"CREATED", "QUEUED"} for job in jobs) else "RUNNING"
         elif jobs:
             status = "SUCCEEDED" if all(job.state.value == "SUCCEEDED" for job in jobs) else "FAILED"
-    items = await store.internal_task_items(task_id, [ItemType.TOOL.value, ItemType.PLAN.value], 16)
+    items, messages = await asyncio.gather(
+        store.internal_task_items(task_id, [ItemType.TOOL.value, ItemType.PLAN.value], 16),
+        store.internal_task_items(task_id, [ItemType.AGENT_MESSAGE.value], 5))
     activity = ""
     for item in items:
         if not turn or item.turn_id != turn.id or item.status != "in_progress":
@@ -121,6 +123,35 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
                         else "正在执行工具")
         if activity:
             break
+    recent_steps = []
+    for item in items:
+        payload = json.loads(item.payload_json)
+        if item.type == ItemType.PLAN.value and payload.get("model_request_id"):
+            response_characters = payload.get("response_characters")
+            output_characters = payload.get("output_characters")
+            recent_steps.append({"id": item.id, "kind": "model", "status": item.status,
+                "updated_at": item.updated_at,
+                "response_characters": max(0, response_characters) if type(response_characters) is int else 0,
+                "output_characters": max(0, output_characters) if type(output_characters) is int else 0})
+        elif item.type == ItemType.TOOL.value:
+            recent_steps.append({"id": item.id, "kind": "tool", "status": item.status,
+                "updated_at": item.updated_at})
+    recent_steps = recent_steps[:6]
+    if task.execution_kind == "operation":
+        recent_steps = [{"id": job.id, "kind": "job", "status": job.state.value,
+            "updated_at": job.updated_at} for job in sorted(
+                jobs, key=lambda value: value.updated_at, reverse=True)[:6]]
+    latest_message = next((item for item in messages if item.summary and
+        (item.summary != EventKind.TEXT_DELTA.value or json.loads(item.payload_json).get("text"))), None)
+    activity_times = [value["updated_at"] for value in recent_steps]
+    if latest_message:
+        activity_times.append(latest_message.updated_at)
+    progress = {"recent_steps": recent_steps,
+        "latest_message": ({"id": latest_message.id,
+            "text": latest_message.summary[:4000] + ("…" if len(latest_message.summary) > 4000 else ""),
+            "updated_at": latest_message.updated_at}
+            if latest_message else None),
+        "last_activity_at": max(activity_times, default=None)}
     queue = None
     if status == "QUEUED":
         if task.execution_kind == "operation" and jobs:
@@ -129,6 +160,7 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
             queue = await store.internal_task_queue_position(turn.id, max_priority)
     response = {"task_id": task_id, "status": status, "stage": (turn.execution_stage if turn else "queued"),
         "activity": activity if status == "RUNNING" else "", "queue": queue, "pending_actions": actions,
+        "progress": progress,
         "subtasks": {"total": len(jobs), "finished": sum(job.state in TERMINAL_JOB_STATES for job in jobs),
                      "succeeded": sum(job.state.value == "SUCCEEDED" for job in jobs)},
         "created_at": task.created_at, "updated_at": turn.updated_at if turn else task.created_at}
