@@ -39,6 +39,7 @@
 .task-action-eyebrow{display:block;margin-bottom:5px;color:#8a6b36;font-size:9px;font-weight:600}
 .task-action-source{margin:0 0 8px;color:#858780;font-size:9px}
 .task-action>p{margin:5px 0 10px;color:#858680;font-size:9px;line-height:1.5}
+.task-action .task-action-receipt{border-radius:5px;padding:7px 8px;background:#edf3ed;color:#4d6755;font-weight:550}
 .task-action dl{display:grid;gap:5px;margin:8px 0 11px}.task-action dl>div{display:grid;grid-template-columns:72px minmax(0,1fr);gap:8px;font-size:9px}
 .task-action dt{color:#8a8b85}.task-action dd{margin:0;color:#4f504c}
 .task-buttons{display:flex;flex-wrap:wrap;gap:6px}.task-action .task-buttons .decision-approve,.task-action .task-buttons .decision-answer{border-color:#343531;background:#343531;color:#fff}

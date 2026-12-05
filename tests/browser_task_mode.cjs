@@ -9,7 +9,8 @@ const assert=require('node:assert/strict');
   const errors=[];
   page.on('pageerror',error=>errors.push(error.message));
   const id='saved-task';
-  let stage=0, submits=0, actionResponses=0, actionReads=0, failedRead=false, streamRequests=0;
+  let stage=0, submits=0, actionResponses=0, actionReads=0, staleAfterResponseReads=0;
+  let responseAccepted=false,failedRead=false,streamRequests=0;
   const catalog=[{id:'codex',label:'Codex',available:true,default_model:'gpt-5.6',models:[{id:'gpt-5.6',label:'GPT-5.6',available:true,reasoning:[{id:'standard',label:'标准'}]}]}];
   await page.route('**/api/**',async route=>{
    const request=route.request(),url=new URL(request.url()),path=url.pathname;
@@ -33,7 +34,7 @@ const assert=require('node:assert/strict');
    if(path.endsWith('/respond')){
     actionResponses++;
     assert.equal(request.postDataJSON().action,'approve');
-    stage=5;
+    responseAccepted=true;
     return respond({accepted:true},202);
    }
    if(path.endsWith('/tasks/'+id)){
@@ -46,7 +47,11 @@ const assert=require('node:assert/strict');
     if(stage===3){stage++;return respond({task_id:id,status:'RUNNING',generation:4,poll_after_ms:250,stage:'harness',activity:'正在执行工具',pending_actions:[],
      progress:{last_activity_at:new Date().toISOString(),latest_message:{id:'public',text:'正在汇总结果',updated_at:new Date().toISOString()},
       recent_steps:[{id:'model',kind:'model',status:'in_progress',response_characters:240,output_characters:35,updated_at:new Date().toISOString()}]}});}
-    if(stage===4){actionReads++;if(actionReads>1)await new Promise(resolve=>setTimeout(resolve,200));
+    if(stage===4){
+     if(responseAccepted&&++staleAfterResponseReads>1){stage=5;return respond({task_id:id,status:'SUCCEEDED',
+      pending_actions:[],result:{text:'审计完成',artifacts:[
+       {id:'report',path:'outputs/audit-report.md',mime:'text/markdown',size:1536}]}});}
+     actionReads++;if(actionReads>1)await new Promise(resolve=>setTimeout(resolve,200));
      return respond({task_id:id,status:'ACTION_REQUIRED',generation:5,poll_after_ms:10,pending_actions:[
       {action_id:'action-1',version:'b'.repeat(64),kind:'media',summary:'video · 营销短片',
        details:{prompt:'突出关键经营结论',duration:15,generate_audio:true},
@@ -92,6 +97,8 @@ const assert=require('node:assert/strict');
   await page.getByText('生成声音',{exact:true}).waitFor();
   await page.screenshot({path:'.data/evidence/task-confirmation-desktop.png'});
   await page.getByRole('button',{name:'确认',exact:true}).click();
+  await page.getByText('已提交确认，正在等待任务继续。',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'确认',exact:true}).count(),0);
   await page.getByText('审计完成',{exact:true}).waitFor();
   await page.getByRole('link',{name:/报告.*audit-report\.md.*1\.5 KB.*下载/}).waitFor();
   await page.screenshot({path:'.data/evidence/task-completed-desktop.png'});

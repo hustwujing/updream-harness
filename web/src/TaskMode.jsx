@@ -185,14 +185,17 @@ function TaskDeliverables({task}){
  </section>;
 }
 
-function TaskAction({action,onRespond,busy,position,total}){
+function actionKey(action){return action.action_id+':'+action.version}
+
+function TaskAction({action,onRespond,busy,position,total,submission}){
  const [answers,setAnswers]=useState({});
- const responding=action.status==='responding';
+ const responding=action.status==='responding'||Boolean(submission);
  return <section className="task-action">
   <small className="task-action-eyebrow">需要你的确认{total>1?' · '+position+'/'+total:''}</small>
   <h3>{actionTitle(action)}</h3>
   {actionSource(action)&&<p className="task-action-source">{actionSource(action)}</p>}
-  {responding&&<p>正在确认回答是否送达</p>}
+  {responding&&<p className="task-action-receipt">已提交{{approve:'确认',reject:'拒绝',answer:'回答'}[
+   submission?.decision]||'确认'}，正在等待任务继续。</p>}
   {action.expires_at&&<p>截止 {new Date(action.expires_at).toLocaleString()}</p>}
   {action.details&&<dl>{Object.entries(action.details).map(([label,value])=><div key={label}>
    <dt>{detailLabels[label]||label}</dt><dd>{formatDetailValue(label,value)}</dd>
@@ -203,14 +206,14 @@ function TaskAction({action,onRespond,busy,position,total}){
     <option value="">请选择</option>{question.options.map(option=><option key={option}>{option}</option>)}
    </select>:<input value={answers[question.id]||''}
     onChange={event=>setAnswers({...answers,[question.id]:event.target.value})}/>}</label>)}
-  <div className="task-buttons">
+  {!responding&&<div className="task-buttons">
    {action.decisions.map(decision=><button type="button" className={'decision-'+decision}
-    key={decision} disabled={busy||responding||
+    key={decision} disabled={busy||
     (decision==='answer'&&action.questions.some(question=>!answers[question.id]?.trim()))}
     onClick={()=>onRespond(action,decision,answers)}>
     {{approve:'确认',reject:'拒绝',answer:'提交回答'}[decision]}
    </button>)}
-  </div>
+  </div>}
  </section>;
 }
 
@@ -220,6 +223,7 @@ export default function TaskMode(){
  const [tasks,setTasks]=useState([]),[selected,setSelected]=useState(new URLSearchParams(location.search).get('task')||'');
  const [task,setTask]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [creating,setCreating]=useState(!selected);
+ const [submissions,setSubmissions]=useState({});
  const [refresh,setRefresh]=useState(0),request=useRef(null),decisions=useRef(new Map()),taskRef=useRef(null),mutationEpoch=useRef(0);
  useEffect(()=>{
   (async()=>{
@@ -264,9 +268,17 @@ export default function TaskMode(){
   load();
   return()=>{active=false;clearTimeout(timer)};
  },[selected,refresh]);
+ useEffect(()=>{
+  const pending=new Set((task?.pending_actions||[]).map(actionKey));
+  setSubmissions(current=>{
+   const next=Object.fromEntries(Object.entries(current).filter(([key])=>pending.has(key)));
+   return Object.keys(next).length===Object.keys(current).length?current:next;
+  });
+ },[task]);
  function selectTask(id){
   taskRef.current=null;
   setTask(null);
+  setSubmissions({});
   setSelected(id);
   setCreating(false);
   const url=new URL(location.href);
@@ -274,7 +286,7 @@ export default function TaskMode(){
   history.replaceState(null,'',url);
  }
  function beginCreate(){
-  taskRef.current=null;setTask(null);setSelected('');setCreating(true);setError('');
+  taskRef.current=null;setTask(null);setSubmissions({});setSelected('');setCreating(true);setError('');
   const url=new URL(location.href);url.searchParams.delete('task');history.replaceState(null,'',url);
  }
  function loadCase(id){
@@ -319,15 +331,21 @@ export default function TaskMode(){
     taskRef.current=next;setTask(next);
    }
    setRefresh(value=>value+1);
-  }catch(error){setError(error.message)}
+   return true;
+  }catch(error){setError(error.message);return false}
   finally{setBusy(false)}
  }
- function respond(action,decision,answers){
+ async function respond(action,decision,answers){
   const identity=JSON.stringify([action.action_id,action.version,decision,answers]);
   if(!decisions.current.has(identity))decisions.current.set(identity,makeKey());
-  return act(`actions/${action.action_id}/respond`,{
+  const key=actionKey(action),submission={decision,answers:decision==='answer'?answers:{}};
+  setSubmissions(current=>({...current,[key]:submission}));
+  const accepted=await act(`actions/${action.action_id}/respond`,{
    version:action.version,action:decision,answers:decision==='answer'?answers:{},
    idempotency_key:decisions.current.get(identity),
+  });
+  if(!accepted)setSubmissions(current=>{
+   const next={...current};delete next[key];return next;
   });
  }
  const selectedTitle=tasks.find(row=>row.task_id===selected)?.title||'任务详情';
@@ -385,7 +403,7 @@ export default function TaskMode(){
      {task.pending_actions?.length>0&&<section className="task-actions" aria-label="待确认事项">
       {task.pending_actions.map((action,index)=><TaskAction key={action.action_id+action.version}
        action={action} onRespond={respond} busy={busy} position={index+1}
-       total={task.pending_actions.length}/>)}</section>}
+       total={task.pending_actions.length} submission={submissions[actionKey(action)]}/>)}</section>}
      <TaskProgress progress={task.progress} terminal={complete.has(task.status)}/>
      {task.error&&<details className="task-diagnostic">
       <summary>查看排查信息</summary>
