@@ -63,7 +63,7 @@ function TaskAction({action,onRespond,busy}){
    </select>:<input value={answers[question.id]||''}
     onChange={event=>setAnswers({...answers,[question.id]:event.target.value})}/>}</label>)}
   <div className="task-buttons">
-   {action.decisions.map(decision=><button key={decision} disabled={busy||responding||
+   {action.decisions.map(decision=><button type="button" key={decision} disabled={busy||responding||
     (decision==='answer'&&action.questions.some(question=>!answers[question.id]?.trim()))}
     onClick={()=>onRespond(action,decision,answers)}>
     {{approve:'确认',reject:'拒绝',answer:'提交回答'}[decision]}
@@ -77,7 +77,7 @@ export default function TaskMode(){
  const [catalog,setCatalog]=useState([]),[harness,setHarness]=useState(''),[operations,setOperations]=useState([]);
  const [tasks,setTasks]=useState([]),[selected,setSelected]=useState(new URLSearchParams(location.search).get('task')||'');
  const [task,setTask]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
- const [refresh,setRefresh]=useState(0),request=useRef(null),decisions=useRef(new Map()),taskRef=useRef(null);
+ const [refresh,setRefresh]=useState(0),request=useRef(null),decisions=useRef(new Map()),taskRef=useRef(null),mutationEpoch=useRef(0);
  useEffect(()=>{
   (async()=>{
    const session=await ensureSession();
@@ -94,10 +94,12 @@ export default function TaskMode(){
   let active=true,timer;
   const schedule=milliseconds=>{timer=setTimeout(load,document.hidden?Math.max(30000,milliseconds):milliseconds)};
   async function load(){
+   const epoch=mutationEpoch.current;
    try{
     const generation=taskRef.current?.generation;
     const value=await api(`tasks/${selected}`,{headers:generation!=null?{'If-None-Match':`"task-generation-${generation}"`}:{}});
     if(!active)return;
+    if(epoch!==mutationEpoch.current){schedule(250);return;}
     if(value.__not_modified){schedule(value.poll_after_ms||taskRef.current?.poll_after_ms||3000);return;}
     if(value.status==='PROJECTION_PENDING'){
      const pending={...taskRef.current,...value,status:'PROJECTION_PENDING'};taskRef.current=pending;setTask(pending);
@@ -152,6 +154,7 @@ export default function TaskMode(){
   finally{setBusy(false)}
  }
  async function act(path,payload){
+  mutationEpoch.current+=1;
   setBusy(true);setError('');
   try{
    await api(`tasks/${selected}/${path}`,{method:'POST',

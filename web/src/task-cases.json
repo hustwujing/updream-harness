@@ -56,5 +56,61 @@
     "description": "真实交互 · B 端轮询 · 版本化回答",
     "files": [],
     "input": "开始任何文件写入之前，必须使用原生用户确认能力询问：是否生成 confirmation-result.json？只有用户明确确认后，才在 /workspace/outputs/confirmation-result.json 写入 {\"confirmed\":true,\"source\":\"external-b-client\"}。随后读取并验证该文件再回复。不得跳过确认，不得用普通文本假装确认。"
+  },
+  {
+    "id": "vertical-product-film",
+    "title": "竖屏新品广告全链路",
+    "description": "商品图 · 首帧视频 · 配音 · 字幕 · 竖屏成片",
+    "files": [{"name":"product-brief.md","type":"text/markdown","content":"# 产品\n无品牌浅绿色陶瓷马克杯\n\n# 卖点\n哑光釉面、圆润杯把、适合清晨咖啡\n\n# 文案\n给每个清晨留一点温度\n\n# 视觉\n米色桌面、自然晨光、克制高级、不得出现第三方商标\n"}],
+    "input": "读取 product-brief.md，制作一条 9:16、约 12 秒的新品广告。先写 storyboard.md、旁白稿和镜头参数；准备一张 9:16 商品主视觉图草稿、一段以该图为 first_frame 的视频草稿和普通话配音草稿，集中展示真实参数并等待确认。批准后执行，制作时间轴字幕并完成配音响度校正、淡入淡出和最终混音。交付 product-vertical.mp4、product-vertical.srt、cover.png、storyboard.md 和 media-manifest.json。必须验证分辨率、时长、音轨、字幕时间轴和文件可解码性；任何 Provider 失败都要保留已完成成果并说明。"
+  },
+  {
+    "id": "first-last-frame-story",
+    "title": "首尾帧叙事转场",
+    "description": "两张关键帧 · 首尾帧视频 · 音效 · 连贯性复核",
+    "files": [{"name":"transition-brief.txt","type":"text/plain","content":"开场：夜晚空旷书桌，一盏台灯未点亮。\n结尾：清晨阳光照进来，桌面出现一杯热咖啡和摊开的笔记本。\n要求：固定机位、同一桌面布局、自然时间流逝、无人物、无品牌。\n"}],
+    "input": "根据 transition-brief.txt 制作固定机位的时间流逝短片。先分别生成开场和结尾关键帧草稿，确认后将两张已授权图片绑定为 first_frame 与 last_frame，再准备 first_last_frame 视频草稿。视频参数使用 16:9、8 秒、720p；另准备一段克制的环境音或音乐草稿。所有草稿必须等待确认。最终交付 transition.mp4、first-frame.png、last-frame.png、continuity-review.md 和参数清单。抽取至少 6 张等间隔帧进行连贯性复核，检查构图漂移、突变、黑帧、音轨和可解码性。"
+  },
+  {
+    "id": "video-edit-extend-chain",
+    "title": "视频生成、改版与延展",
+    "description": "原片 · edit_video · extend_video · 三版对比",
+    "files": [{"name":"edit-direction.md","type":"text/markdown","content":"# 原片\n雨后城市街道，镜头缓慢向前，蓝灰色调，无人物特写。\n\n# 改版\n保持运动与构图，把天气改为清晨薄雾，路面反光更柔和。\n\n# 延展\n从原片末尾向前延展，镜头继续前进并逐渐看见暖色天光。\n"}],
+    "input": "按 edit-direction.md 完成一条真实的生成—编辑—延展链路。先准备 6 秒 16:9 原片草稿并确认；原片成功后将其作为 edit_source 准备 edit_video 草稿，同时将原片作为 extend_source 准备向前 extend_video 草稿，必须展示所选模型、模式、分辨率和引用关系并再次确认。不要把重新文生视频冒充编辑或延展。最终交付 source.mp4、edited.mp4、extended.mp4、comparison-contact-sheet.png 和 edit-report.md。报告记录每个 Provider Job、输入输出时长、画面保持项、变化项、音轨及解码验证。"
+  },
+  {
+    "id": "multimodal-brand-film",
+    "title": "多模态品牌概念片",
+    "description": "参考图 · 动作视频 · 参考音频 · 多模态生成",
+    "files": [{"name":"brand-bible.md","type":"text/markdown","content":"品牌代号：MOSS（仅作为内部代号，不出现在画面）\n色彩：苔绿、砂岩白、深灰\n材质：再生纸、磨砂陶瓷、亚麻\n节奏：平静、呼吸感、缓慢推进\n声音：轻柔木质敲击与环境风声，不使用受版权保护旋律\n"}],
+    "input": "制作一条约 10 秒的多模态概念片。先根据 brand-bible.md 生成一张视觉风格参考图、一段用于动作/镜头节奏参考的短视频和一段原创环境音草稿；分别确认并取得真实 Artifact 后，再把它们按 reference_image、reference_video、reference_audio 绑定到 multimodal_reference 视频草稿中，展示引用用途并等待第二阶段确认。最终交付 brand-film.mp4、style-reference.png、audio-reference.wav、shot-reference.mp4、reference-lineage.json 和 review.md。验证最终视频的分辨率、时长、音轨、引用血缘和可解码性。"
+  },
+  {
+    "id": "bilingual-video-localization",
+    "title": "双语视频本地化",
+    "description": "中英配音 · 双语字幕 · 响度统一 · 两版成片",
+    "files": [{"name":"localization-script.csv","type":"text/csv","content":"segment,zh,en\n1,把复杂留给系统，把清晰留给你。,Let the system handle complexity and leave clarity to you.\n2,每一步都有记录，每个结果都可追溯。,Every step is recorded and every result is traceable.\n3,从想法到交付，在同一条工作流中完成。,Move from idea to delivery in one workflow.\n"}],
+    "input": "根据 localization-script.csv 制作同画面的中文和英文两版 16:9 产品介绍短片。先生成一条 12 秒、无可辨识对白的主视频草稿，并分别准备中文、英文 TTS 草稿；所有 Provider 草稿集中确认。批准后对两条配音做相同的响度、真峰值、淡入淡出处理，制作逐段对齐的 zh.srt 和 en.srt，并输出 localized-zh.mp4 与 localized-en.mp4。交付 loudness-report.json、subtitle-qc.md 和 media-manifest.json；验证两版画面帧数一致、字幕不越界、音轨存在且可解码。"
+  },
+  {
+    "id": "podcast-to-social-video",
+    "title": "播客音频转社媒短片",
+    "description": "TTS · 降噪响度 · 转写字幕 · 波形竖屏视频",
+    "files": [{"name":"podcast-script.md","type":"text/markdown","content":"主持人：为什么稳定的恢复机制比单次成功更重要？\n嘉宾：因为线上系统总会遇到重启、超时和外部依赖抖动。好的设计会保留任务身份，让恢复继续原来的执行，而不是盲目重放。\n主持人：用户看到的应该是什么？\n嘉宾：明确的排队、执行、等待确认和恢复状态，而不是一个永远旋转的加载图标。\n"}],
+    "input": "将 podcast-script.md 制作成约 25 秒的中文播客片段和 9:16 社媒视频。先准备真实 TTS 草稿并确认；生成后使用 audio.process 做降噪、-16 LUFS、真峰值限制和首尾淡化，再调用 audio.transcribe 生成带时间戳的 JSON、TXT、SRT。根据真实字幕制作带波形、说话人标签和进度条的竖屏视频，不得伪造时间轴。交付 podcast-clean.mp3、podcast.srt、podcast-social.mp4、transcript.json、audio-measurement.json 和 qc-report.md，并验证响度、字幕覆盖率、音画时长和解码。"
+  },
+  {
+    "id": "technical-explainer-video",
+    "title": "技术科普动画成片",
+    "description": "分镜子 Agent · Manim · TTS · 字幕 · 审片修订",
+    "files": [{"name":"topic.md","type":"text/markdown","content":"主题：为什么幂等键能避免重复执行\n必须覆盖：请求丢响应、重试、同键同内容返回原结果、同键不同内容冲突、外部副作用不能盲目重放。\n受众：有基础开发经验的产品和工程人员。\n"}],
+    "input": "根据 topic.md 制作 30–45 秒中文技术科普动画。将“事实与讲稿核验”和“视觉分镜设计”作为两个独立子 Agent 并行处理，主 Agent 复核。使用 Manim 或等价本地可验证方式制作至少 4 个风格统一的场景；另准备普通话 TTS 草稿并等待确认。批准后完成配音处理、SRT 字幕、场景拼接和最终审片；抽取每个场景代表帧，发现一个最严重问题时必须修订后重新渲染。交付 idempotency-explainer.mp4、idempotency-explainer.srt、storyboard.md、narration.md、review-stills.png 和 validation-report.json。"
+  },
+  {
+    "id": "social-campaign-variants",
+    "title": "一条母片多平台改版",
+    "description": "母片 · 16:9/9:16/1:1 · 转码适配 · 封面与质检",
+    "files": [{"name":"campaign.md","type":"text/markdown","content":"活动：周末城市慢生活\n核心画面：骑行、街角咖啡、树影、傍晚河岸\n语气：松弛但不慵懒\n文案：把周末还给自己\n限制：不出现可识别品牌、车牌、人脸特写和受版权保护音乐\n"}],
+    "input": "读取 campaign.md，先准备一条 12–15 秒 16:9 母片和原创普通话短旁白草稿，展示参数并等待确认。批准后保留同一母片内容，制作 16:9、9:16、1:1 三种平台版本；使用可验证的 contain/安全区适配，不能简单拉伸或裁掉主体。为每版制作匹配字幕和封面，统一音频响度。交付 campaign-16x9.mp4、campaign-9x16.mp4、campaign-1x1.mp4、三份 SRT、三张封面、safe-area-contact-sheet.png 和 variant-report.json。报告验证尺寸、帧率、时长、音轨、字幕安全区和文件可解码性。"
   }
 ]

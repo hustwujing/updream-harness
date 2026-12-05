@@ -6,7 +6,9 @@ external-user identity. The page polls the B-side server; it never receives an
 appkey or calls an Ali Session task route. It shows the position in the current
 priority tier and presents approvals and results. The case selector loads
 repeatable inputs and generated fixtures for analysis, media generation, site
-publishing, and audio processing. Press **提交任务** to submit the loaded case.
+publishing, audio processing, first/last-frame video, edit/extend chains,
+multimodal references, localization, podcast-to-video, technical animation and
+multi-aspect campaign variants. Press **提交任务** to submit the loaded case.
 
 ## External identity and request signing
 
