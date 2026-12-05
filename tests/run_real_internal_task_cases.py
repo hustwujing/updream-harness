@@ -5,6 +5,7 @@ import asyncio
 import io
 import json
 import math
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -13,6 +14,8 @@ import uuid
 import wave
 
 import httpx
+import asyncpg
+from dotenv import dotenv_values
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -145,11 +148,42 @@ async def main():
                 value=(await client.get(f"api/tasks/{task_id}/artifacts/{artifact['id']}",headers=b_headers)).json()
                 if value!={"confirmed":True,"source":"external-b-client"}:
                     raise AssertionError("confirmation_result_invalid")
+            continuation_evidence={}
+            if args.case=="podcast-to-social-video":
+                deployed=dotenv_values(ROOT/".data/config/platform.env")
+                database=str(deployed.get("SANDBOX_HARNESS_CORE_DATABASE_URL", ""))
+                database=database.replace("+asyncpg","")
+                if not database:raise AssertionError("core_database_unavailable_for_continuation_evidence")
+                connection=await asyncpg.connect(database)
+                try:
+                    turns=await connection.fetch("SELECT id,internal,runtime_code_bundle_digest FROM turns WHERE thread_id=$1 ORDER BY created_at",task_id)
+                    jobs=await connection.fetch("SELECT descriptor_id,origin_turn_id,state FROM jobs WHERE thread_id=$1 ORDER BY created_at",task_id)
+                    errors=await connection.fetch("SELECT summary FROM items WHERE thread_id=$1 AND type='error'",task_id)
+                finally:await connection.close()
+                internal_ids={row["id"] for row in turns if row["internal"]}
+                operation_rows=[row for row in jobs if row["descriptor_id"] in {
+                    "audio.process","audio.transcribe"}]
+                if [row["descriptor_id"] for row in operation_rows] != ["audio.process","audio.transcribe"]:
+                    raise AssertionError("continuation_operations_missing")
+                if any(row["origin_turn_id"] not in internal_ids or row["state"]!="SUCCEEDED"
+                       for row in operation_rows):
+                    raise AssertionError("continuation_operation_identity_invalid")
+                if len({row["origin_turn_id"] for row in operation_rows})!=2:
+                    raise AssertionError("continuation_turn_identity_reused")
+                expected=str(deployed.get("SANDBOX_HARNESS_RUNTIME_CODE_BUNDLE_DIGEST", ""))
+                if not expected or any(row["runtime_code_bundle_digest"]!=expected for row in turns):
+                    raise AssertionError("continuation_code_bundle_not_frozen")
+                if any("capability" in row["summary"].lower() for row in errors):
+                    raise AssertionError("continuation_capability_error")
+                continuation_evidence={"turn_count":len(turns),
+                    "operation_origins":[row["origin_turn_id"] for row in operation_rows],
+                    "runtime_code_bundle_digest":expected}
             report={"passed":True,"case":args.case,"task_id":task_id,"status":final["status"],
                 "actions":len(seen_actions),"paused":pause_requested,"resumed":resumed,
                 "projection_pending_observed":pending_observed,
                 "projection_generations":generations,
                 "extern_user_id":extern_user_id,
+                **continuation_evidence,
                 "revision":subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip(),
                 "elapsed_seconds":round(time.monotonic()-started,3)}
             target=Path(args.report);target.parent.mkdir(parents=True,exist_ok=True)

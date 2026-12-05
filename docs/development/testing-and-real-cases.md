@@ -89,6 +89,14 @@ than the assertion and requires the Turn to leave `QUEUED` within two seconds,
 then complete through a real Ali Sandbox. Run it whenever API/PlatformWorker
 separation, Redis wake-up delivery, Turn claiming or recovery scanning changes.
 
+`P32` and `MC02` extend the runnable catalog from 235 to 237 cases. `P32`
+creates three long-running JobGroups associated with three consecutive user
+Turns, requires overlapping nonterminal execution and proves every group reaches
+`CONTINUED` without duplicate continuation. `MC02` runs real TTS, then submits
+`audio.process` and `audio.transcribe` from two successive Media continuation
+Turns; each Job origin must equal the current continuation Turn and every Turn
+must freeze the selected Runtime Code Bundle.
+
 `PV02` extends the catalog from 225 to 226 cases. It deliberately starts a real
 Ali listening process as an ordinary task and requires Runtime to terminate it
 with `background_service_misclassified` in under two minutes. The persisted

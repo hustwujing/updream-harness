@@ -20,10 +20,9 @@ To add another sandbox backend, follow
 The public repository is [hustwujing/updream-harness](https://github.com/hustwujing/updream-harness)
 on branch `sandbox-harness-platform-parallel-ali`.
 
-The current modular Ali catalog contains 235 cases. It includes the prior 231
-cases plus `PF06`-`PF09` for lazy ProjectFS read/checkout/publication, structured
-eager fallback, Worker-takeover idempotency and parallel Range hydration with
-SSE progress. The latest published
+The current modular Ali catalog contains 237 cases. It includes the prior 235
+cases plus `P32` for three dialogue-triggered concurrent JobGroup batches and
+`MC02` for Media-continuation Operation identity refresh. The latest published
 `composite_verified` baseline is 235 successes, zero
 program failures and zero non-program failures. Unaffected results retain their
 actual tested revision. See the

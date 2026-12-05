@@ -2132,6 +2132,51 @@ async def case_p31(client,args):
     finally:await store.close()
 
 
+async def case_p32(client,args):
+    thread,first=await origin(client,args,'P32',
+        '第一轮用户要求：启动第一批长耗时后台分析，后续两轮会追加新的独立批次。')
+    turns=[first];groups=[];jobs=[]
+    for index in range(3):
+        if index:
+            turn=require(await client.post(f"api/threads/{thread['id']}/turns",json={
+                'message':f'第{index+1}轮用户要求：在保留前序批次的同时，再启动第{index+1}批独立后台分析。',
+                'attachments':[],'idempotency_key':f'protocol-p32-user-{index}-'+uuid.uuid4().hex,
+                'delivery_mode':'queue'})).json()
+            turns.append(turn)
+        objective=(f"Run a foreground command that sleeps 45 seconds, then reply with exactly "
+            f"BATCH_{index+1}_DELIVERED. Do not return before the sleep completes.")
+        response=await prepare(client,thread,turns[index],[harness_job(index,args,
+            objective=objective)],f'P32-{index}')
+        require(response);value=response.json();groups.append(value['group']);jobs.extend(value['jobs'])
+    overlap=None;deadline=time.monotonic()+300
+    while time.monotonic()<deadline:
+        values=[require(await client.get(f"api/jobs/{job['id']}")).json() for job in jobs]
+        states=[value['state'] for value in values]
+        if sum(state in {'RUNNING','WAITING_EXTERNAL'} for state in states)>=2 and all(
+                state not in TERMINAL_JOBS for state in states):
+            overlap=states;break
+        await asyncio.sleep(.5)
+    if overlap is None:raise AssertionError('three_batch_overlap_not_observed')
+    completed=await wait_jobs(client,jobs,1200)
+    if [value['origin_turn_id'] for value in completed]!=[turn['id'] for turn in turns]:
+        raise AssertionError('three_batch_origin_turn_mismatch')
+    deadline=time.monotonic()+300;continuations=[];group_values=[]
+    while time.monotonic()<deadline:
+        group_values=[require(await client.get(f"api/job-groups/{group['id']}"))
+            .json()['group'] for group in groups]
+        all_turns=require(await client.get(f"api/threads/{thread['id']}/turns")).json()
+        continuations=[value for value in all_turns if value.get('internal')]
+        if all(value['state']=='CONTINUED' for value in group_values) and continuations:break
+        await asyncio.sleep(.5)
+    if not all(value['state']=='CONTINUED' for value in group_values):
+        raise AssertionError('three_batch_delivery_incomplete')
+    if len(continuations)>3:raise AssertionError('three_batch_duplicate_continuation')
+    return {'classification':'success','groups':3,'user_turns':3,
+        'simultaneous_states':overlap,'all_jobs_succeeded':True,
+        'all_groups_continued':True,'continuation_count':len(continuations),
+        'origin_turns':[turn['id'] for turn in turns]}
+
+
 HANDLERS={'P01':case_p01,'P02':case_p02,'P03':case_p03,'P04':case_p04,'P05':case_p05,
     'P06':case_p06,'P07':case_p07,'P08':case_p08,'P09':case_p09,'P10':case_p10,
     'P11':case_p11,'P12':case_p12,'P13':case_p13,'P14':case_p14,'P15':case_p15,
@@ -2139,7 +2184,7 @@ HANDLERS={'P01':case_p01,'P02':case_p02,'P03':case_p03,'P04':case_p04,'P05':case
     'P21':case_p21,'P22':case_p22,'P23':case_p23,'P24':case_p24,
     'P25':case_p25,'P26':case_p26,'P27':case_p27,'P28':case_p28,'P29':case_p29,
     'P30':case_p30,
-    'P31':case_p31,
+    'P31':case_p31,'P32':case_p32,
     'AS01':case_as01,
     'K07':case_k07,'K08':case_k08,'K09':case_k09,'K10':case_k10,'K11':case_k11,
     'K12':case_k12,'K13':case_k13,'K14':case_k14,'K15':case_k15,'K16':case_k16,'K17':case_k17,
@@ -2150,7 +2195,7 @@ HANDLERS={'P01':case_p01,'P02':case_p02,'P03':case_p03,'P04':case_p04,'P05':case
 async def main():
     parser=argparse.ArgumentParser();parser.add_argument('--base-url',default='http://127.0.0.1:24767/')
     parser.add_argument('--case',required=True,choices=[
-        *(f'P{value:02d}' for value in range(1,32)),*(f'K{value:02d}' for value in range(1,18)),'AS01'])
+        *(f'P{value:02d}' for value in range(1,33)),*(f'K{value:02d}' for value in range(1,18)),'AS01'])
     parser.add_argument('--report',type=Path,required=True);parser.add_argument('--harness',default='codex')
     parser.add_argument('--model',default='gpt-5.6-sol');parser.add_argument('--reasoning',default='deep')
     parser.add_argument('--timeout',type=float,default=1200)

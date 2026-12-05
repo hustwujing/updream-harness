@@ -29,7 +29,7 @@ def test_campaign_runner_has_bounded_parallel_stop_and_resume_protocol():
 
 def test_real_case_catalog_includes_every_inherited_d_case_with_provenance():
     catalog=__import__('json').loads((ROOT/'tests/real_cases/cases.json').read_text())
-    groups={prefix:[] for prefix in ('S','C','R','D','P','K','XDB','EVO','ER','PF','PV','PI','QW','GPU','AFS')}
+    groups={prefix:[] for prefix in ('S','C','R','D','P','K','XDB','EVO','ER','PF','PV','PI','QW','MC','GPU','AFS')}
     for case in catalog['cases']:
         prefix=('XDB' if case['id'].startswith('XDB') else 'AFS'
             if case['id'].startswith('AFS') else 'GPU'
@@ -37,20 +37,20 @@ def test_real_case_catalog_includes_every_inherited_d_case_with_provenance():
             if case['id'].startswith('EVO') else 'ER' if case['id'].startswith('ER')
             else 'PF' if case['id'].startswith('PF') else 'QW'
             if case['id'].startswith('QW') else 'PI'
-            if case['id'].startswith('PI') else 'PV'
+            if case['id'].startswith('PI') else 'MC' if case['id'].startswith('MC') else 'PV'
             if case['id'].startswith('PV') else case['id'][0])
         groups[prefix].append(case)
     assert {key:len(value) for key,value in groups.items()}=={
-        'S':31,'C':30,'R':17,'D':51,'P':30,'K':17,'XDB':6,'EVO':18,'ER':1,'PF':9,
-        'PV':3,'PI':3,'QW':1,'GPU':6,'AFS':12}
-    assert len(catalog['cases'])==235 and catalog['runnable_case_count']==235
+        'S':31,'C':30,'R':17,'D':51,'P':31,'K':17,'XDB':6,'EVO':18,'ER':1,'PF':9,
+        'PV':3,'PI':3,'QW':1,'MC':1,'GPU':6,'AFS':12}
+    assert len(catalog['cases'])==237 and catalog['runnable_case_count']==237
     assert not catalog['superseded_cases']
     assert [case['id'] for case in groups['XDB']]==[
         f'XDB{index:02d}' for index in range(1,7)]
     assert all(case['executor']=='cross_database' for case in groups['XDB'])
     assert all(case['executor']=='evolution' for case in groups['EVO'])
     assert all(case['executor']=='supplemental' for case in [*groups['ER'],*groups['PF'],
-        *groups['PI'],*groups['QW'],*groups['GPU'],*groups['AFS']])
+        *groups['PI'],*groups['QW'],*groups['MC'],*groups['GPU'],*groups['AFS']])
     assert [case['id'] for case in groups['D']]==[f'D{index:02d}' for index in range(1,52)]
     assert all(case['executor']=='inherited_protocol' for case in groups['D'])
     assert all(case['provenance']==f"sandbox-harness-platform-plus:{case['id']}"
@@ -76,7 +76,7 @@ def test_parallel_protocol_runner_never_fakes_unimplemented_success():
     source=(ROOT/"tests/run_real_parallel_protocol.py").read_text();ast.parse(source)
     assert "protocol_handler_not_implemented" in source
     assert "HANDLERS" in source and "'P02'" in source and "'P12'" in source
-    assert all(f"'P{index:02d}'" in source for index in range(1,32))
+    assert all(f"'P{index:02d}'" in source for index in range(1,33))
     assert "compile_delegation" in source and "metadata_required':False" in source
     assert 'parser.add_argument(\'--timeout\'' in source
     assert 'parser.add_argument(\'--intervention-delay\'' in source
@@ -161,6 +161,7 @@ def test_campaign_routes_supplemental_cases_to_real_runners():
     assert 'GPU_RUNNER="run_real_gpu_scheduler.py"' in campaign
     assert 'AGENTICFS_RUNNER="run_real_agenticfs_workspace.py"' in campaign
     assert 'case["id"].startswith(("GPU","AFS","PI"))' in campaign
+    assert '"MC02"' in campaign and 'run_real_media_continuation_operations.py' in campaign
 
 
 def test_evo03_kill_recovers_persisted_retained_sandbox_expiry():
