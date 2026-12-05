@@ -597,6 +597,7 @@ class MediaDraftUpdate(BaseModel):
 class MediaDraftView(BaseModel):
     id: str
     thread_id: str
+    turn_id: str = ""
     kind: Literal["image", "video", "audio", "model3d"]
     model: str
     generation_mode: str

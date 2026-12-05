@@ -144,6 +144,7 @@ must not depend on Redis.
   persisted accounting.
 - A terminal Turn with pending media Drafts is displayed as `等待确认 N 项媒体生成`,
   not as completed. Drafts sharing the same origin Turn use one batch decision;
+  an open batch is invisible until `sandbox-media commit` seals its membership.
   pending confirmation does not animate the execution graph as active work.
   Expired confirmation returns `media_confirmation_expired`; a cancelled,
   already-handled or otherwise changed confirmation returns

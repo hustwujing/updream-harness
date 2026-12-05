@@ -45,12 +45,49 @@ def task_action(kind, value):
     return response
 
 
+def media_batch_action(turn_id, drafts):
+    kinds = {kind: sum(value.kind == kind for value in drafts)
+             for kind in ("image", "video", "audio", "model3d")}
+    statuses = {value.status for value in drafts}
+    if "awaiting_confirmation" in statuses:
+        status = "awaiting_confirmation"
+    elif statuses and statuses <= {"confirmed"}:
+        status = "confirmed"
+    elif statuses and statuses <= {"cancelled", "expired"}:
+        status = "cancelled"
+    else:
+        status = "changed"
+    versions = [(value.id, task_action("media", value)["version"]) for value in drafts]
+    expires = [value.expires_at for value in drafts if value.status == "awaiting_confirmation"]
+    return {"action_id": "media-batch-" + turn_id, "turn_id": turn_id,
+        "kind": "media_batch", "status": status,
+        "summary": f"确认生成 {len(drafts)} 项内容", "decisions": ["approve", "reject"],
+        "questions": [], "version": canonical_digest(["media-batch", turn_id, versions]),
+        "expires_at": min(expires) if expires else None,
+        "details": {"item_count": len(drafts), **{
+            kind + "_count": count for kind, count in kinds.items() if count}}}
+
+
 async def task_actions(store, task_id, owner_id, *, include_completed=False):
     interactions, media, sites, jobs = await asyncio.gather(
         store.list_interactions(task_id, owner_id), store.list_media_drafts(task_id, owner_id),
         store.list_site_drafts(task_id, owner_id), store.list_job_group_drafts(task_id, owner_id))
+    media_by_turn = {}
+    legacy_media = []
+    for value in media:
+        if value.turn_id:
+            media_by_turn.setdefault(value.turn_id, []).append(value)
+        else:
+            legacy_media.append(value)
+    batch_rows = await asyncio.gather(*(store.media_batch_status(turn_id, owner_id)
+        for turn_id in media_by_turn))
+    media_actions = [media_batch_action(turn_id, media_by_turn[turn_id])
+        for turn_id, batch in zip(media_by_turn, batch_rows)
+        if batch and batch["status"] != "open"]
+    media_actions.extend(task_action("media", value) for value in legacy_media)
     actions = [task_action(kind, value) for kind, rows in (
-        ("interaction", interactions), ("media", media), ("site", sites), ("jobs", jobs)) for value in rows]
+        ("interaction", interactions), ("site", sites), ("jobs", jobs)) for value in rows]
+    actions.extend(media_actions)
     if include_completed:
         return actions
     return [action for action in actions if action["status"] in

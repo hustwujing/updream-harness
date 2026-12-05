@@ -109,6 +109,25 @@ def test_media_cli_prepare_creates_confirmation_draft_only(tmp_path, monkeypatch
     assert '{"ok":true}' in capsys.readouterr().out
 
 
+def test_media_cli_default_idempotency_key_is_stable_for_identical_retry(tmp_path,monkeypatch):
+    token=tmp_path/"token";token.write_text("x"*32)
+    monkeypatch.setenv("HARNESS_GATEWAY_URL","http://gateway.test")
+    monkeypatch.setenv("HARNESS_CAPABILITY_TOKEN_FILE",str(token))
+    calls=[]
+    monkeypatch.setattr(media_cli.httpx,"post",lambda url,**kwargs:
+        calls.append(kwargs["json"]) or Response())
+    command=["prepare","audio","--model","speech-2.8-turbo",
+        "--generation-mode","text_to_audio","--parameters",
+        '{"text":"hello","audio_format":"mp3"}']
+    assert media_cli.main(command)==0
+    assert media_cli.main(command)==0
+    assert calls[0]["idempotency_key"]==calls[1]["idempotency_key"]
+    assert calls[0]["idempotency_key"].startswith("sandbox-media-")
+    changed=[*command[:-1],'{"text":"different","audio_format":"mp3"}']
+    assert media_cli.main(changed)==0
+    assert calls[2]["idempotency_key"]!=calls[0]["idempotency_key"]
+
+
 def test_media_cli_prepares_tripo_draft_without_provider_fields(tmp_path, monkeypatch):
     token = tmp_path / "token"; token.write_text("x" * 32)
     monkeypatch.setenv("HARNESS_GATEWAY_URL", "http://gateway.test")

@@ -190,6 +190,10 @@ One Agent Turn may prepare any number of image, video, audio and 3D drafts. It t
 calls `sandbox-media commit` once to seal that Turn's media batch. A sealed
 batch rejects new drafts. Turn finalization also seals an open batch as a
 recovery fallback when the model omits `commit`.
+Open batches are never projected as user-confirmable actions. `sandbox-media
+prepare` derives its default idempotency key from the canonical request, so an
+identical retry converges on the same Draft after an ambiguous handoff result;
+an intentionally identical second output requires an explicit distinct key.
 
 ## Job and recovery
 

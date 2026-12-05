@@ -15,7 +15,8 @@ class MediaDraftsTransactions:
     @staticmethod
     def _media_draft_view(row: MediaDraftRow) -> MediaDraftView:
         status = "expired" if row.status == "awaiting_confirmation" and utc_datetime(row.expires_at) <= now() else row.status
-        return MediaDraftView(id=row.id, thread_id=row.thread_id, kind=row.kind, model=row.model,
+        return MediaDraftView(id=row.id, thread_id=row.thread_id, turn_id=row.turn_id or "",
+            kind=row.kind, model=row.model,
             generation_mode=row.generation_mode or {"image":"text_to_image","video":"text_to_video",
                 "audio":"text_to_audio", "model3d":"text_to_model"}[row.kind],
             parameters=json.loads(row.parameters_json or "{}"), references=json.loads(row.references_json or "[]"), status=status,

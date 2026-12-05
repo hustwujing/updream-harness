@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
-import uuid
 
 import httpx
 from pydantic import ValidationError
@@ -26,6 +26,12 @@ def canonical_parameters(kind: str, generation_mode: str, parameters: dict) -> d
     elif kind == "video" and generation_mode == "extend_video":
         value["aspect_ratio"] = "adaptive"
     return value
+
+
+def default_idempotency_key(payload: dict) -> str:
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True,
+        separators=(",", ":")).encode()
+    return "sandbox-media-" + hashlib.sha256(encoded).hexdigest()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -69,11 +75,10 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             parser.error(f"media draft JSON is invalid: {exc}")
         payload = {"kind": args.kind, "model": args.model, "parameters": parameters,
-            "references": references,
-            "idempotency_key": args.idempotency_key or "sandbox-media-" + uuid.uuid4().hex,
-            "output_role": args.output_role}
+            "references": references, "output_role": args.output_role}
         if args.generation_mode:
             payload["generation_mode"] = args.generation_mode
+        payload["idempotency_key"] = args.idempotency_key or default_idempotency_key(payload)
         try:
             MediaDraftCreate.model_validate(payload)
             MediaCatalog().validate_parameter_shape(args.kind,args.model,parameters,

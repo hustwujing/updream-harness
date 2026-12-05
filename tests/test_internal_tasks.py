@@ -2,12 +2,13 @@ import hashlib
 import json
 import time
 import uuid
+from datetime import timedelta
 from fastapi.testclient import TestClient
 from sqlalchemy import update
 from types import SimpleNamespace
 
 from sandbox_harness.common.configuration.config import Settings
-from sandbox_harness.common.contracts.domain import EventKind, RuntimeEvent, TurnState
+from sandbox_harness.common.contracts.domain import EventKind, MediaDraftCreate, RuntimeEvent, TurnState, now
 from sandbox_harness.common.db.domain_database import DomainDatabase, DomainIdentity
 from sandbox_harness.common.db.internal_task_migration import TASK_TABLES, migrate_internal_tasks
 from sandbox_harness.common.db.models import TaskProjectionDirtyRow, TurnRow, canonical_digest
@@ -213,6 +214,50 @@ def test_task_question_is_versioned_and_response_is_idempotent(tmp_path):
         pending=client.get(f"/api/tasks/{task_id}").json()
         assert pending["status"]=="ACTION_REQUIRED" and pending["pending_actions"][0]["status"]=="responding"
         assert client.post(path,json={**payload,"version":"0"*64}).status_code==409
+
+
+def test_task_media_confirmation_is_hidden_until_commit_and_confirmed_as_one_batch(tmp_path):
+    app=make_app(tmp_path);store=app.state.store
+
+    async def prepare(task_id):
+        turn=(await store.core.list_turns(task_id))[0]
+        owner=(await store.core.get_thread(task_id)).owner_id
+        spec=SimpleNamespace(provider="test",adapter="test",execution="async",
+            cancellation="unsupported")
+        values=[
+            MediaDraftCreate(kind="video",model="sed2",turn_id=turn.id,
+                generation_mode="text_to_video",parameters={"prompt":"product film","duration":12,
+                    "resolution":"1080p","aspect_ratio":"16:9","generate_audio":False},
+                idempotency_key="task-batch-video"),
+            MediaDraftCreate(kind="audio",model="speech-2.8-turbo",turn_id=turn.id,
+                generation_mode="text_to_audio",parameters={"text":"hello","audio_format":"mp3"},
+                idempotency_key="task-batch-audio"),
+        ]
+        for value in values:
+            await store.create_media_draft(owner,task_id,value,
+                expires_at=now()+timedelta(minutes=10),provider_spec=spec)
+        return turn,owner
+
+    with TestClient(app) as client:
+        task_id=client.post("/api/tasks",json={"message":"Prepare one media batch",
+            "idempotency_key":"task-media-batch"}).json()["task_id"]
+        turn,owner=client.portal.call(prepare,task_id)
+        unsealed=client.get(f"/api/tasks/{task_id}").json()
+        assert unsealed["pending_actions"]==[]
+        client.portal.call(store.seal_media_batch,turn.id,task_id,owner)
+        sealed=client.get(f"/api/tasks/{task_id}").json()
+        assert sealed["status"]=="ACTION_REQUIRED"
+        assert len(sealed["pending_actions"])==1
+        action=sealed["pending_actions"][0]
+        assert action["kind"]=="media_batch"
+        assert action["details"]=={"item_count":2,"video_count":1,"audio_count":1}
+        response=client.post(f"/api/tasks/{task_id}/actions/{action['action_id']}/respond",json={
+            "version":action["version"],"action":"approve","answers":{},
+            "idempotency_key":"task-media-batch-confirm"})
+        assert response.status_code==202,response.text
+        drafts=client.portal.call(store.list_media_drafts_for_turn,turn.id,owner)
+        assert {draft.status for draft in drafts}=={"confirmed"}
+        assert len(client.portal.call(store.list_media_jobs,task_id,owner))==2
 
 
 def test_task_runtime_events_commit_without_redis_publication(tmp_path):

@@ -53,8 +53,8 @@ const assert=require('node:assert/strict');
        {id:'report',path:'outputs/audit-report.md',mime:'text/markdown',size:1536}]}});}
      actionReads++;if(actionReads>1)await new Promise(resolve=>setTimeout(resolve,200));
      return respond({task_id:id,status:'ACTION_REQUIRED',generation:5,poll_after_ms:10,pending_actions:[
-      {action_id:'action-1',version:'b'.repeat(64),kind:'media',summary:'video · 营销短片',
-       details:{prompt:'突出关键经营结论',duration:15,generate_audio:true},
+      {action_id:'action-1',version:'b'.repeat(64),kind:'media_batch',summary:'确认生成 3 项内容',
+       details:{item_count:3,video_count:1,audio_count:2},
        decisions:['approve','reject'],questions:[]}]});}
     return respond({task_id:id,status:'SUCCEEDED',pending_actions:[],result:{text:'审计完成',artifacts:[
      {id:'report',path:'outputs/audit-report.md',mime:'text/markdown',size:1536}]}});
@@ -90,11 +90,10 @@ const assert=require('node:assert/strict');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.setViewportSize({width:1180,height:860});
   assert.match(await running.evaluate(node=>getComputedStyle(node).animationName),/task-breathe/);
-  await page.getByRole('heading',{name:'生成视频'}).waitFor();
-  await page.getByText('营销短片',{exact:true}).waitFor();
-  await page.getByText('生成要求',{exact:true}).waitFor();
-  await page.getByText('15 秒',{exact:true}).waitFor();
-  await page.getByText('生成声音',{exact:true}).waitFor();
+  await page.getByRole('heading',{name:'确认生成 3 项内容'}).waitFor();
+  await page.getByText('内容数量',{exact:true}).waitFor();
+  await page.getByText('视频',{exact:true}).waitFor();
+  await page.getByText('音频',{exact:true}).waitFor();
   await page.screenshot({path:'.data/evidence/task-confirmation-desktop.png'});
   await page.getByRole('button',{name:'确认',exact:true}).click();
   await page.getByText('已提交确认，正在等待任务继续。',{exact:true}).waitFor();

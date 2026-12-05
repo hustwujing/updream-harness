@@ -36,6 +36,7 @@ const detailLabels={
  prompt:'生成要求',duration:'时长',resolution:'清晰度',aspect_ratio:'画面比例',
  generate_audio:'生成声音',voice_id:'音色',speed:'语速',audio_format:'音频格式',
  format:'文件格式',size:'画面尺寸',extend_direction:'延展方向',
+ item_count:'内容数量',image_count:'图片',video_count:'视频',audio_count:'音频',model3d_count:'三维模型',
 };
 const mediaActionLabels={image:'生成图片',video:'生成视频',audio:'生成配音',model3d:'生成三维模型'};
 const relativeTime=value=>{
@@ -68,6 +69,7 @@ const artifactKind=file=>{
  return '文件';
 };
 const actionTitle=action=>{
+ if(action.kind==='media_batch')return action.summary||'确认生成内容';
  if(action.kind==='media'){
   const mediaKind=String(action.summary||'').split('·')[0].trim();
   return mediaActionLabels[mediaKind]||'生成内容';

@@ -11,6 +11,9 @@ that cache, while a miss returns `202` and marks a durable rebuild. External
 requests send `appid` and an HMAC signature, never the provisioned `appkey`.
 Ali exposes neither task SSE nor Webhook; the independent example B-side client
 polls this REST contract and serves the test page.
+Task projections hide open media batches and expose every sealed Turn batch as
+one versioned confirm/reject action. Batch approval creates all Provider Jobs in
+one transaction; it never requires one click per Draft.
 
 - Entry: `sandbox_harness.services.api.main:run`
 - Databases: accounts, core, media and sites through `ApiRepositories`

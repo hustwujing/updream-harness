@@ -2182,8 +2182,12 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             handlers = {"media": (confirm_media_draft, cancel_media_draft),
                         "site": (confirm_site_draft, cancel_site_draft),
                         "jobs": (confirm_job_group_draft, reject_job_group_draft)}
-            approve, reject = handlers[action["kind"]]
-            await (approve if value.action == "approve" else reject)(action_id, request)
+            if action["kind"] == "media_batch":
+                await (confirm_media_batch if value.action == "approve" else cancel_media_batch)(
+                    action["turn_id"], request)
+            else:
+                approve, reject = handlers[action["kind"]]
+                await (approve if value.action == "approve" else reject)(action_id, request)
             await store.mark_internal_task_projection(task_id,urgency=0,delay_milliseconds=0)
         return {"accepted": True}
 

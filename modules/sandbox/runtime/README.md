@@ -64,6 +64,11 @@ raw capability values remain filtered. Verification must execute command
 discovery through Codex's real command shell, not only inspect Runtime's
 `os.environ`.
 
+`sandbox-media prepare` creates only a draft and uses a canonical deterministic
+default idempotency key, so an identical retry cannot duplicate a Draft after an
+ambiguous cross-domain handoff. `sandbox-media commit` seals the complete Turn
+batch; only the sealed batch is exposed as one user confirmation action.
+
 Temporary preview servers start with `sandbox-preview start --port PORT` and
 end with `sandbox-preview stop JOB_ID`. The CLI verifies HTTP readiness and a
 public listener. Only a declared service with a
