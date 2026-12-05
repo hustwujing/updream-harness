@@ -60,7 +60,7 @@ async def task_actions(store, task_id, owner_id, *, include_completed=False):
 
 async def internal_task_view(store, task_id, owner_id, max_priority, *, include_result=False,
                              recent_steps_limit=6, latest_message_max_characters=4000,
-                             pending_actions_limit=20):
+                             pending_actions_limit=20, include_queue_index=False):
     task = await store.get_internal_task(task_id, owner_id)
     if task is None:
         raise KeyError("task_not_found")
@@ -165,6 +165,8 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
             queue = await store.internal_operation_queue_position(jobs[0])
         elif turn:
             queue = await store.internal_task_queue_position(turn.id, max_priority)
+    if queue and not include_queue_index:
+        queue={key:item for key,item in queue.items() if not key.startswith("_")}
     response = {"task_id": task_id, "status": status, "stage": (turn.execution_stage if turn else "queued"),
         "activity": activity if status == "RUNNING" else "", "queue": queue, "pending_actions": actions,
         "progress": progress,

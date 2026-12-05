@@ -40,7 +40,8 @@ class TaskProjector:
                 recent_steps_limit=self.settings.task_projection_recent_steps_limit,
                 latest_message_max_characters=(
                     self.settings.task_projection_latest_message_max_characters),
-                pending_actions_limit=self.settings.task_projection_pending_actions_limit)
+                pending_actions_limit=self.settings.task_projection_pending_actions_limit,
+                include_queue_index=True)
             projection = bounded_projection(value, self.settings, generation=generation,
                 policy_digest=self.cache.policy_digest)
             ttl = (self.settings.task_projection_terminal_ttl_seconds

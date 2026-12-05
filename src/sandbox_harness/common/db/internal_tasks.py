@@ -225,7 +225,8 @@ class InternalTaskTransactions:
             ahead = await db.scalar(select(func.count()).select_from(queue).where(tier,
                 or_(queue.c.created_at < row.created_at,
                     (queue.c.created_at == row.created_at) & (queue.c.id < row.id))))
-            return {"position": ahead + 1, "priority": level, "scope": "priority_tier"}
+            return {"position": ahead + 1, "priority": level, "scope": "priority_tier",
+                "_index_key":f"priority:{level}","_index_score":row.created_at.timestamp()}
 
     async def internal_operation_queue_position(self, job):
         async with self.connections() as db:
@@ -234,7 +235,19 @@ class InternalTaskTransactions:
                 JobRow.cancel_requested.is_(False),
                 or_(JobRow.created_at < job.created_at,
                     (JobRow.created_at == job.created_at) & (JobRow.id < job.id))))
-            return {"position": ahead + 1, "scope": "operation"}
+            return {"position": ahead + 1, "scope": "operation",
+                "_index_key":"operation:"+canonical_digest(job.adapter),
+                "_index_score":job.created_at.timestamp()}
+
+    async def internal_task_queue_empty(self):
+        async with self.connections() as db:
+            queued_turn=await db.scalar(select(TurnRow.id).where(
+                TurnRow.task_mode.is_(True),TurnRow.state=="QUEUED",
+                TurnRow.admitted_at.is_(None),TurnRow.cancel_requested.is_(False)).limit(1))
+            queued_job=await db.scalar(select(JobRow.id).join(InternalTaskRow,
+                InternalTaskRow.id==JobRow.thread_id).where(JobRow.state.in_(["CREATED","QUEUED"]),
+                JobRow.cancel_requested.is_(False)).limit(1))
+            return queued_turn is None and queued_job is None
 
     async def internal_task_job_continuations_pending(self, task_id):
         async with self.connections() as db:

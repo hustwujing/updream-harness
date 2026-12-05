@@ -31,6 +31,7 @@ async def serve_process(settings, process_index: int, stop_event: asyncio.Event 
         policy_digest=projection_policy_digest(settings))
     await store.initialize()
     await cache.initialize()
+    await cache.mark_queue_index_valid_if_empty(await core.internal_task_queue_empty())
     projector = TaskProjector(store, cache, settings, process_index=process_index,
         owner=f"task-projector-{process_index}-{os.getpid()}-{int(time.time())}")
     stop = stop_event or asyncio.Event()
