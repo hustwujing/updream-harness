@@ -219,8 +219,14 @@ def main(argv: list[str] | None = None) -> int:
                     print(catalog_response.text);return 1
                 payload=compile_delegation(payload,json.loads(catalog_response.text))
             else:
-                payload.setdefault("thread_id",os.environ.get("HARNESS_THREAD_ID",""))
-                payload.setdefault("origin_turn_id",os.environ.get("HARNESS_TURN_ID",""))
+                # Runtime initialization is the authority for the current Turn.
+                # A resumed native Harness may repeat a prior Turn identity from
+                # its transcript; never let that stale value escape the current
+                # capability boundary.
+                if thread_id:=os.environ.get("HARNESS_THREAD_ID",""):
+                    payload["thread_id"]=thread_id
+                if turn_id:=os.environ.get("HARNESS_TURN_ID",""):
+                    payload["origin_turn_id"]=turn_id
             JobGroupCreate.model_validate(payload)
             response = httpx.post(base + "/v1/job-group-drafts", headers=headers, json=payload, timeout=30)
         elif args.command == "edit":

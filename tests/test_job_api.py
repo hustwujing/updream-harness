@@ -122,7 +122,8 @@ def test_sandbox_job_cli_fills_frozen_identity_lists_catalog_and_blocks_child_de
     monkeypatch.setattr(job_cli.httpx,'post',lambda url,**kwargs:calls.append(('post',url,kwargs)) or Result())
     assert job_cli.main(['catalog'])==0 and calls[-1][1]=='http://gateway.test/v1/execution/catalog'
     payload={'idempotency_key':'cli-auto-identity','jobs':[
-        request('generate','provider','image.generate','c'*64,IMAGE_PARAMETERS)]}
+        request('generate','provider','image.generate','c'*64,IMAGE_PARAMETERS)],
+        'thread_id':'c'*32,'origin_turn_id':'d'*32}
     assert job_cli.main(['prepare','--request',__import__('json').dumps(payload)])==0
     submitted=calls[-1][2]['json'];assert submitted['thread_id']=='a'*32 and submitted['origin_turn_id']=='b'*32
     monkeypatch.setenv('HARNESS_CHILD_MODE','1')

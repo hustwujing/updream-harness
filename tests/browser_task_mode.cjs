@@ -9,7 +9,7 @@ const assert=require('node:assert/strict');
   const errors=[];
   page.on('pageerror',error=>errors.push(error.message));
   const id='saved-task';
-  let stage=0, submits=0, actionResponses=0, actionReads=0, streamRequests=0;
+  let stage=0, submits=0, actionResponses=0, actionReads=0, failedRead=false, streamRequests=0;
   const catalog=[{id:'codex',label:'Codex',available:true,default_model:'gpt-5.6',models:[{id:'gpt-5.6',label:'GPT-5.6',available:true,reasoning:[{id:'standard',label:'标准'}]}]}];
   await page.route('**/api/**',async route=>{
    const request=route.request(),url=new URL(request.url()),path=url.pathname;
@@ -37,7 +37,8 @@ const assert=require('node:assert/strict');
     return respond({accepted:true},202);
    }
    if(path.endsWith('/tasks/'+id)){
-    if(stage===0){stage++;return respond({task_id:id,status:'PROJECTION_PENDING',generation:1,retry_after_ms:10},202);}
+    if(!failedRead){failedRead=true;return respond({detail:'service_temporarily_unavailable'},503);}
+    if(stage===0){stage++;return respond({task_id:id,status:'PROJECTION_PENDING',generation:1,retry_after_ms:2000},202);}
     if(stage===1){stage++;return respond({task_id:id,status:'QUEUED',generation:2,poll_after_ms:250,queue:{position:3,priority:2},pending_actions:[]});}
     if(stage===2){stage++;return respond({task_id:id,status:'RUNNING',generation:3,poll_after_ms:250,stage:'harness',activity:'正在执行工具',pending_actions:[],
      progress:{last_activity_at:new Date().toISOString(),latest_message:{id:'public',text:'正在核对数据',updated_at:new Date().toISOString()},
@@ -63,8 +64,10 @@ const assert=require('node:assert/strict');
   await page.getByText('orders.csv',{exact:true}).waitFor();
   assert.equal(submits,0);
   await page.getByRole('button',{name:'提交任务'}).click();
+  await page.getByText('服务暂时不可用，正在恢复。',{exact:true}).waitFor();
   await page.getByText('正在恢复任务状态',{exact:true}).waitFor();
   await page.getByText('同优先级第 3 位 · 优先级 2',{exact:true}).waitFor();
+  assert.equal(await page.getByText('服务暂时不可用，正在恢复。',{exact:true}).count(),0);
   const running=page.getByText('执行中',{exact:true});
   await running.waitFor();
   await page.getByText('正在核对数据',{exact:true}).waitFor();

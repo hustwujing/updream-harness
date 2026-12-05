@@ -100,6 +100,7 @@ export default function TaskMode(){
     const value=await api(`tasks/${selected}`,{headers:generation!=null?{'If-None-Match':`"task-generation-${generation}"`}:{}});
     if(!active)return;
     if(epoch!==mutationEpoch.current){schedule(250);return;}
+    setError('');
     if(value.__not_modified){schedule(value.poll_after_ms||taskRef.current?.poll_after_ms||3000);return;}
     if(value.status==='PROJECTION_PENDING'){
      const pending={...taskRef.current,...value,status:'PROJECTION_PENDING'};taskRef.current=pending;setTask(pending);
