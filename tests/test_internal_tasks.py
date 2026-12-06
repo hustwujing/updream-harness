@@ -164,6 +164,9 @@ def test_browser_tasks_use_existing_session_and_stay_out_of_chat_list(tmp_path):
         assert listed["items"][0]["status"]=="QUEUED" and not listed["has_more"]
         projected=client.get(f"/api/tasks/{task_id}").json()
         assert projected["status"] == "QUEUED" and projected["controls"]["can_pause"]
+        graph=client.get(f"/api/tasks/{task_id}/execution-graph")
+        assert graph.status_code==200
+        assert any(node["type"]=="primary_harness" for node in graph.json()["nodes"])
         assert client.delete(f"/api/tasks/{task_id}").status_code == 409
         assert client.post(f"/api/tasks/{task_id}/cancel").status_code == 202
         deleted = client.delete(f"/api/tasks/{task_id}")

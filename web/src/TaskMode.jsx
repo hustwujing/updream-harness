@@ -2,6 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {ArrowLeft,ClipboardList,Paperclip,Play} from 'lucide-react';
 import {api,apiUrl,ensureSession,getHarnessCatalog,upload} from './api';
 import AgentMarkdown from './AgentMarkdown';
+import ExecutionGraph from './ExecutionGraph';
 import MediaPreview from './MediaPreview';
 import {previewKind} from './file-preview';
 import {caseFiles,taskCases} from './task-cases';
@@ -21,6 +22,11 @@ const complete=new Set(['SUCCEEDED','FAILED','CANCELLED']);
 const activeTaskStatuses=new Set(['QUEUED','RUNNING','PAUSING','RESUMING','CANCELLING','PROJECTION_PENDING']);
 const makeKey=()=>globalThis.crypto.randomUUID?.()||globalThis.crypto.getRandomValues(new Uint32Array(4)).join('-');
 const fallbackTaskTitle=value=>value.length>72?value.slice(0,72)+'…':value;
+const loadTaskGraph=(taskId,cursor='',history=false,before='')=>api(
+ `tasks/${taskId}/execution-graph?cursor=${encodeURIComponent(cursor)}&include_history=${history}&history_before=${encodeURIComponent(before)}`);
+const loadTaskActivities=(jobId,after=0,taskId)=>api(
+ `tasks/${taskId}/jobs/${jobId}/activities?after=${after}&limit=500`);
+const taskGraphArtifact=(artifactId,taskId)=>apiUrl(`tasks/${taskId}/artifacts/${artifactId}`);
 const jobLabels={CREATED:'任务已创建',QUEUED:'等待开始',RUNNING:'正在处理',WAITING_EXTERNAL:'正在生成内容',
  CANCELLING:'正在取消',PAUSING:'正在暂停',PAUSED:'已暂停',SUCCEEDED:'执行完成',
  FAILED:'执行失败',CANCELLED:'已取消',BLOCKED:'执行受阻',UNKNOWN:'结果待确认'};
@@ -505,7 +511,9 @@ export default function TaskMode(){
     </section>}
    </section>
    <section className="task-card" aria-label="任务进度">
-    <div className="task-detail-heading"><small>任务进度</small><h2>{selected?selectedTitle:'任务详情'}</h2></div>
+    <div className="task-detail-heading"><div><small>任务进度</small><h2>{selected?selectedTitle:'任务详情'}</h2></div>
+     {selected&&<ExecutionGraph thread={{id:selected}} loadGraph={loadTaskGraph}
+      loadActivities={loadTaskActivities} artifactHref={taskGraphArtifact} lazy/>}</div>
     {error&&<p className="task-error" role="alert">{error}</p>}
     {!selected&&<p className="task-muted">提交或选择一条任务查看进度。</p>}
     {selected&&!task&&<p role="status">正在读取任务状态</p>}

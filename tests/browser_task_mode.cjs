@@ -11,7 +11,7 @@ const assert=require('node:assert/strict');
   const id='saved-task';
   const olderRunning='1'.repeat(32),olderDone='2'.repeat(32);
   let stage=0, submits=0, actionResponses=0, actionReads=0, staleAfterResponseReads=0;
-  let responseAccepted=false,failedRead=false,failForegroundRead=false,streamRequests=0,listReads=0,statusReads=0;
+  let responseAccepted=false,failedRead=false,failForegroundRead=false,streamRequests=0,listReads=0,statusReads=0,graphReads=0;
   const catalog=[{id:'codex',label:'Codex',available:true,default_model:'gpt-5.6',models:[{id:'gpt-5.6',label:'GPT-5.6',available:true,reasoning:[{id:'standard',label:'标准'}]}]}];
   const workSummary={total:5,completed:2,active:2,waiting_confirmation:0,failed:0,cancelled:1,groups:[
    {id:'media',type:'media',label:'内容生成',state:'running',total:3,completed:1,active:2,failed:0,cancelled:0,waiting_confirmation:0,items:{video:1,audio:2}},
@@ -26,6 +26,8 @@ const assert=require('node:assert/strict');
    if(path.endsWith('/uploads'))return respond({name:url.searchParams.get('name'),size:12,mime:'text/csv',sha256:'a'.repeat(64),object_ref:'sha256:'+'a'.repeat(64)});
    if(path.endsWith('/artifacts/report'))return route.fulfill({status:200,
     contentType:'text/markdown',body:'# 审计报告\n\n全部检查完成。'});
+   if(path.endsWith('/execution-graph')){graphReads++;return respond({reset:true,cursor:'graph-1',
+    nodes:[],edges:[],metadata:{has_older_turns:false,next_history_before:''}});}
    if(path.endsWith('/tasks')&&request.method()==='POST'){
     submits++;
     const value=request.postDataJSON();
@@ -117,6 +119,12 @@ const assert=require('node:assert/strict');
   await page.getByText('内容生成',{exact:true}).waitFor();
   await page.getByText('脚本事实核验',{exact:true}).waitFor();
   await page.getByText('视频 1 · 音频 2 · 1/3 已完成',{exact:true}).waitFor();
+  assert.equal(graphReads,0);
+  await page.getByRole('button',{name:'打开运行图'}).click();
+  await page.getByRole('dialog',{name:'运行图'}).waitFor();
+  await page.waitForFunction(()=>document.querySelector('.execution-graph-empty'));
+  assert.ok(graphReads>=1);
+  await page.getByRole('button',{name:'关闭运行图'}).click();
   assert.equal(await page.locator('.task-progress-history').evaluate(node=>node.open),false);
   assert.equal(await page.locator('.task-agent-update').evaluate(node=>node.open),true);
   await page.getByText('正在核对数据',{exact:true}).waitFor();

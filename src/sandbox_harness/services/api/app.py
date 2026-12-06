@@ -2115,6 +2115,24 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             raise HTTPException(409,"task_not_terminal")
         return value.get("result",{"text":"","artifacts":[]})
 
+    @app.get("/api/tasks/{task_id}/execution-graph")
+    @app.get("/internal/v1/tasks/{task_id}/execution-graph")
+    async def internal_task_execution_graph(task_id:str,request:Request,cursor:str="",
+                                            include_history:bool=False,history_before:str=""):
+        owner_id=await require_task(task_id,request)
+        try:return await execution_graph.snapshot(task_id,owner_id,cursor=cursor,
+            include_history=include_history,history_before=history_before)
+        except KeyError:raise HTTPException(404,"task_not_found")
+
+    @app.get("/api/tasks/{task_id}/jobs/{job_id}/activities")
+    @app.get("/internal/v1/tasks/{task_id}/jobs/{job_id}/activities")
+    async def internal_task_job_activities(task_id:str,job_id:str,request:Request,
+                                           after:int=0,limit:int=500):
+        owner_id=await require_task(task_id,request)
+        job=await store.get_job_for_owner(job_id,owner_id)
+        if not job or job.thread_id!=task_id:raise HTTPException(404,"task_job_not_found")
+        return await store.list_job_display_activities(job_id,max(0,after),min(max(limit,1),500))
+
     @app.post("/api/tasks/{task_id}/cancel", status_code=202)
     @app.post("/internal/v1/tasks/{task_id}/cancel", status_code=202)
     async def cancel_internal_task(task_id: str, request: Request):

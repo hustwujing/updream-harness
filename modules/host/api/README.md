@@ -21,6 +21,8 @@ rows refresh through a bounded owner-scoped Redis pipeline endpoint, not one
 database query or HTTP request per task.
 Create requests may provide an explicit public title; otherwise the persisted
 fallback is a 72-character message prefix with an ellipsis only on truncation.
+Task-scoped signed diagnostic routes expose the existing sanitized Execution
+Graph and display-only Job activities; they never expose raw activity payloads.
 
 - Entry: `sandbox_harness.services.api.main:run`
 - Databases: accounts, core, media and sites through `ApiRepositories`

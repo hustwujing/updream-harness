@@ -134,6 +134,10 @@ must not depend on Redis.
   audio, video, PDF, text, Word, Excel and GLB. Presentation preview uses a
   task-scoped owner-checked conversion endpoint. Raw HTML Artifacts are never
   framed directly; interactive output requires the isolated site protocol.
+- B-side developers open the same sanitized Execution Graph component used by
+  the main product. Task-scoped signed graph and display-activity endpoints
+  enforce `(appid, extern_user_id, task_id)` ownership. The graph is lazy and
+  polls only while its modal is open; raw activity view remains unavailable.
 - The recent milestone list is collapsed by default, while the completed
   processing explanation is expanded by default. Users may toggle either with
   native accessible disclosure controls.

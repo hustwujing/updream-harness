@@ -210,7 +210,8 @@ class DetailBoundary extends React.Component {
   }
 }
 
-export default function ExecutionGraph({ thread, items = [] }) {
+export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGraph,
+  loadActivities=listJobActivities,artifactHref=(id)=>apiUrl(`artifacts/${id}`),lazy=false}) {
   const [graph, setGraph] = useState({
     nodes: [],
     edges: [],
@@ -272,12 +273,12 @@ export default function ExecutionGraph({ thread, items = [] }) {
     loadedOlder.current = false;
   }, [thread?.id]);
   useEffect(() => {
-    if (!thread) return;
+    if (!thread||(lazy&&!open)) return;
     let stopped = false,
       timer;
     const load = async () => {
       try {
-        const value = await getExecutionGraph(thread.id, graph.cursor, history);
+        const value = await loadGraph(thread.id, graph.cursor, history);
         if (!stopped) {
           setGraphError("");
           if (value.reset) {
@@ -300,13 +301,13 @@ export default function ExecutionGraph({ thread, items = [] }) {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [thread?.id, history, graph.cursor]);
+  }, [thread?.id,history,graph.cursor,open,lazy,loadGraph]);
   const loadOlder = async () => {
     if (!thread || !olderBefore || loadingOlder) return;
     setLoadingOlder(true);
     setGraphError("");
     try {
-      const value = await getExecutionGraph(thread.id, "", true, olderBefore);
+      const value = await loadGraph(thread.id, "", true, olderBefore);
       loadedOlder.current = true;
       setGraph((current) => mergeGraph(current, value));
       setOlderBefore(value.metadata?.next_history_before || "");
@@ -400,7 +401,7 @@ export default function ExecutionGraph({ thread, items = [] }) {
       cursor = 0;
     const load = async () => {
       try {
-        const rows = await listJobActivities(selected.job_id, cursor);
+        const rows = await loadActivities(selected.job_id,cursor,thread.id);
         if (!stopped) setActivityError("");
         if (rows.length) {
           cursor=activityCursor(rows,cursor);
@@ -419,7 +420,7 @@ export default function ExecutionGraph({ thread, items = [] }) {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [selected?.job_id, selected?.state, selected?.retries]);
+  }, [selected?.job_id,selected?.state,selected?.retries,thread?.id,loadActivities]);
   if (!thread) return null;
 
   const activeCount = graph.nodes.filter(
@@ -645,7 +646,7 @@ export default function ExecutionGraph({ thread, items = [] }) {
             {selected.artifacts.map((file) => (
               <a
                 key={file.artifact_id}
-                href={apiUrl(`artifacts/${file.artifact_id}`)}
+                href={artifactHref(file.artifact_id,thread.id)}
                 target="_blank"
                 rel="noreferrer"
               >

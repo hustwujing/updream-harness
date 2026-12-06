@@ -8,8 +8,9 @@
 .task-card h1{margin:0 0 17px;font-size:15px;font-weight:600}.task-card h2{margin:0 0 12px;font-size:12px;font-weight:600}.task-card h3{margin:0 0 6px;font-size:11px;font-weight:600}
 .task-card-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:15px}
 .task-card-heading h1{margin:0}.task-card-heading button{min-height:27px}
-.task-detail-heading{margin-bottom:12px}.task-detail-heading small{display:block;margin-bottom:4px;color:#858780;font-size:9px}
+.task-detail-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}.task-detail-heading>div{min-width:0}.task-detail-heading small{display:block;margin-bottom:4px;color:#858780;font-size:9px}
 .task-detail-heading h2{max-width:100%;margin:0;font-size:14px;line-height:1.4;display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.task-card .execution-graph-trigger{min-height:32px;border:0;padding:0;background:transparent}
 .task-card label{display:grid;gap:4px;margin:0 0 11px;color:#666761;font-size:9px;font-weight:600}
 .task-card textarea,.task-card select,.task-card input:not([type=file]){width:100%;border:1px solid #d7d7d2;border-radius:6px;padding:0 9px;outline:0;background:#fff;color:#343531;font-family:inherit;font-size:11px;font-weight:400;line-height:1.5}
 .task-card select,.task-card input:not([type=file]){height:32px}.task-card textarea{min-height:126px;resize:vertical;padding:9px 10px;font-size:12px;line-height:1.6}
