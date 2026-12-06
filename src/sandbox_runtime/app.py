@@ -150,6 +150,7 @@ class Configure(BaseModel):
     skill_ids: list[str] = Field(default_factory=list, max_length=64)
     skill_digests: dict[str, str] = Field(default_factory=dict)
     child_mode: bool = False
+    task_mode: bool = False
     delegation_depth: int = Field(default=0, ge=0, le=4)
     background_job_max_seconds: float = Field(default=3600, ge=1, le=86400)
     telemetry_metrics_enabled: bool = False
@@ -324,6 +325,12 @@ class NativeInteractionCreate(BaseModel):
     options: list[str] = Field(default_factory=list, max_length=50)
 
 
+class PublicActivityCreate(BaseModel):
+    code: str = Field(pattern=r"^[a-z][a-z0-9_.-]{0,63}$")
+    title: str = Field(min_length=1,max_length=120,pattern=r"^[^\x00-\x1f\x7f]+$")
+    detail: str = Field(default="",max_length=500,pattern=r"^[^\x00-\x1f\x7f]*$")
+
+
 @dataclass
 class BackgroundJob:
     id: str
@@ -482,6 +489,8 @@ class Execution:
     stderr_log_max_bytes: int = 1024
     stderr_tail: bytearray = field(default_factory=bytearray)
     journal: ExecutionEventJournal | None = None
+    public_activity_count: int = 0
+    last_public_activity: dict[str,str] = field(default_factory=dict)
 
 
 def execution_input_ids(execution: Execution) -> list[str]:
@@ -575,6 +584,7 @@ def create_app() -> FastAPI:
     app.state.skill_digests = {}
     app.state.capability_change_frame = None
     app.state.child_mode = False
+    app.state.task_mode = False
     app.state.delegation_depth = 0
     app.state.stream_heartbeat_seconds = 15.0
     app.state.background_job_max_seconds = 3600.0
@@ -1403,6 +1413,7 @@ def create_app() -> FastAPI:
         os.environ["HARNESS_JOB_ID"] = value.job_id
         os.environ["HARNESS_RUNTIME_PROFILE_ID"] = value.runtime_profile_id
         os.environ["HARNESS_CHILD_MODE"] = "1" if value.child_mode else "0"
+        os.environ["HARNESS_TASK_MODE"] = "1" if value.task_mode else "0"
         app.state.harness = value.harness
         previous_profile = app.state.runtime_profile_id
         previous_skills = set(app.state.skill_ids)
@@ -1410,6 +1421,7 @@ def create_app() -> FastAPI:
         app.state.skill_ids = list(value.skill_ids)
         app.state.skill_digests = dict(value.skill_digests)
         app.state.child_mode = value.child_mode
+        app.state.task_mode = value.task_mode
         app.state.delegation_depth = value.delegation_depth
         runtime_home = WORKSPACE / "state" / "home"
         runtime_home.mkdir(parents=True, exist_ok=True)
@@ -1423,6 +1435,10 @@ def create_app() -> FastAPI:
         preview_cli.write_text("#!/bin/sh\nexec \""+sys.executable+
             "\" -m sandbox_runtime.preview_cli \"$@\"\n")
         preview_cli.chmod(0o700)
+        progress_cli=local_bin/"sandbox-progress"
+        progress_cli.write_text("#!/bin/sh\nexec \""+sys.executable+
+            "\" -m sandbox_runtime.progress_cli \"$@\"\n")
+        progress_cli.chmod(0o700)
         shell_environment=runtime_home/'.sandbox-harness-env'
         shell_environment.write_text('export PATH="'+str(local_bin)+':$PATH"\n')
         shell_environment.chmod(0o600)
@@ -2117,6 +2133,22 @@ def create_app() -> FastAPI:
             return {"interaction_id": identity, **response}
         finally:
             app.state.interaction_waiters.pop(identity, None)
+
+    @app.post("/v1/public-activity")
+    async def publish_public_activity(value:PublicActivityCreate):
+        if not app.state.task_mode or app.state.child_mode:
+            raise HTTPException(409,"public_activity_requires_primary_task_mode")
+        execution=app.state.execution
+        if execution is None or execution.result is not None or not execution.accepting_inputs:
+            raise HTTPException(409,"No active Harness execution")
+        payload=value.model_dump()
+        if payload==execution.last_public_activity:
+            return {"accepted":True,"replayed":True}
+        if execution.public_activity_count>=32:
+            raise HTTPException(429,"public_activity_limit_exceeded")
+        await publish(execution,{"kind":"public_activity","payload":payload})
+        execution.public_activity_count+=1;execution.last_public_activity=payload
+        return {"accepted":True,"replayed":False}
 
     def background_problem(status:int,code:str,message:str,*,retryable:bool=False,
                            allowed_actions:list[str]|None=None,**detail):

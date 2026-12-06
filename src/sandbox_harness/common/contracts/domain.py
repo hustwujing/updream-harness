@@ -77,6 +77,7 @@ class EventKind(StrEnum):
     WAITING_USER = "waiting_user"
     DONE = "done"
     STATE = "state"
+    PUBLIC_ACTIVITY = "public_activity"
 
 
 class ItemType(StrEnum):
@@ -289,6 +290,7 @@ class TurnView(BaseModel):
     delivery_mode: Literal["start", "queue", "steer"]
     network_access: Literal["restricted", "public"] = "restricted"
     internal: bool = False
+    task_mode: bool = Field(default=False, exclude=True)
     state: TurnState
     sandbox_id: str = ""
     sandbox_handle_json: str = Field(default="", exclude=True)
@@ -311,6 +313,7 @@ class TurnView(BaseModel):
     cancel_requested: bool = False
     pending_final_state: str = ""
     project_files_frozen: bool = False
+    public_activity: dict[str, Any] = Field(default_factory=dict)
     execution_stage: Literal["queued","sandbox_wait","environment_restore","harness","provider","collection",
         "recovery","blocked","completed","cancelled"] = "queued"
     environment_phase: Literal["","allocating_sandbox","reconciling_sandbox","retiring_sandbox","configuring_runtime",

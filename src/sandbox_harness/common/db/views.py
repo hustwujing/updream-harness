@@ -16,7 +16,8 @@ class ViewsTransactions:
         return JobGroupDraftView(
             id=row.id, owner_id=row.owner_id, thread_id=row.thread_id,
             origin_turn_id=row.origin_turn_id, idempotency_key=row.idempotency_key,
-            request_digest=row.request_digest, state=JobGroupDraftState(state),
+            request_digest=row.request_digest, public_title=row.public_title or "",
+            state=JobGroupDraftState(state),
             requires_confirmation=row.requires_confirmation,
             authorization_gaps=tuple(json.loads(row.authorization_gaps_json)),
             expires_at=utc_datetime(row.expires_at), confirmed_group_id=row.confirmed_group_id,
@@ -30,6 +31,7 @@ class ViewsTransactions:
             id=row.id, owner_id=row.owner_id, thread_id=row.thread_id,
             origin_turn_id=row.origin_turn_id, draft_id=row.draft_id or "",
             idempotency_key=row.idempotency_key, request_digest=row.request_digest,
+            public_title=row.public_title or "",
             state=JobGroupState(row.state), member_count=row.member_count,
             suppress_continuation=row.suppress_continuation,
             terminal_at=utc_datetime(row.terminal_at) if row.terminal_at else None,
@@ -146,11 +148,16 @@ class ViewsTransactions:
                 if key == "runtime_message" else getattr(row, key))
                 for key in TurnView.model_fields if key not in {
                     "attachments","error_code","error_message","error_action","troubleshooting_id",
+                    "public_activity",
                     "execution_stage","environment_phase","environment_current",
                     "environment_total","environment_bytes_current","environment_bytes_total"}},
             **failure,
             "execution_stage":stage,
             "attachments": json.loads(row.attachments_json),
+            "public_activity": ({"code":row.public_activity_code,
+                "title":row.public_activity_title,"detail":row.public_activity_detail,
+                "updated_at":utc_datetime(row.public_activity_updated_at)}
+                if row.public_activity_code and row.public_activity_title else {}),
         })
 
 

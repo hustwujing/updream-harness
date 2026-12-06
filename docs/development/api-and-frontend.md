@@ -112,6 +112,12 @@ must not depend on Redis.
   edges, queue positions or percentages. The browser shows at most three groups
   before an explicit expansion, while Redis retains at most twelve groups under
   the existing 16 KiB projection limit. B-side polling remains Redis-only.
+- A task-mode Primary Runtime may publish at most 32 changed structured
+  `public_activity` values per execution. The overview uses their public title
+  and detail ahead of generic tool/stage labels. Ordinary chat and Child
+  Runtimes reject this event. JobGroup rows use the persisted `public_title`
+  supplied at preparation time; the projector never derives a business title
+  from prompts, objectives, commands or tool arguments.
 - Turn execution stage distinguishes `sandbox_wait` (provider allocation) from
   `environment_restore` (Runtime configuration, checkpoint restore and managed
   Project File materialization). Do not label the latter as provider capacity

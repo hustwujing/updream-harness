@@ -8,6 +8,22 @@ from test_support.legacy_store import (MediaJobRow, Store, ThreadRow, TurnRow, v
 import pytest
 
 
+async def test_public_activity_is_rejected_for_ordinary_chat_turn(tmp_path):
+    store=Store("sqlite+aiosqlite:///"+str(tmp_path/"chat-public-activity.db"))
+    await store.initialize()
+    try:
+        profile=HarnessCatalog().resolve("codex","gpt-5.6","standard")
+        thread=await store.create_thread(ThreadCreate(harness=Harness.CODEX,
+            model=profile.model,title="Chat"),profile,"owner")
+        turn,_,_=await store.create_turn(thread.id,TurnCreate(message="hello",
+            idempotency_key="chat-public-activity"),profile,"owner")
+        with pytest.raises(ValueError,match="public_activity_invalid"):
+            await store.persist_runtime_event(thread.id,turn.id,RuntimeEvent(
+                kind=EventKind.PUBLIC_ACTIVITY,payload={"code":"working",
+                    "title":"正在处理","detail":""}),"execution")
+    finally:await store.close()
+
+
 async def test_environment_preparation_progress_is_lease_fenced_and_durable(tmp_path):
     store=Store('sqlite+aiosqlite:///'+str(tmp_path/'environment-progress.db'))
     await store.initialize()

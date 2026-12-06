@@ -14,7 +14,7 @@ class TaskProjectionCacheUnavailable(RuntimeError):
 
 def projection_policy_digest(settings) -> str:
     value = {
-        "schema_version": 2,
+        "schema_version": 3,
         "max_bytes": settings.task_projection_max_bytes,
         "recent_steps_limit": settings.task_projection_recent_steps_limit,
         "latest_message_max_characters": settings.task_projection_latest_message_max_characters,

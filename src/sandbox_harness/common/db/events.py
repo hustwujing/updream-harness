@@ -41,12 +41,24 @@ class EventsTransactions:
                         item_id=previous.item_id, payload=json.loads(previous.payload_json), created_at=previous.created_at)
             payload = dict(value.payload)
             timestamp = now()
+            if value.kind == EventKind.PUBLIC_ACTIVITY:
+                code=str(payload.get("code") or "")
+                title=str(payload.get("title") or "")
+                detail=str(payload.get("detail") or "")
+                if (not turn.task_mode or not re.fullmatch(r"[a-z][a-z0-9_.-]{0,63}",code)
+                        or not title or len(title)>120 or len(detail)>500
+                        or title!=title.strip() or detail!=detail.strip()
+                        or any(ord(character)<32 for character in title+detail)):
+                    raise ValueError("public_activity_invalid")
+                payload={"code":code,"title":title,"detail":detail}
+                turn.public_activity_code=code;turn.public_activity_title=title
+                turn.public_activity_detail=detail;turn.public_activity_updated_at=timestamp
             if value.kind in {EventKind.TOOL_STARTED, EventKind.STEP_STARTED} and not payload.get("model_request_id"):
                 await db.execute(update(ItemRow).where(ItemRow.turn_id == turn_id,
                     ItemRow.type == ItemType.AGENT_MESSAGE.value, ItemRow.status == "in_progress")
                     .values(status="completed", updated_at=timestamp))
             item = None
-            if value.kind != EventKind.TOOL_OUTPUT:
+            if value.kind not in {EventKind.TOOL_OUTPUT,EventKind.PUBLIC_ACTIVITY}:
                 item_type = {EventKind.TEXT_DELTA: ItemType.AGENT_MESSAGE,
                     EventKind.TOOL_STARTED: ItemType.TOOL, EventKind.TOOL_FINISHED: ItemType.TOOL,
                     EventKind.STEP_STARTED: ItemType.PLAN, EventKind.STEP_PROGRESS: ItemType.PLAN,

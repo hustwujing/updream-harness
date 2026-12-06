@@ -30,7 +30,7 @@ def task_action(kind, value):
             canonical_digest([value.id, value.model, value.generation_mode, value.parameters,
                               [source.model_dump(mode="json") for source in value.references], value.output_role])),
         "site": lambda: (f"发布 {value.name}", value.bundle_sha256),
-        "jobs": lambda: ("执行任务组", value.request_digest),
+        "jobs": lambda: (value.public_title or "执行任务组", value.request_digest),
     }
     summary, version = details[kind]()
     response = {"action_id": value.id, "kind": kind, "status": (
@@ -193,7 +193,9 @@ def task_work_summary(media_drafts, media_batches, media_jobs, jobs, site_drafts
         elif completed:state = "completed"
         else:state = "cancelled"
         distinct = set(kinds)
-        label = job_labels.get(next(iter(distinct)), "并行任务") if len(distinct) == 1 else "并行任务"
+        public_titles={value.group_public_title for value in rows if value.group_public_title}
+        label = (next(iter(public_titles)) if len(public_titles)==1 else
+            job_labels.get(next(iter(distinct)), "并行任务") if len(distinct) == 1 else "并行任务")
         groups.append(_work_group("jobs:" + group_id,
             next(iter(distinct)) if len(distinct) == 1 else "subtask", label, state,
             total=len(rows), completed=completed, failed=failed, cancelled=cancelled,
@@ -204,7 +206,8 @@ def task_work_summary(media_drafts, media_batches, media_jobs, jobs, site_drafts
         if (draft.state.value not in {"DRAFT", "AWAITING_CONFIRMATION"}
                 or draft.confirmed_group_id in confirmed_groups):
             continue
-        groups.append(_work_group("job-draft:" + draft.id, "subtask", "并行任务",
+        groups.append(_work_group("job-draft:" + draft.id, "subtask",
+            draft.public_title or "并行任务",
             "waiting_confirmation", total=1, waiting_confirmation=1,
             items={"subtask":1}))
 
@@ -356,6 +359,8 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
     activity_times = [value["updated_at"] for value in recent_steps]
     if latest_message:
         activity_times.append(latest_message.updated_at)
+    if turn and turn.public_activity.get("updated_at"):
+        activity_times.append(turn.public_activity["updated_at"])
     progress = {"recent_steps": recent_steps,
         "latest_message": ({"id": latest_message.id,
             "text": latest_message.summary[:latest_message_max_characters] + (
@@ -373,9 +378,10 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
         queue={key:item for key,item in queue.items() if not key.startswith("_")}
     work_summary = task_work_summary(media_drafts, media_batch_map, media, jobs,
         site_drafts, sites, job_drafts)
+    public_activity=(turn.public_activity if turn and status=="RUNNING" else {})
     response = {"task_id": task_id, "status": status, "stage": (turn.execution_stage if turn else "queued"),
         "activity": activity if status == "RUNNING" else "", "queue": queue, "pending_actions": actions,
-        "progress": progress, "work_summary": work_summary,
+        "progress": progress, "public_activity":public_activity, "work_summary": work_summary,
         "subtasks": {"total": len(jobs), "finished": sum(job.state in TERMINAL_JOB_STATES for job in jobs),
                      "succeeded": sum(job.state.value == "SUCCEEDED" for job in jobs)},
         "created_at": task.created_at, "updated_at": turn.updated_at if turn else task.created_at}

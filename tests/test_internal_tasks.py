@@ -41,6 +41,10 @@ def test_task_work_summary_projects_site_confirmation_and_progress():
     assert running["active"]==1
     assert running["groups"][0]["state"]=="collecting"
     assert running["groups"][0]["progress"]==45
+    child=SimpleNamespace(group_id="group-one",state=SimpleNamespace(value="RUNNING"),
+        kind=SimpleNamespace(value="harness"),group_public_title="脚本事实核验")
+    child_summary=task_work_summary([],{},[],[child],[],[],[])
+    assert child_summary["groups"][0]["label"]=="脚本事实核验"
 
 
 def test_task_projection_bounds_work_groups_without_changing_aggregate_counts():
@@ -248,6 +252,29 @@ def test_task_question_is_versioned_and_response_is_idempotent(tmp_path):
         pending=client.get(f"/api/tasks/{task_id}").json()
         assert pending["status"]=="ACTION_REQUIRED" and pending["pending_actions"][0]["status"]=="responding"
         assert client.post(path,json={**payload,"version":"0"*64}).status_code==409
+
+
+def test_task_public_activity_is_structured_and_does_not_become_transcript(tmp_path):
+    app=make_app(tmp_path);store=app.state.store
+
+    async def publish(task_id,turn_id):
+        async with store.core.transaction() as db:
+            turn=await db.get(TurnRow,turn_id,with_for_update=True)
+            turn.runtime_execution_id="execution";turn.state=TurnState.RUNNING.value
+        await store.persist_runtime_event(task_id,turn_id,RuntimeEvent(
+            kind=EventKind.PUBLIC_ACTIVITY,payload={"code":"coordinating_subtasks",
+                "title":"正在协调并行任务","detail":"脚本核验和视觉分镜正在并行处理"}),"execution")
+
+    with TestClient(app) as client:
+        task_id=client.post("/api/tasks",json={"message":"Coordinate work",
+            "idempotency_key":"public-activity-task"}).json()["task_id"]
+        turn=client.portal.call(store.core.list_turns,task_id)[0]
+        client.portal.call(publish,task_id,turn.id)
+        value=client.get(f"/api/tasks/{task_id}").json()
+        assert value["public_activity"] | {"updated_at":"ignored"} == {
+            "code":"coordinating_subtasks","title":"正在协调并行任务",
+            "detail":"脚本核验和视觉分镜正在并行处理","updated_at":"ignored"}
+        assert client.portal.call(store.internal_task_items,task_id,["agent_message"],10)==[]
 
 
 def test_task_media_confirmation_is_hidden_until_commit_and_confirmed_as_one_batch(tmp_path):

@@ -69,6 +69,12 @@ default idempotency key, so an identical retry cannot duplicate a Draft after an
 ambiguous cross-domain handoff. `sandbox-media commit` seals the complete Turn
 batch; only the sealed batch is exposed as one user confirmation action.
 
+For a standalone task-mode Primary, `sandbox-progress` publishes a bounded
+structured public activity and `sandbox-job` accepts a bounded `public_title`
+for each JobGroup. Runtime rejects progress publication from ordinary chat and
+Child executions. These fields may contain user-facing business wording only,
+never reasoning, commands, internal IDs or diagnostic detail.
+
 Temporary preview servers start with `sandbox-preview start --port PORT` and
 end with `sandbox-preview stop JOB_ID`. The CLI verifies HTTP readiness and a
 public listener. Only a declared service with a

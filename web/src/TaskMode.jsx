@@ -95,7 +95,7 @@ function queueText(queue){
 }
 
 function taskHeadline(task){
- if(task.status==='RUNNING')return activityLabels[task.activity]||stageLabels[task.stage]||'正在处理任务';
+ if(task.status==='RUNNING')return task.public_activity?.title||activityLabels[task.activity]||stageLabels[task.stage]||'正在处理任务';
  return {
   PROJECTION_PENDING:'正在同步任务状态',QUEUED:'任务正在等待开始',
   ACTION_REQUIRED:'需要确认 '+(task.pending_actions?.length||1)+' 项操作',
@@ -108,7 +108,7 @@ function taskHeadline(task){
 function taskDetail(task){
  if(task.status==='PROJECTION_PENDING')return '正在同步最新任务状态，页面会自动重试。';
  if(task.status==='QUEUED')return queueText(task.queue);
- if(task.status==='RUNNING')return stageDetails[task.stage]||'任务仍在执行，完成后会自动更新结果。';
+ if(task.status==='RUNNING')return task.public_activity?.detail||stageDetails[task.stage]||'任务仍在执行，完成后会自动更新结果。';
  if(task.status==='ACTION_REQUIRED')return '任务已停在安全边界，确认后才会继续相关操作。';
  if(task.status==='PAUSING')return '正在保存当前执行位置并暂停参与任务。';
  if(task.status==='PAUSED')return task.pause_degraded?'任务已暂停，部分参与任务未能保存完整状态。':'执行位置已保存，可以继续或取消。';

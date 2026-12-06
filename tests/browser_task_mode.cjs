@@ -14,7 +14,7 @@ const assert=require('node:assert/strict');
   const catalog=[{id:'codex',label:'Codex',available:true,default_model:'gpt-5.6',models:[{id:'gpt-5.6',label:'GPT-5.6',available:true,reasoning:[{id:'standard',label:'标准'}]}]}];
   const workSummary={total:5,completed:2,active:2,waiting_confirmation:0,failed:0,cancelled:1,groups:[
    {id:'media',type:'media',label:'内容生成',state:'running',total:3,completed:1,active:2,failed:0,cancelled:0,waiting_confirmation:0,items:{video:1,audio:2}},
-   {id:'operation',type:'operation',label:'固定任务',state:'completed',total:1,completed:1,active:0,failed:0,cancelled:0,waiting_confirmation:0,items:{operation:1}},
+   {id:'operation',type:'harness',label:'脚本事实核验',state:'completed',total:1,completed:1,active:0,failed:0,cancelled:0,waiting_confirmation:0,items:{harness:1}},
    {id:'site',type:'site',label:'页面发布',state:'cancelled',total:1,completed:0,active:0,failed:0,cancelled:1,waiting_confirmation:0,items:{site:1}}]};
   await page.route('**/api/**',async route=>{
    const request=route.request(),url=new URL(request.url()),path=url.pathname;
@@ -46,9 +46,11 @@ const assert=require('node:assert/strict');
     if(stage===0){stage++;return respond({task_id:id,status:'PROJECTION_PENDING',generation:1,retry_after_ms:2000},202);}
     if(stage===1){stage++;return respond({task_id:id,status:'QUEUED',generation:2,poll_after_ms:2000,queue:{position:3,priority:2},pending_actions:[]});}
     if(stage===2){stage++;return respond({task_id:id,status:'RUNNING',generation:3,poll_after_ms:250,stage:'harness',activity:'正在执行工具',pending_actions:[],work_summary:workSummary,
+     public_activity:{code:'coordinating_subtasks',title:'正在协调并行任务',detail:'脚本核验和内容生成正在并行处理'},
      progress:{last_activity_at:new Date().toISOString(),latest_message:{id:'public',text:'正在核对数据',updated_at:new Date().toISOString()},
       recent_steps:[{id:'model',kind:'model',status:'in_progress',response_characters:120,output_characters:18,updated_at:new Date().toISOString()}]}});}
     if(stage===3){stage++;return respond({task_id:id,status:'RUNNING',generation:4,poll_after_ms:250,stage:'harness',activity:'正在执行工具',pending_actions:[],work_summary:workSummary,
+     public_activity:{code:'coordinating_subtasks',title:'正在协调并行任务',detail:'脚本核验和内容生成正在并行处理'},
      progress:{last_activity_at:new Date().toISOString(),latest_message:{id:'public',text:'正在汇总结果',updated_at:new Date().toISOString()},
       recent_steps:[{id:'model',kind:'model',status:'in_progress',response_characters:240,output_characters:35,updated_at:new Date().toISOString()}]}});}
     if(stage===4){
@@ -83,11 +85,13 @@ const assert=require('node:assert/strict');
   assert.equal(await page.getByText('服务暂时不可用，正在恢复。',{exact:true}).count(),0);
   const running=page.locator('.task-status.running',{hasText:'执行中'});
   await running.waitFor();
-  await page.getByText('正在处理任务内容',{exact:true}).first().waitFor();
+  await page.getByRole('heading',{name:'正在协调并行任务'}).waitFor();
+  await page.getByText('脚本核验和内容生成正在并行处理',{exact:true}).waitFor();
   await page.getByRole('heading',{name:'任务组成'}).waitFor();
   await page.getByText('2/5 已完成',{exact:true}).waitFor();
   await page.getByText('2 项执行中',{exact:true}).waitFor();
   await page.getByText('内容生成',{exact:true}).waitFor();
+  await page.getByText('脚本事实核验',{exact:true}).waitFor();
   await page.getByText('视频 1 · 音频 2 · 1/3 已完成',{exact:true}).waitFor();
   await page.getByText('处理说明',{exact:true}).click();
   await page.getByText('正在核对数据',{exact:true}).waitFor();

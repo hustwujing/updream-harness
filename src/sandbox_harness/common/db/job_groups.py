@@ -34,7 +34,8 @@ class JobGroupsTransactions:
                 row = JobGroupDraftRow(
                     id=identifier(), owner_id=owner_id, thread_id=value.thread_id,
                     origin_turn_id=value.origin_turn_id, idempotency_key=value.idempotency_key,
-                    request_digest=value.request_digest, request_json=value.model_dump_json(),
+                    request_digest=value.request_digest, public_title=value.public_title,
+                    request_json=value.model_dump_json(),
                     state=(JobGroupDraftState.AWAITING_CONFIRMATION.value
                         if value.requires_confirmation else JobGroupDraftState.DRAFT.value),
                     requires_confirmation=value.requires_confirmation,
@@ -97,6 +98,7 @@ class JobGroupsTransactions:
                         or row.idempotency_key != value.idempotency_key):
                     raise RuntimeError("draft_identity_immutable")
                 row.request_digest = value.request_digest
+                row.public_title = value.public_title
                 row.request_json = value.model_dump_json()
                 row.requires_confirmation = value.requires_confirmation
                 row.authorization_gaps_json = canonical_json(value.authorization_gaps)
@@ -223,6 +225,7 @@ class JobGroupsTransactions:
             id=group_id, owner_id=owner_id, thread_id=value.thread_id,
             origin_turn_id=value.origin_turn_id, draft_id=draft_id,
             idempotency_key=value.idempotency_key, request_digest=value.request_digest,
+            public_title=value.public_title,
             authorization_snapshot_id=snapshot.id, state=JobGroupState.COMMITTED.value,
             member_count=len(value.jobs), suppress_continuation=value.suppress_continuation,
             terminal_at=None, continued_at=None, created_at=timestamp, updated_at=timestamp,
@@ -445,9 +448,12 @@ class JobGroupsTransactions:
 
     async def list_jobs_for_thread(self, thread_id: str) -> list[JobView]:
         async with self.connections() as db:
-            rows = (await db.execute(select(JobRow).where(JobRow.thread_id == thread_id)
-                .order_by(JobRow.created_at, JobRow.local_job_id))).scalars().all()
-            return [self.job_view(row) for row in rows]
+            rows = (await db.execute(select(JobRow,JobGroupRow.public_title).join(
+                JobGroupRow,JobGroupRow.id==JobRow.group_id).where(
+                    JobRow.thread_id == thread_id).order_by(
+                    JobRow.created_at, JobRow.local_job_id))).all()
+            return [self.job_view(row).model_copy(update={"group_public_title":title or ""})
+                    for row,title in rows]
 
 
     async def get_job_request(self, job_id: str) -> JobRequest | None:

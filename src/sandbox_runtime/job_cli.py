@@ -77,6 +77,7 @@ class DelegationGroupSpec(BaseModel):
     model_config=ConfigDict(extra="forbid",frozen=True)
     tasks:tuple[DelegationTaskSpec,...]=Field(min_length=1,max_length=32)
     idempotency_key:str=Field(default="",max_length=160)
+    public_title:str=Field(default="",max_length=120)
     suppress_continuation:bool=False
 
 
@@ -159,7 +160,7 @@ def compile_delegation(value:dict,catalog:dict,environment:dict[str,str]|None=No
     group={"thread_id":thread_id,"origin_turn_id":turn_id,
         "idempotency_key":spec.idempotency_key or "delegate-"+_digest({
             "turn":turn_id,"spec":normalized})[:48],"jobs":jobs,"authorization_snapshot":{},
-        "suppress_continuation":spec.suppress_continuation}
+        "suppress_continuation":spec.suppress_continuation,"public_title":spec.public_title}
     return JobGroupCreate.model_validate(group).model_dump(mode="json")
 
 
@@ -169,6 +170,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("catalog", help="Show registered Operations, Capabilities, Skills and Child Profiles")
     prepare = sub.add_parser("prepare", help="Validate and submit one complete parallel JobGroup")
     prepare.add_argument("--request", required=True, help="JSON object or path to a JSON file")
+    prepare.add_argument("--public-title",default="",help="Short user-visible name for this JobGroup")
     delegate = sub.add_parser("delegate", help="Compile compact independent Child Harness tasks",
         epilog=('Artifact outputs require output_disposition=candidate|workspace|delivery. '
             'Use delivery for final user-facing files.'))
@@ -176,6 +178,7 @@ def main(argv: list[str] | None = None) -> int:
     choice.add_argument("--request", help="Compact tasks JSON object or path to a JSON file")
     choice.add_argument("--example",action="store_true",help="Print one valid compact request")
     choice.add_argument("--schema",action="store_true",help="Print the compact request JSON Schema")
+    delegate.add_argument("--public-title",default="",help="Short user-visible name for this JobGroup")
     edit = sub.add_parser("edit", help="Replace the editable members of one JobGroupDraft")
     edit.add_argument("--draft-id", required=True)
     edit.add_argument("--expected-digest", required=True)
@@ -227,6 +230,8 @@ def main(argv: list[str] | None = None) -> int:
                     payload["thread_id"]=thread_id
                 if turn_id:=os.environ.get("HARNESS_TURN_ID",""):
                     payload["origin_turn_id"]=turn_id
+            if args.public_title:
+                payload["public_title"]=args.public_title
             JobGroupCreate.model_validate(payload)
             response = httpx.post(base + "/v1/job-group-drafts", headers=headers, json=payload, timeout=30)
         elif args.command == "edit":

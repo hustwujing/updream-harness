@@ -23,6 +23,10 @@ Turn until restored.
 selection, delivery mode, ingress-derived network access, state, sandbox ID, error, lease owner/expiry,
 recovery generation, Runtime execution/cursor, capability nonce, trace context,
 cancellation intent and pending final state.
+Task-mode Turns additionally store the latest bounded `public_activity_code`,
+`public_activity_title`, `public_activity_detail` and update time. Runtime may
+write these fields only through the lease-fenced `public_activity` event; they
+are not transcript text and ordinary chat Turns reject the event.
 `project_files_frozen` distinguishes an intentionally empty ProjectFile
 snapshot from a Turn that has not frozen inputs yet.
 
@@ -50,6 +54,14 @@ WAITING_USER, COMPLETED, FAILED, CANCELLED
 There is no separate sandbox-attempt or capability-grant table. Current sandbox,
 lease and capability identity are fields on the Turn; OpenSandbox metadata and
 telemetry provide additional audit evidence.
+
+## Job groups
+
+`job_group_drafts` and `job_groups` store an optional bounded `public_title`.
+The title is part of a non-empty request's idempotency digest, is inherited
+atomically when a Draft is confirmed, and is repeated into read projections for
+the group's Jobs. It is presentation metadata only: Job objectives, commands,
+parameters and internal identifiers remain outside the B-side task summary.
 
 ## Sandbox allocation ledger
 

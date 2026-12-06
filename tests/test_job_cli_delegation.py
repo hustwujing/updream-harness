@@ -22,10 +22,11 @@ def identity():
 
 
 def test_artifact_delegation_requires_at_least_one_output():
-    value=compile_delegation({'tasks':[{'id':'icons','objective':'Create icons',
+    value=compile_delegation({'public_title':'图标生成','tasks':[{'id':'icons','objective':'Create icons',
         'inputs':['assets/source.png'],'skill_ids':['media-processing'],
         'result_mode':'artifacts','output_disposition':'delivery'}]},catalog(),identity())
     assert value['jobs'][0]['expected_outputs'][0]['min_items']==1
+    assert value['public_title']=='图标生成'
 
 
 def test_mixed_delegation_keeps_artifacts_optional():

@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 DEFAULT_JOB_GROUP_LIMIT = 32
@@ -158,9 +158,17 @@ class JobGroupCreate(BaseModel):
     thread_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     origin_turn_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     idempotency_key: str = Field(min_length=8, max_length=160)
+    public_title: str = Field(default="", max_length=120)
     jobs: tuple[JobRequest, ...] = Field(min_length=1, max_length=HARD_JOB_GROUP_LIMIT)
     authorization_snapshot: dict[str, Any] = Field(default_factory=dict)
     suppress_continuation: bool = False
+
+    @field_validator("public_title")
+    @classmethod
+    def valid_public_title(cls, value):
+        if value != value.strip() or any(ord(character) < 32 for character in value):
+            raise ValueError("public_title must be trimmed public text")
+        return value
 
     @model_validator(mode="after")
     def unique_members(self):
@@ -180,7 +188,9 @@ class JobGroupCreate(BaseModel):
 
     @property
     def request_digest(self) -> str:
-        return _canonical_digest(self.model_dump(mode="json"))
+        value=self.model_dump(mode="json")
+        if not value.get("public_title"):value.pop("public_title",None)
+        return _canonical_digest(value)
 
 
 class JobGroupDraftCreate(JobGroupCreate):
@@ -251,6 +261,7 @@ class JobGroupDraftView(BaseModel):
     origin_turn_id: str
     idempotency_key: str
     request_digest: str
+    public_title: str = ""
     state: JobGroupDraftState
     requires_confirmation: bool
     authorization_gaps: tuple[str, ...]
@@ -268,6 +279,7 @@ class JobGroupView(BaseModel):
     draft_id: str = ""
     idempotency_key: str
     request_digest: str
+    public_title: str = ""
     state: JobGroupState
     member_count: int
     suppress_continuation: bool = False
@@ -288,6 +300,7 @@ class JobView(BaseModel):
     adapter: str
     idempotency_key: str
     request_digest: str
+    group_public_title: str = ""
     state: JobState
     generation: int = 0
     cancel_requested: bool = False

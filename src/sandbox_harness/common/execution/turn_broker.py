@@ -1585,6 +1585,7 @@ class Broker:
                         runtime_code_bundle_digest=(turn.runtime_code_bundle_digest
                             or self.settings.runtime_code_bundle_digest),
                         runtime_profile_id="primary-full-cpu", skill_ids=primary_skills,
+                        task_mode=turn.task_mode,
                         telemetry_metrics_enabled=self.settings.runtime_metrics_enabled,
                         stderr_log_max_bytes=getattr(self.settings,'runtime_stderr_log_max_bytes',1024),
                         persistent_workspace=workspace,

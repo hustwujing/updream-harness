@@ -49,18 +49,23 @@ async def test_draft_confirm_is_atomic_idempotent_and_group_is_immutable(tmp_pat
             thread_id="a" * 32,
             origin_turn_id="b" * 32,
             idempotency_key="draft-confirm-key",
+            public_title="视觉分镜设计",
             jobs=[request("one"), request("two")],
             expires_at=now() + timedelta(minutes=5),
             requires_confirmation=True,
         )
         draft, created = await store.create_job_group_draft("owner", draft_value)
         assert created and draft.state == JobGroupDraftState.AWAITING_CONFIRMATION
+        assert draft.public_title=="视觉分镜设计"
         repeated, created = await store.create_job_group_draft("owner", draft_value)
         assert not created and repeated.id == draft.id
         group, jobs = await store.confirm_job_group_draft(draft.id, "owner")
         assert group.state == JobGroupState.COMMITTED
+        assert group.public_title=="视觉分镜设计"
         assert [job.local_job_id for job in jobs] == ["one", "two"]
         assert all(job.state == JobState.CREATED for job in jobs)
+        projected=await store.list_jobs_for_thread("a"*32)
+        assert {job.group_public_title for job in projected}=={"视觉分镜设计"}
         same_group, same_jobs = await store.confirm_job_group_draft(draft.id, "owner")
         assert same_group.id == group.id and [job.id for job in same_jobs] == [job.id for job in jobs]
         assert store.events.jobs==[job.id for job in jobs]*2

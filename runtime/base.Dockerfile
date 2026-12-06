@@ -24,7 +24,7 @@ RUN python runtime/toolchain_probe.py --verify runtime/toolchain.lock.json && \
     install -m 0755 runtime/chromium_proxy.cjs /usr/local/bin/chromium && \
     install -m 0755 runtime/drawio_wrapper.sh /usr/local/bin/drawio && \
     install -m 0755 runtime/bootstrap_entrypoint.sh /usr/local/bin/sandbox-harness-runtime && \
-    for command in sandbox-media sandbox-site sandbox-background sandbox-interact sandbox-file editppt; do \
+    for command in sandbox-media sandbox-site sandbox-background sandbox-interact sandbox-progress sandbox-file editppt; do \
       install -m 0755 runtime/runtime_cli_dispatch.sh "/usr/local/bin/$command"; \
     done && \
     install -m 0755 runtime/browser_screenshot.mjs /usr/local/bin/sandbox-browser-screenshot && \

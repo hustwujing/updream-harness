@@ -270,6 +270,10 @@
       "owner": "common/db",
       "target": "src/sandbox_harness/common/db/task_projection_migration.py"
     },
+    "src/sandbox_harness/common/db/task_public_progress_migration.py": {
+      "owner": "common/db",
+      "target": "src/sandbox_harness/common/db/task_public_progress_migration.py"
+    },
     "src/sandbox_harness/common/db/task_projection_repositories.py": {
       "owner": "common/db",
       "target": "src/sandbox_harness/common/db/task_projection_repositories.py"
@@ -873,6 +877,10 @@
     "src/sandbox_runtime/preview_cli.py": {
       "owner": "sandbox-runtime",
       "target": "src/sandbox_runtime/preview_cli.py"
+    },
+    "src/sandbox_runtime/progress_cli.py": {
+      "owner": "sandbox-runtime",
+      "target": "src/sandbox_runtime/progress_cli.py"
     },
     "src/sandbox_runtime/background_supervisor.py": {
       "owner": "sandbox-runtime",

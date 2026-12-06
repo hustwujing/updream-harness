@@ -619,3 +619,25 @@ async def test_terminal_execution_releases_pending_generic_interaction(tmp_path,
     assert exc.value.status_code==409
     assert not app.state.interaction_waiters
     await completed(app)
+
+
+async def test_public_activity_is_task_mode_only_bounded_and_idempotent(tmp_path,monkeypatch):
+    app=runtime(tmp_path,monkeypatch,'import sys,time\nsys.stdin.readline()\ntime.sleep(60)\n')
+    publish=endpoint(app,'/v1/public-activity')
+    value=runtime_app.PublicActivityCreate(code='coordinating_subtasks',
+        title='正在协调并行任务',detail='脚本核验和视觉分镜正在并行处理')
+    with pytest.raises(HTTPException) as chat:
+        await publish(value)
+    assert chat.value.status_code==409
+    app.state.task_mode=True
+    await endpoint(app,'/v1/turns')(runtime_app.TurnRequest(message='hold'))
+    assert not (await publish(value))['replayed']
+    assert (await publish(value))['replayed']
+    rows=[row for row in app.state.execution.events if row.get('kind')=='public_activity']
+    assert len(rows)==1 and rows[0]['payload']==value.model_dump()
+    app.state.execution.public_activity_count=32
+    with pytest.raises(HTTPException) as limited:
+        await publish(runtime_app.PublicActivityCreate(code='collecting_results',
+            title='正在汇总结果',detail=''))
+    assert limited.value.status_code==429
+    await endpoint(app,'/v1/cancel')();await completed(app)
