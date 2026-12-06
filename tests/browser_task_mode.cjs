@@ -88,6 +88,7 @@ const assert=require('node:assert/strict');
   await page.getByText('2/5 已完成',{exact:true}).waitFor();
   await page.getByText('2 项执行中',{exact:true}).waitFor();
   await page.getByText('内容生成',{exact:true}).waitFor();
+  await page.getByText('视频 1 · 音频 2 · 1/3 已完成',{exact:true}).waitFor();
   await page.getByText('处理说明',{exact:true}).click();
   await page.getByText('正在核对数据',{exact:true}).waitFor();
   await page.getByText('已生成公开回复 18 字',{exact:true}).waitFor();

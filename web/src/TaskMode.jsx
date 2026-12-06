@@ -123,10 +123,11 @@ function taskDetail(task){
 function WorkSummary({work}){
  const groups=work?.groups||[];
  if(!work?.total||!groups.length)return null;
- const itemText=items=>Object.entries(items||{}).map(([kind,count])=>
-  (workItemLabels[kind]||'任务')+' '+count).join(' · ');
+ const groupText=group=>[Object.entries(group.items||{}).map(([kind,count])=>
+  (workItemLabels[kind]||'任务')+' '+count).join(' · '),
+  group.total>1?group.completed+'/'+group.total+' 已完成':''].filter(Boolean).join(' · ');
  const renderGroup=group=><div className={'task-work-row '+group.state} key={group.id}>
-  <i aria-hidden="true"/><span><b>{group.label}</b><small>{itemText(group.items)}</small></span>
+  <i aria-hidden="true"/><span><b>{group.label}</b><small>{groupText(group)}</small></span>
   <em>{workStateLabels[group.state]||group.state}</em>
  </div>;
  return <section className="task-work-summary" aria-label="任务组成">
