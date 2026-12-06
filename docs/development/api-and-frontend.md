@@ -102,6 +102,9 @@ must not depend on Redis.
   to the sentinel loads the next page. Loaded nonterminal rows refresh through
   one bounded Redis-only batch status request; they never poll PostgreSQL per
   row or reload the complete history.
+- Task creation accepts an optional trimmed public `title` of at most 80
+  characters. When absent, Core stores the first 72 characters of `message`
+  and appends `…` exactly when additional characters were truncated.
 - `RUNNING`, `PAUSING` and `CANCELLING` must be visibly active without implying
   a fabricated percentage. The running badge combines a compact spinner with a
   clearly visible breathing treatment. All task animations stop under
@@ -127,6 +130,10 @@ must not depend on Redis.
   durable but still-growing stream Item never enters the Redis projection as a
   partial sentence; `public_activity` carries the live task phase until the
   complete message is committed.
+- B-side task Artifacts reuse the shared owner-checked preview UI for images,
+  audio, video, PDF, text, Word, Excel and GLB. Presentation preview uses a
+  task-scoped owner-checked conversion endpoint. Raw HTML Artifacts are never
+  framed directly; interactive output requires the isolated site protocol.
 - The recent milestone list is collapsed by default, while the completed
   processing explanation is expanded by default. Users may toggle either with
   native accessible disclosure controls.

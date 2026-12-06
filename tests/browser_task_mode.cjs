@@ -24,10 +24,12 @@ const assert=require('node:assert/strict');
    if(path.endsWith('/catalog/harnesses'))return respond(catalog);
   if(path.endsWith('/tasks/catalog'))return respond({operations:[{descriptor_id:'audio.process',descriptor_version:'1',descriptor_digest:'d'.repeat(64)}]});
    if(path.endsWith('/uploads'))return respond({name:url.searchParams.get('name'),size:12,mime:'text/csv',sha256:'a'.repeat(64),object_ref:'sha256:'+'a'.repeat(64)});
+   if(path.endsWith('/artifacts/report'))return route.fulfill({status:200,
+    contentType:'text/markdown',body:'# 审计报告\n\n全部检查完成。'});
    if(path.endsWith('/tasks')&&request.method()==='POST'){
     submits++;
     const value=request.postDataJSON();
-    if(submits===1)assert.equal(value.attachments[0].name,'orders.csv');
+    if(submits===1){assert.equal(value.attachments[0].name,'orders.csv');assert.equal(value.title,'经营数据审计');}
     else{
      assert.equal(value.operation.descriptor_id,'audio.process');
      assert.equal(value.operation.descriptor_version,'1');
@@ -142,7 +144,13 @@ const assert=require('node:assert/strict');
   await page.getByText('已提交确认，正在等待任务继续。',{exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'确认',exact:true}).count(),0);
   await page.getByText('审计完成',{exact:true}).waitFor();
-  await page.getByRole('link',{name:/报告.*audit-report\.md.*1\.5 KB.*下载/}).waitFor();
+  const artifact=page.locator('.task-artifact-card',{hasText:'audit-report.md'});
+  await artifact.getByRole('button',{name:'预览'}).click();
+  await page.getByRole('dialog').waitFor();
+  const previewText=page.locator('.media-preview pre');await previewText.waitFor();
+  await page.waitForFunction(()=>document.querySelector('.media-preview pre')?.textContent.includes('全部检查完成。'));
+  await page.getByRole('button',{name:'关闭预览'}).click();
+  await artifact.getByRole('link',{name:'下载'}).waitFor();
   await page.screenshot({path:'.data/evidence/task-completed-desktop.png'});
   assert.equal(await page.getByRole('heading',{name:'提交任务'}).count(),0);
   await page.getByRole('button',{name:'新建任务'}).click();

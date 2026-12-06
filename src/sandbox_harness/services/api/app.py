@@ -22,7 +22,7 @@ from urllib.parse import urljoin, urlsplit
 from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -85,8 +85,18 @@ def decode_task_list_cursor(value):
 class InternalTaskCreate(TurnCreate):
     model_config = ConfigDict(extra="forbid")
     extern_user_id: str | None = Field(default=None, min_length=1, max_length=160)
+    title: str | None = Field(default=None, min_length=1, max_length=80)
     operation: JobRequest | None = None
     input_roles: dict[str, str] = Field(default_factory=dict, max_length=64)
+
+    @field_validator("title")
+    @classmethod
+    def normalize_title(cls,value):
+        if value is None:return None
+        value=value.strip()
+        if not value or any(ord(character)<32 for character in value):
+            raise ValueError("task_title_invalid")
+        return value
 
 
 class InternalTaskDecision(InteractionResponse):
@@ -2023,13 +2033,15 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             if value.operation and (value.operation.kind != JobKind.OPERATION or value.operation.input_artifacts
                     or not set(value.input_roles) <= {item.name for item in value.attachments}):
                 raise ValueError("task_operation_input_invalid")
+            fallback=value.message[:72]+("…" if len(value.message)>72 else "")
             task_id = await store.reserve_internal_task(owner_id, client_id, value.idempotency_key,
-                digest, profile, value.message[:72], execution_kind="operation" if value.operation else "agent")
+                digest, profile, value.title or fallback,
+                execution_kind="operation" if value.operation else "agent")
             network_access = (settings.internal_task_clients[client_id].get("network_access", "restricted")
                               if client_id else "public" if getattr(request.state, "account", None)
                               else "restricted")
             turn_value = TurnCreate.model_validate(
-                value.model_dump(exclude={"extern_user_id", "operation", "input_roles"}))
+                value.model_dump(exclude={"extern_user_id", "title", "operation", "input_roles"}))
             if value.operation:
                 origin, _, _ = await store.create_turn(task_id, turn_value, profile, owner_id, task_anchor=True)
                 identifiers = await store.bind_internal_task_inputs(origin.id, value.attachments)
@@ -2232,22 +2244,47 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             await store.mark_internal_task_projection(task_id,urgency=0,delay_milliseconds=0)
         return {"accepted": True}
 
+    async def resolve_internal_task_artifact(task_id,artifact_id,owner_id):
+        value=await store.get_artifact_for_owner(artifact_id,owner_id)
+        if value is not None:
+            turns=await store.list_turns(task_id,owner_id)
+            if any(turn.id==value.turn_id for turn in turns):
+                return value,Path(value.path).name
+        for job in await store.list_jobs_for_thread(task_id):
+            artifact=next((file for file in await store.list_job_artifacts(job.id)
+                           if file.artifact_id==artifact_id),None)
+            if artifact:return artifact,artifact.filename
+        return None,""
+
+    @app.get("/api/tasks/{task_id}/artifacts/{artifact_id}/preview")
+    @app.get("/internal/v1/tasks/{task_id}/artifacts/{artifact_id}/preview")
+    async def preview_internal_task_artifact(task_id:str,artifact_id:str,request:Request):
+        owner_id=await require_task(task_id,request)
+        value,filename=await resolve_internal_task_artifact(task_id,artifact_id,owner_id)
+        if value is None:raise HTTPException(404,"artifact_not_found")
+        if not is_presentation(filename,value.mime):
+            raise HTTPException(415,"artifact_preview_not_supported")
+        data=await asyncio.to_thread(objects.get,value.object_ref,maximum=settings.max_artifact_bytes)
+        if len(data)!=value.size or hashlib.sha256(data).hexdigest()!=value.sha256:
+            raise HTTPException(503,"artifact_temporarily_unavailable")
+        try:pdf=await asyncio.to_thread(presentation_pdf,data,filename=filename,mime=value.mime,
+            digest=value.sha256,cache_root=settings.data_root/"preview-cache",
+            maximum=settings.max_artifact_bytes)
+        except (ValueError,RuntimeError,OSError) as exc:
+            raise HTTPException(503 if isinstance(exc,OSError) else 422,
+                "artifact_preview_unavailable") from exc
+        return Response(pdf,media_type="application/pdf",headers={
+            "Content-Disposition":content_disposition(Path(filename).stem+".pdf",inline=True),
+            "Content-Security-Policy":"sandbox; default-src 'none'",
+            "Cache-Control":"private, max-age=3600"})
+
     @app.get("/api/tasks/{task_id}/artifacts/{artifact_id}")
     @app.get("/internal/v1/tasks/{task_id}/artifacts/{artifact_id}")
     async def get_internal_task_artifact(task_id: str, artifact_id: str, request: Request):
         owner_id = await require_task(task_id, request)
-        value = await store.get_artifact_for_owner(artifact_id, owner_id)
-        turns = await store.list_turns(task_id, owner_id)
-        if value is None:
-            for job in await store.list_jobs_for_thread(task_id):
-                artifact = next((file for file in await store.list_job_artifacts(job.id)
-                                 if file.artifact_id == artifact_id), None)
-                if artifact:
-                    return await immutable_object_response(artifact, maximum=settings.max_artifact_bytes,
-                        request=request, filename=artifact.filename, inline=False)
-        if value is None or not any(turn.id == value.turn_id for turn in turns):
-            raise HTTPException(404, "artifact_not_found")
+        value,filename=await resolve_internal_task_artifact(task_id,artifact_id,owner_id)
+        if value is None:raise HTTPException(404,"artifact_not_found")
         return await immutable_object_response(value, maximum=settings.max_artifact_bytes,
-            request=request, filename=Path(value.path).name, inline=False)
+            request=request, filename=filename, inline=False)
 
     return app

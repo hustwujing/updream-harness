@@ -2,6 +2,8 @@ import React,{useEffect,useRef,useState} from 'react';
 import {ArrowLeft,ClipboardList,Paperclip,Play} from 'lucide-react';
 import {api,apiUrl,ensureSession,getHarnessCatalog,upload} from './api';
 import AgentMarkdown from './AgentMarkdown';
+import MediaPreview from './MediaPreview';
+import {previewKind} from './file-preview';
 import {caseFiles,taskCases} from './task-cases';
 import './task-mode.css';
 import './task-progress.css';
@@ -18,6 +20,7 @@ const stageLabels={
 const complete=new Set(['SUCCEEDED','FAILED','CANCELLED']);
 const activeTaskStatuses=new Set(['QUEUED','RUNNING','PAUSING','RESUMING','CANCELLING','PROJECTION_PENDING']);
 const makeKey=()=>globalThis.crypto.randomUUID?.()||globalThis.crypto.getRandomValues(new Uint32Array(4)).join('-');
+const fallbackTaskTitle=value=>value.length>72?value.slice(0,72)+'…':value;
 const jobLabels={CREATED:'任务已创建',QUEUED:'等待开始',RUNNING:'正在处理',WAITING_EXTERNAL:'正在生成内容',
  CANCELLING:'正在取消',PAUSING:'正在暂停',PAUSED:'已暂停',SUCCEEDED:'执行完成',
  FAILED:'执行失败',CANCELLED:'已取消',BLOCKED:'执行受阻',UNKNOWN:'结果待确认'};
@@ -202,18 +205,23 @@ function TaskProgress({progress,terminal}){
  </section>;
 }
 
-function TaskDeliverables({task}){
+function TaskDeliverables({task,onPreview}){
  const files=task.result?.artifacts||[];
  if(!files.length)return null;
  return <section className="task-deliverables" aria-label="交付成果">
   <h3>交付成果 <small>{files.length} 个文件</small></h3>
-  <div>{files.map(file=><a key={file.id} className="task-artifact-card"
-   href={apiUrl(`tasks/${task.task_id}/artifacts/${file.id}`)}>
-   <span>{artifactKind(file)}</span>
-   <b>{String(file.path||'文件').split('/').at(-1)}</b>
-   <small>{formatBytes(file.size)}{file.mime?' · '+file.mime:''}</small>
-   <em>下载</em>
-  </a>)}</div>
+  <div>{files.map(file=>{
+   const name=String(file.path||'文件').split('/').at(-1),url=apiUrl(
+    `tasks/${task.task_id}/artifacts/${file.id}`),value={id:file.id,name,mime:file.mime||'',
+     url,download:url,previewUrl:apiUrl(`tasks/${task.task_id}/artifacts/${file.id}/preview`)},
+    kind=previewKind(value),canPreview=Boolean(kind&&kind!=='site');
+   return <article key={file.id} className="task-artifact-card">
+    <span>{artifactKind(file)}</span><b>{name}</b>
+    <small>{formatBytes(file.size)}{file.mime?' · '+file.mime:''}</small>
+    <em>{canPreview&&<button type="button" onClick={()=>onPreview(value)}>预览</button>}
+     <a href={url} download>下载</a></em>
+   </article>;
+  })}</div>
  </section>;
 }
 
@@ -250,11 +258,12 @@ function TaskAction({action,onRespond,busy,position,total,submission}){
 }
 
 export default function TaskMode(){
- const [casesKey,setCasesKey]=useState(''),[message,setMessage]=useState(''),[files,setFiles]=useState([]);
+ const [casesKey,setCasesKey]=useState(''),[title,setTitle]=useState(''),[message,setMessage]=useState(''),[files,setFiles]=useState([]);
  const [catalog,setCatalog]=useState([]),[harness,setHarness]=useState(''),[operations,setOperations]=useState([]);
  const [tasks,setTasks]=useState([]),[selected,setSelected]=useState(new URLSearchParams(location.search).get('task')||'');
  const [taskCursor,setTaskCursor]=useState(''),[tasksHasMore,setTasksHasMore]=useState(false),[tasksLoading,setTasksLoading]=useState(false);
  const [task,setTask]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const [preview,setPreview]=useState(null);
  const [creating,setCreating]=useState(!selected);
  const [submissions,setSubmissions]=useState({});
  const [refresh,setRefresh]=useState(0),request=useRef(null),decisions=useRef(new Map()),taskRef=useRef(null),mutationEpoch=useRef(0),historyMore=useRef(null),historyLoading=useRef(false);
@@ -388,7 +397,8 @@ export default function TaskMode(){
  function loadCase(id){
   const entry=taskCases.find(value=>value.id===id);
   setCasesKey(id);
-  if(entry){setMessage(entry.input);setFiles(caseFiles(entry));request.current=null;}
+  if(entry){setTitle(entry.title);setMessage(entry.input);setFiles(caseFiles(entry));request.current=null;}
+  else{setTitle('');request.current=null;}
  }
  async function submit(event){
   event.preventDefault();
@@ -399,14 +409,14 @@ export default function TaskMode(){
     const descriptor=entry?.operation&&operations.find(value=>value.descriptor_id===entry.operation.descriptor_id);
     if(entry?.operation&&!descriptor)throw new Error('当前执行目录没有该固定操作');
     const key=makeKey();
-    request.current={message:message.trim(),harness,idempotency_key:key,
+    request.current={message:message.trim(),...(title.trim()?{title:title.trim()}:{}),harness,idempotency_key:key,
      ...(entry?.operation?{operation:{...entry.operation,...descriptor,idempotency_key:key},input_roles:entry.inputRoles}:{}),
      attachments:await Promise.all(files.map(upload))};
    }
    const {task_id}=await api('tasks',{method:'POST',body:JSON.stringify(request.current)});
    request.current=null;
    selectTask(task_id);
-   setTasks(rows=>[{task_id,title:message.slice(0,72),status:'QUEUED',created_at:new Date().toISOString()},
+   setTasks(rows=>[{task_id,title:title.trim()||fallbackTaskTitle(message.trim()),status:'QUEUED',created_at:new Date().toISOString()},
     ...rows.filter(row=>row.task_id!==task_id)]);
   }catch(error){setError(error.message)}
   finally{setBusy(false)}
@@ -465,6 +475,8 @@ export default function TaskMode(){
      {!taskCases.find(value=>value.id===casesKey)?.operation&&<label>执行方式<select value={harness} disabled={busy} onChange={event=>{setHarness(event.target.value);request.current=null}}>
       {catalog.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}
      </select></label>}
+     <label>任务标题（可选）<input maxLength={80} value={title} disabled={busy}
+      placeholder="未填写时从任务要求生成" onChange={event=>{setTitle(event.target.value);request.current=null}}/></label>
      <label>任务要求<textarea rows={7} required value={message} disabled={busy}
       onChange={event=>{setMessage(event.target.value);request.current=null}}/></label>
      <label className="task-file"><Paperclip size={16}/>添加附件
@@ -512,7 +524,7 @@ export default function TaskMode(){
      </details>}
      {task.result?.text&&<section className="task-result"><h3>任务结果</h3>
       <AgentMarkdown text={task.result.text} artifacts={[]} files={[]}/></section>}
-     <TaskDeliverables task={task}/>
+     <TaskDeliverables task={task} onPreview={setPreview}/>
      {!complete.has(task.status)&&<div className="task-buttons task-control-bar">
       {task.controls?.can_pause&&<button disabled={busy} onClick={()=>act('pause')}>暂停任务</button>}
       {task.controls?.can_resume&&<button disabled={busy}
@@ -530,5 +542,6 @@ export default function TaskMode(){
     </>}
    </section>
   </div>
+  <MediaPreview value={preview} onClose={()=>setPreview(null)}/>
  </main>;
 }

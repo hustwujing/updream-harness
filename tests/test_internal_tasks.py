@@ -11,7 +11,7 @@ from sandbox_harness.common.configuration.config import Settings
 from sandbox_harness.common.contracts.domain import EventKind, MediaDraftCreate, RuntimeEvent, TurnState, now
 from sandbox_harness.common.db.domain_database import DomainDatabase, DomainIdentity
 from sandbox_harness.common.db.internal_task_migration import TASK_TABLES, migrate_internal_tasks
-from sandbox_harness.common.db.models import TaskProjectionDirtyRow, TurnRow, canonical_digest
+from sandbox_harness.common.db.models import ArtifactRow, TaskProjectionDirtyRow, TurnRow, canonical_digest
 from sandbox_harness.common.db.task_projection_migration import migrate_task_projections
 from sandbox_harness.common.models.model_activity import ModelActivity
 from sandbox_harness.common.security.internal_task_signing import canonical_query, sign_internal_task_request
@@ -169,6 +169,43 @@ def test_browser_tasks_use_existing_session_and_stay_out_of_chat_list(tmp_path):
         deleted = client.delete(f"/api/tasks/{task_id}")
         assert deleted.status_code == 202, deleted.text
         assert client.get("/api/tasks").json()["items"] == []
+
+
+def test_task_title_is_explicit_or_truncated_with_ellipsis(tmp_path):
+    with TestClient(make_app(tmp_path)) as client:
+        long_message="长"*80
+        fallback_id=client.post("/api/tasks",json={"message":long_message,
+            "idempotency_key":"fallback-task-title"}).json()["task_id"]
+        explicit_id=client.post("/api/tasks",json={"message":"Detailed task requirement",
+            "title":"  对外任务标题  ","idempotency_key":"explicit-task-title"}).json()["task_id"]
+        rows={row["task_id"]:row for row in client.get("/api/tasks").json()["items"]}
+        assert rows[fallback_id]["title"]=="长"*72+"…"
+        assert rows[explicit_id]["title"]=="对外任务标题"
+        invalid=client.post("/api/tasks",json={"message":"Invalid title",
+            "title":"x"*81,"idempotency_key":"invalid-task-title"})
+        assert invalid.status_code==422
+
+
+def test_task_presentation_preview_is_owner_checked_and_converted(tmp_path,monkeypatch):
+    app=make_app(tmp_path);store=app.state.store
+    monkeypatch.setattr("sandbox_harness.services.api.app.presentation_pdf",
+        lambda data,**kwargs:b"%PDF-task-preview")
+
+    async def attach(task_id,turn_id):
+        data=b"pptx-fixture";reference,digest=app.state.objects.put(data)
+        async with store.core.transaction() as db:
+            db.add(ArtifactRow(id="f"*32,turn_id=turn_id,path="deck.pptx",sha256=digest,
+                size=len(data),mime="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                object_ref=reference,partial=False,created_at=now()))
+
+    with TestClient(app) as client:
+        task_id=client.post("/api/tasks",json={"message":"Preview deck",
+            "idempotency_key":"task-presentation-preview"}).json()["task_id"]
+        turn=client.portal.call(store.core.list_turns,task_id)[0]
+        client.portal.call(attach,task_id,turn.id)
+        response=client.get(f"/api/tasks/{task_id}/artifacts/{'f'*32}/preview")
+        assert response.status_code==200 and response.content==b"%PDF-task-preview"
+        assert response.headers["content-type"].startswith("application/pdf")
 
 
 def test_task_list_uses_keyset_pagination_and_bounded_status_batches(tmp_path):

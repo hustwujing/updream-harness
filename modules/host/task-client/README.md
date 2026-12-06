@@ -5,6 +5,8 @@ It holds one provisioned app credential, signs every upstream request, injects t
 required external user ID and serves the shared task-mode web bundle.
 The page loads task history in bounded cursor pages and refreshes loaded active
 statuses through one Redis-backed batch endpoint while it is visible.
+Artifact preview stays on the signed task API path; the browser receives no
+object-store URL or Ali browser Session.
 
 - Entry: `updream_task_client.main:run`
 - Databases: none

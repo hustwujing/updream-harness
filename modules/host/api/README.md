@@ -19,6 +19,8 @@ API cache hits return it from Redis without querying PostgreSQL.
 Task history is keyset-paginated from PostgreSQL. Already loaded nonterminal
 rows refresh through a bounded owner-scoped Redis pipeline endpoint, not one
 database query or HTTP request per task.
+Create requests may provide an explicit public title; otherwise the persisted
+fallback is a 72-character message prefix with an ellipsis only on truncation.
 
 - Entry: `sandbox_harness.services.api.main:run`
 - Databases: accounts, core, media and sites through `ApiRepositories`
