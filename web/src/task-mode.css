@@ -24,7 +24,8 @@
 .task-card .task-file:hover{background:#f1f1ee}.task-file input{display:none}
 .task-muted{margin:0 0 12px;color:#858680;font-size:9px;line-height:1.5}
 .task-attachment{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;min-height:34px;border-top:1px solid #ecece8;color:#666761;font-size:9px}
-.task-attachment span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.task-attachment button{min-height:24px;border:0;background:transparent;color:#8b554d;font-size:9px}
+.task-attachment span{display:grid;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.task-attachment span small{color:#92938d;font-size:8px}.task-attachment.uploading span small{color:#567662}.task-attachment.failed span small,.task-form-error{color:#a14d43}.task-attachment button{min-height:24px;border:0;background:transparent;color:#8b554d;font-size:9px}
+.task-form-error{margin:8px 0 0;font-size:9px;line-height:1.5}
 .task-status{display:inline-flex;align-items:center;gap:6px;min-height:24px;margin:2px 0 7px;border-radius:12px;padding:0 9px;background:#edf3ed;color:#3d6850;font-size:9px;font-weight:600}
 .task-status.running::before,.task-status.pausing::before,.task-status.resuming::before,.task-status.cancelling::before,.task-status.projection_pending::before{content:"";width:8px;height:8px;border:1.5px solid #8ea99a;border-top-color:#35654f;border-radius:50%;box-shadow:0 0 0 2px #5d8a4d18;animation:task-spin .8s linear infinite}
 .task-status.running{transform-origin:center;animation:task-breathe 1.55s ease-in-out infinite}

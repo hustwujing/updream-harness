@@ -21,6 +21,7 @@ const stageLabels={
 const complete=new Set(['SUCCEEDED','FAILED','CANCELLED']);
 const activeTaskStatuses=new Set(['QUEUED','RUNNING','PAUSING','RESUMING','CANCELLING','PROJECTION_PENDING']);
 const makeKey=()=>globalThis.crypto.randomUUID?.()||globalThis.crypto.getRandomValues(new Uint32Array(4)).join('-');
+const fileEntry=file=>({id:makeKey(),file,remote:null,status:'pending',error:''});
 const fallbackTaskTitle=value=>value.length>72?value.slice(0,72)+'…':value;
 const loadTaskGraph=(taskId,cursor='',history=false,before='')=>api(
  `tasks/${taskId}/execution-graph?cursor=${encodeURIComponent(cursor)}&include_history=${history}&history_before=${encodeURIComponent(before)}`);
@@ -270,6 +271,7 @@ export default function TaskMode(){
  const [tasks,setTasks]=useState([]),[selected,setSelected]=useState(new URLSearchParams(location.search).get('task')||'');
  const [taskCursor,setTaskCursor]=useState(''),[tasksHasMore,setTasksHasMore]=useState(false),[tasksLoading,setTasksLoading]=useState(false);
  const [task,setTask]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const [formError,setFormError]=useState('');
  const [preview,setPreview]=useState(null);
  const [creating,setCreating]=useState(!selected);
  const [submissions,setSubmissions]=useState({});
@@ -405,12 +407,29 @@ export default function TaskMode(){
  function loadCase(id){
   const entry=taskCases.find(value=>value.id===id);
   setCasesKey(id);
-  if(entry){setTitle(entry.title);setMessage(entry.input);setFiles(caseFiles(entry));request.current=null;}
-  else{setTitle('');request.current=null;}
+  if(entry){setTitle(entry.title);setMessage(entry.input);setFiles(caseFiles(entry).map(fileEntry));request.current=null;}
+  else{setTitle('');setFiles([]);request.current=null;}
+  setFormError('');
+ }
+ async function uploadAttachments(entries){
+  const results=new Map(entries.filter(entry=>entry.remote).map(entry=>[entry.id,entry.remote]));
+  const pending=entries.filter(entry=>!entry.remote);let cursor=0;const failures=[];
+  const update=(id,values)=>setFiles(current=>current.map(entry=>entry.id===id?{...entry,...values}:entry));
+  async function worker(){
+   while(cursor<pending.length){
+    const entry=pending[cursor++];update(entry.id,{status:'uploading',error:''});
+    try{const remote=await upload(entry.file);results.set(entry.id,remote);
+     update(entry.id,{remote,status:'succeeded',error:''});
+    }catch(error){failures.push(entry.file.name);update(entry.id,{status:'failed',error:error.message||'上传失败'});}
+   }
+  }
+  await Promise.all(Array.from({length:Math.min(3,pending.length)},worker));
+  if(failures.length)throw new Error(`${failures.length} 个附件上传失败，请再次提交重试。`);
+  return entries.map(entry=>results.get(entry.id));
  }
  async function submit(event){
   event.preventDefault();
-  setBusy(true);setError('');
+  setBusy(true);setError('');setFormError('');
   try{
    if(!request.current){
     const entry=taskCases.find(value=>value.id===casesKey);
@@ -419,14 +438,14 @@ export default function TaskMode(){
     const key=makeKey();
     request.current={message:message.trim(),...(title.trim()?{title:title.trim()}:{}),priority,harness,idempotency_key:key,
      ...(entry?.operation?{operation:{...entry.operation,...descriptor,idempotency_key:key},input_roles:entry.inputRoles}:{}),
-     attachments:await Promise.all(files.map(upload))};
+     attachments:await uploadAttachments(files)};
    }
    const {task_id}=await api('tasks',{method:'POST',body:JSON.stringify(request.current)});
    request.current=null;
    selectTask(task_id);
    setTasks(rows=>[{task_id,title:title.trim()||fallbackTaskTitle(message.trim()),status:'QUEUED',created_at:new Date().toISOString()},
     ...rows.filter(row=>row.task_id!==task_id)]);
-  }catch(error){setError(error.message)}
+  }catch(error){setFormError(error.message)}
   finally{setBusy(false)}
  }
  async function act(path,payload){
@@ -492,17 +511,23 @@ export default function TaskMode(){
       placeholder="未填写时从任务要求生成" onChange={event=>{setTitle(event.target.value);request.current=null}}/></label>
      <label>任务要求<textarea rows={7} required value={message} disabled={busy}
       onChange={event=>{setMessage(event.target.value);request.current=null}}/></label>
-     <label className="task-file"><Paperclip size={16}/>添加附件
+     <label className="task-file"><Paperclip size={16}/>{files.some(entry=>entry.status==='uploading')?'正在上传附件':'添加附件'}
       <input type="file" multiple disabled={busy} onChange={event=>{
-       setFiles([...files,...event.target.files]);request.current=null;event.target.value='';
+       const selected=[...event.target.files],names=[...files.map(entry=>entry.file.name),
+        ...selected.map(file=>file.name)].map(name=>name.normalize('NFC'));
+       if(new Set(names).size!==names.length){setFormError('不能添加同名附件，请先重命名后再选择。');event.target.value='';return;}
+       setFiles([...files,...selected.map(fileEntry)]);setFormError('');request.current=null;event.target.value='';
       }}/></label>
-     {files.map((file,index)=><div className="task-attachment" key={`${file.name}-${index}`}>
-      <span>{file.name}</span><button type="button" disabled={busy} onClick={()=>{
-       setFiles(files.filter((_,position)=>position!==index));request.current=null;
+     {files.map((entry,index)=><div className={'task-attachment '+entry.status} key={entry.id}>
+      <span>{entry.file.name}<small title={entry.error}>{
+       {pending:'等待上传',uploading:'上传中',succeeded:'已上传',failed:'上传失败'}[entry.status]}</small></span>
+      <button type="button" disabled={busy} onClick={()=>{
+       setFiles(files.filter((_,position)=>position!==index));setFormError('');request.current=null;
       }}>移除</button>
      </div>)}
+     {formError&&<p className="task-form-error" role="alert">{formError}</p>}
      <button className="task-primary" disabled={busy||!message.trim()||!harness}>
-      <Play size={15}/>{busy?'正在处理':'提交任务'}
+      <Play size={15}/>{busy?(files.some(entry=>entry.status==='uploading')?'正在上传附件':'正在提交'):'提交任务'}
      </button>
     </form>}
     {(tasks.length>0||tasksHasMore)&&<section className="task-history">

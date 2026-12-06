@@ -23,7 +23,7 @@ const assert=require('node:assert/strict');
    if(path.endsWith('/session'))return respond({ready:true});
    if(path.endsWith('/catalog/harnesses'))return respond(catalog);
   if(path.endsWith('/tasks/catalog'))return respond({max_priority:3,operations:[{descriptor_id:'audio.process',descriptor_version:'1',descriptor_digest:'d'.repeat(64)}]});
-   if(path.endsWith('/uploads'))return respond({name:url.searchParams.get('name'),size:12,mime:'text/csv',sha256:'a'.repeat(64),object_ref:'sha256:'+'a'.repeat(64)});
+   if(path.endsWith('/uploads')){await new Promise(resolve=>setTimeout(resolve,200));return respond({name:url.searchParams.get('name'),size:12,mime:'text/csv',sha256:'a'.repeat(64),object_ref:'sha256:'+'a'.repeat(64)});}
    if(path.endsWith('/artifacts/report'))return route.fulfill({status:200,
     contentType:'text/markdown',body:'# 审计报告\n\n全部检查完成。'});
    if(path.endsWith('/execution-graph')){graphReads++;return respond({reset:true,cursor:'graph-1',nodes:[
@@ -96,15 +96,24 @@ const assert=require('node:assert/strict');
    Object.defineProperty(document,'hidden',{configurable:true,get:()=>globalThis.__TEST_DOCUMENT_HIDDEN__});});
   await page.reload();
   await page.getByRole('heading',{name:'提交任务'}).waitFor();
+  const fileInput=page.locator('.task-file input');
+  await fileInput.setInputFiles([{name:'duplicate.png',mimeType:'image/png',buffer:Buffer.from('a')},
+   {name:'duplicate.png',mimeType:'image/png',buffer:Buffer.from('b')}]);
+  await page.getByText('不能添加同名附件，请先重命名后再选择。',{exact:true}).waitFor();
+  assert.equal(await page.locator('.task-attachment').count(),0);
+  await fileInput.setInputFiles(Array.from({length:10},(_,index)=>({name:`image-${index}.png`,
+   mimeType:'image/png',buffer:Buffer.from(String(index))})));
+  assert.equal(await page.locator('.task-attachment').count(),10);
   await page.getByText('较早执行中任务',{exact:true}).waitFor();
   await page.getByText('更早已完成任务',{exact:true}).waitFor();
   assert.equal(listReads,2);
   await page.getByLabel('加载案例').selectOption('data-audit');
   await page.getByLabel('任务优先级').selectOption('3');
   await page.getByText('数字越大，优先级越高；仅影响本次任务。',{exact:true}).waitFor();
-  await page.getByText('orders.csv',{exact:true}).waitFor();
+  await page.locator('.task-attachment',{hasText:'orders.csv'}).waitFor();
   assert.equal(submits,0);
   await page.getByRole('button',{name:'提交任务'}).click();
+  await page.getByText('上传中',{exact:true}).waitFor();
   await page.getByText('服务暂时不可用，正在恢复。',{exact:true}).waitFor();
   await page.getByText('同级队列第 3 位',{exact:true}).first().waitFor();
   assert.equal(await page.getByText('服务暂时不可用，正在恢复。',{exact:true}).count(),0);
@@ -180,13 +189,13 @@ const assert=require('node:assert/strict');
   assert.equal(await page.getByRole('heading',{name:'提交任务'}).count(),0);
   await page.getByRole('button',{name:'新建任务'}).click();
   await page.getByLabel('加载案例').selectOption('audio-pipeline');
-  await page.getByText('tone.wav',{exact:true}).waitFor();
+  await page.locator('.task-attachment',{hasText:'tone.wav'}).waitFor();
   await page.getByRole('button',{name:'提交任务'}).click();
   await page.waitForFunction(()=>new URL(location.href).searchParams.get('task')==='audio-task');
   assert.equal(submits,2);
   await page.getByRole('button',{name:'新建任务'}).click();
   await page.getByLabel('加载案例').selectOption('video-edit-extend-chain');
-  await page.getByText('edit-direction.md',{exact:true}).waitFor();
+  await page.locator('.task-attachment',{hasText:'edit-direction.md'}).waitFor();
   assert.match(await page.getByLabel('任务要求').inputValue(),/edit_video.*extend_video/);
   await page.setViewportSize({width:390,height:844});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
