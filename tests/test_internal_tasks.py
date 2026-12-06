@@ -17,6 +17,8 @@ from sandbox_harness.common.models.model_activity import ModelActivity
 from sandbox_harness.common.security.internal_task_signing import canonical_query, sign_internal_task_request
 from sandbox_harness.services.api.app import create_app
 from sandbox_harness.common.execution.task_projection_cache import projection_policy_digest
+from sandbox_harness.common.execution.internal_task_view import task_work_summary
+from sandbox_harness.common.execution.task_projection import bounded_projection
 from sandbox_harness.services.task_projector.task_projector import TaskProjector, process_concurrency
 
 
@@ -27,6 +29,33 @@ ROOT = "/internal/v1/tasks"
 def test_task_signature_query_is_canonical():
     assert canonical_query(b"z=1&extern_user_id=user%20one&a=%2B") == (
         b"a=%2B&extern_user_id=user%20one&z=1")
+
+
+def test_task_work_summary_projects_site_confirmation_and_progress():
+    draft=SimpleNamespace(project_id="site-project",status="awaiting_confirmation")
+    waiting=task_work_summary([],{},[],[],[draft],[],[])
+    assert waiting["waiting_confirmation"]==1
+    assert waiting["groups"][0]["state"]=="waiting_confirmation"
+    job=SimpleNamespace(project_id="site-project",status="running",phase="uploading",progress=45)
+    running=task_work_summary([],{},[],[],[draft],[job],[])
+    assert running["active"]==1
+    assert running["groups"][0]["state"]=="collecting"
+    assert running["groups"][0]["progress"]==45
+
+
+def test_task_projection_bounds_work_groups_without_changing_aggregate_counts():
+    settings=Settings(_env_file=None,backend="fake")
+    groups=[{"id":f"group:{index}","type":"subtask","label":"并行任务",
+        "state":"running","total":1,"completed":0,"failed":0,"cancelled":0,
+        "waiting_confirmation":0,"active":1,"items":{"subtask":1}}
+        for index in range(20)]
+    value={"status":"RUNNING","pending_actions":[],"progress":{"recent_steps":[]},
+        "work_summary":{"total":20,"completed":0,"active":20,
+            "waiting_confirmation":0,"failed":0,"cancelled":0,"groups":groups}}
+    projected=bounded_projection(value,settings,generation=1,
+        policy_digest=projection_policy_digest(settings))
+    assert projected["work_summary"]["total"]==20
+    assert len(projected["work_summary"]["groups"])==12
 
 
 def headers(target, *, method="GET", body=b"", stamp=None, content_type=None):
@@ -186,6 +215,11 @@ def test_direct_audio_case_creates_worker_job_without_primary_execution(tmp_path
         projected=client.get(f"/api/tasks/{task_id}").json()
         assert projected["status"] == "QUEUED" and not projected["controls"]["can_pause"]
         assert projected["progress"]["recent_steps"][0]["kind"] == "job"
+        assert projected["work_summary"]["total"]==1
+        assert projected["work_summary"]["groups"][0] | {"id":"ignored"} == {
+            "id":"ignored","type":"operation","label":"固定任务","state":"queued",
+            "total":1,"completed":0,"failed":0,"cancelled":0,
+            "waiting_confirmation":0,"active":1,"items":{"operation":1}}
 
 
 def test_task_question_is_versioned_and_response_is_idempotent(tmp_path):
@@ -244,9 +278,18 @@ def test_task_media_confirmation_is_hidden_until_commit_and_confirmed_as_one_bat
         turn,owner=client.portal.call(prepare,task_id)
         unsealed=client.get(f"/api/tasks/{task_id}").json()
         assert unsealed["pending_actions"]==[]
+        assert unsealed["work_summary"]=={
+            "total":2,"completed":0,"active":2,"waiting_confirmation":0,
+            "failed":0,"cancelled":0,"groups":[{
+                "id":"media:"+turn.id,"type":"media","label":"内容生成",
+                "state":"preparing","total":2,"completed":0,"failed":0,
+                "cancelled":0,"waiting_confirmation":0,"active":2,
+                "items":{"video":1,"audio":1}}]}
         client.portal.call(store.seal_media_batch,turn.id,task_id,owner)
         sealed=client.get(f"/api/tasks/{task_id}").json()
         assert sealed["status"]=="ACTION_REQUIRED"
+        assert sealed["work_summary"]["waiting_confirmation"]==2
+        assert sealed["work_summary"]["groups"][0]["state"]=="waiting_confirmation"
         assert len(sealed["pending_actions"])==1
         action=sealed["pending_actions"][0]
         assert action["kind"]=="media_batch"
@@ -258,6 +301,8 @@ def test_task_media_confirmation_is_hidden_until_commit_and_confirmed_as_one_bat
         drafts=client.portal.call(store.list_media_drafts_for_turn,turn.id,owner)
         assert {draft.status for draft in drafts}=={"confirmed"}
         assert len(client.portal.call(store.list_media_jobs,task_id,owner))==2
+        confirmed=client.get(f"/api/tasks/{task_id}").json()["work_summary"]
+        assert confirmed["active"]==2 and confirmed["groups"][0]["state"]=="queued"
 
 
 def test_task_runtime_events_commit_without_redis_publication(tmp_path):

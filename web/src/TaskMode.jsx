@@ -39,6 +39,11 @@ const detailLabels={
  item_count:'内容数量',image_count:'图片',video_count:'视频',audio_count:'音频',model3d_count:'三维模型',
 };
 const mediaActionLabels={image:'生成图片',video:'生成视频',audio:'生成配音',model3d:'生成三维模型'};
+const workStateLabels={preparing:'准备中',waiting_confirmation:'等待确认',queued:'排队中',
+ running:'执行中',collecting:'正在收集结果',completed:'已完成',failed:'失败',cancelled:'已取消',
+ cancelling:'正在取消',paused:'已暂停'};
+const workItemLabels={image:'图片',video:'视频',audio:'音频',model3d:'三维模型',operation:'固定任务',
+ harness:'并行任务',provider:'内容处理',site:'页面',document:'文档',subtask:'并行任务'};
 const relativeTime=value=>{
  const seconds=Math.max(0,Math.round((Date.now()-new Date(value).getTime())/1000));
  if(seconds<10)return '刚刚';
@@ -115,8 +120,31 @@ function taskDetail(task){
  return '';
 }
 
+function WorkSummary({work}){
+ const groups=work?.groups||[];
+ if(!work?.total||!groups.length)return null;
+ const itemText=items=>Object.entries(items||{}).map(([kind,count])=>
+  (workItemLabels[kind]||'任务')+' '+count).join(' · ');
+ const renderGroup=group=><div className={'task-work-row '+group.state} key={group.id}>
+  <i aria-hidden="true"/><span><b>{group.label}</b><small>{itemText(group.items)}</small></span>
+  <em>{workStateLabels[group.state]||group.state}</em>
+ </div>;
+ return <section className="task-work-summary" aria-label="任务组成">
+  <div className="task-work-heading"><h4>任务组成</h4><span>{work.completed}/{work.total} 已完成</span></div>
+  <div className="task-work-facts">
+   {work.active>0&&<span>{work.active} 项执行中</span>}
+   {work.waiting_confirmation>0&&<span>{work.waiting_confirmation} 项等待确认</span>}
+   {work.failed>0&&<span className="failed">{work.failed} 项失败</span>}
+  </div>
+  <div className="task-work-groups">{groups.slice(0,3).map(renderGroup)}</div>
+  {groups.length>3&&<details className="task-work-more"><summary>查看其余 {groups.length-3} 组</summary>
+   <div>{groups.slice(3).map(renderGroup)}</div></details>}
+ </section>;
+}
+
 function TaskOverview({task}){
- const subtasks=task.subtasks||{},hasProgress=subtasks.total>0;
+ const subtasks=task.subtasks||{},hasWork=task.work_summary?.total>0;
+ const hasProgress=!hasWork&&subtasks.total>0;
  const progress=hasProgress?Math.min(100,Math.round(subtasks.finished/subtasks.total*100)):0;
  const updated=task.progress?.last_activity_at||task.updated_at;
  return <section className="task-overview" aria-label="当前任务状态">
@@ -137,6 +165,7 @@ function TaskOverview({task}){
    aria-label={'处理进度 '+subtasks.finished+'/'+subtasks.total}>
    <span style={{width:progress+'%'}}/>
   </div>}
+  <WorkSummary work={task.work_summary}/>
  </section>;
 }
 

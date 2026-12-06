@@ -5,6 +5,7 @@ import json
 
 
 TERMINAL_TASK_STATUSES = frozenset({"SUCCEEDED", "FAILED", "CANCELLED"})
+WORK_GROUP_LIMIT = 12
 
 
 def poll_after_milliseconds(status: str) -> int:
@@ -27,6 +28,9 @@ def bounded_projection(value: dict, settings, *, generation: int, policy_digest:
     result["poll_after_ms"] = poll_after_milliseconds(result.get("status", ""))
     actions = list(result.get("pending_actions") or [])[:settings.task_projection_pending_actions_limit]
     result["pending_actions"] = actions
+    work_summary = dict(result.get("work_summary") or {})
+    work_summary["groups"] = list(work_summary.get("groups") or [])[:WORK_GROUP_LIMIT]
+    result["work_summary"] = work_summary
     progress = dict(result.get("progress") or {})
     progress["recent_steps"] = list(progress.get("recent_steps") or [])[
         :settings.task_projection_recent_steps_limit]
@@ -48,9 +52,13 @@ def bounded_projection(value: dict, settings, *, generation: int, policy_digest:
         result["pending_actions"].pop()
     while encoded_size() > maximum and result["progress"]["recent_steps"]:
         result["progress"]["recent_steps"].pop()
+    while encoded_size() > maximum and len(result["work_summary"]["groups"]) > 3:
+        result["work_summary"]["groups"].pop()
     message = result["progress"].get("latest_message")
     while encoded_size() > maximum and message and len(message.get("text", "")) > 256:
         message["text"] = message["text"][:max(256, len(message["text"]) // 2)] + "…"
+    while encoded_size() > maximum and len(result["work_summary"]["groups"]) > 1:
+        result["work_summary"]["groups"].pop()
     if encoded_size() > maximum:
         raise RuntimeError("task_projection_size_limit")
     return json.loads(json.dumps(result, ensure_ascii=False, sort_keys=True,

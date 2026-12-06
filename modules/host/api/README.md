@@ -14,6 +14,8 @@ polls this REST contract and serves the test page.
 Task projections hide open media batches and expose every sealed Turn batch as
 one versioned confirm/reject action. Batch approval creates all Provider Jobs in
 one transaction; it never requires one click per Draft.
+The same projection carries a bounded `work_summary` for B-side overview cards;
+API cache hits return it from Redis without querying PostgreSQL.
 
 - Entry: `sandbox_harness.services.api.main:run`
 - Databases: accounts, core, media and sites through `ApiRepositories`

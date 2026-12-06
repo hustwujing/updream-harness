@@ -68,7 +68,15 @@ def media_batch_action(turn_id, drafts):
             kind + "_count": count for kind, count in kinds.items() if count}}}
 
 
-async def task_actions(store, task_id, owner_id, *, include_completed=False):
+def _visible_actions(actions, include_completed):
+    if include_completed:
+        return actions
+    return [action for action in actions if action["status"] in
+            {"pending", "responding", "awaiting_confirmation", "prepared", "draft"}
+            and (action["expires_at"] is None or action["expires_at"] > now())]
+
+
+async def task_action_context(store, task_id, owner_id, *, include_completed=False):
     interactions, media, sites, jobs = await asyncio.gather(
         store.list_interactions(task_id, owner_id), store.list_media_drafts(task_id, owner_id),
         store.list_site_drafts(task_id, owner_id), store.list_job_group_drafts(task_id, owner_id))
@@ -81,18 +89,172 @@ async def task_actions(store, task_id, owner_id, *, include_completed=False):
             legacy_media.append(value)
     batch_rows = await asyncio.gather(*(store.media_batch_status(turn_id, owner_id)
         for turn_id in media_by_turn))
+    batches = {turn_id: batch for turn_id, batch in zip(media_by_turn, batch_rows)}
     media_actions = [media_batch_action(turn_id, media_by_turn[turn_id])
-        for turn_id, batch in zip(media_by_turn, batch_rows)
+        for turn_id, batch in batches.items()
         if batch and batch["status"] != "open"]
     media_actions.extend(task_action("media", value) for value in legacy_media)
     actions = [task_action(kind, value) for kind, rows in (
         ("interaction", interactions), ("site", sites), ("jobs", jobs)) for value in rows]
     actions.extend(media_actions)
-    if include_completed:
-        return actions
-    return [action for action in actions if action["status"] in
-            {"pending", "responding", "awaiting_confirmation", "prepared", "draft"}
-            and (action["expires_at"] is None or action["expires_at"] > now())]
+    return _visible_actions(actions, include_completed), media, sites, jobs, batches
+
+
+async def task_actions(store, task_id, owner_id, *, include_completed=False):
+    actions, _, _, _, _ = await task_action_context(
+        store, task_id, owner_id, include_completed=include_completed)
+    return actions
+
+
+def _work_group(group_id, kind, label, state, *, total, completed=0, failed=0,
+                cancelled=0, waiting_confirmation=0, active=0, items=None, progress=None):
+    value = {"id": group_id, "type": kind, "label": label, "state": state,
+        "total": total, "completed": completed, "failed": failed,
+        "cancelled": cancelled, "waiting_confirmation": waiting_confirmation,
+        "active": active, "items": items or {}}
+    if type(progress) is int:
+        value["progress"] = max(0, min(100, progress))
+    return value
+
+
+def task_work_summary(media_drafts, media_batches, media_jobs, jobs, site_drafts,
+                      site_jobs, job_drafts):
+    groups = []
+    media_by_turn = {}
+    for draft in media_drafts:
+        if draft.turn_id:
+            media_by_turn.setdefault(draft.turn_id, []).append(draft)
+    media_job_by_draft = {value.draft_id: value for value in media_jobs}
+    for turn_id, drafts in media_by_turn.items():
+        batch = media_batches.get(turn_id) or {}
+        counts = {kind: sum(value.kind == kind for value in drafts)
+                  for kind in ("image", "video", "audio", "model3d")}
+        completed = failed = cancelled = waiting = active = 0
+        collecting = running = False
+        progress_values = []
+        for draft in drafts:
+            job = media_job_by_draft.get(draft.id)
+            if job:
+                if job.status == "succeeded":
+                    completed += 1; progress_values.append(100)
+                elif job.status in {"failed", "unknown"}:
+                    failed += 1
+                elif job.status == "cancelled":
+                    cancelled += 1
+                else:
+                    active += 1
+                    collecting = collecting or job.phase in {
+                        "response_received", "downloading", "object_staged", "committed"}
+                    running = running or job.status in {"submitted", "running", "retry_eligible"}
+                    if type(job.progress) is int:progress_values.append(job.progress)
+            elif draft.status == "awaiting_confirmation":
+                if batch.get("status") == "open":active += 1
+                else:waiting += 1
+            elif draft.status == "confirmed":
+                active += 1
+            else:
+                cancelled += 1
+        if waiting:
+            state = "waiting_confirmation"
+        elif active:
+            state = ("preparing" if batch.get("status") == "open" else
+                     "collecting" if collecting else "running" if running else "queued")
+        elif failed:
+            state = "failed"
+        elif completed:
+            state = "completed"
+        else:
+            state = "cancelled"
+        progress = (round(sum(progress_values) / len(drafts))
+                    if len(progress_values) == len(drafts) else None)
+        groups.append(_work_group("media:" + turn_id, "media", "内容生成", state,
+            total=len(drafts), completed=completed, failed=failed, cancelled=cancelled,
+            waiting_confirmation=waiting, active=active,
+            items={key:value for key,value in counts.items() if value}, progress=progress))
+
+    jobs_by_group = {}
+    for job in jobs:
+        jobs_by_group.setdefault(job.group_id, []).append(job)
+    job_labels = {"operation":"固定任务", "harness":"并行处理", "provider":"内容处理",
+                  "site":"页面处理", "document":"文档处理"}
+    for group_id, rows in jobs_by_group.items():
+        states = [value.state.value for value in rows]
+        kinds = [value.kind.value for value in rows]
+        completed = states.count("SUCCEEDED")
+        failed = sum(value in {"FAILED", "BLOCKED", "UNKNOWN"} for value in states)
+        cancelled = states.count("CANCELLED")
+        active = len(rows) - completed - failed - cancelled
+        if active:
+            state = ("cancelling" if "CANCELLING" in states else "paused" if all(
+                value == "PAUSED" for value in states if value not in {"SUCCEEDED", "FAILED", "CANCELLED"})
+                else "running" if any(value in {"RUNNING", "WAITING_EXTERNAL", "PAUSING"}
+                    for value in states) else "queued")
+        elif failed:state = "failed"
+        elif completed:state = "completed"
+        else:state = "cancelled"
+        distinct = set(kinds)
+        label = job_labels.get(next(iter(distinct)), "并行任务") if len(distinct) == 1 else "并行任务"
+        groups.append(_work_group("jobs:" + group_id,
+            next(iter(distinct)) if len(distinct) == 1 else "subtask", label, state,
+            total=len(rows), completed=completed, failed=failed, cancelled=cancelled,
+            active=active, items={key:kinds.count(key) for key in sorted(distinct)}))
+
+    confirmed_groups = set(jobs_by_group)
+    for draft in job_drafts:
+        if (draft.state.value not in {"DRAFT", "AWAITING_CONFIRMATION"}
+                or draft.confirmed_group_id in confirmed_groups):
+            continue
+        groups.append(_work_group("job-draft:" + draft.id, "subtask", "并行任务",
+            "waiting_confirmation", total=1, waiting_confirmation=1,
+            items={"subtask":1}))
+
+    site_jobs_by_project = {}
+    for value in site_jobs:
+        current = site_jobs_by_project.get(value.project_id)
+        if current is None or value.created_at > current.created_at:
+            site_jobs_by_project[value.project_id] = value
+    site_drafts_by_project = {}
+    for value in site_drafts:
+        current = site_drafts_by_project.get(value.project_id)
+        if current is None or value.expires_at > current.expires_at:
+            site_drafts_by_project[value.project_id] = value
+    for project_id in sorted(set(site_jobs_by_project) | set(site_drafts_by_project)):
+        job = site_jobs_by_project.get(project_id); draft = site_drafts_by_project.get(project_id)
+        if job:
+            if job.status == "succeeded":
+                state, completed, failed, cancelled, waiting, active = "completed", 1, 0, 0, 0, 0
+            elif job.status in {"failed", "retry_exhausted"}:
+                state, completed, failed, cancelled, waiting, active = "failed", 0, 1, 0, 0, 0
+            elif job.status == "cancelled":
+                state, completed, failed, cancelled, waiting, active = "cancelled", 0, 0, 1, 0, 0
+            else:
+                state, completed, failed, cancelled, waiting, active = (
+                    "collecting" if job.phase in {"uploading", "activating", "verifying_files"}
+                    else "queued" if job.status in {"created", "retry_wait"} else "running"), 0, 0, 0, 0, 1
+            progress = job.progress
+        elif draft and draft.status == "awaiting_confirmation":
+            state, completed, failed, cancelled, waiting, active, progress = (
+                "waiting_confirmation", 0, 0, 0, 1, 0, None)
+        elif draft and draft.status in {"cancelled", "expired"}:
+            state, completed, failed, cancelled, waiting, active, progress = (
+                "cancelled", 0, 0, 1, 0, 0, None)
+        else:
+            state, completed, failed, cancelled, waiting, active, progress = (
+                "preparing", 0, 0, 0, 0, 1, None)
+        groups.append(_work_group("site:" + project_id, "site", "页面发布", state,
+            total=1, completed=completed, failed=failed, cancelled=cancelled,
+            waiting_confirmation=waiting, active=active, items={"site":1}, progress=progress))
+
+    order = {"waiting_confirmation":0, "failed":1, "running":2, "collecting":2,
+             "queued":3, "preparing":3, "cancelling":3, "paused":4,
+             "completed":5, "cancelled":6}
+    groups.sort(key=lambda value:(order.get(value["state"], 9), value["id"]))
+    return {"total":sum(value["total"] for value in groups),
+        "completed":sum(value["completed"] for value in groups),
+        "active":sum(value["active"] for value in groups),
+        "waiting_confirmation":sum(value["waiting_confirmation"] for value in groups),
+        "failed":sum(value["failed"] for value in groups),
+        "cancelled":sum(value["cancelled"] for value in groups), "groups":groups}
 
 
 async def internal_task_view(store, task_id, owner_id, max_priority, *, include_result=False,
@@ -101,11 +263,12 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
     task = await store.get_internal_task(task_id, owner_id)
     if task is None:
         raise KeyError("task_not_found")
-    turns, actions, jobs, media, sites, control, continuation_pending = await asyncio.gather(
-        store.project_turn_stages(task_id, owner_id), task_actions(store, task_id, owner_id),
+    turns, action_context, jobs, media, sites, control, continuation_pending = await asyncio.gather(
+        store.project_turn_stages(task_id, owner_id), task_action_context(store, task_id, owner_id),
         store.list_jobs_for_thread(task_id), store.list_media_jobs(task_id, owner_id),
         store.list_site_jobs(task_id, owner_id), store.get_thread_control(task_id, owner_id),
         store.internal_task_job_continuations_pending(task_id))
+    actions, media_drafts, site_drafts, job_drafts, media_batch_map = action_context
     turn = turns[-1] if turns else None
     state = turn.state if turn else TurnState.QUEUED
     child_active = any(job.state not in TERMINAL_JOB_STATES for job in jobs)
@@ -113,7 +276,11 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
                           for job in media) or any(job.status in {
                               "queued", "running", "retry_eligible", "uploading", "activating"}
                               for job in sites)
-    media_batches = await asyncio.gather(*(store.media_batch_status(value.id, owner_id) for value in turns))
+    missing_batch_turns = [value.id for value in turns if value.id not in media_batch_map]
+    missing_batches = await asyncio.gather(*(store.media_batch_status(value, owner_id)
+        for value in missing_batch_turns))
+    media_batch_map.update(zip(missing_batch_turns, missing_batches))
+    media_batches = [media_batch_map.get(value.id) for value in turns]
     continuation_pending = continuation_pending or any(
         batch and batch["status"] not in {"continued", "blocked"} for batch in media_batches)
     status = "QUEUED"
@@ -204,9 +371,11 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
             queue = await store.internal_task_queue_position(turn.id, max_priority)
     if queue and not include_queue_index:
         queue={key:item for key,item in queue.items() if not key.startswith("_")}
+    work_summary = task_work_summary(media_drafts, media_batch_map, media, jobs,
+        site_drafts, sites, job_drafts)
     response = {"task_id": task_id, "status": status, "stage": (turn.execution_stage if turn else "queued"),
         "activity": activity if status == "RUNNING" else "", "queue": queue, "pending_actions": actions,
-        "progress": progress,
+        "progress": progress, "work_summary": work_summary,
         "subtasks": {"total": len(jobs), "finished": sum(job.state in TERMINAL_JOB_STATES for job in jobs),
                      "succeeded": sum(job.state.value == "SUCCEEDED" for job in jobs)},
         "created_at": task.created_at, "updated_at": turn.updated_at if turn else task.created_at}

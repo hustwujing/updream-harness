@@ -4,6 +4,11 @@ Builds bounded current standalone-task projections from authoritative PostgreSQL
 stores them in owner-scoped Redis hashes. Multiple peer processes divide the configured
 global concurrency and claim one durable dirty row with `SKIP LOCKED`.
 
+Each snapshot includes a bounded `work_summary` that normalizes media batches,
+Core Jobs/Operations and site work into public preparing, confirmation, queue,
+running, collection and terminal states. It preserves factual counts and only
+includes a percentage when the authoritative Job reports one.
+
 - Entry: `sandbox_harness.services.task_projector.task_projector_service:run`
 - Databases: core, media and sites through independent repositories
 - Redis: derived current projection only; loss never changes task execution

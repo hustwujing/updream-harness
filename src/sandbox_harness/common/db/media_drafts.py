@@ -37,7 +37,8 @@ class MediaDraftsTransactions:
             error['side_effect_state']='accepted'
         polling=bool(row.provider_job_id and row.status in {'submitted','running','unknown'})
         last_checked=utc_datetime(row.updated_at) if polling else None
-        return MediaJobView(id=row.id, thread_id=row.thread_id, turn_id=row.turn_id or "", kind=row.kind,
+        return MediaJobView(id=row.id, draft_id=row.draft_id or "", thread_id=row.thread_id,
+            turn_id=row.turn_id or "", kind=row.kind,
             model=row.model, generation_mode=row.generation_mode or "",
             references=[] if row.source_job_id else json.loads(row.references_json or "[]"),
             provider=row.provider, adapter=row.adapter, execution_mode=row.execution_mode,

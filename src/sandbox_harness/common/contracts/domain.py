@@ -621,6 +621,7 @@ class MediaJobOutputView(BaseModel):
 
 class MediaJobView(BaseModel):
     id: str
+    draft_id: str = ""
     thread_id: str
     turn_id: str = ""
     kind: Literal["image", "video", "audio", "model3d"]

@@ -106,6 +106,12 @@ must not depend on Redis.
   preserves the last known state and presents a retryable error; elapsed time
   must not invent progress, and an unbounded loading spinner must not replace a
   durable queued, waiting-for-confirmation, paused or terminal status.
+- The task overview includes a bounded `work_summary` derived by TaskProjector
+  from committed Core Jobs, media batches/Jobs and site drafts/Jobs. It exposes
+  only public category counts and normalized states; it never invents dependency
+  edges, queue positions or percentages. The browser shows at most three groups
+  before an explicit expansion, while Redis retains at most twelve groups under
+  the existing 16 KiB projection limit. B-side polling remains Redis-only.
 - Turn execution stage distinguishes `sandbox_wait` (provider allocation) from
   `environment_restore` (Runtime configuration, checkpoint restore and managed
   Project File materialization). Do not label the latter as provider capacity

@@ -5,6 +5,9 @@ media/site progress, account settings and the sandbox inspector.
 
 Task mode opens as a separate page with selectable complex fixtures, committed
 progress polling, approvals, pause/resume/cancel controls and result downloads.
+Its overview renders the projection's bounded task composition summary: media,
+parallel/fixed work and site publication with factual counts and normalized
+states. It does not infer dependencies or progress from elapsed time.
 
 Active transcript output keeps one Turn-scoped cumulative public-character
 counter mounted across tool calls. Harness round details animate content-free
