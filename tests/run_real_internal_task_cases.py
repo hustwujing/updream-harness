@@ -43,7 +43,7 @@ async def cleanup(client, task_id, headers):
         if response.status_code == 202:
             listed=await client.get("api/tasks",headers=headers)
             listed.raise_for_status()
-            if not any(row["task_id"]==task_id for row in listed.json()):return
+            if not any(row["task_id"]==task_id for row in listed.json()["items"]):return
         await asyncio.sleep(.5)
     raise TimeoutError("task_cleanup_timeout")
 

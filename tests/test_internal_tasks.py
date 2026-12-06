@@ -95,6 +95,14 @@ class FakeProjectionCache:
         if known_generation==value["generation"]:
             return {"state":"not_modified","generation":known_generation}
         return {"state":"ready","generation":value["generation"],"body":value["body"]}
+    async def read_statuses(self,owner_id,task_ids):
+        result={}
+        for task_id in task_ids:
+            value=self.values.get((owner_id,task_id))
+            if value and value.get("state")=="ready":
+                result[task_id]={"status":value["body"].get("status",""),
+                    "generation":value["generation"],"updated_at":value["body"].get("updated_at")}
+        return result
     async def mark_pending(self,owner_id,task_id,generation):
         self.values.setdefault((owner_id,task_id),{"state":"pending","generation":generation})
     async def write(self,owner_id,task_id,generation,body,ttl):
@@ -151,14 +159,42 @@ def test_browser_tasks_use_existing_session_and_stay_out_of_chat_list(tmp_path):
         assert response.status_code == 202, response.text
         assert client.get("/api/threads").json() == []
         task_id = response.json()["task_id"]
-        assert client.get("/api/tasks").json()[0]["task_id"] == task_id
+        listed=client.get("/api/tasks").json()
+        assert listed["items"][0]["task_id"] == task_id
+        assert listed["items"][0]["status"]=="QUEUED" and not listed["has_more"]
         projected=client.get(f"/api/tasks/{task_id}").json()
         assert projected["status"] == "QUEUED" and projected["controls"]["can_pause"]
         assert client.delete(f"/api/tasks/{task_id}").status_code == 409
         assert client.post(f"/api/tasks/{task_id}/cancel").status_code == 202
         deleted = client.delete(f"/api/tasks/{task_id}")
         assert deleted.status_code == 202, deleted.text
-        assert client.get("/api/tasks").json() == []
+        assert client.get("/api/tasks").json()["items"] == []
+
+
+def test_task_list_uses_keyset_pagination_and_bounded_status_batches(tmp_path):
+    settings_update={"task_projection_enabled":True,"task_projection_processes":1,
+        "task_projection_global_concurrency":1}
+    settings=Settings(_env_file=None,backend="fake",**settings_update)
+    cache=FakeProjectionCache(projection_policy_digest(settings))
+    app=make_app(tmp_path,settings_update=settings_update,cache=cache);store=app.state.store
+    with TestClient(app) as client:
+        ids=[]
+        for index in range(3):
+            ids.append(client.post("/api/tasks",json={"message":f"Task {index}",
+                "idempotency_key":f"paginated-task-{index}"}).json()["task_id"])
+        first=client.get("/api/tasks?limit=2").json()
+        assert len(first["items"])==2 and first["has_more"] and first["next_cursor"]
+        second=client.get("/api/tasks?limit=2&cursor="+first["next_cursor"]).json()
+        assert len(second["items"])==1 and not second["has_more"]
+        assert {row["task_id"] for row in first["items"]+second["items"]}==set(ids)
+        assert client.get("/api/tasks?cursor=invalid").status_code==422
+        claim=client.portal.call(lambda:store.core.claim_internal_task_projections(
+            "projector",limit=3,lease_seconds=30))[0]
+        projector=TaskProjector(store,cache,app.state.settings,process_index=0,owner="projector")
+        client.portal.call(projector._project,claim)
+        statuses=client.get("/api/tasks/statuses?ids="+claim["task_id"]).json()["statuses"]
+        assert statuses[claim["task_id"]]["status"]=="QUEUED"
+        assert client.get("/api/tasks/statuses?ids=bad").status_code==422
 
 
 def test_queued_task_can_pause_and_resume_once_under_the_same_id(tmp_path):

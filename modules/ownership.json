@@ -270,6 +270,10 @@
       "owner": "common/db",
       "target": "src/sandbox_harness/common/db/task_projection_migration.py"
     },
+    "src/sandbox_harness/common/db/task_list_migration.py": {
+      "owner": "common/db",
+      "target": "src/sandbox_harness/common/db/task_list_migration.py"
+    },
     "src/sandbox_harness/common/db/task_public_progress_migration.py": {
       "owner": "common/db",
       "target": "src/sandbox_harness/common/db/task_public_progress_migration.py"

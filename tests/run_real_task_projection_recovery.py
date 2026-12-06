@@ -101,7 +101,7 @@ async def main():
                     response=await client.delete(f"api/tasks/{task_id}",headers=headers)
                     if response.status_code==404:break
                     listed=await client.get("api/tasks",headers=headers)
-                    if listed.status_code==200 and not any(row["task_id"]==task_id for row in listed.json()):break
+                    if listed.status_code==200 and not any(row["task_id"]==task_id for row in listed.json()["items"]):break
                     await asyncio.sleep(.5)
 
 

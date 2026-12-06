@@ -4,6 +4,7 @@ from sandbox_harness.common.configuration.resources import resource_path
 
 import httpx
 import asyncio
+import base64
 import difflib
 import hashlib
 import hmac
@@ -12,7 +13,7 @@ import logging
 import re
 import time
 from botocore.exceptions import ClientError
-from datetime import timedelta
+from datetime import datetime,timedelta
 from collections import defaultdict, deque
 from contextlib import suppress
 from contextlib import asynccontextmanager
@@ -63,6 +64,22 @@ from sandbox_harness.common.sites.site_bundle import (safe_site_path)
 from sandbox_harness.services.api.sessions import (COOKIE, Sessions)
 
 logger = logging.getLogger(__name__)
+
+
+def encode_task_list_cursor(created_at,id):
+    value=json.dumps([created_at.isoformat(),id],separators=(",",":")).encode()
+    return base64.urlsafe_b64encode(value).decode().rstrip("=")
+
+
+def decode_task_list_cursor(value):
+    try:
+        raw=base64.urlsafe_b64decode(value+"="*(-len(value)%4))
+        created_at,identity=json.loads(raw)
+        timestamp=datetime.fromisoformat(created_at)
+        if not re.fullmatch(r"[0-9a-f]{32}",identity):raise ValueError
+        return timestamp,identity
+    except (ValueError,TypeError,json.JSONDecodeError,UnicodeDecodeError):
+        raise ValueError("task_list_cursor_invalid") from None
 
 
 class InternalTaskCreate(TurnCreate):
@@ -1951,7 +1968,18 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     @app.get("/internal/v1/tasks")
     async def list_internal_tasks_route(request: Request):
         owner_id, _ = await task_principal(request)
-        return await store.list_internal_tasks(owner_id)
+        try:
+            limit=int(request.query_params.get("limit","20"))
+            if not 1<=limit<=50:raise ValueError("task_list_limit_invalid")
+            cursor=request.query_params.get("cursor","")
+            before_created_at,before_id=(decode_task_list_cursor(cursor) if cursor else (None,""))
+        except ValueError as exc:
+            raise HTTPException(422,str(exc)) from exc
+        items,has_more=await store.list_internal_tasks(owner_id,limit,
+            before_created_at=before_created_at,before_id=before_id)
+        next_cursor=(encode_task_list_cursor(items[-1]["created_at"],items[-1]["task_id"])
+                     if has_more and items else "")
+        return {"items":items,"next_cursor":next_cursor,"has_more":has_more}
 
     @app.get("/api/tasks/catalog")
     @app.get("/internal/v1/tasks/catalog")
@@ -1962,6 +1990,19 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         return {"harnesses":harnesses, "operations": [{"descriptor_id": value.id,
             "descriptor_version": value.version, "descriptor_digest": value.digest}
             for value in job_catalog.payload.operations]}
+
+    @app.get("/api/tasks/statuses")
+    @app.get("/internal/v1/tasks/statuses")
+    async def internal_task_statuses(request:Request):
+        owner_id,_=await task_principal(request)
+        identities=[value for value in request.query_params.get("ids","").split(",") if value]
+        if (not identities or len(identities)>50 or len(set(identities))!=len(identities)
+                or any(not re.fullmatch(r"[0-9a-f]{32}",value) for value in identities)):
+            raise HTTPException(422,"task_status_ids_invalid")
+        if not task_projection_cache:return {"statuses":{}}
+        try:statuses=await task_projection_cache.read_statuses(owner_id,identities)
+        except TaskProjectionCacheUnavailable:statuses={}
+        return {"statuses":statuses}
 
     @app.post("/api/tasks", status_code=202)
     @app.post("/internal/v1/tasks", status_code=202)

@@ -3,6 +3,8 @@
 Independent example B-side backend and page for exercising the signed Ali task API.
 It holds one provisioned app credential, signs every upstream request, injects the
 required external user ID and serves the shared task-mode web bundle.
+The page loads task history in bounded cursor pages and refreshes loaded active
+statuses through one Redis-backed batch endpoint while it is visible.
 
 - Entry: `updream_task_client.main:run`
 - Databases: none

@@ -9,8 +9,9 @@ const assert=require('node:assert/strict');
   const errors=[];
   page.on('pageerror',error=>errors.push(error.message));
   const id='saved-task';
+  const olderRunning='1'.repeat(32),olderDone='2'.repeat(32);
   let stage=0, submits=0, actionResponses=0, actionReads=0, staleAfterResponseReads=0;
-  let responseAccepted=false,failedRead=false,failForegroundRead=false,streamRequests=0;
+  let responseAccepted=false,failedRead=false,failForegroundRead=false,streamRequests=0,listReads=0,statusReads=0;
   const catalog=[{id:'codex',label:'Codex',available:true,default_model:'gpt-5.6',models:[{id:'gpt-5.6',label:'GPT-5.6',available:true,reasoning:[{id:'standard',label:'标准'}]}]}];
   const workSummary={total:5,completed:2,active:2,waiting_confirmation:0,failed:0,cancelled:1,groups:[
    {id:'media',type:'media',label:'内容生成',state:'running',total:3,completed:1,active:2,failed:0,cancelled:0,waiting_confirmation:0,items:{video:1,audio:2}},
@@ -34,7 +35,16 @@ const assert=require('node:assert/strict');
     }
     return respond({task_id:submits===1?id:'audio-task'},202);
    }
-   if(path.endsWith('/tasks'))return respond(submits?[{task_id:id,title:'经营数据审计',created_at:new Date().toISOString()}]:[]);
+   if(path.endsWith('/tasks/statuses')){statusReads++;return respond({statuses:{
+    [olderRunning]:{status:'SUCCEEDED',generation:3,updated_at:new Date().toISOString()}}});}
+   if(path.endsWith('/tasks')){
+    listReads++;
+    if(url.searchParams.get('cursor')==='page-2')return respond({items:[{
+     task_id:olderDone,title:'更早已完成任务',status:'SUCCEEDED',created_at:new Date(Date.now()-60000).toISOString()}],
+     next_cursor:'',has_more:false});
+    return respond({items:[{task_id:olderRunning,title:'较早执行中任务',status:'RUNNING',
+     created_at:new Date().toISOString()}],next_cursor:'page-2',has_more:true});
+   }
    if(path.endsWith('/respond')){
     actionResponses++;
     assert.equal(request.postDataJSON().action,'approve');
@@ -79,6 +89,9 @@ const assert=require('node:assert/strict');
    Object.defineProperty(document,'hidden',{configurable:true,get:()=>globalThis.__TEST_DOCUMENT_HIDDEN__});});
   await page.reload();
   await page.getByRole('heading',{name:'提交任务'}).waitFor();
+  await page.getByText('较早执行中任务',{exact:true}).waitFor();
+  await page.getByText('更早已完成任务',{exact:true}).waitFor();
+  assert.equal(listReads,2);
   await page.getByLabel('加载案例').selectOption('data-audit');
   await page.getByText('orders.csv',{exact:true}).waitFor();
   assert.equal(submits,0);
@@ -102,11 +115,16 @@ const assert=require('node:assert/strict');
   await page.getByText('内容生成',{exact:true}).waitFor();
   await page.getByText('脚本事实核验',{exact:true}).waitFor();
   await page.getByText('视频 1 · 音频 2 · 1/3 已完成',{exact:true}).waitFor();
-  await page.getByText('处理说明',{exact:true}).click();
+  assert.equal(await page.locator('.task-progress-history').evaluate(node=>node.open),false);
+  assert.equal(await page.locator('.task-agent-update').evaluate(node=>node.open),true);
   await page.getByText('正在核对数据',{exact:true}).waitFor();
+  await page.getByText('最新进展',{exact:true}).click();
   await page.getByText('已生成公开回复 18 字',{exact:true}).waitFor();
+  await page.getByText('最新进展',{exact:true}).click();
   await page.getByText('正在汇总结果',{exact:true}).waitFor();
+  await page.getByText('最新进展',{exact:true}).click();
   await page.getByText('已生成公开回复 35 字',{exact:true}).waitFor();
+  await page.getByText('最新进展',{exact:true}).click();
   await page.screenshot({path:'.data/evidence/task-progress-desktop.png'});
   await page.setViewportSize({width:390,height:844});
   assert.equal(await page.evaluate(()=>document.querySelector('.task-progress').getBoundingClientRect().top<innerHeight),true);
@@ -140,6 +158,8 @@ const assert=require('node:assert/strict');
   await page.setViewportSize({width:390,height:844});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   assert.equal(actionResponses,1);
+  await page.locator('.task-history button',{hasText:'较早执行中任务'}).locator('.task-history-status.succeeded').waitFor();
+  assert.ok(statusReads>=1);
   assert.equal(streamRequests,0);
   assert.deepEqual(errors,[]);
   console.log('Task mode browser flow passed');

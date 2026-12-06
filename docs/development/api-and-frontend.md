@@ -97,9 +97,14 @@ must not depend on Redis.
   density, radii and responsive breakpoints. Do not introduce a second visual
   system or expose the browser's native English file-input label. At 390 CSS
   pixels it remains a single column with no horizontal overflow.
+- The task list uses a new keyset-paginated `{items,next_cursor,has_more}`
+  contract with a default page of twenty and a hard maximum of fifty. Scrolling
+  to the sentinel loads the next page. Loaded nonterminal rows refresh through
+  one bounded Redis-only batch status request; they never poll PostgreSQL per
+  row or reload the complete history.
 - `RUNNING`, `PAUSING` and `CANCELLING` must be visibly active without implying
   a fabricated percentage. The running badge combines a compact spinner with a
-  restrained breathing treatment. All task animations stop under
+  clearly visible breathing treatment. All task animations stop under
   `prefers-reduced-motion: reduce`; terminal states never animate.
 - Queue position, stage, activity, subtask totals, latest public message and
   recent steps come only from the committed task projection. Polling failure
@@ -122,6 +127,9 @@ must not depend on Redis.
   durable but still-growing stream Item never enters the Redis projection as a
   partial sentence; `public_activity` carries the live task phase until the
   complete message is committed.
+- The recent milestone list is collapsed by default, while the completed
+  processing explanation is expanded by default. Users may toggle either with
+  native accessible disclosure controls.
 - Turn execution stage distinguishes `sandbox_wait` (provider allocation) from
   `environment_restore` (Runtime configuration, checkpoint restore and managed
   Project File materialization). Do not label the latter as provider capacity

@@ -1,7 +1,7 @@
 """Persistence and lease-fenced delivery for standalone tasks."""
 from datetime import timedelta
 
-from sqlalchemy import case, delete, func, or_, select
+from sqlalchemy import and_, case, delete, func, or_, select
 
 from sandbox_harness.common.contracts.domain import identifier, now
 from .models import (ArtifactRow, ExternalTaskPrincipalRow, InternalTaskNonceRow, InternalTaskRow,
@@ -101,6 +101,7 @@ class InternalTaskTransactions:
             if not task or task.projection_generation!=generation:
                 return False
             task.observed_at=now()
+            task.projected_status=status
             if status in {"SUCCEEDED","FAILED","CANCELLED"} and task.finished_at is None:
                 task.finished_at=now()
             return True
@@ -184,13 +185,22 @@ class InternalTaskTransactions:
         async with self.connections() as db:
             return await db.get(InternalTaskRow, thread_id) is not None
 
-    async def list_internal_tasks(self, owner_id, limit=50):
+    async def list_internal_tasks(self, owner_id, limit=20, *, before_created_at=None,
+                                  before_id=""):
         async with self.connections() as db:
-            rows = (await db.execute(select(InternalTaskRow.id, ThreadRow.title,
-                InternalTaskRow.created_at).join(ThreadRow, ThreadRow.id == InternalTaskRow.id)
-                .where(InternalTaskRow.owner_id == owner_id)
-                .order_by(InternalTaskRow.created_at.desc(), InternalTaskRow.id).limit(limit))).all()
-        return [{"task_id": row.id, "title": row.title, "created_at": row.created_at} for row in rows]
+            query=select(InternalTaskRow.id,ThreadRow.title,InternalTaskRow.created_at,
+                InternalTaskRow.projected_status).join(
+                    ThreadRow,ThreadRow.id==InternalTaskRow.id).where(
+                    InternalTaskRow.owner_id==owner_id)
+            if before_created_at is not None:
+                query=query.where(or_(InternalTaskRow.created_at<before_created_at,
+                    and_(InternalTaskRow.created_at==before_created_at,
+                         InternalTaskRow.id<before_id)))
+            rows=(await db.execute(query.order_by(InternalTaskRow.created_at.desc(),
+                InternalTaskRow.id.desc()).limit(limit+1))).all()
+        values=rows[:limit]
+        return ([{"task_id":row.id,"title":row.title,"status":row.projected_status,
+                  "created_at":row.created_at} for row in values],len(rows)>limit)
 
     async def internal_task_ids(self, owner_id):
         async with self.connections() as db:

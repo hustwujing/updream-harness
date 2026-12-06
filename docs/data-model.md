@@ -104,6 +104,10 @@ lease. Peer TaskProjector processes publish an owner-scoped Redis projection
 with generation CAS and delete the dirty row only when that same generation was
 stored. Redis contains no projection history and is never execution authority;
 cache loss is repaired only for a subsequently changed or requested task.
+`internal_tasks.projected_status` is the latest successfully published public
+status used by the paginated task list. The `(owner_id, created_at, id)` index
+supports descending keyset pagination without scanning or loading an owner's
+complete history.
 
 ## Items and events
 

@@ -89,6 +89,23 @@ class TaskProjectionCache:
         except (RedisError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
             raise TaskProjectionCacheUnavailable("task_projection_redis_unavailable") from exc
 
+    async def read_statuses(self,owner_id:str,task_ids:list[str]):
+        if not task_ids:return {}
+        try:
+            pipeline=self.redis.pipeline(transaction=False)
+            for task_id in task_ids:
+                pipeline.hmget(self.key(owner_id,task_id),
+                    "state","generation","policy_digest","body")
+            rows=await pipeline.execute();result={}
+            for task_id,(state,generation,policy,body) in zip(task_ids,rows):
+                if state!="ready" or policy!=self.policy_digest or not body:continue
+                value=json.loads(body)
+                result[task_id]={"status":value.get("status",""),
+                    "generation":int(generation or 0),"updated_at":value.get("updated_at")}
+            return result
+        except (RedisError,TimeoutError,ValueError,json.JSONDecodeError) as exc:
+            raise TaskProjectionCacheUnavailable("task_projection_redis_unavailable") from exc
+
     async def mark_pending(self, owner_id: str, task_id: str, generation: int):
         key = self.key(owner_id, task_id)
         script = """

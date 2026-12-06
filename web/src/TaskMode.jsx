@@ -16,6 +16,7 @@ const stageLabels={
  collection:'正在保存结果',recovery:'正在继续上次进度',harness:'正在处理任务',
 };
 const complete=new Set(['SUCCEEDED','FAILED','CANCELLED']);
+const activeTaskStatuses=new Set(['QUEUED','RUNNING','PAUSING','RESUMING','CANCELLING','PROJECTION_PENDING']);
 const makeKey=()=>globalThis.crypto.randomUUID?.()||globalThis.crypto.getRandomValues(new Uint32Array(4)).join('-');
 const jobLabels={CREATED:'任务已创建',QUEUED:'等待开始',RUNNING:'正在处理',WAITING_EXTERNAL:'正在生成内容',
  CANCELLING:'正在取消',PAUSING:'正在暂停',PAUSED:'已暂停',SUCCEEDED:'执行完成',
@@ -184,18 +185,17 @@ function TaskProgress({progress,terminal}){
   else rows.push({key,step});
   return rows;
  },[]);
- return <section className="task-progress" aria-label="最近进展">
-  <div className="task-progress-header"><h3>最近进展</h3>
-   {progress.last_activity_at&&<time dateTime={progress.last_activity_at}
-    title={new Date(progress.last_activity_at).toLocaleString()}>最近活动 {relativeTime(progress.last_activity_at)}</time>}
-  </div>
-  {milestones.length>0&&<ol className="task-progress-steps">{milestones.map(({key,step})=><li
+ return <section className="task-progress" aria-label="任务动态">
+  {milestones.length>0&&<details className="task-progress-history">
+   <summary><h3>最新进展</h3>{progress.last_activity_at&&<time dateTime={progress.last_activity_at}
+    title={new Date(progress.last_activity_at).toLocaleString()}>最近活动 {relativeTime(progress.last_activity_at)}</time>}</summary>
+   <ol className="task-progress-steps">{milestones.map(({key,step})=><li
    className={String(step.status).toLowerCase()} key={step.id||key}>
    <i aria-hidden="true"/><span>{stepText(step)}{step.kind==='model'&&step.output_characters>0&&
     <small>已生成公开回复 {step.output_characters} 字</small>}</span>
    <time dateTime={step.updated_at}>{clock(step.updated_at)}</time>
-  </li>)}</ol>}
-  {!terminal&&message&&<details className="task-agent-update" open={!milestones.length}>
+  </li>)}</ol></details>}
+  {!terminal&&message&&<details className="task-agent-update" open>
    <summary><span>处理说明</span><time dateTime={message.updated_at}>{clock(message.updated_at)}</time></summary>
    <div className="markdown-copy"><AgentMarkdown text={message.text} artifacts={[]} files={[]}/></div>
   </details>}
@@ -253,10 +253,11 @@ export default function TaskMode(){
  const [casesKey,setCasesKey]=useState(''),[message,setMessage]=useState(''),[files,setFiles]=useState([]);
  const [catalog,setCatalog]=useState([]),[harness,setHarness]=useState(''),[operations,setOperations]=useState([]);
  const [tasks,setTasks]=useState([]),[selected,setSelected]=useState(new URLSearchParams(location.search).get('task')||'');
+ const [taskCursor,setTaskCursor]=useState(''),[tasksHasMore,setTasksHasMore]=useState(false),[tasksLoading,setTasksLoading]=useState(false);
  const [task,setTask]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [creating,setCreating]=useState(!selected);
  const [submissions,setSubmissions]=useState({});
- const [refresh,setRefresh]=useState(0),request=useRef(null),decisions=useRef(new Map()),taskRef=useRef(null),mutationEpoch=useRef(0);
+ const [refresh,setRefresh]=useState(0),request=useRef(null),decisions=useRef(new Map()),taskRef=useRef(null),mutationEpoch=useRef(0),historyMore=useRef(null),historyLoading=useRef(false);
  useEffect(()=>{
   (async()=>{
    const session=await ensureSession();
@@ -264,10 +265,53 @@ export default function TaskMode(){
    const [rows,history,taskCatalog]=await Promise.all([
     getHarnessCatalog(),api('tasks'),api('tasks/catalog')]);
    const active=rows.filter(row=>row.available!==false);
-   setCatalog(active);setTasks(history);setOperations(taskCatalog.operations||[]);
+   setCatalog(active);setTasks(history.items);setTaskCursor(history.next_cursor||'');
+   setTasksHasMore(Boolean(history.has_more));setOperations(taskCatalog.operations||[]);
    setHarness((active.find(row=>row.id==='codex')||active[0])?.id||'');
   })().catch(value=>setError(value.message));
  },[]);
+ async function loadMoreTasks(){
+  if(historyLoading.current||!tasksHasMore||!taskCursor)return;
+  historyLoading.current=true;setTasksLoading(true);
+  try{
+   const page=await api(`tasks?limit=20&cursor=${encodeURIComponent(taskCursor)}`);
+   setTasks(current=>[...current,...page.items.filter(item=>
+    !current.some(row=>row.task_id===item.task_id))]);
+   setTaskCursor(page.next_cursor||'');setTasksHasMore(Boolean(page.has_more));setError('');
+  }catch(error){setError(error.message)}finally{
+   historyLoading.current=false;setTasksLoading(false);
+  }
+ }
+ useEffect(()=>{
+  const node=historyMore.current;
+  if(!node||!tasksHasMore||!taskCursor)return;
+  const observer=new IntersectionObserver(entries=>{
+   if(entries.some(entry=>entry.isIntersecting))loadMoreTasks();
+  },{root:null,rootMargin:'120px'});
+  observer.observe(node);return()=>observer.disconnect();
+ },[taskCursor,tasksHasMore]);
+ useEffect(()=>{
+  const identities=tasks.filter(row=>row.task_id!==selected&&activeTaskStatuses.has(row.status))
+   .slice(0,50).map(row=>row.task_id);
+  if(!identities.length)return;
+  let active=true,timer,controller;
+  const schedule=()=>{clearTimeout(timer);if(active)timer=setTimeout(load,document.hidden?30000:5000)};
+  async function load(){
+   controller?.abort();controller=new AbortController();
+   try{
+    const value=await api(`tasks/statuses?ids=${encodeURIComponent(identities.join(','))}`,
+     {signal:controller.signal});
+    if(!active)return;
+    setTasks(current=>current.map(row=>value.statuses[row.task_id]?.status?{
+     ...row,status:value.statuses[row.task_id].status}:row));
+   }catch(error){if(error.name!=='AbortError'&&!active)return}
+   schedule();
+  }
+  const visibility=()=>{clearTimeout(timer);if(document.hidden)schedule();else load()};
+  document.addEventListener('visibilitychange',visibility);schedule();
+  return()=>{active=false;clearTimeout(timer);controller?.abort();
+   document.removeEventListener('visibilitychange',visibility)};
+ },[selected,tasks.map(row=>row.task_id+':'+row.status).join('|')]);
  useEffect(()=>{
   if(!selected)return;
   let active=true,timer,controller,loadVersion=0,failures=0;
@@ -322,6 +366,11 @@ export default function TaskMode(){
    return Object.keys(next).length===Object.keys(current).length?current:next;
   });
  },[task]);
+ useEffect(()=>{
+  if(!task?.task_id||!task.status)return;
+  setTasks(current=>current.map(row=>row.task_id===task.task_id?{
+   ...row,status:task.status}:row));
+ },[task?.task_id,task?.status]);
  function selectTask(id){
   taskRef.current=null;
   setTask(null);
@@ -357,7 +406,7 @@ export default function TaskMode(){
    const {task_id}=await api('tasks',{method:'POST',body:JSON.stringify(request.current)});
    request.current=null;
    selectTask(task_id);
-   setTasks(rows=>[{task_id,title:message.slice(0,72),created_at:new Date().toISOString()},
+   setTasks(rows=>[{task_id,title:message.slice(0,72),status:'QUEUED',created_at:new Date().toISOString()},
     ...rows.filter(row=>row.task_id!==task_id)]);
   }catch(error){setError(error.message)}
   finally{setBusy(false)}
@@ -431,13 +480,16 @@ export default function TaskMode(){
       <Play size={15}/>{busy?'正在处理':'提交任务'}
      </button>
     </form>}
-    {tasks.length>0&&<section className="task-history">
+    {(tasks.length>0||tasksHasMore)&&<section className="task-history">
      <h2>最近任务</h2>
      {tasks.map(row=><button key={row.task_id} type="button" aria-pressed={selected===row.task_id}
-      onClick={()=>selectTask(row.task_id)}><b>{row.title}</b><small>
-       {selected===row.task_id&&task?statusLabels[task.status]||task.status:
-        row.created_at?relativeTime(row.created_at):'查看任务'}
-      </small></button>)}
+      onClick={()=>selectTask(row.task_id)}><span><b>{row.title}</b><small>
+       {row.created_at?relativeTime(row.created_at):'查看任务'}
+      </small></span><em className={'task-history-status '+String(row.status||'').toLowerCase()+
+       (activeTaskStatuses.has(row.status)?' active':'')}><i aria-hidden="true"/>
+       {statusLabels[row.status]||'查看'}</em></button>)}
+     {(tasksHasMore||tasksLoading)&&<button type="button" className="task-history-more" ref={historyMore}
+      disabled={tasksLoading} onClick={loadMoreTasks}>{tasksLoading?'正在加载更多':'继续下拉加载更多'}</button>}
     </section>}
    </section>
    <section className="task-card" aria-label="任务进度">

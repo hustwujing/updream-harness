@@ -16,6 +16,9 @@ one versioned confirm/reject action. Batch approval creates all Provider Jobs in
 one transaction; it never requires one click per Draft.
 The same projection carries a bounded `work_summary` for B-side overview cards;
 API cache hits return it from Redis without querying PostgreSQL.
+Task history is keyset-paginated from PostgreSQL. Already loaded nonterminal
+rows refresh through a bounded owner-scoped Redis pipeline endpoint, not one
+database query or HTTP request per task.
 
 - Entry: `sandbox_harness.services.api.main:run`
 - Databases: accounts, core, media and sites through `ApiRepositories`

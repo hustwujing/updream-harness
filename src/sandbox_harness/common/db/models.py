@@ -76,12 +76,14 @@ class ExternalTaskPrincipalRow(Base):
 
 class InternalTaskRow(Base):
     __tablename__ = "internal_tasks"
+    __table_args__ = (Index("ix_internal_tasks_owner_created", "owner_id", "created_at", "id"),)
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     owner_id: Mapped[str] = mapped_column(String(64), index=True)
     client_id: Mapped[str] = mapped_column(String(64))
     request_digest: Mapped[str] = mapped_column(String(64))
     execution_kind: Mapped[str] = mapped_column(String(16))
     projection_generation: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    projected_status: Mapped[str] = mapped_column(String(32), default="QUEUED", server_default="QUEUED")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
