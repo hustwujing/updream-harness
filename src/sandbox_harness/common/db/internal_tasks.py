@@ -140,7 +140,7 @@ class InternalTaskTransactions:
             return candidate_id
 
     async def reserve_internal_task(self, owner_id, client_id, key, digest, profile, title,
-                                    execution_kind="agent"):
+                                    execution_kind="agent",priority=None):
         task_id = canonical_digest(["internal-task", owner_id, key])[:32]
         async with self.transaction() as db:
             await self.handoff._identity_lock(db, "internal-task", task_id)
@@ -153,7 +153,7 @@ class InternalTaskTransactions:
             timestamp = now()
             db.add(ThreadRow(id=task_id, owner_id=owner_id, harness=profile.harness.value,
                 model=profile.model, reasoning_level=profile.reasoning_level,
-                reasoning_effort=profile.reasoning_effort, title=title,
+                reasoning_effort=profile.reasoning_effort, title=title,priority=priority,
                 created_at=timestamp, updated_at=timestamp))
             db.add(InternalTaskRow(id=task_id, owner_id=owner_id, client_id=client_id,
                 request_digest=digest, execution_kind=execution_kind,

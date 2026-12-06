@@ -22,7 +22,7 @@ const assert=require('node:assert/strict');
    const respond=(value,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(value)});
    if(path.endsWith('/session'))return respond({ready:true});
    if(path.endsWith('/catalog/harnesses'))return respond(catalog);
-  if(path.endsWith('/tasks/catalog'))return respond({operations:[{descriptor_id:'audio.process',descriptor_version:'1',descriptor_digest:'d'.repeat(64)}]});
+  if(path.endsWith('/tasks/catalog'))return respond({max_priority:3,operations:[{descriptor_id:'audio.process',descriptor_version:'1',descriptor_digest:'d'.repeat(64)}]});
    if(path.endsWith('/uploads'))return respond({name:url.searchParams.get('name'),size:12,mime:'text/csv',sha256:'a'.repeat(64),object_ref:'sha256:'+'a'.repeat(64)});
    if(path.endsWith('/artifacts/report'))return route.fulfill({status:200,
     contentType:'text/markdown',body:'# 审计报告\n\n全部检查完成。'});
@@ -34,7 +34,7 @@ const assert=require('node:assert/strict');
    if(path.endsWith('/tasks')&&request.method()==='POST'){
     submits++;
     const value=request.postDataJSON();
-    if(submits===1){assert.equal(value.attachments[0].name,'orders.csv');assert.equal(value.title,'经营数据审计');}
+    if(submits===1){assert.equal(value.attachments[0].name,'orders.csv');assert.equal(value.title,'经营数据审计');assert.equal(value.priority,3);}
     else{
      assert.equal(value.operation.descriptor_id,'audio.process');
      assert.equal(value.operation.descriptor_version,'1');
@@ -100,6 +100,8 @@ const assert=require('node:assert/strict');
   await page.getByText('更早已完成任务',{exact:true}).waitFor();
   assert.equal(listReads,2);
   await page.getByLabel('加载案例').selectOption('data-audit');
+  await page.getByLabel('任务优先级').selectOption('3');
+  await page.getByText('数字越大，优先级越高；仅影响本次任务。',{exact:true}).waitFor();
   await page.getByText('orders.csv',{exact:true}).waitFor();
   assert.equal(submits,0);
   await page.getByRole('button',{name:'提交任务'}).click();

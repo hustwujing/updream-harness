@@ -105,6 +105,10 @@ must not depend on Redis.
 - Task creation accepts an optional trimmed public `title` of at most 80
   characters. When absent, Core stores the first 72 characters of `message`
   and appends `…` exactly when additional characters were truncated.
+- Signed B-side creation may set a one-task `priority`. Core persists it on the
+  task's Thread and never changes the mapped external user's default priority.
+  The value must not exceed either the platform priority levels or that App's
+  configured `max_priority`; omission defaults signed B-side work to level 1.
 - `RUNNING`, `PAUSING` and `CANCELLING` must be visibly active without implying
   a fabricated percentage. The running badge combines a compact spinner with a
   clearly visible breathing treatment. All task animations stop under

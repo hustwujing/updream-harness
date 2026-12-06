@@ -11,7 +11,7 @@ from sandbox_harness.common.configuration.config import Settings
 from sandbox_harness.common.contracts.domain import EventKind, MediaDraftCreate, RuntimeEvent, TurnState, now
 from sandbox_harness.common.db.domain_database import DomainDatabase, DomainIdentity
 from sandbox_harness.common.db.internal_task_migration import TASK_TABLES, migrate_internal_tasks
-from sandbox_harness.common.db.models import ArtifactRow, TaskProjectionDirtyRow, TurnRow, canonical_digest
+from sandbox_harness.common.db.models import ArtifactRow, TaskProjectionDirtyRow, ThreadRow, TurnRow, canonical_digest
 from sandbox_harness.common.db.task_projection_migration import migrate_task_projections
 from sandbox_harness.common.models.model_activity import ModelActivity
 from sandbox_harness.common.security.internal_task_signing import canonical_query, sign_internal_task_request
@@ -187,6 +187,28 @@ def test_task_title_is_explicit_or_truncated_with_ellipsis(tmp_path):
         invalid=client.post("/api/tasks",json={"message":"Invalid title",
             "title":"x"*81,"idempotency_key":"invalid-task-title"})
         assert invalid.status_code==422
+
+
+def test_b_side_priority_is_a_per_task_override_with_app_limit(tmp_path):
+    app=make_app(tmp_path);store=app.state.store
+    async def saved_priority(task_id):
+        async with store.core.connections() as db:return (await db.get(ThreadRow,task_id)).priority
+    with TestClient(app) as client:
+        body=json.dumps({"message":"Premium task","priority":3,
+            "extern_user_id":"premium-user","idempotency_key":"premium-priority-task"}).encode()
+        created=client.post(ROOT,content=body,headers=headers(ROOT,method="POST",body=body))
+        assert created.status_code==202
+        task_id=created.json()["task_id"]
+        path=f"{ROOT}/{task_id}?extern_user_id=premium-user"
+        projected=client.get(path,headers=headers(path)).json()
+        assert projected["queue"]=={"position":1,"priority":3,"scope":"priority_tier"}
+        thread=client.portal.call(store.core.get_thread,task_id)
+        assert client.portal.call(saved_priority,task_id)==3
+        assert client.portal.call(store.core.get_owner_turn_priority,thread.owner_id)==1
+        invalid=json.dumps({"message":"Too high","priority":4,
+            "extern_user_id":"premium-user","idempotency_key":"invalid-priority-task"}).encode()
+        response=client.post(ROOT,content=invalid,headers=headers(ROOT,method="POST",body=invalid))
+        assert response.status_code==422
 
 
 def test_task_presentation_preview_is_owner_checked_and_converted(tmp_path,monkeypatch):

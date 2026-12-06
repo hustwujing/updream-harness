@@ -16,11 +16,12 @@ def test_opensandbox_environment_contract(monkeypatch):
 
 def test_internal_task_clients_require_secrets():
     valid = Settings(_env_file=None, backend="fake", internal_task_clients={"billing.worker": {
-        "appkey": "a" * 32, "network_access": "public"}})
+        "appkey": "a" * 32, "network_access": "public","max_priority":3}})
     validate_service_settings(valid)
     for clients in ({"bad/id": {"appkey": "a" * 32}},
             {"app": {"appkey": "short"}},
-            {"app": {"appkey": "a" * 32, "network_access": "all"}}):
+            {"app": {"appkey": "a" * 32, "network_access": "all"}},
+            {"app": {"appkey": "a" * 32, "max_priority":4}}):
         with pytest.raises(ValueError, match="internal_task_client_invalid"):
             validate_service_settings(Settings(_env_file=None, backend="fake", internal_task_clients=clients))
 

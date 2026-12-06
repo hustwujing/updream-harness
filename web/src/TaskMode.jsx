@@ -266,6 +266,7 @@ function TaskAction({action,onRespond,busy,position,total,submission}){
 export default function TaskMode(){
  const [casesKey,setCasesKey]=useState(''),[title,setTitle]=useState(''),[message,setMessage]=useState(''),[files,setFiles]=useState([]);
  const [catalog,setCatalog]=useState([]),[harness,setHarness]=useState(''),[operations,setOperations]=useState([]);
+ const [priority,setPriority]=useState(1),[maxPriority,setMaxPriority]=useState(1);
  const [tasks,setTasks]=useState([]),[selected,setSelected]=useState(new URLSearchParams(location.search).get('task')||'');
  const [taskCursor,setTaskCursor]=useState(''),[tasksHasMore,setTasksHasMore]=useState(false),[tasksLoading,setTasksLoading]=useState(false);
  const [task,setTask]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -282,6 +283,7 @@ export default function TaskMode(){
    const active=rows.filter(row=>row.available!==false);
    setCatalog(active);setTasks(history.items);setTaskCursor(history.next_cursor||'');
    setTasksHasMore(Boolean(history.has_more));setOperations(taskCatalog.operations||[]);
+   setMaxPriority(taskCatalog.max_priority||1);setPriority(value=>Math.min(value,taskCatalog.max_priority||1));
    setHarness((active.find(row=>row.id==='codex')||active[0])?.id||'');
   })().catch(value=>setError(value.message));
  },[]);
@@ -415,7 +417,7 @@ export default function TaskMode(){
     const descriptor=entry?.operation&&operations.find(value=>value.descriptor_id===entry.operation.descriptor_id);
     if(entry?.operation&&!descriptor)throw new Error('当前执行目录没有该固定操作');
     const key=makeKey();
-    request.current={message:message.trim(),...(title.trim()?{title:title.trim()}:{}),harness,idempotency_key:key,
+    request.current={message:message.trim(),...(title.trim()?{title:title.trim()}:{}),priority,harness,idempotency_key:key,
      ...(entry?.operation?{operation:{...entry.operation,...descriptor,idempotency_key:key},input_roles:entry.inputRoles}:{}),
      attachments:await Promise.all(files.map(upload))};
    }
@@ -481,6 +483,11 @@ export default function TaskMode(){
      {!taskCases.find(value=>value.id===casesKey)?.operation&&<label>执行方式<select value={harness} disabled={busy} onChange={event=>{setHarness(event.target.value);request.current=null}}>
       {catalog.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}
      </select></label>}
+     <label>任务优先级<select value={priority} disabled={busy} onChange={event=>{
+      setPriority(Number(event.target.value));request.current=null;
+     }}>{Array.from({length:maxPriority},(_,index)=>index+1).map(value=><option key={value} value={value}>
+      {value===1?'1（普通）':value+(value===maxPriority?'（最高）':'')}
+     </option>)}</select><small className="task-field-hint">数字越大，优先级越高；仅影响本次任务。</small></label>
      <label>任务标题（可选）<input maxLength={80} value={title} disabled={busy}
       placeholder="未填写时从任务要求生成" onChange={event=>{setTitle(event.target.value);request.current=null}}/></label>
      <label>任务要求<textarea rows={7} required value={message} disabled={busy}

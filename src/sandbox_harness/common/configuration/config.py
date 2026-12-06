@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="SANDBOX_HARNESS_", env_file=".env", extra="ignore")
 
     data_root: Path = Path(".data")
-    internal_task_clients: dict[str, dict[str, str]] = Field(default_factory=dict, repr=False)
+    internal_task_clients: dict[str, dict[str, object]] = Field(default_factory=dict, repr=False)
     task_projection_enabled: bool = False
     task_projection_processes: int = Field(default=4, ge=1, le=32)
     task_projection_global_concurrency: int = Field(default=32, ge=1, le=512)
@@ -369,10 +369,13 @@ def validate_service_settings(value: Settings) -> None:
         raise ValueError("task_projection_concurrency_invalid")
     import re
     for appid, client in value.internal_task_clients.items():
+        appkey=client.get("appkey","");network=client.get("network_access","restricted")
+        maximum=client.get("max_priority",value.turn_priority_levels)
         if (not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", appid)
-                or set(client) - {"appkey", "network_access"}
-                or len(client.get("appkey", "")) < 32
-                or client.get("network_access", "restricted") not in {"restricted", "public"}):
+                or set(client) - {"appkey", "network_access", "max_priority"}
+                or not isinstance(appkey,str) or len(appkey)<32
+                or network not in {"restricted","public"}
+                or type(maximum) is not int or not 1<=maximum<=value.turn_priority_levels):
             raise ValueError("internal_task_client_invalid")
     for provider in ("fake", "aliyun", "opensandbox"):
         ttl = sandbox_duration(value, provider, "sandbox_timeout_seconds")

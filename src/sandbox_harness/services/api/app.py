@@ -86,6 +86,7 @@ class InternalTaskCreate(TurnCreate):
     model_config = ConfigDict(extra="forbid")
     extern_user_id: str | None = Field(default=None, min_length=1, max_length=160)
     title: str | None = Field(default=None, min_length=1, max_length=80)
+    priority: int | None = Field(default=None, ge=1, le=32)
     operation: JobRequest | None = None
     input_roles: dict[str, str] = Field(default_factory=dict, max_length=64)
 
@@ -1994,10 +1995,15 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     @app.get("/api/tasks/catalog")
     @app.get("/internal/v1/tasks/catalog")
     async def internal_task_catalog(request: Request):
+        client_id=""
         if request.url.path.startswith("/internal/"):
-            await task_principal(request)
+            _,client_id=await task_principal(request)
+        maximum_priority=(int(settings.internal_task_clients[client_id].get(
+            "max_priority",settings.turn_priority_levels)) if client_id
+            else settings.turn_priority_levels)
         harnesses = [row for row in catalog.public() if row.get("available") is not False]
-        return {"harnesses":harnesses, "operations": [{"descriptor_id": value.id,
+        return {"harnesses":harnesses,"max_priority":maximum_priority,
+            "operations": [{"descriptor_id": value.id,
             "descriptor_version": value.version, "descriptor_digest": value.digest}
             for value in job_catalog.payload.operations]}
 
@@ -2030,18 +2036,24 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             if value.delivery_mode != "start":
                 raise ValueError("task_delivery_mode_invalid")
             digest = canonical_digest(value.model_dump(mode="json", exclude={"extern_user_id"}))
+            maximum_priority=(int(settings.internal_task_clients[client_id].get(
+                "max_priority",settings.turn_priority_levels)) if client_id
+                else settings.turn_priority_levels)
+            if value.priority is not None and value.priority>maximum_priority:
+                raise ValueError("task_priority_invalid")
+            priority=(value.priority if value.priority is not None else 1) if client_id else value.priority
             if value.operation and (value.operation.kind != JobKind.OPERATION or value.operation.input_artifacts
                     or not set(value.input_roles) <= {item.name for item in value.attachments}):
                 raise ValueError("task_operation_input_invalid")
             fallback=value.message[:72]+("…" if len(value.message)>72 else "")
             task_id = await store.reserve_internal_task(owner_id, client_id, value.idempotency_key,
-                digest, profile, value.title or fallback,
+                digest, profile, value.title or fallback,priority=priority,
                 execution_kind="operation" if value.operation else "agent")
             network_access = (settings.internal_task_clients[client_id].get("network_access", "restricted")
                               if client_id else "public" if getattr(request.state, "account", None)
                               else "restricted")
             turn_value = TurnCreate.model_validate(
-                value.model_dump(exclude={"extern_user_id", "title", "operation", "input_roles"}))
+                value.model_dump(exclude={"extern_user_id", "title", "priority", "operation", "input_roles"}))
             if value.operation:
                 origin, _, _ = await store.create_turn(task_id, turn_value, profile, owner_id, task_anchor=True)
                 identifiers = await store.bind_internal_task_inputs(origin.id, value.attachments)
