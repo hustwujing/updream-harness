@@ -172,6 +172,14 @@ PARALLEL_CASES=[
         features=("retained_sandbox","worker_restart","orphan_fencing","same_thread_reuse"),
         content_checks=("ownership在保留期内为RETAINED","重启后Provider沙箱仍存在",
             "下一Turn复用同一sandbox ID","startup orphan未删除受保护沙箱")),
+    protocol("P32","三轮用户意图触发三批JobGroup",
+        "连续三轮用户对话分别触发三批独立长耗时JobGroup，要求观察并发重叠，并验证三批Job和Continuation全部交付。",
+        {"groups":3,"user_turns":3,"overlap":True,
+            "all_jobs_succeeded":True,"all_groups_continued":True},
+        features=("multiple_job_groups","user_input_ordering","continuation","outbox"),
+        content_checks=("三批JobGroup分别绑定三轮用户Turn",
+            "至少两批同时RUNNING且第三批仍非终态","三批Job全部SUCCEEDED",
+            "三批Outbox全部进入CONTINUED且无重复Continuation")),
 ]
 
 
@@ -477,6 +485,18 @@ SUPPLEMENTAL_CASES=[
     supplemental("QW01","API提交后即时唤醒PlatformWorker",
         {"queue_seconds_max":2,"postgres_authoritative":True,"scan_fallback":True},
         features=("turn_ready_notification","platform_worker","real_aliyun")),
+    {**supplemental("MC02","Media续接后连续Operation身份刷新",
+        {"media_succeeded":True,"audio_process_succeeded":True,
+            "audio_transcribe_succeeded":True,"distinct_continuation_origins":True,
+            "current_runtime_code_bundle":True},
+        features=("media_continuation","operation_continuation",
+            "runtime_code_bundle","signed_task_api")),
+        "complexity":"supplemental","entry_mode":"deployed_b_client_and_real_aliyun",
+        "prompt":"真实TTS完成后在Media continuation Turn提交audio.process，再在下一Continuation Turn提交audio.transcribe；每批必须绑定当前Turn并最终形成社媒视频交付。",
+        "content_checks":["TTS Provider成功并产生Media continuation",
+            "audio.process origin等于第一续接Turn","audio.transcribe origin等于第二续接Turn",
+            "无capability scope错误","最终播客音频、字幕和竖屏视频交付"],
+        "provenance":"supplemental-gates-2026-12-05"},
 ]
 
 GPU_CASES=[supplemental(f"GPU{index:02d}",title,expect,
