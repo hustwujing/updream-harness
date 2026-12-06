@@ -443,24 +443,35 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
     } catch {}
   };
   const panStart = (event) => {
-    if (event.target.closest?.(".execution-node")) return;
+    if (event.pointerType==='mouse'&&event.target.closest?.(".execution-node")) return;
+    if(event.button!==0)return;
+    event.preventDefault();
     pan.current = {
       x: event.clientX,
       y: event.clientY,
       left: viewport.current.scrollLeft,
       top: viewport.current.scrollTop,
+      pointerId:event.pointerId,
+      moved:false,
     };
     viewport.current.setPointerCapture(event.pointerId);
   };
   const panMove = (event) => {
-    if (!pan.current) return;
+    if (!pan.current||pan.current.pointerId!==event.pointerId) return;
+    event.preventDefault();
+    if(Math.abs(event.clientX-pan.current.x)+Math.abs(event.clientY-pan.current.y)>4)
+      pan.current.moved=true;
     viewport.current.scrollLeft =
       pan.current.left - (event.clientX - pan.current.x);
     viewport.current.scrollTop =
       pan.current.top - (event.clientY - pan.current.y);
   };
-  const panEnd = () => {
-    pan.current = null;
+  const panEnd = (event) => {
+    if(!pan.current||event?.pointerId!=null&&pan.current.pointerId!==event.pointerId)return;
+    const current=pan.current;pan.current=null;
+    if(current.moved)suppressClick.current=true;
+    if(event?.pointerId!=null&&viewport.current?.hasPointerCapture(event.pointerId))
+      viewport.current.releasePointerCapture(event.pointerId);
   };
   const dragStart = (event, node) => {
     if (event.button !== 0 || event.target.closest?.("button")) return;
@@ -801,6 +812,7 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
                   onPointerMove={panMove}
                   onPointerUp={panEnd}
                   onPointerCancel={panEnd}
+                  onLostPointerCapture={panEnd}
                 >
                   <div
                     className="execution-graph-canvas"

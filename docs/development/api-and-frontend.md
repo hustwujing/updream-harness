@@ -138,6 +138,9 @@ must not depend on Redis.
   the main product. Task-scoped signed graph and display-activity endpoints
   enforce `(appid, extern_user_id, task_id)` ownership. The graph is lazy and
   polls only while its modal is open; raw activity view remains unavailable.
+  On touch devices, dragging either the canvas background or a node pans the
+  viewport; mouse users retain independent node positioning. Mobile layout is
+  full-screen with a bounded details pane and safe-area padding.
 - The recent milestone list is collapsed by default, while the completed
   processing explanation is expanded by default. Users may toggle either with
   native accessible disclosure controls.

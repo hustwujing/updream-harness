@@ -26,8 +26,11 @@ const assert=require('node:assert/strict');
    if(path.endsWith('/uploads'))return respond({name:url.searchParams.get('name'),size:12,mime:'text/csv',sha256:'a'.repeat(64),object_ref:'sha256:'+'a'.repeat(64)});
    if(path.endsWith('/artifacts/report'))return route.fulfill({status:200,
     contentType:'text/markdown',body:'# 审计报告\n\n全部检查完成。'});
-   if(path.endsWith('/execution-graph')){graphReads++;return respond({reset:true,cursor:'graph-1',
-    nodes:[],edges:[],metadata:{has_older_turns:false,next_history_before:''}});}
+   if(path.endsWith('/execution-graph')){graphReads++;return respond({reset:true,cursor:'graph-1',nodes:[
+    {id:'turn-node',type:'user_turn',visual_role:'user',role:'用户任务',title:'提交任务',state:'SUCCEEDED',location_label:'用户',turn_id:'turn-1',started_at:new Date().toISOString()},
+    {id:'primary-node',type:'primary_harness',visual_role:'primary_harness',role:'主 Agent',title:'正在处理',state:'RUNNING',location_label:'执行环境',turn_id:'turn-1',started_at:new Date().toISOString()}],
+    edges:[{id:'edge-1',from:'turn-node',to:'primary-node',kind:'submitted_by'}],
+    metadata:{has_older_turns:false,next_history_before:''}});}
    if(path.endsWith('/tasks')&&request.method()==='POST'){
     submits++;
     const value=request.postDataJSON();
@@ -111,6 +114,7 @@ const assert=require('node:assert/strict');
   assert.equal(await page.getByText('服务连接暂时中断，正在重试。',{exact:true}).count(),0);
   const running=page.locator('.task-status.running',{hasText:'执行中'});
   await running.waitFor();
+  assert.match(await running.evaluate(node=>getComputedStyle(node).animationName),/task-breathe/);
   await page.getByRole('heading',{name:'正在协调并行任务'}).waitFor();
   await page.getByText('脚本核验和内容生成正在并行处理',{exact:true}).waitFor();
   await page.getByRole('heading',{name:'任务组成'}).waitFor();
@@ -122,7 +126,7 @@ const assert=require('node:assert/strict');
   assert.equal(graphReads,0);
   await page.getByRole('button',{name:'打开运行图'}).click();
   await page.getByRole('dialog',{name:'运行图'}).waitFor();
-  await page.waitForFunction(()=>document.querySelector('.execution-graph-empty'));
+  await page.locator('.execution-node').first().waitFor();
   assert.ok(graphReads>=1);
   await page.getByRole('button',{name:'关闭运行图'}).click();
   assert.equal(await page.locator('.task-progress-history').evaluate(node=>node.open),false);
@@ -140,8 +144,19 @@ const assert=require('node:assert/strict');
   assert.equal(await page.evaluate(()=>document.querySelector('.task-progress').getBoundingClientRect().top<innerHeight),true);
   await page.screenshot({path:'.data/evidence/task-progress-mobile.png'});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await page.getByRole('button',{name:'打开运行图'}).click();
+  const graphViewport=page.locator('.execution-graph-viewport'),touchNode=page.locator('.execution-node').first();
+  await graphViewport.waitFor();
+  assert.equal(await graphViewport.evaluate(node=>node.scrollWidth>node.clientWidth),true);
+  const box=await touchNode.boundingBox(),cdp=await page.context().newCDPSession(page);
+  const startX=box.x+Math.min(box.width-8,120),startY=box.y+box.height/2;
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:startX,y:startY,id:1}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:Math.max(12,startX-160),y:startY,id:1}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  assert.equal(await graphViewport.evaluate(node=>node.scrollLeft>40),true);
+  await page.screenshot({path:'.data/evidence/task-graph-mobile.png'});
+  await page.getByRole('button',{name:'关闭运行图'}).click();
   await page.setViewportSize({width:1180,height:860});
-  assert.match(await running.evaluate(node=>getComputedStyle(node).animationName),/task-breathe/);
   await page.getByRole('heading',{name:'确认生成 3 项内容'}).waitFor();
   await page.getByText('3 项等待确认',{exact:true}).waitFor();
   await page.getByText('内容数量',{exact:true}).waitFor();
