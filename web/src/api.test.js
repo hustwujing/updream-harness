@@ -90,6 +90,12 @@ describe('API boundary',()=>{
   await expect(api('threads')).rejects.toMatchObject({code:'service_connection_failed',
    message:'服务连接暂时中断，正在重试。'});
  });
+ it('preserves an intentional abort without reporting a service interruption',async()=>{
+  globalThis.document={baseURI:'https://example.test/app/'};
+  globalThis.fetch=vi.fn(async()=>{throw new DOMException('aborted','AbortError')});
+  await expect(api('tasks/task',{signal:new AbortController().signal})).rejects.toMatchObject({
+   name:'AbortError'});
+ });
  it('waits for durable lifecycle completion before reporting success',async()=>{
   globalThis.document={baseURI:'https://example.test/app/'};
   const replies=[

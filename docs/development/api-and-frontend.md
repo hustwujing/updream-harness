@@ -118,6 +118,10 @@ must not depend on Redis.
   Runtimes reject this event. JobGroup rows use the persisted `public_title`
   supplied at preparation time; the projector never derives a business title
   from prompts, objectives, commands or tool arguments.
+- B-side `latest_message` selects only a completed public Agent Message. A
+  durable but still-growing stream Item never enters the Redis projection as a
+  partial sentence; `public_activity` carries the live task phase until the
+  complete message is committed.
 - Turn execution stage distinguishes `sandbox_wait` (provider allocation) from
   `environment_restore` (Runtime configuration, checkpoint restore and managed
   Project File materialization). Do not label the latter as provider capacity

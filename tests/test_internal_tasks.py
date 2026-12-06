@@ -277,6 +277,31 @@ def test_task_public_activity_is_structured_and_does_not_become_transcript(tmp_p
         assert client.portal.call(store.internal_task_items,task_id,["agent_message"],10)==[]
 
 
+def test_task_projection_never_exposes_an_in_progress_agent_sentence(tmp_path):
+    app=make_app(tmp_path);store=app.state.store
+
+    async def publish(task_id,turn_id):
+        async with store.core.transaction() as db:
+            turn=await db.get(TurnRow,turn_id,with_for_update=True)
+            turn.runtime_execution_id="execution";turn.state=TurnState.RUNNING.value
+        await store.persist_runtime_event(task_id,turn_id,RuntimeEvent(
+            kind=EventKind.TEXT_DELTA,payload={"text":"第一句完整说明。"}),"execution")
+        await store.persist_runtime_event(task_id,turn_id,RuntimeEvent(
+            kind=EventKind.TOOL_STARTED,payload={"name":"commandExecution",
+                "tool_use_id":"tool-one"}),"execution")
+        await store.persist_runtime_event(task_id,turn_id,RuntimeEvent(
+            kind=EventKind.TEXT_DELTA,payload={"text":"这只是半"}),"execution")
+
+    with TestClient(app) as client:
+        task_id=client.post("/api/tasks",json={"message":"Project complete messages only",
+            "idempotency_key":"completed-message-task"}).json()["task_id"]
+        turn=client.portal.call(store.core.list_turns,task_id)[0]
+        client.portal.call(publish,task_id,turn.id)
+        progress=client.get(f"/api/tasks/{task_id}").json()["progress"]
+        assert progress["latest_message"]["text"]=="第一句完整说明。"
+        assert "这只是半" not in json.dumps(progress,ensure_ascii=False)
+
+
 def test_task_media_confirmation_is_hidden_until_commit_and_confirmed_as_one_batch(tmp_path):
     app=make_app(tmp_path);store=app.state.store
 

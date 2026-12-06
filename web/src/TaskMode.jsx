@@ -270,15 +270,20 @@ export default function TaskMode(){
  },[]);
  useEffect(()=>{
   if(!selected)return;
-  let active=true,timer;
-  const schedule=milliseconds=>{timer=setTimeout(load,document.hidden?Math.max(30000,milliseconds):milliseconds)};
+  let active=true,timer,controller,loadVersion=0,failures=0;
+  const schedule=milliseconds=>{clearTimeout(timer);if(active)timer=setTimeout(load,
+   document.hidden?Math.max(30000,milliseconds):milliseconds)};
   async function load(){
+   const version=++loadVersion;
+   controller?.abort();controller=new AbortController();
    const epoch=mutationEpoch.current;
    try{
     const generation=taskRef.current?.generation;
-    const value=await api(`tasks/${selected}`,{headers:generation!=null?{'If-None-Match':`"task-generation-${generation}"`}:{}});
-    if(!active)return;
+    const value=await api(`tasks/${selected}`,{signal:controller.signal,
+     headers:generation!=null?{'If-None-Match':`"task-generation-${generation}"`}:{}});
+    if(!active||version!==loadVersion)return;
     if(epoch!==mutationEpoch.current){schedule(250);return;}
+    failures=0;
     setError('');
     if(value.__not_modified){schedule(value.poll_after_ms||taskRef.current?.poll_after_ms||3000);return;}
     if(value.status==='PROJECTION_PENDING'){
@@ -292,13 +297,23 @@ export default function TaskMode(){
     taskRef.current=next;setTask(next);
     if(!complete.has(next.status))schedule(next.poll_after_ms||3000);
    }catch(error){
-    if(!active)return;
-    setError(error.message);
-    schedule(5000);
+    if(!active||version!==loadVersion||error.name==='AbortError')return;
+    const recoverable=['service_connection_failed','service_temporarily_unavailable'].includes(error.code);
+    failures+=1;
+    if(!taskRef.current||!recoverable)setError(error.message);
+    else if(failures>=3)setError('状态更新稍有延迟，页面会自动重试。');
+    else setError('');
+    schedule(recoverable?1500:5000);
    }
   }
+  const visibility=()=>{
+   clearTimeout(timer);
+   if(document.hidden){controller?.abort();schedule(30000)}else load();
+  };
+  document.addEventListener('visibilitychange',visibility);
   load();
-  return()=>{active=false;clearTimeout(timer)};
+  return()=>{active=false;loadVersion+=1;clearTimeout(timer);controller?.abort();
+   document.removeEventListener('visibilitychange',visibility)};
  },[selected,refresh]);
  useEffect(()=>{
   const pending=new Set((task?.pending_actions||[]).map(actionKey));

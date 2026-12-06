@@ -10,7 +10,7 @@ const assert=require('node:assert/strict');
   page.on('pageerror',error=>errors.push(error.message));
   const id='saved-task';
   let stage=0, submits=0, actionResponses=0, actionReads=0, staleAfterResponseReads=0;
-  let responseAccepted=false,failedRead=false,streamRequests=0;
+  let responseAccepted=false,failedRead=false,failForegroundRead=false,streamRequests=0;
   const catalog=[{id:'codex',label:'Codex',available:true,default_model:'gpt-5.6',models:[{id:'gpt-5.6',label:'GPT-5.6',available:true,reasoning:[{id:'standard',label:'标准'}]}]}];
   const workSummary={total:5,completed:2,active:2,waiting_confirmation:0,failed:0,cancelled:1,groups:[
    {id:'media',type:'media',label:'内容生成',state:'running',total:3,completed:1,active:2,failed:0,cancelled:0,waiting_confirmation:0,items:{video:1,audio:2}},
@@ -42,6 +42,7 @@ const assert=require('node:assert/strict');
     return respond({accepted:true},202);
    }
    if(path.endsWith('/tasks/'+id)){
+    if(failForegroundRead){failForegroundRead=false;return route.abort('internetdisconnected');}
     if(!failedRead){failedRead=true;return respond({detail:'service_temporarily_unavailable'},503);}
     if(stage===0){stage++;return respond({task_id:id,status:'PROJECTION_PENDING',generation:1,retry_after_ms:2000},202);}
     if(stage===1){stage++;return respond({task_id:id,status:'QUEUED',generation:2,poll_after_ms:2000,queue:{position:3,priority:2},pending_actions:[]});}
@@ -73,7 +74,9 @@ const assert=require('node:assert/strict');
   const base=process.env.TEST_BASE_URL||'http://127.0.0.1:24783/';
   await page.goto(base);
   assert.match(await page.getByRole('link',{name:'任务模式'}).getAttribute('href'),/task-client\/$/);
-  await page.addInitScript(()=>{globalThis.__TASK_CLIENT_MODE__=true;globalThis.__ALI_CHAT_URL__='../';});
+  await page.addInitScript(()=>{globalThis.__TASK_CLIENT_MODE__=true;globalThis.__ALI_CHAT_URL__='../';
+   globalThis.__TEST_DOCUMENT_HIDDEN__=false;
+   Object.defineProperty(document,'hidden',{configurable:true,get:()=>globalThis.__TEST_DOCUMENT_HIDDEN__});});
   await page.reload();
   await page.getByRole('heading',{name:'提交任务'}).waitFor();
   await page.getByLabel('加载案例').selectOption('data-audit');
@@ -83,6 +86,12 @@ const assert=require('node:assert/strict');
   await page.getByText('服务暂时不可用，正在恢复。',{exact:true}).waitFor();
   await page.getByText('同级队列第 3 位',{exact:true}).first().waitFor();
   assert.equal(await page.getByText('服务暂时不可用，正在恢复。',{exact:true}).count(),0);
+  failForegroundRead=true;
+  await page.evaluate(()=>{globalThis.__TEST_DOCUMENT_HIDDEN__=true;document.dispatchEvent(new Event('visibilitychange'))});
+  await page.waitForTimeout(50);
+  await page.evaluate(()=>{globalThis.__TEST_DOCUMENT_HIDDEN__=false;document.dispatchEvent(new Event('visibilitychange'))});
+  await page.waitForTimeout(300);
+  assert.equal(await page.getByText('服务连接暂时中断，正在重试。',{exact:true}).count(),0);
   const running=page.locator('.task-status.running',{hasText:'执行中'});
   await running.waitFor();
   await page.getByRole('heading',{name:'正在协调并行任务'}).waitFor();

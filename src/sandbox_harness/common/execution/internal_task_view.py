@@ -354,7 +354,7 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
         recent_steps = [{"id": job.id, "kind": "job", "status": job.state.value,
             "updated_at": job.updated_at} for job in sorted(
                 jobs, key=lambda value: value.updated_at, reverse=True)[:recent_steps_limit]]
-    latest_message = next((item for item in messages if item.summary and
+    latest_message = next((item for item in messages if item.status == "completed" and item.summary and
         (item.summary != EventKind.TEXT_DELTA.value or json.loads(item.payload_json).get("text"))), None)
     activity_times = [value["updated_at"] for value in recent_steps]
     if latest_message:
