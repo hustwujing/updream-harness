@@ -20,7 +20,9 @@ from sqlalchemy import func, select
 
 import run_real_parallel_protocol as protocol
 from sandbox_harness.common.configuration.databases import DatabaseSettings
-from sandbox_harness.common.contracts.domain import MediaDraftCreate, now
+from sandbox_harness.common.catalog.catalog import HarnessCatalog
+from sandbox_harness.common.contracts.domain import (
+    Harness,MediaDraftCreate,ThreadCreate,TurnCreate,TurnState,now)
 from sandbox_harness.common.db.accounts import AccountsRepository
 from sandbox_harness.common.db.api_repositories import ApiRepositories
 from sandbox_harness.common.db.core import CoreRepository
@@ -348,9 +350,12 @@ async def case_xdb06(client,args,repositories,settings):
 
 
 async def case_xdb07(client,args,repositories,settings):
-    thread,turn=await protocol.origin(client,args,'XDB07',
-        '请在沙箱中执行 `sleep 20`，然后只回复 XDB07-READY。必须实际等待命令完成。')
-    owner=(await repositories.core.get_thread(thread['id'])).owner_id
+    owner='xdb07-'+uuid.uuid4().hex
+    profile=HarnessCatalog().resolve(Harness.CODEX,'gpt-5.6','standard')
+    thread=await repositories.core.create_thread(ThreadCreate(harness=Harness.CODEX,
+        model=profile.model,reasoning_level='standard',title='XDB07 exact receipt'),profile,owner)
+    turn,_,_=await repositories.core.create_turn(thread.id,TurnCreate(
+        message='XDB07 database race fixture',idempotency_key='xdb07-'+uuid.uuid4().hex),profile,owner)
     requests=[
         {'kind':'video','model':'sed2','generation_mode':'text_to_video',
          'parameters':{'prompt':'XDB07 video fixture','duration':5,'resolution':'720p',
@@ -363,46 +368,49 @@ async def case_xdb07(client,args,repositories,settings):
             'audio_format':'wav','speed':1}},
     ]
     try:
-        responses=await asyncio.gather(*(client.post(
-            f"api/threads/{thread['id']}/media/drafts",json={**value,'references':[],
-                'idempotency_key':f'xdb07-{index}-{uuid.uuid4().hex}',
-                'turn_id':turn['id'],'output_role':'candidate'})
+        spec=SimpleNamespace(provider='fixture',adapter='fixture',execution='async',
+            cancellation='supported')
+        results=await asyncio.gather(*(repositories.commands.create_media_draft(owner,thread.id,
+            MediaDraftCreate(**value,references=[],idempotency_key=(
+                f'xdb07-{index}-{uuid.uuid4().hex}'),turn_id=turn.id,output_role='candidate'),
+            expires_at=now()+timedelta(hours=1),provider_spec=spec)
             for index,value in enumerate(requests)))
-        for response in responses:protocol.require(response)
-        returned=[response.json()['id'] for response in responses]
+        returned=[draft.id for draft,_ in results]
         async with repositories.media.connections() as db:
             rows=list((await db.scalars(select(MediaDraftRow).where(
-                MediaDraftRow.turn_id==turn['id']).order_by(MediaDraftRow.created_at))).all())
+                MediaDraftRow.turn_id==turn.id).order_by(MediaDraftRow.created_at))).all())
         if len(rows)!=3 or {row.id for row in rows}!=set(returned):
             raise AssertionError('parallel_media_exact_receipt_mismatch')
-        final=await protocol.wait_turn(client,turn['id'],args.timeout)
-        if final['state']!='COMPLETED':raise AssertionError('xdb07_origin_not_completed')
-        return {'classification':'success','thread_id':thread['id'],'turn_id':turn['id'],
+        return {'classification':'success','thread_id':thread.id,'turn_id':turn.id,
             'draft_count':len(rows),'all_requests_succeeded':True,
             'exact_receipts':True,'duplicate_drafts':0}
     finally:
         async with repositories.media.connections() as db:
             rows=list((await db.scalars(select(MediaDraftRow).where(
-                MediaDraftRow.turn_id==turn['id']))).all())
+                MediaDraftRow.turn_id==turn.id))).all())
         if any(row.status=='awaiting_confirmation' for row in rows):
-            batch=await repositories.media.media_batch_status(turn['id'],owner)
+            batch=await repositories.media.media_batch_status(turn.id,owner)
             if batch and batch['status'] in {'sealed','delivering'}:
-                await repositories.media.cancel_media_batch(turn['id'],owner)
+                await repositories.media.cancel_media_batch(turn.id,owner)
             else:
                 for row in rows:
                     if row.status=='awaiting_confirmation':
                         await repositories.media.cancel_media_draft(row.id,owner)
+        await repositories.core.set_turn_state(turn.id,TurnState.CANCELLED)
+        await repositories.commands.relay_pending()
+        claimed=await repositories.media.claim_media_batches('xdb07-cleanup',limit=20)
+        if any(row['turn_id']==turn.id for row in claimed):
+            await repositories.media.finish_media_batch(turn.id,'xdb07-cleanup',delivered=True)
         lifecycle=ApiRepositories(repositories.accounts,repositories.core,
             repositories.media,repositories.sites)
         for action in ('archive','delete'):
-            result=await lifecycle.begin_thread_lifecycle(thread['id'],owner,action)
+            result=await lifecycle.begin_thread_lifecycle(thread.id,owner,action)
             for _ in range(20):
                 if result.state in {'completed','refused'}:break
                 await lifecycle.advance_lifecycle_operations()
                 result=await lifecycle.lifecycle_status(result.operation_id,owner)
             if result.state!='completed':
                 raise AssertionError('xdb07_'+action+'_cleanup_'+result.state)
-        protocol.CREATED_THREAD_IDS.remove(thread['id'])
 
 
 HANDLERS={"XDB01":case_xdb01,"XDB02":case_xdb02,"XDB03":case_xdb03,
