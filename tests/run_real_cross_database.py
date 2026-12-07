@@ -374,6 +374,8 @@ async def case_xdb07(client,args,repositories,settings):
                 MediaDraftRow.turn_id==turn['id']).order_by(MediaDraftRow.created_at))).all())
         if len(rows)!=3 or {row.id for row in rows}!=set(returned):
             raise AssertionError('parallel_media_exact_receipt_mismatch')
+        final=await protocol.wait_turn(client,turn['id'],args.timeout)
+        if final['state']!='COMPLETED':raise AssertionError('xdb07_origin_not_completed')
         return {'classification':'success','thread_id':thread['id'],'turn_id':turn['id'],
             'draft_count':len(rows),'all_requests_succeeded':True,
             'exact_receipts':True,'duplicate_drafts':0}
@@ -381,9 +383,14 @@ async def case_xdb07(client,args,repositories,settings):
         async with repositories.media.connections() as db:
             rows=list((await db.scalars(select(MediaDraftRow).where(
                 MediaDraftRow.turn_id==turn['id']))).all())
-        for row in rows:
-            if row.status=='awaiting_confirmation':
-                await repositories.media.cancel_media_draft(row.id,owner)
+        if any(row.status=='awaiting_confirmation' for row in rows):
+            batch=await repositories.media.media_batch_status(turn['id'],owner)
+            if batch and batch['status'] in {'sealed','delivering'}:
+                await repositories.media.cancel_media_batch(turn['id'],owner)
+            else:
+                for row in rows:
+                    if row.status=='awaiting_confirmation':
+                        await repositories.media.cancel_media_draft(row.id,owner)
         await protocol.cleanup_created_threads(client,args.timeout)
 
 
