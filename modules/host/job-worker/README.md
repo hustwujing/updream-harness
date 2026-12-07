@@ -11,6 +11,9 @@ accepted-handle recovery, polling, collection and cleanup, but not allocation cr
 Every Adapter receives a side-effect-free `preflight()` before submission and
 shares one lifecycle/error contract. Terminal Outbox facts expose stable codes,
 safe reasons and guidance to the Primary Harness without raw diagnostics.
+Provider Job authorization and cancellation wait for the exact Core-to-Media
+command receipt. They never infer acceptance from one generic relay pass or
+from a different generation's ordered command.
 
 After a JobGroup transaction commits, Core publishes each claimable Job ID to
 the bounded Redis ready stream. Every JobWorker may observe the hint and race

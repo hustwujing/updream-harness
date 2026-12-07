@@ -60,7 +60,10 @@ class MediaAuthorityClient:
             await self.core.enqueue_remote(db, command_id=dispatch_id, target="media",
                 kind="media.source.authorize", aggregate_id=source.id, owner_id=source.owner_id,
                 thread_id=source.thread_id, generation=context.generation, payload=payload)
-        await self.core.relay_remote({"media":self.media.handoff})
+        receipt=await self.core.deliver_remote_exact(dispatch_id,
+            {"media":self.media.handoff},pending_code="media_authorization_pending")
+        if receipt.get("media_job_id")!=media_job_id:
+            raise RuntimeError("media_authorization_receipt_mismatch")
         value = await self.media.media_execution_for_job(context.job.id, context.job.owner_id)
         if not value or value.id != media_job_id:
             raise RuntimeError("accepted_media_job_missing")
@@ -79,7 +82,10 @@ class MediaAuthorityClient:
             await self.core.enqueue_remote(db, command_id=command_id, target="media",
                 kind="media.source.cancel", aggregate_id=source.id, owner_id=source.owner_id,
                 thread_id=source.thread_id, generation=target_generation, payload=payload)
-        await self.core.relay_remote({"media":self.media.handoff})
+        receipt=await self.core.deliver_remote_exact(command_id,
+            {"media":self.media.handoff},pending_code="media_source_cancel_pending")
+        if receipt.get("cancelled") is not True:
+            raise RuntimeError("media_source_cancel_receipt_mismatch")
 
     async def get_media_job(self, media_job_id, owner_id):
         return await self.media.get_media_job(media_job_id, owner_id)

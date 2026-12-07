@@ -12,6 +12,11 @@ the existing Turn-scoped capability. It validates `(thread, turn, file)` in Core
 returns only size/SHA-256/version receipts and never exposes an object-store
 reference or credential.
 
+Synchronous Runtime commands that cross from Core to Media or Sites use the
+shared exact-delivery primitive. A request returns success only after its own
+durable `command_id` is acknowledged; delivering another command from the same
+ordered stream is never treated as completion.
+
 - Entry: `sandbox_harness.services.sandbox_gateway.gateway:run`
 - Databases: core, media and sites through `GatewayRepositories`
 - Units: `sandbox-gateway-aliyun` or `sandbox-gateway-opensandbox`

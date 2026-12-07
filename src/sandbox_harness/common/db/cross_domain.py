@@ -1,10 +1,8 @@
 """Typed API/Gateway commands whose source authority is core."""
-import asyncio
 import json
 
 from sandbox_harness.common.contracts.domain import ItemType,TERMINAL,now
 from .models import ArtifactRow,ItemRow,ThreadRow,TurnRow,canonical_digest
-from .domain_database import DomainOutbox
 
 
 class CrossDomainCommands:
@@ -16,21 +14,8 @@ class CrossDomainCommands:
             {"media":self.media.handoff,"sites":self.sites.handoff},limit=limit)
 
     async def _deliver_exact(self,command_id,destinations,pending_code,*,maximum_rounds=128):
-        """Drive an ordered stream until this exact durable command is ACKed."""
-        for _ in range(maximum_rounds):
-            async with self.core.connections() as db:
-                row=await db.get(DomainOutbox,command_id)
-                if row is None:raise RuntimeError("remote_command_missing")
-                if row.state=="acknowledged":
-                    receipt=json.loads(row.receipt_json)
-                    return receipt["result"]
-                if row.state=="failed":
-                    raise RuntimeError(row.error_code or "remote_delivery_failed")
-                if row.state=="waiting_dependency" and row.next_attempt_at is not None:
-                    raise RuntimeError(pending_code)
-            await self.core.relay_remote(destinations,limit=100)
-            await asyncio.sleep(0)
-        raise RuntimeError(pending_code)
+        return await self.core.deliver_remote_exact(command_id,destinations,
+            pending_code=pending_code,maximum_rounds=maximum_rounds)
 
     async def _turn_scope(self, db, owner_id, thread_id, turn_id):
         version = await self.core.lifecycle.admit(db, owner_id, thread_id)

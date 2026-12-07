@@ -178,6 +178,16 @@ async def test_core_media_authority_replays_one_dispatch_and_orders_cancel(tmp_p
         await core.close(); await media.close()
 
 
+def test_synchronous_cross_domain_clients_never_guess_after_one_relay():
+    from pathlib import Path
+    root=Path(__file__).resolve().parents[1]
+    authority=(root/"src/sandbox_harness/common/jobs/media_authority.py").read_text()
+    commands=(root/"src/sandbox_harness/common/db/cross_domain.py").read_text()
+    assert "deliver_remote_exact" in authority
+    assert "await self.core.relay_remote" not in authority
+    assert "return await self.core.deliver_remote_exact" in commands
+
+
 async def test_media_worker_executes_authorized_source_job_with_media_database_only(tmp_path):
     import hashlib
     from sandbox_harness.common.configuration.config import Settings

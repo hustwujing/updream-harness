@@ -31,6 +31,9 @@ circuits, object garbage collection, Usage Ledger or execution-stage projection.
   dependency failures retry within configured count and age budgets.
 - Unknown external side effects reconcile the original identity and never submit
   a replacement implicitly.
+- A synchronous cross-domain caller returns success only after its exact durable
+  command ID is acknowledged. Advancing another command in the same ordered
+  stream is progress, not completion of the caller's operation.
 - Ordinary owner quotas cannot block accepted execution observation, recovery,
   reconciliation or cleanup.
 - Provider circuits block only new create calls. Poll, reconcile, cancel and

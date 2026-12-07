@@ -1,5 +1,6 @@
 """Core execution authority with a single independently owned database."""
 from __future__ import annotations
+import asyncio
 import json
 from pathlib import PurePosixPath
 from sqlalchemy import select, update
@@ -225,6 +226,26 @@ class CoreRepository(CoreThreadLifecycle, DomainDatabase, BaseConnections, Capab
             for row in rows:
                 row.state = "acknowledged"; row.updated_at = now()
         return result
+
+    async def deliver_remote_exact(self,command_id,destinations,*,pending_code,
+                                   maximum_rounds=128,limit=100):
+        """Drive an ordered handoff until this exact command is acknowledged."""
+        if not command_id or not pending_code or not 1<=maximum_rounds<=1000:
+            raise ValueError("remote_delivery_request_invalid")
+        for _ in range(maximum_rounds):
+            async with self.connections() as db:
+                row=await db.get(DomainOutbox,command_id)
+                if row is None:raise RuntimeError("remote_command_missing")
+                if row.state=="acknowledged":
+                    receipt=json.loads(row.receipt_json)
+                    return receipt["result"]
+                if row.state=="failed":
+                    raise RuntimeError(row.error_code or "remote_delivery_failed")
+                if row.state=="waiting_dependency" and row.next_attempt_at is not None:
+                    raise RuntimeError(pending_code)
+            await self.relay_remote(destinations,limit=limit)
+            await asyncio.sleep(0)
+        raise RuntimeError(pending_code)
 
     async def pending_lifecycle_operations(self, limit=100):
         async with self.connections() as db:
