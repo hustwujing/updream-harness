@@ -16,10 +16,10 @@ def test_real_case_catalog_is_reproducible_complete_and_parallel_specific():
     assert catalog["source_snapshot"]["source_case_count"]==129
     assert catalog["business_case_count"]==78
     assert catalog["parallel_case_count"]==48
-    assert catalog["cross_database_case_count"]==6
+    assert catalog["cross_database_case_count"]==7
     assert catalog["evolution_case_count"]==22
     assert catalog["supplemental_case_count"]==36
-    assert catalog["runnable_case_count"]==241
+    assert catalog["runnable_case_count"]==242
     assert len(catalog["cases"])==catalog["runnable_case_count"]
     assert len({row["id"] for row in catalog["cases"]})==len(catalog["cases"])
     assert catalog["superseded_cases"]==[]
@@ -31,7 +31,7 @@ def test_real_case_catalog_is_reproducible_complete_and_parallel_specific():
         *(f"P{value:02d}" for value in range(1,21)),
         *(f"P{value:02d}" for value in range(22,33))}
     assert [row["id"] for row in catalog["cases"] if row["id"].startswith("XDB")]==[
-        f"XDB{value:02d}" for value in range(1,7)]
+        f"XDB{value:02d}" for value in range(1,8)]
     assert [row["id"] for row in catalog["cases"] if row["id"].startswith("EVO")]==[
         f"EVO{value:02d}" for value in range(1,23)]
     assert [row["id"] for row in catalog["cases"] if row["executor"]=="supplemental"]==[

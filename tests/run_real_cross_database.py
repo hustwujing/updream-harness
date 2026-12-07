@@ -346,8 +346,50 @@ async def case_xdb06(client,args,repositories,settings):
         'site_rows':counts[2],'orphan_count':sum(counts)}
 
 
+async def case_xdb07(client,args,repositories,settings):
+    thread,turn=await protocol.origin(client,args,'XDB07',
+        '请在沙箱中执行 `sleep 20`，然后只回复 XDB07-READY。必须实际等待命令完成。')
+    owner=(await repositories.core.get_thread(thread['id'])).owner_id
+    requests=[
+        {'kind':'video','model':'sed2','generation_mode':'text_to_video',
+         'parameters':{'prompt':'XDB07 video fixture','duration':5,'resolution':'720p',
+            'aspect_ratio':'16:9','generate_audio':False}},
+        {'kind':'audio','model':'speech-2.8-turbo','generation_mode':'text_to_audio',
+         'parameters':{'text':'XDB07 Chinese fixture','voice_id':'male-qn-qingse',
+            'audio_format':'wav','speed':1}},
+        {'kind':'audio','model':'speech-2.8-turbo','generation_mode':'text_to_audio',
+         'parameters':{'text':'XDB07 English fixture','voice_id':'male-qn-qingse',
+            'audio_format':'wav','speed':1}},
+    ]
+    try:
+        responses=await asyncio.gather(*(client.post(
+            f"api/threads/{thread['id']}/media/drafts",json={**value,'references':[],
+                'idempotency_key':f'xdb07-{index}-{uuid.uuid4().hex}',
+                'turn_id':turn['id'],'output_role':'candidate'})
+            for index,value in enumerate(requests)))
+        for response in responses:protocol.require(response)
+        returned=[response.json()['id'] for response in responses]
+        async with repositories.media.connections() as db:
+            rows=list((await db.scalars(select(MediaDraftRow).where(
+                MediaDraftRow.turn_id==turn['id']).order_by(MediaDraftRow.created_at))).all())
+        if len(rows)!=3 or {row.id for row in rows}!=set(returned):
+            raise AssertionError('parallel_media_exact_receipt_mismatch')
+        return {'classification':'success','thread_id':thread['id'],'turn_id':turn['id'],
+            'draft_count':len(rows),'all_requests_succeeded':True,
+            'exact_receipts':True,'duplicate_drafts':0}
+    finally:
+        async with repositories.media.connections() as db:
+            rows=list((await db.scalars(select(MediaDraftRow).where(
+                MediaDraftRow.turn_id==turn['id']))).all())
+        for row in rows:
+            if row.status=='awaiting_confirmation':
+                await repositories.media.cancel_media_draft(row.id,owner)
+        await protocol.cleanup_created_threads(client,args.timeout)
+
+
 HANDLERS={"XDB01":case_xdb01,"XDB02":case_xdb02,"XDB03":case_xdb03,
-          "XDB04":case_xdb04,"XDB05":case_xdb05,"XDB06":case_xdb06}
+          "XDB04":case_xdb04,"XDB05":case_xdb05,"XDB06":case_xdb06,
+          "XDB07":case_xdb07}
 
 
 async def main():

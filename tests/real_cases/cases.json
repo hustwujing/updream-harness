@@ -14,11 +14,11 @@
     "evidence_root": ".data/evidence/real-campaign",
     "forbid_case_specific_product_fixes": true
   },
-  "runnable_case_count": 241,
+  "runnable_case_count": 242,
   "business_case_count": 78,
   "inherited_protocol_case_count": 51,
   "parallel_case_count": 48,
-  "cross_database_case_count": 6,
+  "cross_database_case_count": 7,
   "evolution_case_count": 22,
   "supplemental_case_count": 36,
   "cases": [
@@ -8251,6 +8251,32 @@
         "account_lifecycle",
         "cleanup",
         "orphan_audit"
+      ],
+      "provenance": "split-database-design"
+    },
+    {
+      "id": "XDB07",
+      "title": "并发媒体草稿等待各自精确跨库回执",
+      "complexity": "cross_database",
+      "assets": [],
+      "prompt": "同一真实Turn并发准备视频、中文配音和英文配音三个草稿。",
+      "expect": {
+        "draft_count": 3,
+        "all_requests_succeeded": true,
+        "exact_receipts": true,
+        "duplicate_drafts": 0
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_databases",
+      "executor": "cross_database",
+      "required_features": [
+        "cross_database",
+        "ordered_outbox",
+        "media_confirmation",
+        "concurrency"
       ],
       "provenance": "split-database-design"
     },

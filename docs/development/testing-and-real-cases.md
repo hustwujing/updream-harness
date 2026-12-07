@@ -102,6 +102,10 @@ the two-instance API budget and SIGKILL path, projection-Redis outage without a
 PostgreSQL dirty-write storm, exact ZSET rank with 100,000 queued identities,
 and retention through the durable cross-domain deletion lifecycle.
 
+`XDB07` extends the catalog from 241 to 242 cases. Three concurrent media Draft
+commands share one ordered Core-to-Media stream; every caller must wait for its
+own exact command receipt, return success, and leave exactly three Drafts.
+
 `PV02` extends the catalog from 225 to 226 cases. It deliberately starts a real
 Ali listening process as an ordinary task and requires Runtime to terminate it
 with `background_service_misclassified` in under two minutes. The persisted

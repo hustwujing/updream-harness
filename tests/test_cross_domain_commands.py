@@ -1,4 +1,5 @@
 from datetime import timedelta
+import asyncio
 
 from sandbox_harness.common.catalog.catalog import HarnessCatalog
 from sandbox_harness.common.contracts.domain import (
@@ -41,6 +42,27 @@ async def test_media_draft_and_terminal_seal_cross_databases(tmp_path):
         await commands.relay_pending()
         assert (await media.media_batch_status(turn.id,"owner"))["status"]=="sealed"
         assert await media.claim_media_batches("dispatcher")==[]
+    finally:
+        for repository in (core,media,sites):await repository.close()
+
+
+async def test_parallel_media_drafts_wait_for_their_exact_ordered_receipts(tmp_path):
+    core,media,sites,commands,thread,turn=await setup(tmp_path)
+    spec=type("Spec",(),{"provider":"provider","adapter":"media_api",
+                         "execution":"async","cancellation":"supported"})()
+    values=[MediaDraftCreate(kind=kind,model="model/"+kind,
+        generation_mode="text_to_"+kind,parameters={"prompt":"opaque-"+str(index)},
+        references=[],idempotency_key="parallel-media-"+str(index),turn_id=turn.id,
+        output_role="candidate") for index,kind in enumerate(("video","audio","audio"))]
+    try:
+        results=await asyncio.gather(*(commands.create_media_draft("owner",thread.id,value,
+            expires_at=now()+timedelta(hours=1),provider_spec=spec) for value in values))
+        assert len({draft.id for draft,_ in results})==3
+        assert all(created for _,created in results)
+        drafts=await media.list_media_drafts_for_turn(turn.id,"owner")
+        assert len(drafts)==3
+        batch=await commands.seal_media_batch(turn.id,thread.id,"owner")
+        assert batch=={"turn_id":turn.id,"status":"sealed","draft_count":3}
     finally:
         for repository in (core,media,sites):await repository.close()
 

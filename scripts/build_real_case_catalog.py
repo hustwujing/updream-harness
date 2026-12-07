@@ -354,6 +354,11 @@ CROSS_DATABASE_CASES=[
             "owner_identity_preserved":True,"orphan_count":0},
         features=("cross_database","account_lifecycle","cleanup","orphan_audit"),
         hook="account_delete"),
+    cross_database("XDB07","并发媒体草稿等待各自精确跨库回执",
+        "同一真实Turn并发准备视频、中文配音和英文配音三个草稿。",
+        {"draft_count":3,"all_requests_succeeded":True,"exact_receipts":True,
+            "duplicate_drafts":0},
+        features=("cross_database","ordered_outbox","media_confirmation","concurrency")),
 ]
 
 

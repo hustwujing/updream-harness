@@ -1,8 +1,10 @@
 """Typed API/Gateway commands whose source authority is core."""
+import asyncio
 import json
 
 from sandbox_harness.common.contracts.domain import ItemType,TERMINAL,now
 from .models import ArtifactRow,ItemRow,ThreadRow,TurnRow,canonical_digest
+from .domain_database import DomainOutbox
 
 
 class CrossDomainCommands:
@@ -12,6 +14,23 @@ class CrossDomainCommands:
     async def relay_pending(self, limit=100):
         return await self.core.relay_remote(
             {"media":self.media.handoff,"sites":self.sites.handoff},limit=limit)
+
+    async def _deliver_exact(self,command_id,destinations,pending_code,*,maximum_rounds=128):
+        """Drive an ordered stream until this exact durable command is ACKed."""
+        for _ in range(maximum_rounds):
+            async with self.core.connections() as db:
+                row=await db.get(DomainOutbox,command_id)
+                if row is None:raise RuntimeError("remote_command_missing")
+                if row.state=="acknowledged":
+                    receipt=json.loads(row.receipt_json)
+                    return receipt["result"]
+                if row.state=="failed":
+                    raise RuntimeError(row.error_code or "remote_delivery_failed")
+                if row.state=="waiting_dependency" and row.next_attempt_at is not None:
+                    raise RuntimeError(pending_code)
+            await self.core.relay_remote(destinations,limit=100)
+            await asyncio.sleep(0)
+        raise RuntimeError(pending_code)
 
     async def _turn_scope(self, db, owner_id, thread_id, turn_id):
         version = await self.core.lifecycle.admit(db, owner_id, thread_id)
@@ -38,7 +57,9 @@ class CrossDomainCommands:
             await self.core.enqueue_remote(db,command_id=command_id,target="media",
                 kind="media.turn.draft",aggregate_id=canonical_digest([owner_id,thread_id]),
                 owner_id=owner_id,thread_id=thread_id,generation=version.thread_generation,payload=payload)
-        await self.core.relay_remote({"media":self.media.handoff})
+        result=await self._deliver_exact(command_id,{"media":self.media.handoff},
+            "media_draft_delivery_pending")
+        if result.get("draft_id")!=draft_id:raise RuntimeError("media_draft_receipt_mismatch")
         draft=await self.media.get_media_draft(draft_id,owner_id)
         if not draft:raise RuntimeError("media_draft_delivery_pending")
         return draft,True
@@ -52,7 +73,8 @@ class CrossDomainCommands:
             await self.core.enqueue_remote(db,command_id=command_id,target="media",
                 kind="media.turn.seal",aggregate_id=canonical_digest([owner_id,thread_id]),
                 owner_id=owner_id,thread_id=thread_id,generation=version.thread_generation,payload=payload)
-        await self.core.relay_remote({"media":self.media.handoff})
+        await self._deliver_exact(command_id,{"media":self.media.handoff},
+            "media_batch_delivery_pending")
         result=await self.media.media_batch_status(turn_id,owner_id)
         if not result:raise RuntimeError("media_batch_delivery_pending")
         return result
@@ -72,7 +94,9 @@ class CrossDomainCommands:
             await self.core.enqueue_remote(db,command_id=command_id,target="sites",
                 kind="site.turn.draft",aggregate_id=canonical_digest([owner_id,thread_id]),
                 owner_id=owner_id,thread_id=thread_id,generation=version.thread_generation,payload=payload)
-        await self.core.relay_remote({"sites":self.sites.handoff})
+        result=await self._deliver_exact(command_id,{"sites":self.sites.handoff},
+            "site_draft_delivery_pending")
+        if result.get("draft_id")!=draft_id:raise RuntimeError("site_draft_receipt_mismatch")
         draft=await self.sites.get_site_draft(draft_id,owner_id)
         if not draft:raise RuntimeError("site_draft_delivery_pending")
         return draft,True
@@ -133,5 +157,6 @@ class CrossDomainCommands:
             await self.core.enqueue_remote(db,command_id=command_id,target="media",
                 kind="media.promotion.ack",aggregate_id=job_id,owner_id=thread.owner_id,
                 thread_id=thread_id,generation=version.thread_generation,payload=payload)
-        await self.core.relay_remote({"media":self.media.handoff})
+        await self._deliver_exact(command_id,{"media":self.media.handoff},
+            "media_promotion_delivery_pending")
         return {"job_id":job_id,"output_role":role,"project_path":primary_path}
