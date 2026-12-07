@@ -52,6 +52,7 @@ def test_ingress_does_not_expose_gateway_or_database_ports():
 def test_ali_upstreams_balance_two_independent_instances():
     source=(ROOT/"deploy/nginx-upstreams-ali.conf").read_text()
     assert "least_conn;" in source
+    assert source.count("zone sandbox_harness_parallel_ali_")==2
     for port in (24767,24769,24768,24770):assert f"127.0.0.1:{port}" in source
 
 
