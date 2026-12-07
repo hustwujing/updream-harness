@@ -56,6 +56,10 @@ does not query PostgreSQL or update dirty state.
 Polling windows are server-projected ranges rather than fixed periods: running
 5–10s, queued 15–30s, waiting 30–60s, hidden 60–120s, list 10–30s and debug
 3–6s. The browser chooses a fresh random value within the applicable range.
+The full terminal projection may expire after one hour, while the much smaller
+task-list status summary defaults to 30 days through
+`TASK_STATUS_TERMINAL_TTL_SECONDS`; a suspended page therefore self-heals from
+Redis without querying PostgreSQL or requiring a full refresh.
 
 ## Retention
 

@@ -30,7 +30,8 @@ async def serve_process(settings, process_index: int, stop_event: asyncio.Event 
     cache = TaskProjectionCache(settings.task_projection_redis_url or settings.redis_url,
         settings.redis_prefix, policy_digest=projection_policy_digest(settings),
         failure_threshold=settings.task_projection_redis_failure_threshold,
-        circuit_seconds=settings.task_projection_redis_circuit_seconds)
+        circuit_seconds=settings.task_projection_redis_circuit_seconds,
+        terminal_status_ttl_seconds=settings.task_status_terminal_ttl_seconds)
     await store.initialize()
     await cache.initialize()
     await cache.mark_queue_index_valid_if_empty(await core.internal_task_queue_empty())

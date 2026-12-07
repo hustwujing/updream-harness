@@ -113,6 +113,8 @@ class Settings(BaseSettings):
     task_projection_dirty_poll_seconds: float = Field(default=1, ge=.05, le=60)
     task_projection_active_ttl_seconds: int = Field(default=86400, ge=60, le=7 * 86400)
     task_projection_terminal_ttl_seconds: int = Field(default=3600, ge=60, le=7 * 86400)
+    task_status_terminal_ttl_seconds: int = Field(default=30*86400, ge=3600, le=365*86400,
+        description="终态完整投影过期后，任务列表使用的小型状态摘要在 Redis 保留的秒数。")
     task_projection_max_bytes: int = Field(default=16 * 1024, ge=4096, le=256 * 1024)
     task_projection_recent_steps_limit: int = Field(default=6, ge=1, le=50)
     task_projection_latest_message_max_characters: int = Field(default=4000, ge=0, le=32_000)
@@ -458,6 +460,8 @@ def validate_service_settings(value: Settings) -> None:
     load_persistent_workspace_policy(value)
     if value.task_projection_global_concurrency < value.task_projection_processes:
         raise ValueError("task_projection_concurrency_invalid")
+    if value.task_status_terminal_ttl_seconds < value.task_projection_terminal_ttl_seconds:
+        raise ValueError("task_status_terminal_ttl_invalid")
     if value.service_instance_index >= value.service_instance_count:
         raise ValueError("service_instance_index_invalid")
     if (value.object_gc_enabled and value.object_gc_grace_seconds

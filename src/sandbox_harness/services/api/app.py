@@ -272,7 +272,8 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     task_projection_cache = task_projection_cache_override or (TaskProjectionCache(
         projection_redis_url,settings.redis_prefix,policy_digest=projection_policy_digest(settings),
         failure_threshold=settings.task_projection_redis_failure_threshold,
-        circuit_seconds=settings.task_projection_redis_circuit_seconds)
+        circuit_seconds=settings.task_projection_redis_circuit_seconds,
+        terminal_status_ttl_seconds=settings.task_status_terminal_ttl_seconds)
         if settings.task_projection_enabled and projection_redis_url else None)
     nonce_redis_url=settings.internal_task_nonce_redis_url or settings.redis_event_url or settings.redis_url
     task_nonce_cache=InternalTaskNonceCache(nonce_redis_url,settings.redis_prefix) if nonce_redis_url else None

@@ -125,3 +125,7 @@ step, latest-message and pending-action limits through the corresponding
 `SANDBOX_HARNESS_TASK_PROJECTION_*` settings. The configured global concurrency
 is divided deterministically across peer processes; there is no Projector leader,
 reserved interactive slot, RPS limiter or bulk rebuild worker.
+The full terminal projection and task-list status summary have independent
+TTLs. The summary contains only status, generation and update time, remains
+generation-fenced, and is the Redis-only fallback for batch list refresh after
+the larger projection expires.

@@ -87,7 +87,7 @@ def make_app(tmp_path, *, settings_update=None, cache=None):
 
 class FakeProjectionCache:
     def __init__(self, policy_digest):
-        self.policy_digest=policy_digest;self.values={}
+        self.policy_digest=policy_digest;self.values={};self.statuses={}
     async def initialize(self):pass
     async def close(self):pass
     async def read(self,owner_id,task_id,known_generation=None):
@@ -104,6 +104,7 @@ class FakeProjectionCache:
             if value and value.get("state")=="ready":
                 result[task_id]={"status":value["body"].get("status",""),
                     "generation":value["generation"],"updated_at":value["body"].get("updated_at")}
+            elif (status:=self.statuses.get((owner_id,task_id))):result[task_id]=dict(status)
         return result
     async def mark_pending(self,owner_id,task_id,generation):
         self.values.setdefault((owner_id,task_id),{"state":"pending","generation":generation})
@@ -111,8 +112,11 @@ class FakeProjectionCache:
         current=self.values.get((owner_id,task_id),{}).get("generation",-1)
         if current>generation:return False
         self.values[(owner_id,task_id)]={"state":"ready","generation":generation,"body":body}
+        self.statuses[(owner_id,task_id)]={"status":body.get("status",""),
+            "generation":generation,"updated_at":body.get("updated_at")}
         return True
-    async def delete(self,owner_id,task_id):self.values.pop((owner_id,task_id),None)
+    async def delete(self,owner_id,task_id):
+        self.values.pop((owner_id,task_id),None);self.statuses.pop((owner_id,task_id),None)
 
 
 class UnavailableProjectionCache(FakeProjectionCache):
@@ -652,6 +656,23 @@ def test_signed_task_projection_is_pending_cached_and_conditional(tmp_path):
         etag=current.headers["etag"]
         unchanged=client.get(path,headers={**headers(path),"if-none-match":etag})
         assert unchanged.status_code==304
+
+
+def test_task_list_status_survives_full_terminal_projection_expiry(tmp_path):
+    settings_update={"task_projection_enabled":True,"task_projection_processes":1,
+        "task_projection_global_concurrency":1}
+    settings=Settings(_env_file=None,backend="fake",**settings_update)
+    cache=FakeProjectionCache(projection_policy_digest(settings))
+    app=make_app(tmp_path,settings_update=settings_update,cache=cache);store=app.state.store
+    with TestClient(app) as client:
+        task_id=client.post("/api/tasks",json={"message":"Terminal summary",
+            "idempotency_key":"terminal-summary"}).json()["task_id"]
+        owner=client.portal.call(store.core.get_thread,task_id).owner_id
+        cache.statuses[(owner,task_id)]={"status":"SUCCEEDED","generation":9,
+            "updated_at":"2026-12-07T10:00:00Z"}
+        cache.values.pop((owner,task_id),None)
+        value=client.get(f"/api/tasks/statuses?ids={task_id}").json()
+        assert value["statuses"][task_id]==cache.statuses[(owner,task_id)]
 
 
 def test_projection_redis_outage_returns_503_without_pg_dirty_write(tmp_path):

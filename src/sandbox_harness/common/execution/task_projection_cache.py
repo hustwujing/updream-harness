@@ -29,13 +29,15 @@ class TaskProjectionCache:
     PENDING_TTL_SECONDS = 30
 
     def __init__(self, url: str, prefix: str, *, policy_digest: str,
-                 failure_threshold: int = 5, circuit_seconds: int = 10):
+                 failure_threshold: int = 5, circuit_seconds: int = 10,
+                 terminal_status_ttl_seconds: int = 30*86400):
         self.redis = Redis.from_url(url, decode_responses=True, socket_connect_timeout=2,
                                     socket_timeout=2)
         self.prefix = prefix
         self.policy_digest = policy_digest
         self.failure_threshold = failure_threshold
         self.circuit_seconds = circuit_seconds
+        self.terminal_status_ttl_seconds=terminal_status_ttl_seconds
         self._failures = 0
         self._open_until = 0.0
 
@@ -61,6 +63,9 @@ class TaskProjectionCache:
 
     def queue_valid_key(self) -> str:
         return self.prefix+"task-projection-queue-valid"
+
+    def status_key(self,owner_id:str,task_id:str)->str:
+        return f"{self.prefix}task-status:{owner_id}:{task_id}"
 
     async def initialize(self):
         self._before_io()
@@ -122,12 +127,20 @@ class TaskProjectionCache:
             for task_id in task_ids:
                 pipeline.hmget(self.key(owner_id,task_id),
                     "state","generation","policy_digest","body")
-            rows=await pipeline.execute();result={}
-            for task_id,(state,generation,policy,body) in zip(task_ids,rows):
-                if state!="ready" or policy!=self.policy_digest or not body:continue
-                value=json.loads(body)
-                result[task_id]={"status":value.get("status",""),
-                    "generation":int(generation or 0),"updated_at":value.get("updated_at")}
+            for task_id in task_ids:
+                pipeline.hmget(self.status_key(owner_id,task_id),
+                    "generation","status","updated_at")
+            rows=await pipeline.execute();size=len(task_ids)
+            projections,summaries=rows[:size],rows[size:];result={}
+            for task_id,(state,generation,policy,body),summary in zip(
+                    task_ids,projections,summaries):
+                if state=="ready" and policy==self.policy_digest and body:
+                    value=json.loads(body)
+                    result[task_id]={"status":value.get("status",""),
+                        "generation":int(generation or 0),"updated_at":value.get("updated_at")}
+                elif summary[0] and summary[1]:
+                    result[task_id]={"status":summary[1],"generation":int(summary[0]),
+                        "updated_at":summary[2] or None}
             self._success();return result
         except (RedisError,TimeoutError,ValueError,json.JSONDecodeError) as exc:
             self._failure(exc)
@@ -161,7 +174,13 @@ class TaskProjectionCache:
         script = """
         local current = tonumber(redis.call('HGET', KEYS[1], 'generation') or '-1')
         local incoming = tonumber(ARGV[1])
-        if current > incoming then return -1 end
+        local status_current = tonumber(redis.call('HGET', KEYS[2], 'generation') or '-1')
+        if current > incoming or status_current > incoming then return -1 end
+        if status_current <= incoming then
+          redis.call('HSET', KEYS[2], 'generation', ARGV[1], 'status', ARGV[9],
+                     'updated_at', ARGV[10])
+          redis.call('EXPIRE', KEYS[2], ARGV[11])
+        end
         if current == incoming and redis.call('HGET', KEYS[1], 'state') == 'ready' then
           local body = redis.call('HGET', KEYS[1], 'body')
           if body ~= ARGV[3] then return -2 end
@@ -176,11 +195,15 @@ class TaskProjectionCache:
         if ARGV[7] ~= '' then redis.call('ZADD', ARGV[5] .. ARGV[7], ARGV[8], ARGV[6]) end
         return 1
         """
+        status_ttl=(self.terminal_status_ttl_seconds
+            if value.get("status") in {"SUCCEEDED","FAILED","CANCELLED"} else ttl)
         self._before_io()
         try:
-            result = int(await self.redis.eval(script, 1, key, str(generation),
+            result = int(await self.redis.eval(script, 2, key,self.status_key(owner_id,task_id),
+                str(generation),
                 self.policy_digest, encoded, str(ttl),
-                self.prefix+"task-projection-queue:",task_id,queue_identity,str(queue_score)))
+                self.prefix+"task-projection-queue:",task_id,queue_identity,str(queue_score),
+                str(value.get("status") or ""),str(value.get("updated_at") or ""),str(status_ttl)))
             self._success()
         except (RedisError, TimeoutError) as exc:
             self._failure(exc)
@@ -193,10 +216,11 @@ class TaskProjectionCache:
         script="""
         local queue = redis.call('HGET', KEYS[1], 'queue_identity') or ''
         if queue ~= '' then redis.call('ZREM', ARGV[1] .. queue, ARGV[2]) end
-        return redis.call('DEL', KEYS[1])
+        return redis.call('DEL', KEYS[1], KEYS[2])
         """
         self._before_io()
         try:
-            await self.redis.eval(script,1,key,self.prefix+"task-projection-queue:",task_id);self._success()
+            await self.redis.eval(script,2,key,self.status_key(owner_id,task_id),
+                self.prefix+"task-projection-queue:",task_id);self._success()
         except (RedisError, TimeoutError) as exc:
             self._failure(exc)
