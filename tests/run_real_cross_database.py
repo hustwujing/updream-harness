@@ -22,6 +22,7 @@ import run_real_parallel_protocol as protocol
 from sandbox_harness.common.configuration.databases import DatabaseSettings
 from sandbox_harness.common.contracts.domain import MediaDraftCreate, now
 from sandbox_harness.common.db.accounts import AccountsRepository
+from sandbox_harness.common.db.api_repositories import ApiRepositories
 from sandbox_harness.common.db.core import CoreRepository
 from sandbox_harness.common.db.cross_domain import CrossDomainCommands
 from sandbox_harness.common.db.media_models import MediaSourcePermitRow
@@ -391,7 +392,17 @@ async def case_xdb07(client,args,repositories,settings):
                 for row in rows:
                     if row.status=='awaiting_confirmation':
                         await repositories.media.cancel_media_draft(row.id,owner)
-        await protocol.cleanup_created_threads(client,args.timeout)
+        lifecycle=ApiRepositories(repositories.accounts,repositories.core,
+            repositories.media,repositories.sites)
+        for action in ('archive','delete'):
+            result=await lifecycle.begin_thread_lifecycle(thread['id'],owner,action)
+            for _ in range(20):
+                if result.state in {'completed','refused'}:break
+                await lifecycle.advance_lifecycle_operations()
+                result=await lifecycle.lifecycle_status(result.operation_id,owner)
+            if result.state!='completed':
+                raise AssertionError('xdb07_'+action+'_cleanup_'+result.state)
+        protocol.CREATED_THREAD_IDS.remove(thread['id'])
 
 
 HANDLERS={"XDB01":case_xdb01,"XDB02":case_xdb02,"XDB03":case_xdb03,
