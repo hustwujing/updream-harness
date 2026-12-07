@@ -11,7 +11,7 @@ const assert=require('node:assert/strict');
   const id='saved-task';
   const olderRunning='1'.repeat(32),olderDone='2'.repeat(32);
   let stage=0, submits=0, actionResponses=0, actionReads=0, staleAfterResponseReads=0;
-  let responseAccepted=false,failedRead=false,failForegroundRead=false,streamRequests=0,listReads=0,statusReads=0,graphReads=0;
+  let responseAccepted=false,failedRead=false,failForegroundRead=false,streamRequests=0,listReads=0,statusReads=0,graphReads=0,detailReads=0;
   const catalog=[{id:'codex',label:'Codex',available:true,default_model:'gpt-5.6',models:[{id:'gpt-5.6',label:'GPT-5.6',available:true,reasoning:[{id:'standard',label:'标准'}]}]}];
   const workSummary={total:5,completed:2,active:2,waiting_confirmation:0,failed:0,cancelled:1,groups:[
    {id:'media',type:'media',label:'内容生成',state:'running',total:3,completed:1,active:2,failed:0,cancelled:0,waiting_confirmation:0,items:{video:1,audio:2}},
@@ -57,6 +57,15 @@ const assert=require('node:assert/strict');
     assert.equal(request.postDataJSON().action,'approve');
     responseAccepted=true;
     return respond({accepted:true},202);
+   }
+   if(path.endsWith('/actions/action-1')&&request.method()==='GET'){
+    detailReads++;assert.equal(url.searchParams.get('version'),'b'.repeat(64));
+    return respond({task_id:id,action_id:'action-1',version:'b'.repeat(64),kind:'media_batch',
+     status:'awaiting_confirmation',summary:'确认生成 3 项内容',truncated:false,questions:[],details:{},items:[
+      {id:'video-draft',kind:'video',model:'sed2',generation_mode:'text_to_video',output_role:'workspace',
+       status:'awaiting_confirmation',parameters:{prompt:'城市夜景品牌短片',duration:12,resolution:'1080p',aspect_ratio:'16:9'},references:[]},
+      {id:'audio-zh',kind:'audio',model:'speech-2.8-turbo',generation_mode:'text_to_audio',output_role:'workspace',
+       status:'awaiting_confirmation',parameters:{text:'中文配音内容',voice_id:'male-qn-qingse'},references:[]}]});
    }
    if(path.endsWith('/tasks/'+id)){
     if(failForegroundRead){failForegroundRead=false;return route.abort('internetdisconnected');}
@@ -169,6 +178,10 @@ const assert=require('node:assert/strict');
   await page.getByRole('button',{name:'关闭运行图'}).click();
   await page.setViewportSize({width:1180,height:860});
   await page.getByRole('heading',{name:'确认生成 3 项内容'}).waitFor();
+  await page.getByText('查看详细内容',{exact:true}).click();
+  await page.getByText('城市夜景品牌短片',{exact:true}).waitFor();
+  await page.getByText('中文配音内容',{exact:true}).waitFor();
+  assert.equal(detailReads,1);
   await page.getByText('3 项等待确认',{exact:true}).waitFor();
   await page.getByText('内容数量',{exact:true}).waitFor();
   await page.getByText('视频',{exact:true}).waitFor();

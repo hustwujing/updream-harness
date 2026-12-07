@@ -40,7 +40,8 @@ from sandbox_harness.common.catalog.execution_readiness import (ExecutionReadine
 from sandbox_harness.common.contracts.job_contracts import (JobArtifactInput, JobGroupCreate, JobKind, JobRequest, JobView)
 from sandbox_harness.common.contracts.public_errors import public_job_result
 from sandbox_harness.common.db.models import canonical_digest
-from sandbox_harness.common.execution.internal_task_view import internal_task_view, task_actions
+from sandbox_harness.common.execution.internal_task_view import (
+    internal_task_view,task_action_detail,task_actions)
 from sandbox_harness.common.execution.task_projection_cache import (
     TaskProjectionCache, TaskProjectionCacheUnavailable, projection_policy_digest)
 from sandbox_harness.common.execution.request_admission import (
@@ -2337,6 +2338,18 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
                 await (approve if value.action == "approve" else reject)(action_id, request)
             await store.mark_internal_task_projection(task_id,urgency=0,delay_milliseconds=0)
         return {"accepted": True}
+
+    @app.get("/api/tasks/{task_id}/actions/{action_id}")
+    @app.get("/internal/v1/tasks/{task_id}/actions/{action_id}")
+    async def internal_task_action_detail(task_id:str,action_id:str,version:str,request:Request):
+        owner_id=await require_task(task_id,request)
+        try:value=await task_action_detail(store,task_id,owner_id,action_id,version)
+        except KeyError:raise HTTPException(404,"task_action_not_found")
+        except RuntimeError:raise HTTPException(409,"task_action_version_changed")
+        encoded=json.dumps(value,ensure_ascii=False,separators=(",",":"),default=str).encode()
+        if len(encoded)>settings.task_action_detail_max_bytes:
+            raise HTTPException(413,"task_action_detail_too_large")
+        return value
 
     async def resolve_internal_task_artifact(task_id,artifact_id,owner_id):
         value=await store.get_artifact_for_owner(artifact_id,owner_id)

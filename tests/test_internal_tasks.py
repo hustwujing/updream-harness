@@ -471,6 +471,15 @@ def test_task_media_confirmation_is_hidden_until_commit_and_confirmed_as_one_bat
         action=sealed["pending_actions"][0]
         assert action["kind"]=="media_batch"
         assert action["details"]=={"item_count":2,"video_count":1,"audio_count":1}
+        detail=client.get(f"/api/tasks/{task_id}/actions/{action['action_id']}",params={
+            "version":action["version"]})
+        assert detail.status_code==200
+        body=detail.json();assert body["version"]==action["version"] and len(body["items"])==2
+        items={value["kind"]:value for value in body["items"]}
+        assert items["video"]["parameters"]["prompt"]=="product film"
+        assert items["audio"]["parameters"]["text"]=="hello"
+        assert client.get(f"/api/tasks/{task_id}/actions/{action['action_id']}",params={
+            "version":"0"*64}).status_code==409
         response=client.post(f"/api/tasks/{task_id}/actions/{action['action_id']}/respond",json={
             "version":action["version"],"action":"approve","answers":{},
             "idempotency_key":"task-media-batch-confirm"})

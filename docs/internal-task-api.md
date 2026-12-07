@@ -72,6 +72,7 @@ The timestamp and nonce follow the replay protections described by
 | `GET /internal/v1/tasks/catalog` | Get registered Operation identities used when submitting a direct non-Agent task. |
 | `POST /internal/v1/tasks/uploads` | Upload raw file bytes with `name` and `mime` query parameters. Use the returned descriptor in `attachments`. |
 | `GET /internal/v1/tasks/{task_id}` | Get the current bounded Redis projection. Returns `202` while a missing projection is rebuilt, `304` when the supplied ETag generation is current, otherwise `200`. |
+| `GET /internal/v1/tasks/{task_id}/actions/{action_id}?version=` | Lazily load owner-scoped frozen confirmation details for one exact action version. It is called only when the user expands the card. |
 | `POST /internal/v1/tasks/{task_id}/actions/{action_id}/respond` | Submit the provided `version`, `action`, and an `idempotency_key`, plus `answers` for questions. |
 | `POST /internal/v1/tasks/{task_id}/cancel` | Request cancellation. Poll the same task ID for the outcome. |
 | `POST /internal/v1/tasks/{task_id}/pause` | Request a pause. Poll for `PAUSED` and its pause generation. |
@@ -97,6 +98,14 @@ uses `poll_after_ms` and generation/ETag. `RUNNING`, queueing, control transitio
 and waiting-for-confirmation have distinct suggested intervals; terminal state
 stops polling. Cache miss returns immediately with `PROJECTION_PENDING` and
 `Retry-After`; no server request waits for projection computation.
+
+Confirmation cards keep only a compact summary in the Redis projection. On
+expansion, the page requests the exact action version once and caches it in the
+current page. Media details include the frozen model, generation mode, public
+parameters and bounded reference-file metadata; Site and JobGroup confirmations
+expose their corresponding frozen public request. Provider URLs, object-store
+references, raw tool output and diagnostics are never returned. The response is
+bounded by `TASK_ACTION_DETAIL_MAX_BYTES` (128 KiB by default).
 
 Task Turns persist transcript, tools and execution receipts in Core. Each public
 change increments `projection_generation` and upserts one durable dirty row.

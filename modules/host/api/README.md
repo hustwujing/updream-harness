@@ -30,6 +30,9 @@ Signed create requests may also set a per-task Thread priority bounded by the
 App's configured `max_priority`; owner defaults remain unchanged.
 Task-scoped signed diagnostic routes expose the existing sanitized Execution
 Graph and display-only Job activities; they never expose raw activity payloads.
+Confirmation details are a separate owner-scoped, version-fenced lazy GET.
+Ordinary task polling remains Redis-only; PostgreSQL is queried only after the
+user expands a card, and the page caches that exact version.
 Read-only signed requests do not allocate nonce records. Mutations use the
 dedicated nonce Redis and fail closed. Projection Redis failure returns a
 retryable 503 without PostgreSQL fallback or dirty writes.

@@ -47,6 +47,13 @@
 .task-action .task-action-receipt{border-radius:5px;padding:7px 8px;background:#edf3ed;color:#4d6755;font-weight:550}
 .task-action dl{display:grid;gap:5px;margin:8px 0 11px}.task-action dl>div{display:grid;grid-template-columns:72px minmax(0,1fr);gap:8px;font-size:9px}
 .task-action dt{color:#8a8b85}.task-action dd{margin:0;color:#4f504c}
+.task-action-detail{margin:11px 0;border-top:1px solid #e5dccb;padding-top:9px}
+.task-action-detail>summary{cursor:pointer;color:#6f572f;font-size:9px;font-weight:650;list-style-position:inside}
+.task-action-detail-body{display:grid;gap:8px;margin-top:9px}
+.task-action-detail-item{border:1px solid #e5dccb;border-radius:7px;padding:10px;background:#fff}
+.task-action-detail-item h4{margin:0 0 4px;font-size:10px}.task-action-detail-item p{margin:4px 0;color:#858680;font-size:9px}
+.task-action-detail-item dl{margin:8px 0 0}.task-action-detail-item dd.long{white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto}
+.task-action-references{margin-top:8px;font-size:9px}.task-action-references ul{margin:5px 0 0;padding-left:16px;color:#858680}
 .task-buttons{display:flex;flex-wrap:wrap;gap:6px}.task-action .task-buttons .decision-approve,.task-action .task-buttons .decision-answer{border-color:#343531;background:#343531;color:#fff}
 .task-error{margin:8px 0;color:#a14d43;font-size:9px;line-height:1.55}
 .task-result{font-size:12px;line-height:1.7}.task-result h3{margin-bottom:9px}

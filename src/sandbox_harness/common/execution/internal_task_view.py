@@ -106,6 +106,74 @@ async def task_actions(store, task_id, owner_id, *, include_completed=False):
     return actions
 
 
+def _bounded_public_value(value,*,depth=0):
+    truncated=False
+    if depth>=4:return str(value)[:4000],True
+    if isinstance(value,str):return (value[:4000],len(value)>4000)
+    if isinstance(value,(int,float,bool)) or value is None:return value,False
+    if isinstance(value,list):
+        rows=[]
+        for item in value[:20]:
+            row,changed=_bounded_public_value(item,depth=depth+1);rows.append(row);truncated|=changed
+        return rows,truncated or len(value)>20
+    if isinstance(value,dict):
+        result={}
+        for key,item in list(value.items())[:64]:
+            row,changed=_bounded_public_value(item,depth=depth+1)
+            result[str(key)[:120]]=row;truncated|=changed
+        return result,truncated or len(value)>64
+    return str(value)[:4000],True
+
+
+def _public_media_references(references):
+    result=[]
+    for value in references[:20]:
+        if hasattr(value,"model_dump"):value=value.model_dump(mode="json")
+        if not isinstance(value,dict):continue
+        path=str(value.get("project_path") or value.get("name") or "")
+        result.append({key:item for key,item in {
+            "name":path.rsplit("/",1)[-1],"role":value.get("role"),
+            "usage":value.get("usage"),"mime":value.get("mime"),"size":value.get("size")
+        }.items() if item not in {None,""}})
+    return result
+
+
+async def task_action_detail(store,task_id,owner_id,action_id,version):
+    actions,media,sites,job_drafts,_=await task_action_context(
+        store,task_id,owner_id,include_completed=True)
+    action=next((value for value in actions if value["action_id"]==action_id),None)
+    if action is None:raise KeyError("task_action_not_found")
+    if action["version"]!=version:raise RuntimeError("task_action_version_changed")
+    items=[];truncated=False
+    if action["kind"] in {"media","media_batch"}:
+        rows=([value for value in media if value.turn_id==action.get("turn_id")]
+            if action["kind"]=="media_batch" else [value for value in media if value.id==action_id])
+        for value in rows:
+            parameters,changed=_bounded_public_value(value.parameters);truncated|=changed
+            items.append({"id":value.id,"kind":value.kind,"model":value.model,
+                "generation_mode":value.generation_mode,"output_role":value.output_role,
+                "status":value.status,"parameters":parameters,
+                "references":_public_media_references(value.references)})
+    elif action["kind"]=="site":
+        value=next((row for row in sites if row.id==action_id),None)
+        if value:items=[{"id":value.id,"kind":"site","name":value.name,"slug":value.slug,
+            "file_count":value.file_count,"total_size":value.total_size}]
+    elif action["kind"]=="jobs":
+        frozen=await store.get_job_group_draft_request(action_id,owner_id)
+        if frozen:
+            for value in frozen.jobs[:20]:
+                parameters,changed=_bounded_public_value(value.parameters);truncated|=changed
+                items.append({"id":value.local_job_id,"kind":value.kind.value,
+                    "adapter":value.adapter,"descriptor_id":value.descriptor_id,
+                    "parameters":parameters,"expected_outputs":[{
+                        "role":row.artifact_role,"minimum":row.min_items,"maximum":row.max_items,
+                        "mime_patterns":list(row.mime_patterns)} for row in value.expected_outputs]})
+    return {"task_id":task_id,"action_id":action_id,"version":version,
+        "kind":action["kind"],"status":action["status"],"summary":action["summary"],
+        "details":action.get("details") or {},"questions":action.get("questions") or [],
+        "items":items,"truncated":truncated}
+
+
 def _work_group(group_id, kind, label, state, *, total, completed=0, failed=0,
                 cancelled=0, waiting_confirmation=0, active=0, items=None, progress=None):
     value = {"id": group_id, "type": kind, "label": label, "state": state,

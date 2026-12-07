@@ -235,9 +235,49 @@ function TaskDeliverables({task,onPreview}){
 
 function actionKey(action){return action.action_id+':'+action.version}
 
-function TaskAction({action,onRespond,busy,position,total,submission}){
+const actionDetailValue=value=>{
+ if(value==null)return '—';
+ if(typeof value==='boolean')return value?'是':'否';
+ if(typeof value==='object')return JSON.stringify(value,null,2);
+ return String(value);
+};
+
+function TaskActionDetail({value}){
+ return <div className="task-action-detail-body">
+  {value.truncated&&<p className="task-muted">部分过长内容已截断。</p>}
+  {value.items.map((item,index)=><article key={item.id||index} className="task-action-detail-item">
+   <h4>{workItemLabels[item.kind]||mediaActionLabels[item.kind]||'任务'} {value.items.length>1?index+1:''}</h4>
+   {(item.model||item.adapter||item.descriptor_id)&&<p>{[item.model,item.adapter,item.descriptor_id]
+    .filter(Boolean).join(' · ')}</p>}
+   {item.name&&<p>{item.name}{item.slug?' · /'+item.slug:''}</p>}
+   {item.file_count!=null&&<p>{item.file_count} 个文件 · {formatBytes(item.total_size)}</p>}
+   {item.parameters&&<dl>{Object.entries(item.parameters).map(([label,field])=><div key={label}>
+    <dt>{detailLabels[label]||label}</dt><dd className={typeof field==='string'&&field.length>120?'long':''}>
+     {actionDetailValue(field)}</dd></div>)}</dl>}
+   {item.references?.length>0&&<div className="task-action-references"><b>引用文件</b><ul>
+    {item.references.map((reference,position)=><li key={(reference.name||'reference')+position}>
+     {reference.name||'文件'}{reference.role?' · '+reference.role:''}{reference.usage?' · '+reference.usage:''}
+    </li>)}</ul></div>}
+   {item.expected_outputs?.length>0&&<div className="task-action-references"><b>预期成果</b><ul>
+    {item.expected_outputs.map((output,position)=><li key={output.role+position}>
+     {output.role} · {output.minimum}–{output.maximum} 项
+    </li>)}</ul></div>}
+  </article>)}
+  {!value.items.length&&value.questions?.length>0&&<p>{value.summary}</p>}
+ </div>;
+}
+
+function TaskAction({taskId,action,onRespond,busy,position,total,submission}){
  const [answers,setAnswers]=useState({});
+ const [detail,setDetail]=useState(null),[detailLoading,setDetailLoading]=useState(false);
+ const [detailError,setDetailError]=useState('');
  const responding=action.status==='responding'||Boolean(submission);
+ async function toggleDetail(event){
+  if(!event.currentTarget.open||detail||detailLoading)return;
+  setDetailLoading(true);setDetailError('');
+  try{setDetail(await api(`tasks/${taskId}/actions/${action.action_id}?version=${encodeURIComponent(action.version)}`));}
+  catch(error){setDetailError(error.message)}finally{setDetailLoading(false)}
+ }
  return <section className="task-action">
   <small className="task-action-eyebrow">需要你的确认{total>1?' · '+position+'/'+total:''}</small>
   <h3>{actionTitle(action)}</h3>
@@ -248,6 +288,12 @@ function TaskAction({action,onRespond,busy,position,total,submission}){
   {action.details&&<dl>{Object.entries(action.details).map(([label,value])=><div key={label}>
    <dt>{detailLabels[label]||label}</dt><dd>{formatDetailValue(label,value)}</dd>
   </div>)}</dl>}
+  <details className="task-action-detail" onToggle={toggleDetail}>
+   <summary>查看详细内容</summary>
+   {detailLoading&&<p role="status">正在加载详细内容</p>}
+   {detailError&&<p className="task-error" role="alert">{detailError}</p>}
+   {detail&&<TaskActionDetail value={detail}/>}
+  </details>
   {action.questions.map(question=><label key={question.id}>{question.label}
    {question.options.length>0?<select value={answers[question.id]||''}
     onChange={event=>setAnswers({...answers,[question.id]:event.target.value})}>
@@ -561,7 +607,7 @@ export default function TaskMode(){
      <TaskOverview task={task}/>
      {task.pending_actions?.length>0&&<section className="task-actions" aria-label="待确认事项">
       {task.pending_actions.map((action,index)=><TaskAction key={action.action_id+action.version}
-       action={action} onRespond={respond} busy={busy} position={index+1}
+       taskId={task.task_id} action={action} onRespond={respond} busy={busy} position={index+1}
        total={task.pending_actions.length} submission={submissions[actionKey(action)]}/>)}</section>}
      <TaskProgress progress={task.progress} terminal={complete.has(task.status)}/>
      {task.error&&<details className="task-diagnostic">

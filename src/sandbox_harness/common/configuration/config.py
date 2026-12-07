@@ -86,6 +86,8 @@ class Settings(BaseSettings):
         description="运行图打开时建议轮询间隔下限。")
     task_debug_poll_max_milliseconds: int = Field(default=6000, ge=500, le=300_000,
         description="运行图打开时建议轮询间隔上限。")
+    task_action_detail_max_bytes: int = Field(default=128*1024, ge=16*1024, le=1024*1024,
+        description="用户按需展开确认卡时，权威详情响应允许的最大编码字节数。")
     task_retention_success_days: int = Field(default=30, ge=1, le=3650,
         description="成功 B 端任务在可清理前至少保留的天数。")
     task_retention_failed_days: int = Field(default=30, ge=1, le=3650,
