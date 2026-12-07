@@ -14,6 +14,94 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="SANDBOX_HARNESS_", env_file=".env", extra="ignore")
 
     data_root: Path = Path(".data")
+    service_instance_count: int = Field(default=1, ge=1, le=64,
+        description="该服务部署的独立实例总数；与实例序号一起把集群全局并发预算精确拆分到各进程。")
+    service_instance_index: int = Field(default=0, ge=0, le=63,
+        description="当前服务实例从 0 开始的稳定序号；同一服务的实例不得重复。")
+    database_pool_size: int = Field(default=2, ge=1, le=32,
+        description="每个进程、每个数据库权威域保留的 SQLAlchemy 常驻连接数。")
+    database_max_overflow: int = Field(default=0, ge=0, le=32,
+        description="每个连接池允许临时超出常驻连接数的连接数；生产默认 0 以形成硬预算。")
+    database_pool_timeout_seconds: float = Field(default=2, ge=.1, le=60,
+        description="等待数据库连接池空闲连接的最长秒数，超时后快速失败。")
+    database_pool_recycle_seconds: int = Field(default=1800, ge=60, le=86400,
+        description="数据库连接在复用前允许存活的最长秒数，用于淘汰陈旧连接。")
+    redis_event_url: str = Field(default="",
+        description="执行唤醒与短期事件流使用的 Redis URL；为空时沿用 REDIS_URL。")
+    task_projection_redis_url: str = Field(default="",
+        description="B 端任务投影、批量状态和队列 ZSET 专用 Redis URL；为空时沿用 REDIS_URL。")
+    internal_task_nonce_redis_url: str = Field(default="",
+        description="B 端写请求防重放 nonce 专用 Redis URL；为空时沿用事件 Redis。")
+    api_read_global_concurrency: int = Field(default=128, ge=1, le=8192,
+        description="全部 API 实例合计允许同时处理的普通读取请求数。")
+    api_task_create_global_concurrency: int = Field(default=32, ge=1, le=2048,
+        description="全部 API 实例合计允许同时执行的新建任务请求数。")
+    api_control_global_concurrency: int = Field(default=32, ge=1, le=2048,
+        description="全部 API 实例合计为取消、暂停、恢复和确认保留的并发请求数。")
+    api_upload_global_concurrency: int = Field(default=4, ge=1, le=256,
+        description="全部 API 实例合计允许同时接收的上传请求数。")
+    api_debug_global_concurrency: int = Field(default=8, ge=1, le=256,
+        description="全部 API 实例合计允许同时生成运行图和调试活动的请求数。")
+    request_admission_wait_milliseconds: int = Field(default=50, ge=0, le=5000,
+        description="HTTP 请求等待对应准入槽位的最长毫秒数；超过后返回 429。")
+    request_admission_retry_after_seconds: int = Field(default=1, ge=1, le=60,
+        description="准入拒绝时 Retry-After 响应头建议客户端等待的秒数。")
+    internal_task_queue_global_limit: int = Field(default=3000, ge=1, le=1_000_000,
+        description="全系统尚未结束的 B 端任务硬上限，避免有限资源下无限积压。")
+    internal_task_queue_app_limit: int = Field(default=2000, ge=1, le=1_000_000,
+        description="单个 appid 尚未结束的 B 端任务硬上限。")
+    internal_task_queue_owner_limit: int = Field(default=20, ge=1, le=100_000,
+        description="单个 extern_user_id 映射用户尚未结束的 B 端任务硬上限。")
+    internal_task_queue_max_wait_seconds: int = Field(default=86400, ge=60, le=30*86400,
+        description="任务允许保持排队状态的最长秒数；超时任务由维护流程收敛。")
+    task_poll_running_min_milliseconds: int = Field(default=5000, ge=250, le=300_000,
+        description="运行中任务建议轮询间隔下限，客户端在上下限间加入抖动。")
+    task_poll_running_max_milliseconds: int = Field(default=10000, ge=250, le=300_000,
+        description="运行中任务建议轮询间隔上限。")
+    task_poll_queued_min_milliseconds: int = Field(default=15000, ge=250, le=300_000,
+        description="排队任务建议轮询间隔下限。")
+    task_poll_queued_max_milliseconds: int = Field(default=30000, ge=250, le=300_000,
+        description="排队任务建议轮询间隔上限。")
+    task_poll_waiting_min_milliseconds: int = Field(default=30000, ge=250, le=300_000,
+        description="等待用户确认或暂停状态的建议轮询间隔下限。")
+    task_poll_waiting_max_milliseconds: int = Field(default=60000, ge=250, le=300_000,
+        description="等待用户确认或暂停状态的建议轮询间隔上限。")
+    task_poll_hidden_min_milliseconds: int = Field(default=60000, ge=1000, le=600_000,
+        description="浏览器页面不可见时建议轮询间隔下限。")
+    task_poll_hidden_max_milliseconds: int = Field(default=120000, ge=1000, le=600_000,
+        description="浏览器页面不可见时建议轮询间隔上限。")
+    task_poll_list_min_milliseconds: int = Field(default=10000, ge=500, le=300_000,
+        description="可见任务列表批量状态刷新间隔下限。")
+    task_poll_list_max_milliseconds: int = Field(default=30000, ge=500, le=300_000,
+        description="可见任务列表批量状态刷新间隔上限。")
+    task_projection_redis_failure_threshold: int = Field(default=5, ge=1, le=100,
+        description="连续多少次投影 Redis I/O 失败后打开本地快速失败电路。")
+    task_projection_redis_circuit_seconds: int = Field(default=10, ge=1, le=300,
+        description="投影 Redis 快速失败电路保持打开的秒数。")
+    task_projection_redis_retry_seconds: int = Field(default=10, ge=1, le=300,
+        description="projector 写 Redis 失败后重新领取同一 dirty 的最短秒数。")
+    task_debug_session_seconds: int = Field(default=1800, ge=60, le=86400,
+        description="B 端运行图调试会话允许持续打开的最长秒数。")
+    task_debug_poll_min_milliseconds: int = Field(default=3000, ge=500, le=300_000,
+        description="运行图打开时建议轮询间隔下限。")
+    task_debug_poll_max_milliseconds: int = Field(default=6000, ge=500, le=300_000,
+        description="运行图打开时建议轮询间隔上限。")
+    task_retention_success_days: int = Field(default=30, ge=1, le=3650,
+        description="成功 B 端任务在可清理前至少保留的天数。")
+    task_retention_failed_days: int = Field(default=30, ge=1, le=3650,
+        description="失败 B 端任务在可清理前至少保留的天数。")
+    task_retention_cancelled_days: int = Field(default=7, ge=1, le=3650,
+        description="已取消 B 端任务在可清理前至少保留的天数。")
+    task_retention_artifact_days: int = Field(default=30, ge=1, le=3650,
+        description="任务制品引用在进入对象 GC 前至少保留的天数。")
+    task_retention_anonymous_principal_days: int = Field(default=90, ge=1, le=3650,
+        description="没有任务引用的匿名外部用户映射在可清理前保留的天数。")
+    task_retention_scan_seconds: int = Field(default=300, ge=30, le=86400,
+        description="任务保留维护器扫描到期候选的间隔秒数。")
+    task_retention_batch_size: int = Field(default=100, ge=1, le=1000,
+        description="每轮保留维护最多领取的任务数，限制单次数据库工作量。")
+    task_retention_concurrency: int = Field(default=2, ge=1, le=32,
+        description="任务保留维护同时推进的持久化删除流程数。")
     internal_task_clients: dict[str, dict[str, object]] = Field(default_factory=dict, repr=False)
     task_projection_enabled: bool = False
     task_projection_processes: int = Field(default=4, ge=1, le=32)
@@ -91,7 +179,7 @@ class Settings(BaseSettings):
     object_region: str = "updream"
     object_gc_enabled: bool = True
     object_gc_dry_run: bool = True
-    object_gc_grace_seconds: int = Field(default=7*86400,ge=60,le=365*86400)
+    object_gc_grace_seconds: int = Field(default=30*86400,ge=60,le=365*86400)
     object_gc_interval_seconds: int = Field(default=3600,ge=60,le=86400)
     object_public_endpoint: str = "https://boss-shjd.biliapi.net"
     media_reference_prefix: str = "aniforge"
@@ -217,7 +305,8 @@ class Settings(BaseSettings):
     job_node_heartbeat_seconds: float = Field(default=10,ge=1,le=60)
     job_worker_concurrency: int = Field(default=8,ge=1,le=128)
     job_owner_concurrency: int = Field(default=4,ge=1,le=128)
-    turn_owner_concurrency: int = Field(default=2,ge=1,le=128)
+    turn_owner_concurrency: int = Field(default=1,ge=1,le=128,
+        description="同一 owner 同时执行的主 Turn 数；默认 1，JobGroup 子任务并发另由 JOB_OWNER_CONCURRENCY 控制。")
     turn_global_concurrency: int = Field(default=8, ge=1, le=128)
     turn_priority_levels: int = Field(default=3, ge=1, le=32)
     turn_priority_max_wait_seconds: int = Field(default=120, ge=1, le=86400)
@@ -367,6 +456,24 @@ def validate_service_settings(value: Settings) -> None:
     load_persistent_workspace_policy(value)
     if value.task_projection_global_concurrency < value.task_projection_processes:
         raise ValueError("task_projection_concurrency_invalid")
+    if value.service_instance_index >= value.service_instance_count:
+        raise ValueError("service_instance_index_invalid")
+    if (value.object_gc_enabled and value.object_gc_grace_seconds
+            < value.task_retention_artifact_days*86400):
+        raise ValueError("task_artifact_retention_invalid")
+    for global_limit in (value.api_read_global_concurrency,
+            value.api_task_create_global_concurrency,value.api_control_global_concurrency,
+            value.api_upload_global_concurrency,value.api_debug_global_concurrency):
+        if global_limit < value.service_instance_count:
+            raise ValueError("service_instance_concurrency_invalid")
+    for minimum,maximum in (
+            (value.task_poll_running_min_milliseconds,value.task_poll_running_max_milliseconds),
+            (value.task_poll_queued_min_milliseconds,value.task_poll_queued_max_milliseconds),
+            (value.task_poll_waiting_min_milliseconds,value.task_poll_waiting_max_milliseconds),
+            (value.task_poll_hidden_min_milliseconds,value.task_poll_hidden_max_milliseconds),
+            (value.task_poll_list_min_milliseconds,value.task_poll_list_max_milliseconds),
+            (value.task_debug_poll_min_milliseconds,value.task_debug_poll_max_milliseconds)):
+        if minimum > maximum:raise ValueError("task_poll_interval_invalid")
     import re
     for appid, client in value.internal_task_clients.items():
         appkey=client.get("appkey","");network=client.get("network_access","restricted")

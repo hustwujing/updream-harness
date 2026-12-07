@@ -8,16 +8,14 @@ TERMINAL_TASK_STATUSES = frozenset({"SUCCEEDED", "FAILED", "CANCELLED"})
 WORK_GROUP_LIMIT = 12
 
 
-def poll_after_milliseconds(status: str) -> int:
-    return {
-        "QUEUED": 5000,
-        "RUNNING": 3000,
-        "PAUSING": 2000,
-        "RESUMING": 2000,
-        "CANCELLING": 2000,
-        "ACTION_REQUIRED": 10000,
-        "PAUSED": 15000,
-    }.get(status, 0)
+def poll_window_milliseconds(status: str, settings) -> tuple[int,int]:
+    if status=="QUEUED":
+        return settings.task_poll_queued_min_milliseconds,settings.task_poll_queued_max_milliseconds
+    if status in {"ACTION_REQUIRED","PAUSED"}:
+        return settings.task_poll_waiting_min_milliseconds,settings.task_poll_waiting_max_milliseconds
+    if status in {"RUNNING","PAUSING","RESUMING","CANCELLING"}:
+        return settings.task_poll_running_min_milliseconds,settings.task_poll_running_max_milliseconds
+    return 0,0
 
 
 def bounded_projection(value: dict, settings, *, generation: int, policy_digest: str) -> dict:
@@ -25,7 +23,9 @@ def bounded_projection(value: dict, settings, *, generation: int, policy_digest:
     result.pop("result", None)
     result["generation"] = generation
     result["policy_digest"] = policy_digest
-    result["poll_after_ms"] = poll_after_milliseconds(result.get("status", ""))
+    poll_min,poll_max=poll_window_milliseconds(result.get("status", ""),settings)
+    result["poll_after_ms"] = poll_min
+    result["poll_after_max_ms"] = poll_max
     actions = list(result.get("pending_actions") or [])[:settings.task_projection_pending_actions_limit]
     result["pending_actions"] = actions
     work_summary = dict(result.get("work_summary") or {})

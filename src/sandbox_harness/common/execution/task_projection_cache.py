@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
@@ -27,11 +28,30 @@ def projection_policy_digest(settings) -> str:
 class TaskProjectionCache:
     PENDING_TTL_SECONDS = 30
 
-    def __init__(self, url: str, prefix: str, *, policy_digest: str):
+    def __init__(self, url: str, prefix: str, *, policy_digest: str,
+                 failure_threshold: int = 5, circuit_seconds: int = 10):
         self.redis = Redis.from_url(url, decode_responses=True, socket_connect_timeout=2,
                                     socket_timeout=2)
         self.prefix = prefix
         self.policy_digest = policy_digest
+        self.failure_threshold = failure_threshold
+        self.circuit_seconds = circuit_seconds
+        self._failures = 0
+        self._open_until = 0.0
+
+    def _before_io(self):
+        if time.monotonic() < self._open_until:
+            raise TaskProjectionCacheUnavailable("task_projection_redis_circuit_open")
+
+    def _success(self):
+        self._failures = 0
+        self._open_until = 0.0
+
+    def _failure(self, exc):
+        self._failures += 1
+        if self._failures >= self.failure_threshold:
+            self._open_until = time.monotonic() + self.circuit_seconds
+        raise TaskProjectionCacheUnavailable("task_projection_redis_unavailable") from exc
 
     def key(self, owner_id: str, task_id: str) -> str:
         return f"{self.prefix}task-projection:{owner_id}:{task_id}"
@@ -43,26 +63,31 @@ class TaskProjectionCache:
         return self.prefix+"task-projection-queue-valid"
 
     async def initialize(self):
+        self._before_io()
         try:
             await self.redis.ping()
+            self._success()
         except (RedisError, TimeoutError) as exc:
-            raise TaskProjectionCacheUnavailable("task_projection_redis_unavailable") from exc
+            self._failure(exc)
 
     async def close(self):
         await self.redis.aclose()
 
     async def mark_queue_index_valid_if_empty(self, empty: bool):
         if not empty:return False
+        self._before_io()
         try:
-            return bool(await self.redis.set(self.queue_valid_key(),"1",nx=True))
+            result=bool(await self.redis.set(self.queue_valid_key(),"1",nx=True));self._success();return result
         except (RedisError,TimeoutError) as exc:
-            raise TaskProjectionCacheUnavailable("task_projection_redis_unavailable") from exc
+            self._failure(exc)
 
     async def read(self, owner_id: str, task_id: str, *, known_generation: int | None = None):
         key = self.key(owner_id, task_id)
+        self._before_io()
         try:
             state, raw_generation, policy, queue_identity = await self.redis.hmget(
                 key, "state", "generation", "policy_digest", "queue_identity")
+            self._success()
             if not state:
                 return None
             generation = int(raw_generation or 0)
@@ -85,12 +110,13 @@ class TaskProjectionCache:
                 queue["position"]=(int(rank)+1 if valid and rank is not None else None)
                 queue["available"]=bool(valid and rank is not None)
                 value["queue"]=queue
-            return {"state":"ready", "generation":generation, "body":value}
+            self._success();return {"state":"ready", "generation":generation, "body":value}
         except (RedisError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
-            raise TaskProjectionCacheUnavailable("task_projection_redis_unavailable") from exc
+            self._failure(exc)
 
     async def read_statuses(self,owner_id:str,task_ids:list[str]):
         if not task_ids:return {}
+        self._before_io()
         try:
             pipeline=self.redis.pipeline(transaction=False)
             for task_id in task_ids:
@@ -102,9 +128,9 @@ class TaskProjectionCache:
                 value=json.loads(body)
                 result[task_id]={"status":value.get("status",""),
                     "generation":int(generation or 0),"updated_at":value.get("updated_at")}
-            return result
+            self._success();return result
         except (RedisError,TimeoutError,ValueError,json.JSONDecodeError) as exc:
-            raise TaskProjectionCacheUnavailable("task_projection_redis_unavailable") from exc
+            self._failure(exc)
 
     async def mark_pending(self, owner_id: str, task_id: str, generation: int):
         key = self.key(owner_id, task_id)
@@ -117,11 +143,12 @@ class TaskProjectionCache:
         end
         return 0
         """
+        self._before_io()
         try:
-            return bool(await self.redis.eval(script, 1, key, str(generation),
-                self.policy_digest, str(self.PENDING_TTL_SECONDS)))
+            result=bool(await self.redis.eval(script, 1, key, str(generation),
+                self.policy_digest, str(self.PENDING_TTL_SECONDS)));self._success();return result
         except (RedisError, TimeoutError) as exc:
-            raise TaskProjectionCacheUnavailable("task_projection_redis_unavailable") from exc
+            self._failure(exc)
 
     async def write(self, owner_id: str, task_id: str, generation: int, body: dict, *, ttl: int):
         key = self.key(owner_id, task_id)
@@ -149,12 +176,14 @@ class TaskProjectionCache:
         if ARGV[7] ~= '' then redis.call('ZADD', ARGV[5] .. ARGV[7], ARGV[8], ARGV[6]) end
         return 1
         """
+        self._before_io()
         try:
             result = int(await self.redis.eval(script, 1, key, str(generation),
                 self.policy_digest, encoded, str(ttl),
                 self.prefix+"task-projection-queue:",task_id,queue_identity,str(queue_score)))
+            self._success()
         except (RedisError, TimeoutError) as exc:
-            raise TaskProjectionCacheUnavailable("task_projection_redis_unavailable") from exc
+            self._failure(exc)
         if result == -2:
             raise RuntimeError("task_projection_generation_collision")
         return result >= 0
@@ -166,7 +195,8 @@ class TaskProjectionCache:
         if queue ~= '' then redis.call('ZREM', ARGV[1] .. queue, ARGV[2]) end
         return redis.call('DEL', KEYS[1])
         """
+        self._before_io()
         try:
-            await self.redis.eval(script,1,key,self.prefix+"task-projection-queue:",task_id)
+            await self.redis.eval(script,1,key,self.prefix+"task-projection-queue:",task_id);self._success()
         except (RedisError, TimeoutError) as exc:
-            raise TaskProjectionCacheUnavailable("task_projection_redis_unavailable") from exc
+            self._failure(exc)

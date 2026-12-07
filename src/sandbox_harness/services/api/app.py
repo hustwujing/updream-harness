@@ -30,6 +30,8 @@ from websockets.asyncio.client import connect as websocket_connect
 
 from sandbox_harness.common.security.auth import (AUTH_COOKIE, AccountAuth, normalize_username)
 from sandbox_harness.common.security.internal_task_signing import verify_internal_task_request
+from sandbox_harness.common.security.internal_task_nonce import (
+    InternalTaskNonceCache,InternalTaskNonceUnavailable)
 from sandbox_harness.common.catalog.job_catalog import (JobCatalog)
 from sandbox_harness.common.catalog.profiles import (ProfileResolver)
 from sandbox_harness.common.jobs.job_coordinator import (JobCoordinator, JobGroupDraftUpdate)
@@ -41,6 +43,8 @@ from sandbox_harness.common.db.models import canonical_digest
 from sandbox_harness.common.execution.internal_task_view import internal_task_view, task_actions
 from sandbox_harness.common.execution.task_projection_cache import (
     TaskProjectionCache, TaskProjectionCacheUnavailable, projection_policy_digest)
+from sandbox_harness.common.execution.request_admission import (
+    RequestAdmission,RequestAdmissionMiddleware,process_share)
 from sandbox_harness.common.contracts.domain import TurnPriorityUpdate, TurnState
 from sandbox_harness.common.contracts.errors import error_reference, public_exception_code
 from sandbox_harness.common.configuration.config import (
@@ -263,9 +267,23 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     account_auth = AccountAuth(store, settings.auth_session_ttl_seconds)
     inspector = SandboxInspector(settings, store, objects, pool, broker.runtime, broker)
     login_failures: dict[str, deque[float]] = defaultdict(deque)
-    task_projection_cache = task_projection_cache_override or (TaskProjectionCache(settings.redis_url, settings.redis_prefix,
-        policy_digest=projection_policy_digest(settings))
-        if settings.task_projection_enabled and settings.redis_url else None)
+    projection_redis_url=settings.task_projection_redis_url or settings.redis_url
+    task_projection_cache = task_projection_cache_override or (TaskProjectionCache(
+        projection_redis_url,settings.redis_prefix,policy_digest=projection_policy_digest(settings),
+        failure_threshold=settings.task_projection_redis_failure_threshold,
+        circuit_seconds=settings.task_projection_redis_circuit_seconds)
+        if settings.task_projection_enabled and projection_redis_url else None)
+    nonce_redis_url=settings.internal_task_nonce_redis_url or settings.redis_event_url or settings.redis_url
+    task_nonce_cache=InternalTaskNonceCache(nonce_redis_url,settings.redis_prefix) if nonce_redis_url else None
+    admission=RequestAdmission({name:process_share(limit,settings.service_instance_count,
+        settings.service_instance_index) for name,limit in {
+            "read":settings.api_read_global_concurrency,
+            "create":settings.api_task_create_global_concurrency,
+            "control":settings.api_control_global_concurrency,
+            "upload":settings.api_upload_global_concurrency,
+            "debug":settings.api_debug_global_concurrency}.items()},
+        wait_milliseconds=settings.request_admission_wait_milliseconds,
+        retry_after_seconds=settings.request_admission_retry_after_seconds)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -285,7 +303,12 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
                 await task_projection_cache.initialize()
             except TaskProjectionCacheUnavailable as exc:
                 event("task.projection.api_cache_unavailable", level=30, exc=exc)
+        if task_nonce_cache:
+            try:await task_nonce_cache.initialize()
+            except InternalTaskNonceUnavailable as exc:
+                event("task.nonce.cache_unavailable",level=30,exc=exc)
         yield
+        if task_nonce_cache:await task_nonce_cache.close()
         if task_projection_cache:
             await task_projection_cache.close()
         await broker.close()
@@ -295,6 +318,17 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
 
     app = FastAPI(title="Sandbox Harness Platform", lifespan=lifespan)
     app.add_middleware(RequestLoggingMiddleware,service="api")
+    def admission_category(scope)->str:
+        path=scope.get("path","");method=scope.get("method","")
+        if "/execution-graph" in path or "/activities" in path:return "debug"
+        if path.endswith("/uploads") and method=="POST":return "upload"
+        if path in {"/api/tasks","/internal/v1/tasks"} and method=="POST":return "create"
+        if method=="DELETE" or any(token in path for token in (
+                "/cancel","/pause","/resume","/respond","/stop-all","/release",
+                "/archive","/unarchive","/rollback","/unpublish","/interactions/")):
+            return "control"
+        if method in {"POST","PUT","PATCH"}:return "create"
+        return "read"
     app.state.settings = settings
     app.state.store = store
     app.state.objects = objects
@@ -305,6 +339,8 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     app.state.job_coordinator = job_coordinator
     app.state.execution_graph = execution_graph
     app.state.task_projection_cache = task_projection_cache
+    app.state.task_nonce_cache = task_nonce_cache
+    app.state.request_admission = admission
 
     def cookie_path(request: Request) -> str:
         prefix = request.headers.get("x-forwarded-prefix", "").rstrip("/")
@@ -322,7 +358,10 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         if request.url.path == "/internal/v1/tasks" or request.url.path.startswith("/internal/v1/tasks/"):
             try:
                 appid, body_digest = await verify_internal_task_request(
-                    store, settings.internal_task_clients, request)
+                    task_nonce_cache or store, settings.internal_task_clients, request)
+            except InternalTaskNonceUnavailable:
+                return JSONResponse({"detail":"task_nonce_service_unavailable"},status_code=503,
+                    headers={"Cache-Control":"no-store","Retry-After":"2"})
             except ValueError as exc:
                 return JSONResponse({"detail": str(exc)}, status_code=401,
                                     headers={"Cache-Control": "no-store"})
@@ -371,6 +410,11 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         return response
 
+    # Registered after identity so this pure ASGI layer is outermost and the
+    # slot covers authentication, the endpoint and the final response byte.
+    app.add_middleware(RequestAdmissionMiddleware,admission=admission,
+        classifier=admission_category)
+
     @app.get("/api/health")
     async def health():
         if settings.model_catalog_discovery:
@@ -390,6 +434,9 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
                    "execution_backend_available":platform["active"],
                    "web_dist_digest":app.state.web_dist_digest,
                    "database":database,"platform_worker":platform,
+                   "instance":{"index":settings.service_instance_index,
+                       "count":settings.service_instance_count},
+                   "request_admission":admission.limits,
                    "broker": broker.status(),
                    "model_catalog": discovery.status(),"observability":telemetry().status() if telemetry() else {"enabled":False}}
         return JSONResponse(payload,status_code=200 if ready else 503)
@@ -2003,6 +2050,13 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             else settings.turn_priority_levels)
         harnesses = [row for row in catalog.public() if row.get("available") is not False]
         return {"harnesses":harnesses,"max_priority":maximum_priority,
+            "polling":{"list_min_ms":settings.task_poll_list_min_milliseconds,
+                "list_max_ms":settings.task_poll_list_max_milliseconds,
+                "hidden_min_ms":settings.task_poll_hidden_min_milliseconds,
+                "hidden_max_ms":settings.task_poll_hidden_max_milliseconds,
+                "debug_min_ms":settings.task_debug_poll_min_milliseconds,
+                "debug_max_ms":settings.task_debug_poll_max_milliseconds,
+                "debug_session_seconds":settings.task_debug_session_seconds},
             "operations": [{"descriptor_id": value.id,
             "descriptor_version": value.version, "descriptor_digest": value.digest}
             for value in job_catalog.payload.operations]}
@@ -2017,7 +2071,9 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             raise HTTPException(422,"task_status_ids_invalid")
         if not task_projection_cache:return {"statuses":{}}
         try:statuses=await task_projection_cache.read_statuses(owner_id,identities)
-        except TaskProjectionCacheUnavailable:statuses={}
+        except TaskProjectionCacheUnavailable:
+            return JSONResponse({"detail":"task_projection_temporarily_unavailable"},status_code=503,
+                headers={"Retry-After":"2"})
         return {"statuses":statuses}
 
     @app.post("/api/tasks", status_code=202)
@@ -2048,7 +2104,10 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             fallback=value.message[:72]+("…" if len(value.message)>72 else "")
             task_id = await store.reserve_internal_task(owner_id, client_id, value.idempotency_key,
                 digest, profile, value.title or fallback,priority=priority,
-                execution_kind="operation" if value.operation else "agent")
+                execution_kind="operation" if value.operation else "agent",
+                global_limit=settings.internal_task_queue_global_limit,
+                app_limit=settings.internal_task_queue_app_limit,
+                owner_limit=settings.internal_task_queue_owner_limit)
             network_access = (settings.internal_task_clients[client_id].get("network_access", "restricted")
                               if client_id else "public" if getattr(request.state, "account", None)
                               else "restricted")
@@ -2089,7 +2148,8 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
                 cached=await task_projection_cache.read(owner_id,task_id,
                     known_generation=known)
             except TaskProjectionCacheUnavailable:
-                cached=None
+                return JSONResponse({"detail":"task_projection_temporarily_unavailable"},status_code=503,
+                    headers={"Retry-After":"2"})
             if cached and cached["state"]=="not_modified":
                 return Response(status_code=304,headers=task_projection_headers(
                     cached["generation"]))
@@ -2103,13 +2163,17 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
                     headers={"Retry-After":"1","X-Task-Poll-After-Ms":"1000"})
             if cached and cached["state"]=="stale":
                 try:await task_projection_cache.delete(owner_id,task_id)
-                except TaskProjectionCacheUnavailable:pass
+                except TaskProjectionCacheUnavailable:
+                    return JSONResponse({"detail":"task_projection_temporarily_unavailable"},status_code=503,
+                        headers={"Retry-After":"2"})
             if not await store.get_internal_task(task_id, owner_id):
                 raise HTTPException(404, "task_not_found")
             generation=await store.mark_internal_task_projection(task_id,urgency=0,
                 delay_milliseconds=0)
             try:await task_projection_cache.mark_pending(owner_id,task_id,generation)
-            except TaskProjectionCacheUnavailable:pass
+            except TaskProjectionCacheUnavailable:
+                return JSONResponse({"detail":"task_projection_temporarily_unavailable"},status_code=503,
+                    headers={"Retry-After":"2"})
             return JSONResponse({"task_id":task_id,"status":"PROJECTION_PENDING",
                 "generation":generation,"retry_after_ms":1000},status_code=202,
                 headers={"Retry-After":"1","X-Task-Poll-After-Ms":"1000"})

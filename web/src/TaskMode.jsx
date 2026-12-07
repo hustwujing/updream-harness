@@ -23,6 +23,7 @@ const activeTaskStatuses=new Set(['QUEUED','RUNNING','PAUSING','RESUMING','CANCE
 const makeKey=()=>globalThis.crypto.randomUUID?.()||globalThis.crypto.getRandomValues(new Uint32Array(4)).join('-');
 const fileEntry=file=>({id:makeKey(),file,remote:null,status:'pending',error:''});
 const fallbackTaskTitle=value=>value.length>72?value.slice(0,72)+'…':value;
+const jitter=(minimum,maximum)=>Math.round(minimum+Math.random()*Math.max(0,maximum-minimum));
 const loadTaskGraph=(taskId,cursor='',history=false,before='')=>api(
  `tasks/${taskId}/execution-graph?cursor=${encodeURIComponent(cursor)}&include_history=${history}&history_before=${encodeURIComponent(before)}`);
 const loadTaskActivities=(jobId,after=0,taskId)=>api(
@@ -268,6 +269,8 @@ export default function TaskMode(){
  const [casesKey,setCasesKey]=useState(''),[title,setTitle]=useState(''),[message,setMessage]=useState(''),[files,setFiles]=useState([]);
  const [catalog,setCatalog]=useState([]),[harness,setHarness]=useState(''),[operations,setOperations]=useState([]);
  const [priority,setPriority]=useState(1),[maxPriority,setMaxPriority]=useState(1);
+ const [polling,setPolling]=useState({list_min_ms:10000,list_max_ms:30000,
+  hidden_min_ms:60000,hidden_max_ms:120000,debug_min_ms:3000,debug_max_ms:6000});
  const [tasks,setTasks]=useState([]),[selected,setSelected]=useState(new URLSearchParams(location.search).get('task')||'');
  const [taskCursor,setTaskCursor]=useState(''),[tasksHasMore,setTasksHasMore]=useState(false),[tasksLoading,setTasksLoading]=useState(false);
  const [task,setTask]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -285,6 +288,7 @@ export default function TaskMode(){
    const active=rows.filter(row=>row.available!==false);
    setCatalog(active);setTasks(history.items);setTaskCursor(history.next_cursor||'');
    setTasksHasMore(Boolean(history.has_more));setOperations(taskCatalog.operations||[]);
+   if(taskCatalog.polling)setPolling(current=>({...current,...taskCatalog.polling}));
    setMaxPriority(taskCatalog.max_priority||1);setPriority(value=>Math.min(value,taskCatalog.max_priority||1));
    setHarness((active.find(row=>row.id==='codex')||active[0])?.id||'');
   })().catch(value=>setError(value.message));
@@ -314,7 +318,8 @@ export default function TaskMode(){
    .slice(0,50).map(row=>row.task_id);
   if(!identities.length)return;
   let active=true,timer,controller;
-  const schedule=()=>{clearTimeout(timer);if(active)timer=setTimeout(load,document.hidden?30000:5000)};
+  const schedule=()=>{clearTimeout(timer);if(active)timer=setTimeout(load,document.hidden?
+   jitter(polling.hidden_min_ms,polling.hidden_max_ms):jitter(polling.list_min_ms,polling.list_max_ms))};
   async function load(){
    controller?.abort();controller=new AbortController();
    try{
@@ -330,12 +335,12 @@ export default function TaskMode(){
   document.addEventListener('visibilitychange',visibility);schedule();
   return()=>{active=false;clearTimeout(timer);controller?.abort();
    document.removeEventListener('visibilitychange',visibility)};
- },[selected,tasks.map(row=>row.task_id+':'+row.status).join('|')]);
+ },[selected,tasks.map(row=>row.task_id+':'+row.status).join('|'),polling]);
  useEffect(()=>{
   if(!selected)return;
   let active=true,timer,controller,loadVersion=0,failures=0;
-  const schedule=milliseconds=>{clearTimeout(timer);if(active)timer=setTimeout(load,
-   document.hidden?Math.max(30000,milliseconds):milliseconds)};
+  const schedule=(minimum,maximum=minimum)=>{clearTimeout(timer);if(active)timer=setTimeout(load,
+   document.hidden?jitter(polling.hidden_min_ms,polling.hidden_max_ms):jitter(minimum,maximum))};
   async function load(){
    const version=++loadVersion;
    controller?.abort();controller=new AbortController();
@@ -348,7 +353,8 @@ export default function TaskMode(){
     if(epoch!==mutationEpoch.current){schedule(250);return;}
     failures=0;
     setError('');
-    if(value.__not_modified){schedule(value.poll_after_ms||taskRef.current?.poll_after_ms||3000);return;}
+    if(value.__not_modified){schedule(value.poll_after_ms||taskRef.current?.poll_after_ms||5000,
+     taskRef.current?.poll_after_max_ms||value.poll_after_ms||10000);return;}
     if(value.status==='PROJECTION_PENDING'){
      const pending={...taskRef.current,...value,status:'PROJECTION_PENDING'};taskRef.current=pending;setTask(pending);
      schedule(value.retry_after_ms||1000);return;
@@ -358,7 +364,7 @@ export default function TaskMode(){
      try{next={...value,result:await api(`tasks/${selected}/result`)};}catch{}
     }
     taskRef.current=next;setTask(next);
-    if(!complete.has(next.status))schedule(next.poll_after_ms||3000);
+    if(!complete.has(next.status))schedule(next.poll_after_ms||5000,next.poll_after_max_ms||10000);
    }catch(error){
     if(!active||version!==loadVersion||error.name==='AbortError')return;
     const recoverable=['service_connection_failed','service_temporarily_unavailable'].includes(error.code);
@@ -371,13 +377,13 @@ export default function TaskMode(){
   }
   const visibility=()=>{
    clearTimeout(timer);
-   if(document.hidden){controller?.abort();schedule(30000)}else load();
+   if(document.hidden){controller?.abort();schedule(polling.hidden_min_ms,polling.hidden_max_ms)}else load();
   };
   document.addEventListener('visibilitychange',visibility);
   load();
   return()=>{active=false;loadVersion+=1;clearTimeout(timer);controller?.abort();
    document.removeEventListener('visibilitychange',visibility)};
- },[selected,refresh]);
+ },[selected,refresh,polling]);
  useEffect(()=>{
   const pending=new Set((task?.pending_actions||[]).map(actionKey));
   setSubmissions(current=>{
@@ -545,7 +551,9 @@ export default function TaskMode(){
    <section className="task-card" aria-label="任务进度">
     <div className="task-detail-heading"><div><small>任务进度</small><h2>{selected?selectedTitle:'任务详情'}</h2></div>
      {selected&&<ExecutionGraph thread={{id:selected}} loadGraph={loadTaskGraph}
-      loadActivities={loadTaskActivities} artifactHref={taskGraphArtifact} lazy/>}</div>
+      loadActivities={loadTaskActivities} artifactHref={taskGraphArtifact} lazy
+      pollMinMs={polling.debug_min_ms} pollMaxMs={polling.debug_max_ms}
+      maxOpenSeconds={polling.debug_session_seconds}/>}</div>
     {error&&<p className="task-error" role="alert">{error}</p>}
     {!selected&&<p className="task-muted">提交或选择一条任务查看进度。</p>}
     {selected&&!task&&<p role="status">正在读取任务状态</p>}

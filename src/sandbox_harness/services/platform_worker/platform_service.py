@@ -5,11 +5,12 @@ import asyncio
 import json
 import signal
 import uuid
+from datetime import timedelta
 from contextlib import suppress
 from types import SimpleNamespace
 
 from sandbox_harness.common.configuration.config import Settings, load_settings, sandbox_duration, validate_service_settings
-from sandbox_harness.common.contracts.domain import (ThreadControlState,TurnCreate)
+from sandbox_harness.common.contracts.domain import (ThreadControlState,TurnCreate,now)
 from sandbox_harness.common.execution.platform_components import (
     PlatformComponents, build_platform_components,
 )
@@ -153,6 +154,38 @@ class PlatformWorker:
             except Exception as exc:event('object.gc.failed',level=40,exc=exc)
             await self._wait(self.settings.object_gc_interval_seconds)
 
+    async def _task_retention(self)->None:
+        semaphore=asyncio.Semaphore(self.settings.task_retention_concurrency)
+        async def delete(row):
+            async with semaphore:
+                try:await self.broker.delete_thread(row["task_id"],row["owner_id"])
+                except KeyError:return
+                except RuntimeError as exc:
+                    event("task.retention.deferred",level=30,thread_id=row["task_id"],exc=exc)
+        while not self.stop_event.is_set():
+            try:
+                expired=await self.store.core.expired_internal_task_queue_candidates(
+                    self.settings.internal_task_queue_max_wait_seconds,
+                    self.settings.task_retention_batch_size)
+                for row in expired:
+                    await self.store.core.request_internal_task_cancel(row["task_id"])
+                    await self.broker.cancel(row["turn_id"])
+                timestamp=now()
+                candidates=await self.store.core.internal_task_retention_candidates({
+                    "SUCCEEDED":timestamp-timedelta(days=self.settings.task_retention_success_days),
+                    "FAILED":timestamp-timedelta(days=self.settings.task_retention_failed_days),
+                    "CANCELLED":timestamp-timedelta(days=self.settings.task_retention_cancelled_days),
+                },self.settings.task_retention_batch_size)
+                await asyncio.gather(*(delete(row) for row in candidates))
+                pruned=await self.store.core.prune_external_task_principals(
+                    timestamp-timedelta(days=self.settings.task_retention_anonymous_principal_days),
+                    self.settings.task_retention_batch_size)
+                event("task.retention.completed",count=len(candidates),
+                    expired=len(expired),dropped_count=pruned)
+            except asyncio.CancelledError:raise
+            except Exception as exc:event("task.retention.failed",level=40,exc=exc)
+            await self._wait(self.settings.task_retention_scan_seconds)
+
     async def _warm_pool(self)->None:
         await supervise_warm_pool(self,self.pool,
             initial_delay=self.settings.supervisor_retry_initial_seconds,
@@ -175,6 +208,7 @@ class PlatformWorker:
         if self.settings.model_catalog_discovery:loops.append(self._catalog_refresh())
         if self.pool.backend.provider!="fake":loops.append(self._warm_pool())
         if self.settings.object_gc_enabled:loops.append(self._object_gc())
+        if self.settings.internal_task_clients:loops.append(self._task_retention())
         self.leader_tasks={asyncio.create_task(value) for value in loops}
         event("platform.leader.acquired",worker_id=self.owner,generation=generation)
         try:

@@ -41,9 +41,9 @@ def test_real_case_catalog_includes_every_inherited_d_case_with_provenance():
             if case['id'].startswith('PV') else case['id'][0])
         groups[prefix].append(case)
     assert {key:len(value) for key,value in groups.items()}=={
-        'S':31,'C':30,'R':17,'D':51,'P':31,'K':17,'XDB':6,'EVO':18,'ER':1,'PF':9,
+        'S':31,'C':30,'R':17,'D':51,'P':31,'K':17,'XDB':6,'EVO':22,'ER':1,'PF':9,
         'PV':3,'PI':3,'QW':1,'MC':1,'GPU':6,'AFS':12}
-    assert len(catalog['cases'])==237 and catalog['runnable_case_count']==237
+    assert len(catalog['cases'])==241 and catalog['runnable_case_count']==241
     assert not catalog['superseded_cases']
     assert [case['id'] for case in groups['XDB']]==[
         f'XDB{index:02d}' for index in range(1,7)]
@@ -175,7 +175,7 @@ def test_evo03_kill_recovers_persisted_retained_sandbox_expiry():
 def test_runtime_recovery_evolution_cases_have_real_handlers():
     source=(ROOT/'tests/run_real_evolution.py').read_text();ast.parse(source)
     assert all(f'async def evo{index:02d}' in source for index in range(16,19))
-    assert "range(1,19)" in source
+    assert "range(1,23)" in source
     assert 'LostRestoreResponseTransport' in source
     assert 'sandbox_workspace_restore_unavailable' in source
     assert 'seedream-5.0' in source

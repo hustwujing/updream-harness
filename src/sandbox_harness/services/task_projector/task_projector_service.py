@@ -20,15 +20,17 @@ from .task_projector import TaskProjector
 
 async def serve_process(settings, process_index: int, stop_event: asyncio.Event | None = None):
     databases = DatabaseSettings().for_service("task-projector")
-    core = CoreRepository(databases["core"], settings.redis_url, settings.redis_prefix,
+    core = CoreRepository(databases["core"], settings.redis_event_url or settings.redis_url, settings.redis_prefix,
         namespace=settings.namespace,
         task_projection_coalesce_milliseconds=settings.task_projection_coalesce_milliseconds,
         **settings.handoff_options)
     store = TaskProjectionRepositories(core, MediaRepository(databases["media"],
         **settings.handoff_options), SiteRepository(databases["sites"],
         **settings.handoff_options))
-    cache = TaskProjectionCache(settings.redis_url, settings.redis_prefix,
-        policy_digest=projection_policy_digest(settings))
+    cache = TaskProjectionCache(settings.task_projection_redis_url or settings.redis_url,
+        settings.redis_prefix, policy_digest=projection_policy_digest(settings),
+        failure_threshold=settings.task_projection_redis_failure_threshold,
+        circuit_seconds=settings.task_projection_redis_circuit_seconds)
     await store.initialize()
     await cache.initialize()
     await cache.mark_queue_index_valid_if_empty(await core.internal_task_queue_empty())

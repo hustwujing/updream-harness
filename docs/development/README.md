@@ -13,8 +13,12 @@ Every code change requires:
 3. [Architecture and ownership](architecture-and-ownership.md)
 4. [Testing and real cases](testing-and-real-cases.md)
 
+Every deployment setting, default, unit and purpose is available from the
+[configuration reference](../configuration-reference.md); its generated inventory is
+checked against the service models in CI.
+
 For the isolated Ali checkout, first verify the directory and branch described
-in [Getting started](getting-started.md). The runnable catalog contains 237
+in [Getting started](getting-started.md). The runnable catalog contains 241
 cases. The latest completed release baseline is the
 [235-case report](../test-evidence/ali-projectfs-range-235-case-report.md);
 the [234-case report](../test-evidence/ali-projectfs-recovery-234-case-report.md)

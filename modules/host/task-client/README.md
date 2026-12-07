@@ -9,6 +9,15 @@ Artifact preview stays on the signed task API path; the browser receives no
 object-store URL or Ali browser Session.
 Task attachments expose per-file upload state and use bounded three-way
 concurrency; validation and request failures remain visible beside submission.
+The browser identity is a signed HttpOnly anonymous Cookie. TaskClient ignores
+caller-supplied external-user headers and derives a stable app-scoped
+`extern_user_id`, so two browsers are isolated without registration. Request
+bodies spool to the deployment data root after the configured memory threshold,
+and upstream request/response bytes stream instead of being fully buffered.
+Two stateless instances share the same Cookie key and cluster-total admission
+budgets. Each receives both API loopback URLs and retries only connection-setup
+failure on the peer; it never retries a response-loss outcome with unknown side
+effects.
 The task detail page also opens the original sanitized Execution Graph through
 task-scoped signed proxy routes, loading it only while the developer modal is open.
 

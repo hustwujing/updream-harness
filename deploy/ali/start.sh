@@ -127,10 +127,20 @@ start_transient sandbox-harness-parallel-ali-platform-worker sandbox-harness \
   "$root/deploy/ali/run-service.sh" platform-worker
 start_transient sandbox-harness-parallel-ali-task-projector sandbox-harness \
   "$root/deploy/ali/run-service.sh" task-projector
-start_transient sandbox-harness-parallel-ali-api sandbox-harness \
-  "$root/deploy/ali/run-service.sh" api
+# One-time convergence from the former single-instance unit names. They are not
+# restarted; the two indexed units below own the public ports from this release.
+systemctl stop sandbox-harness-parallel-ali-api.service 2>/dev/null || true
+systemctl stop sandbox-harness-parallel-ali-task-client.service 2>/dev/null || true
+start_transient sandbox-harness-parallel-ali-api-0 sandbox-harness \
+  "$root/deploy/ali/run-service.sh" api-0
+start_transient sandbox-harness-parallel-ali-api-1 sandbox-harness \
+  "$root/deploy/ali/run-service.sh" api-1
 wait_port 127.0.0.1 24767
-start_transient sandbox-harness-parallel-ali-task-client sandbox-harness \
-  "$root/deploy/ali/run-service.sh" task-client
+wait_port 127.0.0.1 24769
+start_transient sandbox-harness-parallel-ali-task-client-0 sandbox-harness \
+  "$root/deploy/ali/run-service.sh" task-client-0
+start_transient sandbox-harness-parallel-ali-task-client-1 sandbox-harness \
+  "$root/deploy/ali/run-service.sh" task-client-1
 wait_port 127.0.0.1 24768
+wait_port 127.0.0.1 24770
 "$root/deploy/ali/status.sh"

@@ -7,6 +7,11 @@ if [[ "$root" != /data/wujing02/sandbox-harness-platform-parallel-ali ]]; then
   exit 1
 fi
 component=${1:-}
+instance_index=${2:-0}
+service_component=$component
+case "$component" in api-[01]) service_component=api;instance_index=${component#api-} ;;
+  task-client-[01]) service_component=task-client;instance_index=${component#task-client-} ;;
+esac
 trap 'status=$?; echo "service launcher failed component=$component line=$LINENO status=$status" >&2' ERR
 env_file="$root/.data/config/platform.env"
 [[ -f "$env_file" ]] || { echo "missing $env_file" >&2; exit 1; }
@@ -33,14 +38,14 @@ restrict_database_credentials() {
     unset SANDBOX_HARNESS_ALIYUN_OPENAPI_ACCESS_KEY_SECRET
     unset SANDBOX_HARNESS_ALIYUN_OPENAPI_SECURITY_TOKEN
   fi
-  if [[ "$component" != api ]]; then
+  if [[ "$service_component" != api ]]; then
     unset SANDBOX_HARNESS_INTERNAL_TASK_CLIENTS
   fi
-  if [[ "$component" != task-client ]]; then
+  if [[ "$service_component" != task-client ]]; then
     unset SANDBOX_HARNESS_TASK_CLIENT_APPID SANDBOX_HARNESS_TASK_CLIENT_APPKEY
     unset SANDBOX_HARNESS_TASK_CLIENT_ALI_BASE_URL SANDBOX_HARNESS_TASK_CLIENT_DEFAULT_EXTERN_USER_ID
   fi
-  case "$component" in
+  case "$service_component" in
     api|platform-worker) ;;
     task-projector)
       unset SANDBOX_HARNESS_ACCOUNTS_DATABASE_URL
@@ -114,9 +119,9 @@ export TORCH_HOME="$root/.data/cache/torch"
 export TORCHINDUCTOR_CACHE_DIR="$root/.data/cache/torchinductor"
 export TRITON_CACHE_DIR="$root/.data/cache/triton"
 
-case "$component" in
+case "$service_component" in
   sandbox-gateway-opensandbox|sandbox-gateway-aliyun) service=sandbox-gateway ;;
-  api|platform-worker|task-projector|task-client|job-worker|allocation-worker|controlled-worker|media-worker|site-worker|gpu-scheduler) service="$component" ;;
+  api|platform-worker|task-projector|task-client|job-worker|allocation-worker|controlled-worker|media-worker|site-worker|gpu-scheduler) service="$service_component" ;;
   image-inference) service="" ;;
   *) echo "unknown Ali service: $component" >&2; exit 2 ;;
 esac
@@ -132,7 +137,19 @@ if [[ -n "$service" ]]; then
   export SANDBOX_HARNESS_RELEASE=${release[3]}
 fi
 
-case "$component" in
+if [[ "$service_component" == api || "$service_component" == task-client ]]; then
+  export SANDBOX_HARNESS_SERVICE_INSTANCE_COUNT=2
+  export SANDBOX_HARNESS_SERVICE_INSTANCE_INDEX=$instance_index
+fi
+if [[ "$service_component" == api ]]; then
+  export SANDBOX_HARNESS_API_BIND_PORT=$((24767 + instance_index * 2))
+elif [[ "$service_component" == task-client ]]; then
+  export SANDBOX_HARNESS_TASK_CLIENT_BIND_PORT=$((24768 + instance_index * 2))
+  export SANDBOX_HARNESS_TASK_CLIENT_ALI_BASE_URL="http://127.0.0.1:$((24767 + instance_index * 2))"
+  export SANDBOX_HARNESS_TASK_CLIENT_ALI_BASE_URLS='["http://127.0.0.1:24767","http://127.0.0.1:24769"]'
+fi
+
+case "$service_component" in
   api) command=("$release_python" -m sandbox_harness.services.api.main) ;;
   platform-worker) command=("$release_python" -m sandbox_harness.services.platform_worker.platform_service) ;;
   task-projector) command=("$release_python" -m sandbox_harness.services.task_projector.task_projector_service) ;;

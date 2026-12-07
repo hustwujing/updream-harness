@@ -7,6 +7,10 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 stop_units=(
   sandbox-harness-parallel-ali-api
   sandbox-harness-parallel-ali-task-client
+  sandbox-harness-parallel-ali-api-0
+  sandbox-harness-parallel-ali-api-1
+  sandbox-harness-parallel-ali-task-client-0
+  sandbox-harness-parallel-ali-task-client-1
   sandbox-harness-parallel-ali-task-projector
   sandbox-harness-parallel-ali-platform-worker
   sandbox-harness-parallel-ali-site-worker

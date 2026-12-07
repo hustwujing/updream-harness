@@ -8,9 +8,9 @@ def test_shared_frpc_location_preserves_ali_prefix_and_isolated_upstream():
     source=(ROOT/"deploy/nginx-frpc-ali-shared-location.conf").read_text()
     assert "absolute_redirect off" in source
     assert "location ^~ /sandbox-harness-platform-parallel-ali/" in source
-    assert "proxy_pass http://127.0.0.1:24767/;" in source
+    assert "proxy_pass http://sandbox_harness_parallel_ali_api/;" in source
     assert "location ^~ /sandbox-harness-platform-parallel-ali/task-client/" in source
-    assert "proxy_pass http://127.0.0.1:24768/;" in source
+    assert "proxy_pass http://sandbox_harness_parallel_ali_task_client/;" in source
     assert "X-Forwarded-Prefix /sandbox-harness-platform-parallel-ali" in source
     assert "X-Updream-Ingress frpc" in source
     assert "X-Real-IP $proxy_protocol_addr" in source
@@ -27,9 +27,9 @@ def test_direct_ali_nginx_preserves_prefix_and_isolated_upstream():
     source=(ROOT/"deploy/nginx-ali.conf").read_text()
     assert "absolute_redirect off" in source
     assert "location ^~ /sandbox-harness-platform-parallel-ali/" in source
-    assert "proxy_pass http://127.0.0.1:24767/;" in source
+    assert "proxy_pass http://sandbox_harness_parallel_ali_api/;" in source
     assert "location ^~ /sandbox-harness-platform-parallel-ali/task-client/" in source
-    assert "proxy_pass http://127.0.0.1:24768/;" in source
+    assert "proxy_pass http://sandbox_harness_parallel_ali_task_client/;" in source
     assert "X-Forwarded-Prefix /sandbox-harness-platform-parallel-ali" in source
     assert "X-Updream-Ingress direct" in source
     assert "X-Real-IP $remote_addr" in source
@@ -47,3 +47,16 @@ def test_ingress_does_not_expose_gateway_or_database_ports():
         "deploy/nginx-frpc-ali-shared-location.conf","deploy/nginx-ali.conf"))
     for value in ("28433","29882","29883","6379"):
         assert value not in source
+
+
+def test_ali_upstreams_balance_two_independent_instances():
+    source=(ROOT/"deploy/nginx-upstreams-ali.conf").read_text()
+    assert "least_conn;" in source
+    for port in (24767,24769,24768,24770):assert f"127.0.0.1:{port}" in source
+
+
+def test_login_stays_on_one_process_local_rate_limit_bucket():
+    for name in ("nginx-ali.conf","nginx-frpc-ali-shared-location.conf"):
+        source=(ROOT/"deploy"/name).read_text()
+        assert "location = /sandbox-harness-platform-parallel-ali/api/auth/login" in source
+        assert "proxy_pass http://127.0.0.1:24767/api/auth/login;" in source

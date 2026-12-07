@@ -6,8 +6,8 @@ under its `.data` directory.
 
 | Resource | Current identity |
 | --- | --- |
-| API | `127.0.0.1:24767` |
-| Example B-side task client | `127.0.0.1:24768` |
+| API instances | `127.0.0.1:24767`, `127.0.0.1:24769` |
+| Example B-side task client instances | `127.0.0.1:24768`, `127.0.0.1:24770` |
 | PostgreSQL | `127.0.0.1:28433` |
 | Databases | `sandbox_harness_ali_accounts`, `sandbox_harness_ali_core`, `sandbox_harness_ali_media`, `sandbox_harness_ali_sites`, `sandbox_harness_ali_gpu` |
 | Namespace | `sandbox-harness-platform-parallel-ali` |
@@ -16,7 +16,8 @@ under its `.data` directory.
 
 ## Services
 
-`deploy/ali/start.sh` manages twelve independent application services plus the
+`deploy/ali/start.sh` manages twelve service roles (fourteen application
+processes because API and TaskClient have two replicas each) plus the
 project PostgreSQL and network units:
 
 - API
@@ -61,8 +62,13 @@ services never receive the administrator URL.
 - `deploy/nginx-ali.conf` is the direct ingress location.
 - `deploy/nginx-frpc-ali-shared-location.conf` is the PROXY v2/FRPC location.
 
-The main path forwards to 24767 and the nested `/task-client/` path forwards to
-24768. Neither exposes a database, Redis or Gateway port.
+`deploy/nginx-upstreams-ali.conf` defines `least_conn` upstreams for both API
+ports and both TaskClient ports. The main path uses the API upstream and the
+nested `/task-client/` path uses the TaskClient upstream. Neither exposes a
+database, Redis or Gateway port.
+`/api/auth/login` remains pinned to API instance 0 so the documented
+process-local brute-force bucket is not multiplied by replica count; existing
+sessions and all task traffic remain served by either API instance.
 
 ## Release
 
@@ -72,7 +78,7 @@ then restart only that service. Build image-inference with
 working tree.
 
 Before release, verify focused tests, the full Python gate, frontend tests and
-build, deployed health, the affected real cases and the 227-case catalog report.
+build, deployed health, the affected real cases and the 241-case catalog gate.
 After verification, remove unselected releases, old test data and unreferenced
 bundles. Keep current PostgreSQL data, object data, selected descriptors and the
 final report.

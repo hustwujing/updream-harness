@@ -47,8 +47,16 @@ Use empty fields for an absent query or Content-Type. Hash empty bytes for
 requests without a body. Canonicalize query pairs by RFC 3986 percent encoding
 of UTF-8 bytes, sorting by encoded key and value, and joining them with `&`.
 The time window is five minutes. A nonce may be used once per application
-within the signature window. For an HTTP retry, generate a new timestamp and
-nonce and reuse the operation's original `idempotency_key`.
+within the signature window for mutating methods. `GET`, `HEAD` and `OPTIONS`
+remain signed and timestamp-checked but do not write a nonce, so high-volume
+polling is read-only. For a mutation retry, generate a new timestamp and nonce
+and reuse the operation's original `idempotency_key`. Mutations fail closed with
+503 if the dedicated nonce Redis is unavailable.
+
+The bundled TaskClient does not trust `X-Extern-User-Id` from the browser. It
+issues a signed HttpOnly `updream_b_uid` Cookie and derives an app-scoped
+`anon_…` external identity. Cookie loss intentionally creates a new isolated
+user; no registration or TaskClient database is required.
 
 The canonical request and body digest follow the signing principles in
 [AWS SigV4](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv-create-signed-request.html).
@@ -78,6 +86,8 @@ application and external user. `queue.scope=priority_tier` describes the
 position among same-tier queued conversation heads. Weighted scheduling
 determines the cross-tier order. `queue.scope=operation` describes submission
 order among pending jobs for the same registered adapter.
+Both positions are Redis ZSET ranks. Projector SQL reads the current task row but
+never counts preceding queue rows, so polling many queued users is not O(N²).
 
 The task projection's `progress` contains up to the configured number of recent committed model, tool or
 Operation Job steps, the latest public Agent message, and the time of the last
@@ -92,7 +102,9 @@ Task Turns persist transcript, tools and execution receipts in Core. Each public
 change increments `projection_generation` and upserts one durable dirty row.
 Peer TaskProjector processes claim with `SKIP LOCKED`, write Redis with generation
 CAS and delete dirty only when the same generation was published. Redis loss
-never changes execution; a later client read recreates only the requested task.
+never changes execution. During an outage reads return retryable 503 from a
+short local circuit and do not fall through to PostgreSQL or update dirty state;
+the existing durable dirty generation is retried with bounded backoff.
 Deploy `tools/migrate_task_projections.py` during a zero-active-work rollout and
 coordinate Core consumers on the new schema digest.
 

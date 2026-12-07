@@ -12,6 +12,10 @@ JobGroup rows use their durable public title, while the task headline uses the
 latest lease-fenced Primary `public_activity`; neither is inferred from logs.
 The latest explanatory Agent Message is projected only after its Item is
 completed, so durable stream flushes cannot expose partial sentences.
+Queue projection reads only the queued row's priority and timestamp from
+PostgreSQL; exact position comes from Redis ZSET rank. Redis outages back off
+the durable dirty row and open a bounded client-side circuit rather than
+causing polling to amplify into PostgreSQL writes.
 
 - Entry: `sandbox_harness.services.task_projector.task_projector_service:run`
 - Databases: core, media and sites through independent repositories

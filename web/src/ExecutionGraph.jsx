@@ -211,7 +211,8 @@ class DetailBoundary extends React.Component {
 }
 
 export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGraph,
-  loadActivities=listJobActivities,artifactHref=(id)=>apiUrl(`artifacts/${id}`),lazy=false}) {
+  loadActivities=listJobActivities,artifactHref=(id)=>apiUrl(`artifacts/${id}`),lazy=false,
+  pollMinMs=3000,pollMaxMs=6000,maxOpenSeconds=0}) {
   const [graph, setGraph] = useState({
     nodes: [],
     edges: [],
@@ -227,6 +228,11 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
   const [graphError, setGraphError] = useState(""),
     [activityError, setActivityError] = useState(""),
     [open, setOpen] = useState(false);
+  useEffect(()=>{
+    if(!open||!maxOpenSeconds)return;
+    const timer=setTimeout(()=>setOpen(false),maxOpenSeconds*1000);
+    return()=>clearTimeout(timer);
+  },[open,maxOpenSeconds]);
   const [turnId, setTurnId] = useState(""),
     [following, setFollowing] = useState(true),
     [collapsed, setCollapsed] = useState(new Set()),
@@ -293,7 +299,8 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
         if (!stopped)
           setGraphError(value.message || "执行图刷新失败，正在重试");
       } finally {
-        if (!stopped) timer = setTimeout(load, 1000);
+        if (!stopped) timer = setTimeout(load,
+          pollMinMs+Math.random()*Math.max(0,pollMaxMs-pollMinMs));
       }
     };
     load();
@@ -301,7 +308,7 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
       stopped = true;
       clearTimeout(timer);
     };
-  }, [thread?.id,history,graph.cursor,open,lazy,loadGraph]);
+  }, [thread?.id,history,graph.cursor,open,lazy,loadGraph,pollMinMs,pollMaxMs]);
   const loadOlder = async () => {
     if (!thread || !olderBefore || loadingOlder) return;
     setLoadingOlder(true);
@@ -412,7 +419,7 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
           setActivityError(value.message || "活动记录刷新失败，正在重试");
       } finally {
         if (!stopped && !terminal.has(selected.state))
-          timer = setTimeout(load, 800);
+          timer = setTimeout(load,pollMinMs+Math.random()*Math.max(0,pollMaxMs-pollMinMs));
       }
     };
     load();
@@ -420,7 +427,7 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
       stopped = true;
       clearTimeout(timer);
     };
-  }, [selected?.job_id,selected?.state,selected?.retries,thread?.id,loadActivities]);
+  }, [selected?.job_id,selected?.state,selected?.retries,thread?.id,loadActivities,pollMinMs,pollMaxMs]);
   if (!thread) return null;
 
   const activeCount = graph.nodes.filter(

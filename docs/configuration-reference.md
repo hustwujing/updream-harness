@@ -1,0 +1,69 @@
+# Configuration Reference
+
+The authoritative inventory is generated from the same Pydantic fields that each
+service loads. Run `python tools/configuration_reference.py` for Markdown or add
+`--json` for machine-readable output. Every row includes the environment name,
+type, default, constraints and purpose; `tests/test_configuration_reference.py`
+prevents an undocumented field from disappearing from the inventory.
+
+## B-side capacity baseline
+
+All concurrency values below are cluster totals. `SERVICE_INSTANCE_COUNT` and
+the stable zero-based `SERVICE_INSTANCE_INDEX` divide each total exactly; the
+sum of process shares is never greater than the configured total.
+
+| Configuration | Default | Purpose |
+| --- | ---: | --- |
+| `API_READ_GLOBAL_CONCURRENCY` | 128 | Ordinary API reads across both API instances. |
+| `API_TASK_CREATE_GLOBAL_CONCURRENCY` | 32 | New task admission across both API instances. |
+| `API_CONTROL_GLOBAL_CONCURRENCY` | 32 | Independent capacity for cancel, pause, resume and confirmation. |
+| `API_UPLOAD_GLOBAL_CONCURRENCY` | 4 | Concurrent upload receivers across the API cluster. |
+| `API_DEBUG_GLOBAL_CONCURRENCY` | 8 | Concurrent execution-graph and activity requests. |
+| `TASK_CLIENT_UPSTREAM_GLOBAL_CONCURRENCY` | 256 | Ordinary signed proxy requests across TaskClient. |
+| `TASK_CLIENT_CONTROL_GLOBAL_CONCURRENCY` | 64 | TaskClient control requests, isolated from ordinary reads. |
+| `TASK_CLIENT_UPLOAD_GLOBAL_CONCURRENCY` | 4 | TaskClient streaming uploads. |
+| `REQUEST_ADMISSION_WAIT_MILLISECONDS` | 50 | Maximum wait for a process-local share; then 429 with `Retry-After`. |
+
+Direct PostgreSQL connections use `DATABASE_POOL_SIZE=2`,
+`DATABASE_MAX_OVERFLOW=0`, `DATABASE_POOL_TIMEOUT_SECONDS=2` and
+`DATABASE_POOL_RECYCLE_SECONDS=1800`. There is deliberately no PgBouncer in
+this deployment. A process opens a separate pool only for the authority domains
+declared by its module, so the deployment review can calculate the exact upper
+connection budget.
+
+With the deployed topology the hard application ceiling is 66 connections:
+API 16 (2×4 domains×2), PlatformWorker 8, four TaskProjector children 24,
+SandboxGateway 6, JobWorker 4, and Allocation/Controlled/Media/Site workers 2
+each. PostgreSQL `max_connections=100` therefore retains 34 connections for
+administration, migrations and short-lived maintenance. `max_overflow=0` makes
+this arithmetic enforceable rather than advisory.
+
+## B-side queue, cache and polling
+
+The queue caps default to global 3000, per-app 2000 and per-owner 20 unfinished
+tasks. A queued task may remain for 86400 seconds before durable cancellation.
+Task position is computed by the projection Redis ZSET; projector SQL reads only
+the task's priority and timestamp and never counts all preceding rows.
+
+Event delivery, task projection and nonce replay protection have independent
+URLs: `REDIS_EVENT_URL`, `TASK_PROJECTION_REDIS_URL` and
+`INTERNAL_TASK_NONCE_REDIS_URL`. They may point at different Redis deployments.
+GET/HEAD signatures do not allocate nonce keys. Mutating signatures fail closed
+when the nonce Redis is unavailable. Projection Redis failures open a local
+circuit after five failures for ten seconds; signed task polling returns 503 and
+does not query PostgreSQL or update dirty state.
+
+Polling windows are server-projected ranges rather than fixed periods: running
+5–10s, queued 15–30s, waiting 30–60s, hidden 60–120s, list 10–30s and debug
+3–6s. The browser chooses a fresh random value within the applicable range.
+
+## Retention
+
+The leader-fenced PlatformWorker scans every 300 seconds, at most 100 candidates
+per scan and two lifecycle deletions concurrently. It uses the existing durable
+cross-domain thread deletion protocol; it never deletes related rows with raw
+SQL. Success and failure retain 30 days, cancellation 7 days, artifacts at least
+30 days through object GC, and unreferenced anonymous mappings 90 days.
+Startup validation requires `OBJECT_GC_GRACE_SECONDS` to be at least
+`TASK_RETENTION_ARTIFACT_DAYS`, so deleting task metadata cannot shorten the
+configured artifact retention window.

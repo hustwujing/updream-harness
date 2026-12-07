@@ -417,6 +417,18 @@ EVOLUTION_CASES=[
         {"provider_submissions":1,"project_file_promoted":True,
             "continuation_contains_path":True},
         features=("real_provider","cross_database","media_promotion","continuation")),
+    evolution("EVO19","双API实例全局准入预算与单实例硬杀",
+        {"instances":2,"global_admission_exact":True,"peer_served":True,"turn_terminal":True},
+        features=("multi_replica","bounded_admission","sigkill","real_sandbox")),
+    evolution("EVO20","投影Redis中断不放大为PG写风暴",
+        {"http_status":503,"pg_generation_unchanged":True,"dirty_write_count":0},
+        features=("redis_outage","projection_circuit","postgres_write_protection")),
+    evolution("EVO21","十万排队成员ZSET位次计算",
+        {"members":100000,"rank_exact":True,"postgres_count_queries":0},
+        features=("queue_rank","redis_zset","scale")),
+    evolution("EVO22","到期任务经持久化生命周期清理",
+        {"candidate_selected":True,"durable_lifecycle_deleted":True},
+        features=("retention","cross_database","cleanup")),
 ]
 
 

@@ -122,6 +122,10 @@
       "owner": "common/configuration",
       "target": "src/sandbox_harness/common/configuration/resources.py"
     },
+    "src/sandbox_harness/common/configuration/reference.py": {
+      "owner": "common/configuration",
+      "target": "src/sandbox_harness/common/configuration/reference.py"
+    },
     "src/sandbox_harness/common/contracts/__init__.py": {
       "owner": "common/contracts",
       "target": "src/sandbox_harness/common/contracts/__init__.py"
@@ -438,6 +442,10 @@
       "owner": "common/execution",
       "target": "src/sandbox_harness/common/execution/platform_components.py"
     },
+    "src/sandbox_harness/common/execution/request_admission.py": {
+      "owner": "common/execution",
+      "target": "src/sandbox_harness/common/execution/request_admission.py"
+    },
     "src/sandbox_harness/common/execution/sandbox_inspector.py": {
       "owner": "common/execution",
       "target": "src/sandbox_harness/common/execution/sandbox_inspector.py"
@@ -589,6 +597,10 @@
     "src/sandbox_harness/common/security/internal_task_signing.py": {
       "owner": "common/security",
       "target": "src/sandbox_harness/common/security/internal_task_signing.py"
+    },
+    "src/sandbox_harness/common/security/internal_task_nonce.py": {
+      "owner": "common/security",
+      "target": "src/sandbox_harness/common/security/internal_task_nonce.py"
     },
     "src/sandbox_harness/common/security/capability.py": {
       "owner": "common/security",

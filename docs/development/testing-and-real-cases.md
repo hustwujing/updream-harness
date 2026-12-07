@@ -97,6 +97,11 @@ Turns, requires overlapping nonterminal execution and proves every group reaches
 Turns; each Job origin must equal the current continuation Turn and every Turn
 must freeze the selected Runtime Code Bundle.
 
+`EVO19`-`EVO22` extend the runnable catalog from 237 to 241 cases. They verify
+the two-instance API budget and SIGKILL path, projection-Redis outage without a
+PostgreSQL dirty-write storm, exact ZSET rank with 100,000 queued identities,
+and retention through the durable cross-domain deletion lifecycle.
+
 `PV02` extends the catalog from 225 to 226 cases. It deliberately starts a real
 Ali listening process as an ordinary task and requires Runtime to terminate it
 with `background_service_misclassified` in under two minutes. The persisted

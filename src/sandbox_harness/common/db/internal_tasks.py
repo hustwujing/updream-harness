@@ -140,7 +140,8 @@ class InternalTaskTransactions:
             return candidate_id
 
     async def reserve_internal_task(self, owner_id, client_id, key, digest, profile, title,
-                                    execution_kind="agent",priority=None):
+                                    execution_kind="agent",priority=None,*,
+                                    global_limit=None,app_limit=None,owner_limit=None):
         task_id = canonical_digest(["internal-task", owner_id, key])[:32]
         async with self.transaction() as db:
             await self.handoff._identity_lock(db, "internal-task", task_id)
@@ -149,6 +150,21 @@ class InternalTaskTransactions:
                 if task.owner_id != owner_id or task.request_digest != digest:
                     raise RuntimeError("idempotency_conflict")
                 return task_id
+            if global_limit is not None:
+                await self.handoff._identity_lock(db,"internal-task-cap","global")
+                global_count=await db.scalar(select(func.count()).select_from(InternalTaskRow).where(
+                    InternalTaskRow.finished_at.is_(None)))
+                if global_count>=global_limit:raise RuntimeError("task_queue_global_limit")
+            if app_limit is not None:
+                await self.handoff._identity_lock(db,"internal-task-cap-app",client_id or "browser")
+                app_count=await db.scalar(select(func.count()).select_from(InternalTaskRow).where(
+                    InternalTaskRow.client_id==client_id,InternalTaskRow.finished_at.is_(None)))
+                if app_count>=app_limit:raise RuntimeError("task_queue_app_limit")
+            if owner_limit is not None:
+                await self.handoff._identity_lock(db,"internal-task-cap-owner",owner_id)
+                owner_count=await db.scalar(select(func.count()).select_from(InternalTaskRow).where(
+                    InternalTaskRow.owner_id==owner_id,InternalTaskRow.finished_at.is_(None)))
+                if owner_count>=owner_limit:raise RuntimeError("task_queue_owner_limit")
             await self._admit_new_work(db, owner_id, task_id)
             timestamp = now()
             db.add(ThreadRow(id=task_id, owner_id=owner_id, harness=profile.harness.value,
@@ -219,7 +235,7 @@ class InternalTaskTransactions:
                 ItemRow.thread_id == task_id, ItemRow.type.in_(types))
                 .order_by(ItemRow.sequence.desc()).limit(limit))).all()
 
-    async def internal_task_queue_position(self, turn_id, max_priority):
+    async def internal_task_queue_position(self, turn_id, max_priority, *, calculate_position=False):
         async with self.connections() as db:
             priority = func.coalesce(ThreadRow.priority, OwnerAdmissionRow.priority, 1)
             queue = (select(TurnRow.id, TurnRow.created_at, priority.label("priority"))
@@ -231,23 +247,29 @@ class InternalTaskTransactions:
             if row is None:
                 return None
             level = min(row.priority, max_priority)
-            tier = queue.c.priority >= level if level == max_priority else queue.c.priority == level
-            ahead = await db.scalar(select(func.count()).select_from(queue).where(tier,
-                or_(queue.c.created_at < row.created_at,
-                    (queue.c.created_at == row.created_at) & (queue.c.id < row.id))))
-            return {"position": ahead + 1, "priority": level, "scope": "priority_tier",
+            position=None
+            if calculate_position:
+                tier = queue.c.priority >= level if level == max_priority else queue.c.priority == level
+                ahead = await db.scalar(select(func.count()).select_from(queue).where(tier,
+                    or_(queue.c.created_at < row.created_at,
+                        (queue.c.created_at == row.created_at) & (queue.c.id < row.id))))
+                position=ahead+1
+            return {"position": position, "priority": level, "scope": "priority_tier",
                 "_index_key":f"priority:{level}","_index_score":row.created_at.timestamp()}
 
-    async def internal_operation_queue_position(self, job):
-        async with self.connections() as db:
-            ahead = await db.scalar(select(func.count()).select_from(JobRow).where(
-                JobRow.adapter == job.adapter, JobRow.state.in_(["CREATED", "QUEUED"]),
-                JobRow.cancel_requested.is_(False),
-                or_(JobRow.created_at < job.created_at,
-                    (JobRow.created_at == job.created_at) & (JobRow.id < job.id))))
-            return {"position": ahead + 1, "scope": "operation",
-                "_index_key":"operation:"+canonical_digest(job.adapter),
-                "_index_score":job.created_at.timestamp()}
+    async def internal_operation_queue_position(self, job, *, calculate_position=False):
+        position=None
+        if calculate_position:
+            async with self.connections() as db:
+                ahead = await db.scalar(select(func.count()).select_from(JobRow).where(
+                    JobRow.adapter == job.adapter, JobRow.state.in_(["CREATED", "QUEUED"]),
+                    JobRow.cancel_requested.is_(False),
+                    or_(JobRow.created_at < job.created_at,
+                        (JobRow.created_at == job.created_at) & (JobRow.id < job.id))))
+                position=ahead+1
+        return {"position": position, "scope": "operation",
+            "_index_key":"operation:"+canonical_digest(job.adapter),
+            "_index_score":job.created_at.timestamp()}
 
     async def internal_task_queue_empty(self):
         async with self.connections() as db:
@@ -258,6 +280,39 @@ class InternalTaskTransactions:
                 InternalTaskRow.id==JobRow.thread_id).where(JobRow.state.in_(["CREATED","QUEUED"]),
                 JobRow.cancel_requested.is_(False)).limit(1))
             return queued_turn is None and queued_job is None
+
+    async def expired_internal_task_queue_candidates(self, max_wait_seconds, limit):
+        cutoff=now()-timedelta(seconds=max_wait_seconds)
+        async with self.connections() as db:
+            rows=(await db.execute(select(InternalTaskRow.id,InternalTaskRow.owner_id,
+                ThreadRow.active_turn_id).join(ThreadRow,ThreadRow.id==InternalTaskRow.id).join(
+                TurnRow,TurnRow.id==ThreadRow.active_turn_id).where(
+                InternalTaskRow.finished_at.is_(None),InternalTaskRow.cancel_requested_at.is_(None),
+                TurnRow.state=="QUEUED",TurnRow.created_at<=cutoff).order_by(
+                TurnRow.created_at,TurnRow.id).limit(limit))).all()
+            return [{"task_id":row.id,"owner_id":row.owner_id,"turn_id":row.active_turn_id}
+                for row in rows]
+
+    async def internal_task_retention_candidates(self, cutoffs, limit):
+        conditions=[and_(InternalTaskRow.projected_status==status,
+            InternalTaskRow.finished_at.is_not(None),InternalTaskRow.finished_at<=cutoff)
+            for status,cutoff in cutoffs.items()]
+        if not conditions:return []
+        async with self.connections() as db:
+            rows=(await db.execute(select(InternalTaskRow.id,InternalTaskRow.owner_id).where(
+                or_(*conditions)).order_by(InternalTaskRow.finished_at,InternalTaskRow.id)
+                .limit(limit))).all()
+            return [{"task_id":row.id,"owner_id":row.owner_id} for row in rows]
+
+    async def prune_external_task_principals(self, older_than, limit):
+        async with self.transaction() as db:
+            referenced=select(InternalTaskRow.owner_id).where(
+                InternalTaskRow.owner_id==ExternalTaskPrincipalRow.principal_owner_id).exists()
+            rows=list((await db.scalars(select(ExternalTaskPrincipalRow).where(
+                ExternalTaskPrincipalRow.created_at<=older_than,~referenced).limit(limit)
+                .with_for_update(skip_locked=True))).all())
+            for row in rows:await db.delete(row)
+            return len(rows)
 
     async def internal_task_job_continuations_pending(self, task_id):
         async with self.connections() as db:

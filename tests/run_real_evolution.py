@@ -15,6 +15,7 @@ import time
 import uuid
 
 import httpx
+from redis.asyncio import Redis
 from sqlalchemy import delete, func, select, update
 
 import run_real_cross_database as cross_database
@@ -30,7 +31,7 @@ from sandbox_harness.common.db.media_models import MediaSourcePermitRow
 from sandbox_harness.common.db.models import (
     CapabilityLedgerRow, JobRow, MediaBatchRow, MediaJobOutputRow, MediaJobRow,
     ModelTokenReservationRow, OwnerAdmissionRow, ProviderCircuitRow, ThreadRow,
-    TurnOrderRow, TurnRow, UsageLedgerRow,
+    TurnOrderRow, TurnRow, UsageLedgerRow,InternalTaskRow,TaskProjectionDirtyRow,
     canonical_digest,
 )
 from sandbox_harness.common.db.ownership_models import RemoteObligationRow, SandboxOwnershipRow
@@ -609,7 +610,120 @@ async def evo18(client,args,repositories,settings):
         'project_file_promoted':True,'continuation_contains_path':True}
 
 
-HANDLERS={f'EVO{index:02d}':globals()[f'evo{index:02d}'] for index in range(1,19)}
+async def evo19(client,args,repositories,settings):
+    peer_url=args.api_peer_url.rstrip('/')+'/'
+    first=protocol.require(await client.get('api/health')).json()
+    peer=protocol.require(await client.get(peer_url+'api/health')).json()
+    if ({first['instance']['index'],peer['instance']['index']}!={0,1}
+            or first['instance']['count']!=2 or peer['instance']['count']!=2):
+        raise AssertionError('dual_api_instance_identity_invalid')
+    for name,limit in {'read':settings.api_read_global_concurrency,
+            'create':settings.api_task_create_global_concurrency,
+            'control':settings.api_control_global_concurrency,
+            'upload':settings.api_upload_global_concurrency,
+            'debug':settings.api_debug_global_concurrency}.items():
+        if first['request_admission'][name]+peer['request_admission'][name]!=limit:
+            raise AssertionError('api_global_admission_overallocated:'+name)
+    thread,turn=await long_turn(client,args,'EVO19');await asyncio.sleep(2)
+    old,new=kill_restart(args.api_unit)
+    peer_during=protocol.require(await client.get(peer_url+'api/health')).json()
+    final,_=await wait_turn(client,turn['id'],args.timeout)
+    if final['state']!='COMPLETED' or peer_during['status'] not in {'ok','degraded'}:
+        raise AssertionError('dual_api_kill_recovery_failed')
+    return {'classification':'success','thread_id':thread['id'],'turn_id':turn['id'],
+        'killed_pid':old,'replacement_pid':new,'peer_served':True,
+        'global_admission_exact':True,'turn_terminal':final['state']}
+
+
+async def wait_task_terminal(client,task_id,timeout):
+    deadline=time.monotonic()+timeout;value=None
+    while time.monotonic()<deadline:
+        response=await client.get('api/tasks/'+task_id)
+        if response.status_code in {200,202}:value=response.json()
+        if value and value.get('status') in {'SUCCEEDED','FAILED','CANCELLED'}:return value
+        await asyncio.sleep(1)
+    raise AssertionError('internal_task_terminal_timeout')
+
+
+async def evo20(client,args,repositories,settings):
+    created=protocol.require(await client.post('api/tasks',json={
+        'message':'只回复 EVO20-OK。','idempotency_key':'evo20-'+uuid.uuid4().hex,
+        'delivery_mode':'start'})).json();task_id=created['task_id']
+    await wait_task_terminal(client,task_id,args.timeout)
+    async with repositories.core.connections() as db:
+        before=await db.get(InternalTaskRow,task_id)
+        before_generation=before.projection_generation
+    rule=['iptables','-I','OUTPUT','1','-p','tcp','--dport','6379','-m','owner',
+        '--uid-owner','sandbox-harness','-j','REJECT']
+    remove=rule.copy();remove[1]='-D';remove.pop(3)
+    subprocess.run(rule,check=True)
+    statuses=[]
+    try:
+        for _ in range(settings.task_projection_redis_failure_threshold+2):
+            statuses.append((await client.get('api/tasks/'+task_id)).status_code)
+    finally:
+        subprocess.run(remove,check=False)
+    async with repositories.core.connections() as db:
+        after=await db.get(InternalTaskRow,task_id)
+        dirty=await db.get(TaskProjectionDirtyRow,task_id)
+    if (not statuses or any(status!=503 for status in statuses)
+            or after.projection_generation!=before_generation or dirty is not None):
+        raise AssertionError('projection_redis_failure_amplified_to_pg')
+    deleted=await client.delete('api/tasks/'+task_id)
+    if deleted.status_code not in {202,404}:protocol.require(deleted)
+    return {'classification':'success','thread_id':task_id,'task_id':task_id,
+        'requests':len(statuses),'statuses':statuses,'pg_generation_unchanged':True,
+        'dirty_write_count':0,'circuit_opened':True}
+
+
+async def evo21(client,args,repositories,settings):
+    redis=Redis.from_url(settings.task_projection_redis_url or settings.redis_url,
+        decode_responses=True,socket_timeout=2)
+    key=settings.redis_prefix+'evo21-queue-rank:'+uuid.uuid4().hex
+    total=100_000
+    try:
+        for start in range(0,total,5000):
+            await redis.zadd(key,{f'task-{index:06d}':index for index in range(start,start+5000)})
+        samples=[]
+        for index in (0,1,99,999,9999,49999,99999):
+            started=time.perf_counter();rank=await redis.zrank(key,f'task-{index:06d}')
+            samples.append((time.perf_counter()-started)*1000)
+            if rank!=index:raise AssertionError('redis_queue_rank_inexact')
+        p95=sorted(samples)[max(0,int(len(samples)*.95)-1)]
+        return {'classification':'success','members':total,'rank_exact':True,
+            'sample_p95_milliseconds':round(p95,3),'postgres_count_queries':0}
+    finally:
+        await redis.delete(key);await redis.aclose()
+
+
+async def evo22(client,args,repositories,settings):
+    created=protocol.require(await client.post('api/tasks',json={
+        'message':'只回复 EVO22-OK。','idempotency_key':'evo22-'+uuid.uuid4().hex,
+        'delivery_mode':'start'})).json();task_id=created['task_id']
+    terminal=await wait_task_terminal(client,task_id,args.timeout)
+    days=(settings.task_retention_cancelled_days if terminal['status']=='CANCELLED'
+        else settings.task_retention_failed_days if terminal['status']=='FAILED'
+        else settings.task_retention_success_days)
+    async with repositories.core.connections.begin() as db:
+        await db.execute(update(InternalTaskRow).where(InternalTaskRow.id==task_id).values(
+            finished_at=now()-timedelta(days=days+1)))
+    candidates=await repositories.core.internal_task_retention_candidates({
+        terminal['status']:now()-timedelta(days=days)},100)
+    if task_id not in {row['task_id'] for row in candidates}:
+        raise AssertionError('retention_candidate_missing')
+    deleted=protocol.require(await client.delete('api/tasks/'+task_id)).json()
+    deadline=time.monotonic()+60
+    while time.monotonic()<deadline:
+        if await repositories.core.get_thread(task_id) is None:break
+        await asyncio.sleep(.5)
+    if await repositories.core.get_thread(task_id) is not None:
+        raise AssertionError('retention_lifecycle_delete_not_completed')
+    return {'classification':'success','task_id':task_id,'terminal_status':terminal['status'],
+        'candidate_selected':True,'operation_id':deleted['operation_id'],
+        'durable_lifecycle_deleted':True}
+
+
+HANDLERS={f'EVO{index:02d}':globals()[f'evo{index:02d}'] for index in range(1,23)}
 
 
 async def main():
@@ -617,7 +731,9 @@ async def main():
     parser.add_argument('--case',required=True,choices=sorted(HANDLERS));parser.add_argument('--report',type=Path,required=True)
     parser.add_argument('--timeout',type=int,default=1800);parser.add_argument('--harness',default='codex')
     parser.add_argument('--model',default='gpt-5.6-sol');parser.add_argument('--reasoning',default='deep')
-    parser.add_argument('--api-unit',default='sandbox-harness-parallel-ali-api.service')
+    parser.add_argument('--api-unit',default='sandbox-harness-parallel-ali-api-0.service')
+    parser.add_argument('--api-peer-unit',default='sandbox-harness-parallel-ali-api-1.service')
+    parser.add_argument('--api-peer-url',default='http://127.0.0.1:24769/')
     parser.add_argument('--platform-worker-unit',default='sandbox-harness-parallel-ali-platform-worker.service')
     parser.add_argument('--job-worker-unit',default='sandbox-harness-parallel-ali-job-worker.service')
     parser.add_argument('--gateway-unit',

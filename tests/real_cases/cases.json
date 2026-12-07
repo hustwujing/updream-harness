@@ -14,12 +14,12 @@
     "evidence_root": ".data/evidence/real-campaign",
     "forbid_case_specific_product_fixes": true
   },
-  "runnable_case_count": 237,
+  "runnable_case_count": 241,
   "business_case_count": 78,
   "inherited_protocol_case_count": 51,
   "parallel_case_count": 48,
   "cross_database_case_count": 6,
-  "evolution_case_count": 18,
+  "evolution_case_count": 22,
   "supplemental_case_count": 36,
   "cases": [
     {
@@ -8686,6 +8686,103 @@
         "cross_database",
         "media_promotion",
         "continuation"
+      ],
+      "provenance": "production-hardening-2026-11-27"
+    },
+    {
+      "id": "EVO19",
+      "title": "双API实例全局准入预算与单实例硬杀",
+      "complexity": "production_evolution",
+      "assets": [],
+      "prompt": "验证多副本生产加固合同：双API实例全局准入预算与单实例硬杀",
+      "expect": {
+        "instances": 2,
+        "global_admission_exact": true,
+        "peer_served": true,
+        "turn_terminal": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_workers_databases_and_real_sandbox",
+      "executor": "evolution",
+      "required_features": [
+        "multi_replica",
+        "bounded_admission",
+        "sigkill",
+        "real_sandbox"
+      ],
+      "provenance": "production-hardening-2026-11-27"
+    },
+    {
+      "id": "EVO20",
+      "title": "投影Redis中断不放大为PG写风暴",
+      "complexity": "production_evolution",
+      "assets": [],
+      "prompt": "验证多副本生产加固合同：投影Redis中断不放大为PG写风暴",
+      "expect": {
+        "http_status": 503,
+        "pg_generation_unchanged": true,
+        "dirty_write_count": 0
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_workers_databases_and_real_sandbox",
+      "executor": "evolution",
+      "required_features": [
+        "redis_outage",
+        "projection_circuit",
+        "postgres_write_protection"
+      ],
+      "provenance": "production-hardening-2026-11-27"
+    },
+    {
+      "id": "EVO21",
+      "title": "十万排队成员ZSET位次计算",
+      "complexity": "production_evolution",
+      "assets": [],
+      "prompt": "验证多副本生产加固合同：十万排队成员ZSET位次计算",
+      "expect": {
+        "members": 100000,
+        "rank_exact": true,
+        "postgres_count_queries": 0
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_workers_databases_and_real_sandbox",
+      "executor": "evolution",
+      "required_features": [
+        "queue_rank",
+        "redis_zset",
+        "scale"
+      ],
+      "provenance": "production-hardening-2026-11-27"
+    },
+    {
+      "id": "EVO22",
+      "title": "到期任务经持久化生命周期清理",
+      "complexity": "production_evolution",
+      "assets": [],
+      "prompt": "验证多副本生产加固合同：到期任务经持久化生命周期清理",
+      "expect": {
+        "candidate_selected": true,
+        "durable_lifecycle_deleted": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_workers_databases_and_real_sandbox",
+      "executor": "evolution",
+      "required_features": [
+        "retention",
+        "cross_database",
+        "cleanup"
       ],
       "provenance": "production-hardening-2026-11-27"
     },

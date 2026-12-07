@@ -11,12 +11,14 @@ from sandbox_harness.common.configuration.config import Settings
 from sandbox_harness.common.contracts.domain import EventKind, MediaDraftCreate, RuntimeEvent, TurnState, now
 from sandbox_harness.common.db.domain_database import DomainDatabase, DomainIdentity
 from sandbox_harness.common.db.internal_task_migration import TASK_TABLES, migrate_internal_tasks
-from sandbox_harness.common.db.models import ArtifactRow, TaskProjectionDirtyRow, ThreadRow, TurnRow, canonical_digest
+from sandbox_harness.common.db.models import (ArtifactRow,InternalTaskRow,TaskProjectionDirtyRow,
+    ThreadRow,TurnRow,canonical_digest)
 from sandbox_harness.common.db.task_projection_migration import migrate_task_projections
 from sandbox_harness.common.models.model_activity import ModelActivity
 from sandbox_harness.common.security.internal_task_signing import canonical_query, sign_internal_task_request
 from sandbox_harness.services.api.app import create_app
 from sandbox_harness.common.execution.task_projection_cache import projection_policy_digest
+from sandbox_harness.common.execution.task_projection_cache import TaskProjectionCacheUnavailable
 from sandbox_harness.common.execution.internal_task_view import task_work_summary
 from sandbox_harness.common.execution.task_projection import bounded_projection
 from sandbox_harness.services.task_projector.task_projector import TaskProjector, process_concurrency
@@ -113,6 +115,13 @@ class FakeProjectionCache:
     async def delete(self,owner_id,task_id):self.values.pop((owner_id,task_id),None)
 
 
+class UnavailableProjectionCache(FakeProjectionCache):
+    async def read(self,*args,**kwargs):
+        raise TaskProjectionCacheUnavailable("controlled_outage")
+    async def read_statuses(self,*args,**kwargs):
+        raise TaskProjectionCacheUnavailable("controlled_outage")
+
+
 def test_signed_tasks_are_idempotent_isolated_and_polled(tmp_path):
     app = make_app(tmp_path)
     with TestClient(app) as client:
@@ -146,6 +155,9 @@ def test_signed_tasks_are_idempotent_isolated_and_polled(tmp_path):
         assert result.status_code == 200, result.text
         assert result.json()["status"] == "QUEUED"
         assert result.json()["queue"] == {"position": 1, "priority": 1, "scope": "priority_tier"}
+        replayable_get=headers(original)
+        assert client.get(original,headers=replayable_get).status_code==200
+        assert client.get(original,headers=replayable_get).status_code==200
         assert client.get(original, headers=headers(original, stamp=int(time.time()) - 301)).status_code == 401
         cancel = path + "/cancel?extern_user_id=customer"
         assert client.post(cancel, headers=headers(cancel, method="POST")).status_code == 202
@@ -209,6 +221,21 @@ def test_b_side_priority_is_a_per_task_override_with_app_limit(tmp_path):
             "extern_user_id":"premium-user","idempotency_key":"invalid-priority-task"}).encode()
         response=client.post(ROOT,content=invalid,headers=headers(ROOT,method="POST",body=invalid))
         assert response.status_code==422
+
+
+def test_b_side_owner_queue_cap_is_authoritative_and_idempotent(tmp_path):
+    app=make_app(tmp_path,settings_update={"internal_task_queue_owner_limit":1})
+    with TestClient(app) as client:
+        first=json.dumps({"message":"First","extern_user_id":"bounded-user",
+            "idempotency_key":"bounded-first"}).encode()
+        created=client.post(ROOT,content=first,headers=headers(ROOT,method="POST",body=first))
+        assert created.status_code==202
+        replay=client.post(ROOT,content=first,headers=headers(ROOT,method="POST",body=first))
+        assert replay.status_code==202 and replay.json()==created.json()
+        second=json.dumps({"message":"Second","extern_user_id":"bounded-user",
+            "idempotency_key":"bounded-second"}).encode()
+        rejected=client.post(ROOT,content=second,headers=headers(ROOT,method="POST",body=second))
+        assert rejected.status_code==409
 
 
 def test_task_presentation_preview_is_owner_checked_and_converted(tmp_path,monkeypatch):
@@ -571,6 +598,23 @@ def test_task_projection_dirty_generation_fences_stale_completion(tmp_path):
             "worker-c",limit=1,lease_seconds=30))==[]
 
 
+def test_task_retention_selects_only_terminal_rows_past_status_cutoff(tmp_path):
+    app=make_app(tmp_path);store=app.state.store
+    with TestClient(app) as client:
+        old=client.post("/api/tasks",json={"message":"old","idempotency_key":"retention-old"}).json()["task_id"]
+        fresh=client.post("/api/tasks",json={"message":"fresh","idempotency_key":"retention-fresh"}).json()["task_id"]
+        async def age():
+            async with store.core.transaction() as db:
+                first=await db.get(InternalTaskRow,old)
+                first.projected_status="SUCCEEDED";first.finished_at=now()-timedelta(days=31)
+                second=await db.get(InternalTaskRow,fresh)
+                second.projected_status="SUCCEEDED";second.finished_at=now()-timedelta(days=1)
+        client.portal.call(age)
+        rows=client.portal.call(store.core.internal_task_retention_candidates,
+            {"SUCCEEDED":now()-timedelta(days=30)},100)
+        assert {row["task_id"] for row in rows}=={old}
+
+
 def test_task_projection_process_concurrency_is_exactly_distributed():
     assert [process_concurrency(4,32,index) for index in range(4)]==[8,8,8,8]
     assert [process_concurrency(4,34,index) for index in range(4)]==[9,9,8,8]
@@ -599,6 +643,24 @@ def test_signed_task_projection_is_pending_cached_and_conditional(tmp_path):
         etag=current.headers["etag"]
         unchanged=client.get(path,headers={**headers(path),"if-none-match":etag})
         assert unchanged.status_code==304
+
+
+def test_projection_redis_outage_returns_503_without_pg_dirty_write(tmp_path):
+    settings=Settings(_env_file=None,backend="fake",task_projection_enabled=True,
+        task_projection_processes=1,task_projection_global_concurrency=1)
+    cache=UnavailableProjectionCache(projection_policy_digest(settings))
+    app=make_app(tmp_path,settings_update={"task_projection_enabled":True,
+        "task_projection_processes":1,"task_projection_global_concurrency":1},cache=cache)
+    store=app.state.store
+    with TestClient(app) as client:
+        task_id=client.post("/api/tasks",json={"message":"Redis outage",
+            "idempotency_key":"projection-outage"}).json()["task_id"]
+        before=client.portal.call(store.core.task_projection_source,task_id)["generation"]
+        for _ in range(3):
+            response=client.get(f"/api/tasks/{task_id}")
+            assert response.status_code==503 and response.headers["retry-after"]=="2"
+        after=client.portal.call(store.core.task_projection_source,task_id)["generation"]
+        assert after==before
 
 
 def test_projection_updates_waiting_confirmation_and_cancel_states(tmp_path):

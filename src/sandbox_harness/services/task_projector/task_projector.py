@@ -28,6 +28,7 @@ class TaskProjector:
 
     async def _project(self, claim):
         completed = False
+        retry_seconds = 1
         generation = claim["generation"]
         try:
             source = await self.store.core.task_projection_source(claim["task_id"])
@@ -55,6 +56,7 @@ class TaskProjector:
         except asyncio.CancelledError:
             raise
         except TaskProjectionCacheUnavailable as exc:
+            retry_seconds=self.settings.task_projection_redis_retry_seconds
             event("task.projection.redis_unavailable", level=30,
                 thread_id=claim["task_id"], exc=exc)
         except Exception as exc:
@@ -63,7 +65,7 @@ class TaskProjector:
             try:
                 outcome = await self.store.core.finish_internal_task_projection(
                     claim["task_id"], claim["claim_id"], generation,
-                    completed=completed, retry_seconds=0 if completed else 1)
+                    completed=completed, retry_seconds=0 if completed else retry_seconds)
                 if outcome == "updated":
                     event("task.projection.changed_during_build", thread_id=claim["task_id"])
             except Exception as exc:

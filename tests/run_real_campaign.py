@@ -627,6 +627,7 @@ async def evolution_case(case,args,running):
         "--case",case["id"],"--report",str(report),"--timeout",str(args.timeout),
         "--harness",args.harness,"--model",args.model,"--reasoning",args.reasoning,
         "--job-worker-unit",args.job_worker_unit,"--api-unit",args.api_unit,
+        "--api-peer-unit",args.api_peer_unit,"--api-peer-url",args.api_peer_url,
         "--platform-worker-unit",args.platform_worker_unit)
     running[case["id"]]["state"]="EVOLUTION_RUNNING"
     try:return_code=await asyncio.wait_for(process.wait(),args.timeout)
@@ -748,7 +749,11 @@ async def main():
         os.environ.get("SANDBOX_HARNESS_JOB_WORKER_START_COMMAND") or
         "bash "+str(ROOT/"deploy/ali/start.sh")))
     parser.add_argument("--api-unit",default=(os.environ.get("SANDBOX_HARNESS_API_UNIT") or
-        "sandbox-harness-parallel-ali-api.service"))
+        "sandbox-harness-parallel-ali-api-0.service"))
+    parser.add_argument("--api-peer-unit",default=(os.environ.get("SANDBOX_HARNESS_API_PEER_UNIT") or
+        "sandbox-harness-parallel-ali-api-1.service"))
+    parser.add_argument("--api-peer-url",default=(os.environ.get("SANDBOX_HARNESS_API_PEER_URL") or
+        "http://127.0.0.1:24769/"))
     parser.add_argument("--platform-worker-unit",default=(os.environ.get(
         "SANDBOX_HARNESS_PLATFORM_WORKER_UNIT") or
         "sandbox-harness-parallel-ali-platform-worker.service"));args=parser.parse_args()

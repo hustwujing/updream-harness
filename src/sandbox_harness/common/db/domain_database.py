@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from datetime import datetime
+import os
 
 from sqlalchemy import DateTime, Integer, String, Text, UniqueConstraint, event, inspect, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -191,7 +192,13 @@ class DomainDatabase:
                        OwnershipBase.metadata, MediaAuthorityBase.metadata)
                        for name, table in metadata.tables.items() if name in DOMAIN_TABLES[domain]}
         self.tables.update(ProtocolBase.metadata.tables)
-        self.engine = create_async_engine(url,pool_pre_ping=True)
+        options = {"pool_pre_ping": True}
+        if url.startswith("postgresql+"):
+            options.update(pool_size=int(os.getenv("SANDBOX_HARNESS_DATABASE_POOL_SIZE", "2")),
+                max_overflow=int(os.getenv("SANDBOX_HARNESS_DATABASE_MAX_OVERFLOW", "0")),
+                pool_timeout=float(os.getenv("SANDBOX_HARNESS_DATABASE_POOL_TIMEOUT_SECONDS", "2")),
+                pool_recycle=int(os.getenv("SANDBOX_HARNESS_DATABASE_POOL_RECYCLE_SECONDS", "1800")))
+        self.engine = create_async_engine(url, **options)
         self.shape = {name: _table_shape(table, self.engine.dialect.name) for name, table in self.tables.items()}
         self.schema_digest = canonical_digest(self.shape)
         self.connections = async_sessionmaker(self.engine, expire_on_commit=False,

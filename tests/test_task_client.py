@@ -23,7 +23,8 @@ def test_task_client_injects_external_user_and_signs_without_exposing_key(tmp_pa
             body_sha256=hashlib.sha256(body).hexdigest())
         assert request.headers["sign"]==expected
         value=json.loads(body)
-        assert value["extern_user_id"]=="business-user"
+        assert value["extern_user_id"].startswith("anon_")
+        assert value["extern_user_id"]!="business-user"
         return httpx.Response(202,json={"task_id":"task-1"})
     settings=ClientSettings(task_client_appid="demo-app",task_client_appkey=secret,
         task_client_default_extern_user_id="default-user")
@@ -35,3 +36,61 @@ def test_task_client_injects_external_user_and_signs_without_exposing_key(tmp_pa
             json={"message":"hello","idempotency_key":"abcdefgh"})
         assert response.status_code==202 and response.json()=={"task_id":"task-1"}
     assert len(seen)==1
+
+
+def test_task_client_cookie_isolates_anonymous_browsers(tmp_path,monkeypatch):
+    resource=tmp_path/"resources"/"web"/"dist";resource.mkdir(parents=True)
+    (resource/"index.html").write_text("<html><head></head></html>")
+    monkeypatch.setenv("SANDBOX_HARNESS_RESOURCE_ROOT",str(tmp_path/"resources"))
+    users=[]
+    def handler(request):
+        users.append(dict(request.url.params)["extern_user_id"])
+        return httpx.Response(200,json={"items":[]})
+    settings=ClientSettings(task_client_appid="demo-app",task_client_appkey="s"*32,
+        data_root=tmp_path)
+    app=create_app(settings,transport=httpx.MockTransport(handler))
+    with TestClient(app) as first,TestClient(app) as second:
+        assert first.get("/api/tasks",headers={"x-extern-user-id":"spoofed"}).status_code==200
+        assert first.get("/api/tasks").status_code==200
+        assert second.get("/api/tasks").status_code==200
+    assert users[0]==users[1]
+    assert users[2]!=users[0]
+
+
+def test_task_client_spools_large_upload_and_preserves_signature(tmp_path,monkeypatch):
+    resource=tmp_path/"resources"/"web"/"dist";resource.mkdir(parents=True)
+    (resource/"index.html").write_text("<html><head></head></html>")
+    monkeypatch.setenv("SANDBOX_HARNESS_RESOURCE_ROOT",str(tmp_path/"resources"))
+    secret="s"*32;payload=b"x"*(2*1024*1024)
+    async def handler(request):
+        body=await request.aread()
+        assert body==payload
+        expected=sign_internal_task_request(secret,appid="demo-app",
+            timestamp=request.headers["timestamp"],nonce=request.headers["nonce"],
+            method="POST",path=request.url.raw_path.split(b"?")[0],query=request.url.query,
+            content_type="application/octet-stream",body_sha256=hashlib.sha256(payload).hexdigest())
+        assert request.headers["sign"]==expected
+        return httpx.Response(201,json={"name":"large.bin"})
+    settings=ClientSettings(task_client_appid="demo-app",task_client_appkey=secret,
+        task_client_spool_memory_bytes=64*1024,data_root=tmp_path)
+    with TestClient(create_app(settings,transport=httpx.MockTransport(handler))) as client:
+        response=client.post("/api/uploads?name=large.bin&mime=application/octet-stream",
+            content=payload,headers={"content-type":"application/octet-stream"})
+        assert response.status_code==201
+    assert not list((tmp_path/"tmp"/"task-client-spool").iterdir())
+
+
+def test_task_client_fails_over_only_connect_failure_to_api_peer(tmp_path,monkeypatch):
+    resource=tmp_path/"resources"/"web"/"dist";resource.mkdir(parents=True)
+    (resource/"index.html").write_text("<html><head></head></html>")
+    monkeypatch.setenv("SANDBOX_HARNESS_RESOURCE_ROOT",str(tmp_path/"resources"))
+    hosts=[]
+    def handler(request):
+        hosts.append(request.url.host)
+        if request.url.host=="api-0":raise httpx.ConnectError("controlled",request=request)
+        return httpx.Response(200,json={"items":[]})
+    settings=ClientSettings(task_client_appid="demo-app",task_client_appkey="s"*32,
+        task_client_ali_base_urls=["http://api-0","http://api-1"],data_root=tmp_path)
+    with TestClient(create_app(settings,transport=httpx.MockTransport(handler))) as client:
+        assert client.get("/api/tasks").status_code==200
+    assert hosts==["api-0","api-1"]

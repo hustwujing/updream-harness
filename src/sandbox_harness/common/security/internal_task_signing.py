@@ -50,7 +50,8 @@ async def verify_internal_task_request(store, clients, request):
         content_type=request.headers.get("content-type", "").strip(), body_sha256=digest)
     if not hmac.compare_digest(expected, sign):
         raise ValueError("task_signature_invalid")
-    expires = datetime.fromtimestamp(issued + SIGNATURE_WINDOW + 1, tz=timezone.utc)
-    if not await store.claim_internal_task_nonce(appid, nonce, expires):
-        raise ValueError("task_signature_replayed")
+    if request.method.upper() not in {"GET","HEAD","OPTIONS"}:
+        expires = datetime.fromtimestamp(issued + SIGNATURE_WINDOW + 1, tz=timezone.utc)
+        if not await store.claim_internal_task_nonce(appid, nonce, expires):
+            raise ValueError("task_signature_replayed")
     return appid, digest

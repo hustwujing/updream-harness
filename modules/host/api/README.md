@@ -11,6 +11,11 @@ that cache, while a miss returns `202` and marks a durable rebuild. External
 requests send `appid` and an HMAC signature, never the provisioned `appkey`.
 Ali exposes neither task SSE nor Webhook; the independent example B-side client
 polls this REST contract and serves the test page.
+The deployed request plane uses two independent API instances. Cluster-total
+admission budgets are divided by stable instance index; create, upload, debug,
+control and ordinary-read capacity are isolated so new-work saturation cannot
+consume the control path for accepted work. Direct PostgreSQL pools have a hard
+per-domain budget and no overflow.
 Task projections hide open media batches and expose every sealed Turn batch as
 one versioned confirm/reject action. Batch approval creates all Provider Jobs in
 one transaction; it never requires one click per Draft.
@@ -25,6 +30,9 @@ Signed create requests may also set a per-task Thread priority bounded by the
 App's configured `max_priority`; owner defaults remain unchanged.
 Task-scoped signed diagnostic routes expose the existing sanitized Execution
 Graph and display-only Job activities; they never expose raw activity payloads.
+Read-only signed requests do not allocate nonce records. Mutations use the
+dedicated nonce Redis and fail closed. Projection Redis failure returns a
+retryable 503 without PostgreSQL fallback or dirty writes.
 
 - Entry: `sandbox_harness.services.api.main:run`
 - Databases: accounts, core, media and sites through `ApiRepositories`

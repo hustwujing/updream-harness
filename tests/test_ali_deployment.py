@@ -24,8 +24,8 @@ def test_ali_identity_matrix_is_disjoint_from_parallel():
     assert identity.ROOT==ALI_ROOT
     assert identity.BRANCH=="sandbox-harness-platform-parallel-ali"
     assert identity.DATA_ROOT==ALI_ROOT/".data"
-    assert identity.PORTS=={"api":24767,"task_client":24768,"postgres":28433,"gateway":29882,"proxy":29883,
-        "gpu_scheduler":8913}
+    assert identity.PORTS=={"api":24767,"api_1":24769,"task_client":24768,"task_client_1":24770,
+        "postgres":28433,"gateway":29882,"proxy":29883,"gpu_scheduler":8913}
     assert identity.POSTGRES_IDENTITY=="sandbox_harness_parallel_ali"
     assert identity.NAMESPACE=="sandbox-harness-platform-parallel-ali-wujing02"
     assert identity.REDIS_PREFIX=="sandbox-harness-platform-parallel-ali-wujing02:"
@@ -263,7 +263,7 @@ def test_ali_service_runner_limits_database_credentials_per_component():
                       "media-worker)","site-worker)","image-inference)","gpu-scheduler)"):
         assert component in source
     assert "SANDBOX_HARNESS_GPU_DATABASE_URL" in source
-    assert 'if [[ "$component" != api ]]; then' in source
+    assert 'if [[ "$service_component" != api ]]; then' in source
     assert "unset SANDBOX_HARNESS_INTERNAL_TASK_CLIENTS" in source
     configure=(ROOT/"deploy/ali/configure.py").read_text()
     assert '"SANDBOX_HARNESS_INTERNAL_TASK_CLIENTS"' in configure

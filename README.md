@@ -20,9 +20,11 @@ To add another sandbox backend, follow
 The public repository is [hustwujing/updream-harness](https://github.com/hustwujing/updream-harness)
 on branch `sandbox-harness-platform-parallel-ali`.
 
-The current modular Ali catalog contains 237 cases. It includes the prior 235
+The current modular Ali catalog contains 241 cases. It includes the prior 235
 cases plus `P32` for three dialogue-triggered concurrent JobGroup batches and
-`MC02` for Media-continuation Operation identity refresh. The latest published
+`MC02` for Media-continuation Operation identity refresh, plus `EVO19`-`EVO22`
+for bounded dual-instance B-side admission, Redis outage isolation, 100,000-entry
+queue rank and durable retention cleanup. The latest published
 `composite_verified` baseline is 235 successes, zero
 program failures and zero non-program failures. Unaffected results retain their
 actual tested revision. See the
@@ -74,16 +76,21 @@ remains the predecessor baseline.
 The earlier [175-case cross-database report](docs/test-evidence/ali-cross-database-175-case-report.md)
 remains the split-database baseline.
 
-`EVO01`-`EVO18` cover API/PlatformWorker
+`EVO01`-`EVO22` cover API/PlatformWorker
 restart separation, leader failover, multi-replica claims, bounded Outbox delivery,
 metrics, Trace links, key rotation, fair admission, Provider circuits, object GC,
 usage replay, public errors, authoritative browser stages, Gateway budget recovery
 after SIGKILL, generation-correct Media cancellation after JobWorker takeover,
 replayable Runtime restore, exact-once recovery of an undelivered internal completion,
 and cross-database Direct Media promotion before Primary continuation.
+The final four cases cover exact cluster-budget division across two API
+instances, single-instance SIGKILL continuity, projection Redis failure without
+PostgreSQL write amplification, O(log N) ZSET position at 100,000 members and
+retention through the existing cross-domain lifecycle.
 
-The candidate deploys as twelve independently restartable services:
-API, PlatformWorker, TaskProjector, TaskClient, sandbox-gateway, JobWorker,
+The candidate deploys as twelve service roles, with API and TaskClient each
+running as two independently restartable instances: API, PlatformWorker,
+TaskProjector, TaskClient, sandbox-gateway, JobWorker,
 AllocationWorker, ControlledWorker, MediaWorker, SiteWorker, gpu-scheduler and
 image-inference. Eleven Python services resolve immutable descriptors
 under `.data/service-current/` and run from per-service source digests under

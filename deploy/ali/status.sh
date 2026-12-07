@@ -20,8 +20,10 @@ units=(
   sandbox-harness-parallel-ali-site-worker
   sandbox-harness-parallel-ali-platform-worker
   sandbox-harness-parallel-ali-task-projector
-  sandbox-harness-parallel-ali-api
-  sandbox-harness-parallel-ali-task-client
+  sandbox-harness-parallel-ali-api-0
+  sandbox-harness-parallel-ali-api-1
+  sandbox-harness-parallel-ali-task-client-0
+  sandbox-harness-parallel-ali-task-client-1
 )
 for unit in "${units[@]}"; do
   name="$unit.service"
@@ -43,7 +45,9 @@ for value in \
   'image-inference 127.0.0.1 8912' \
   'gpu-scheduler 127.0.0.1 8913' \
   'api 127.0.0.1 24767' \
+  'api-1 127.0.0.1 24769' \
   'task-client 127.0.0.1 24768' \
+  'task-client-1 127.0.0.1 24770' \
   'postgresql 127.0.0.1 28433'; do
   read -r label host port <<<"$value"
   port_state "$label" "$host" "$port"

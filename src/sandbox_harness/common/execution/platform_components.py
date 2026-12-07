@@ -46,7 +46,8 @@ def build_platform_components(settings: Settings, *, execution_enabled: bool,
             "media":"sqlite+aiosqlite:///"+str(settings.data_root/"api-media.db"),
             "sites":"sqlite+aiosqlite:///"+str(settings.data_root/"api-sites.db"),
         }
-    core=CoreRepository(databases["core"],settings.redis_url,settings.redis_prefix,
+    event_redis_url=settings.redis_event_url or settings.redis_url
+    core=CoreRepository(databases["core"],event_redis_url,settings.redis_prefix,
         namespace=settings.namespace,
         task_projection_coalesce_milliseconds=settings.task_projection_coalesce_milliseconds,
         **settings.handoff_options)

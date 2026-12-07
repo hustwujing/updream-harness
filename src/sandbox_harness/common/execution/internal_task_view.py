@@ -371,9 +371,11 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
     queue = None
     if status == "QUEUED":
         if task.execution_kind == "operation" and jobs:
-            queue = await store.internal_operation_queue_position(jobs[0])
+            queue = await store.internal_operation_queue_position(jobs[0],
+                calculate_position=not include_queue_index)
         elif turn:
-            queue = await store.internal_task_queue_position(turn.id, max_priority)
+            queue = await store.internal_task_queue_position(turn.id, max_priority,
+                calculate_position=not include_queue_index)
     if queue and not include_queue_index:
         queue={key:item for key,item in queue.items() if not key.startswith("_")}
     work_summary = task_work_summary(media_drafts, media_batch_map, media, jobs,
