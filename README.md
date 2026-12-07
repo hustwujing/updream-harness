@@ -30,6 +30,8 @@ program failures and zero non-program failures. Unaffected results retain their
 actual tested revision. See the
 [B-side hardening 241-case catalog update](docs/test-evidence/ali-b-side-hardening-241-case-update.md)
 for the four newly added affected-case results and deployed release identities.
+The subsequent [XDB07 exact media receipt report](docs/test-evidence/ali-xdb07-exact-media-receipt.md)
+records the concurrent Draft race correction and real Ali regression case.
 See the
 [235-case parallel ProjectFS report](docs/test-evidence/ali-projectfs-range-235-case-report.md)
 for the current result, defect audit and release identities. The
