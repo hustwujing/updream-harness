@@ -31,6 +31,32 @@ roles: three concurrent commands produced three exact receipts, three Drafts
 and zero duplicates. Evidence:
 `.data/evidence/database-role-hardening-XDB07-5623413.json`.
 
+## Pre-launch Version 2 Baseline
+
+Revision `4eadff8` deliberately drops compatibility with earlier test schemas.
+The five prior databases were backed up under
+`.data/backups/pre-schema-v2-20261210T045930Z`; its manifest records the source
+revision, exact byte sizes and SHA-256 for all five non-empty custom-format
+dumps. The public schemas were then rebuilt through the root-held owners.
+
+Every business authority now contains `schema_migrations`; GPU contains
+`gpu_schema_migrations`. Their first row records schema version 2 and the exact
+fresh-baseline digest. Stable protocol states and critical numeric bounds have
+database CHECK constraints. Generated fallback comments now identify the owning
+table and durable value rather than emitting `字段`/`持久化记录` placeholders.
+The final physical audit found zero missing column comments.
+
+PlatformWorker owns bounded receipt retention: acknowledged Outbox commands are
+kept seven days, Inbox idempotency receipts fourteen days, scans run every 300
+seconds and each domain deletes at most 500 rows of each kind per transaction.
+All four settings are documented configuration fields. The Inbox window must
+remain greater than the Outbox window.
+
+The full Python gate passed 1926 tests with 27 environment skips and zero
+failures in 449.81 seconds. XDB07 passed on the empty version-2 production
+baseline in 0.505 seconds with three exact concurrent receipts and zero
+duplicates; evidence is `.data/evidence/schema-v2-XDB07-4eadff8.json`.
+
 ## Implemented Standards
 
 - Every table and column has a PostgreSQL comment.
@@ -121,14 +147,14 @@ Outbox receipts were all acknowledged. Evidence:
 
 ## Selected Releases
 
-- API: `9713a563fac486c8cbfc207fd8d2fc67a3370ebe413676ecddc632cfdd6002a2`
-- PlatformWorker: `18243678023f75837a9fc286d56c97d2798f14c0cae03b57f2b047a180553769`
-- TaskProjector: `d8adbc17ec627c065e0fce48a3b98d6644228c111845d585df125a72dab69e5e`
+- API: `11335f5e210f1fefb1edfec2642d3ccd0ae2513472b583ae33a2c551a1b9370b`
+- PlatformWorker: `c191c35f9681aa1483148219494862388b72eafd751bf7f28f66d74382bd7ca1`
+- TaskProjector: `00b0a18479f0fbab6ab1c5feff3aff8623b1ebe7a8a629969c244c49dbe59043`
 - Task Client: `62c1f87df24bf948b420e84596f55be222212515c303f969d5bc84175598add0`
-- Sandbox Gateway: `bcf32ec0797648f8397b06cd1cc0608119368c1f53a325a491a49e5b3fd936aa`
-- JobWorker: `2d76bd38401bcfbe467f648efd04b6d4297c4c3d2b5f1f9a10d1cb521e158033`
-- AllocationWorker: `2996126ec870c88a608ef548f47868fd4d9df4a9c3ebe5053740302e7e846f2e`
-- ControlledWorker: `9670022ecec6e15e5bfdc2002b5b09b7c541246ec959b6d7d0e270eef7cbd6a4`
-- MediaWorker: `26cdd1b7e0115c0af2337c5151dce1fd235cd4cb124ac022aa68212fa7fb1039`
-- SiteWorker: `fe1868052a17aa87a919450df552f0568f22b8f57649480d1915c475bcd079a7`
-- GPU Scheduler: `473fe4d2103dbf35d0ca8c23721008d6474a84c0333b51969ccbbe23364255e5`
+- Sandbox Gateway: `01296dbe2758a34ff0485abbeeeef38dac64788d2082aa65423d34ccd522c739`
+- JobWorker: `e96ed1c80037167b7e9b4d4450ab4c932b1227672867d554f7308b900a8f0c0c`
+- AllocationWorker: `9281d2fc1dea3372586b96be9fb8723f5e4660f186a9170b8b4788ea4653c19b`
+- ControlledWorker: `1cb640eace29787d6428db5a30632bb2f0c663a1077266b70a2ae77be758a533`
+- MediaWorker: `10a262fbc1fd7e243b63c9cbe3b550a2e9b0594143b366afd3879cd776e1acec`
+- SiteWorker: `93102f2f7310987227799c2eba6d6f45f95171e19a2f5734a664c840bdf05f77`
+- GPU Scheduler: `f6622c2ff947185ca5f9c1f455048c31a0f0d170b23718173cc6b258094ac4ed`
