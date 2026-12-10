@@ -72,6 +72,14 @@ class DomainIdentity(ProtocolBase):
     schema_digest: Mapped[str] = mapped_column(String(64))
 
 
+class SchemaMigration(ProtocolBase):
+    __tablename__="schema_migrations"
+    digest:Mapped[str]=mapped_column(String(64),primary_key=True)
+    version:Mapped[int]=mapped_column(Integer)
+    description:Mapped[str]=mapped_column(String(200))
+    applied_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=audit_timestamp)
+
+
 class DomainStream(ProtocolBase):
     __tablename__ = "domain_streams"
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -203,7 +211,7 @@ def _table_shape(table, dialect):
 
 
 class DomainDatabase:
-    schema_version = 1
+    schema_version = 2
 
     def __init__(self, domain: str, url: str):
         if domain not in DOMAIN_TABLES:
@@ -275,6 +283,9 @@ class DomainDatabase:
             await connection.run_sync(ProtocolBase.metadata.create_all)
             await connection.execute(DomainIdentity.__table__.insert().values(
                 id=1, domain=self.domain, version=self.schema_version, schema_digest=self.schema_digest))
+            await connection.execute(SchemaMigration.__table__.insert().values(
+                digest=self.schema_digest,version=self.schema_version,
+                description="fresh constrained schema baseline"))
             await connection.run_sync(self._check_shape)
 
     @asynccontextmanager

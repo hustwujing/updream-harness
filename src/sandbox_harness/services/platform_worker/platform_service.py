@@ -186,6 +186,26 @@ class PlatformWorker:
             except Exception as exc:event("task.retention.failed",level=40,exc=exc)
             await self._wait(self.settings.task_retention_scan_seconds)
 
+    async def _domain_receipt_retention(self)->None:
+        if self.settings.domain_inbox_retention_days<=self.settings.domain_outbox_retention_days:
+            raise RuntimeError("domain_receipt_retention_order_invalid")
+        while not self.stop_event.is_set():
+            try:
+                timestamp=now();count=0
+                for repository in (self.store.accounts,self.store.core,
+                                   self.store.media,self.store.sites):
+                    result=await repository.handoff.prune_receipts(
+                        outbox_before=timestamp-timedelta(
+                            days=self.settings.domain_outbox_retention_days),
+                        inbox_before=timestamp-timedelta(
+                            days=self.settings.domain_inbox_retention_days),
+                        limit=self.settings.domain_receipt_retention_batch_size)
+                    count+=result["outbox"]+result["inbox"]
+                event("domain.receipt_retention.completed",count=count)
+            except asyncio.CancelledError:raise
+            except Exception as exc:event("domain.receipt_retention.failed",level=40,exc=exc)
+            await self._wait(self.settings.domain_receipt_retention_scan_seconds)
+
     async def _warm_pool(self)->None:
         await supervise_warm_pool(self,self.pool,
             initial_delay=self.settings.supervisor_retry_initial_seconds,
@@ -204,7 +224,7 @@ class PlatformWorker:
         self.leader_generation=generation
         await self.inspector.start()
         loops=[self._domain_protocols(),self._draft_expiry(),self._orphan_reaper(),
-            self._leader_renewal(generation)]
+            self._domain_receipt_retention(),self._leader_renewal(generation)]
         if self.settings.model_catalog_discovery:loops.append(self._catalog_refresh())
         if self.pool.backend.provider!="fake":loops.append(self._warm_pool())
         if self.settings.object_gc_enabled:loops.append(self._object_gc())

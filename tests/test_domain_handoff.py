@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import asdict, replace
+from datetime import timedelta
 import json
 import logging
 
 import pytest
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import func, select
+from sqlalchemy import func, select,update
 
 from sandbox_harness.common.contracts.domain_commands import DomainCommandContract
 from sandbox_harness.common.db.domain_database import DomainDatabase, DomainInbox, DomainOutbox
@@ -85,6 +86,26 @@ async def test_lost_reply_and_process_restart_deduplicate_committed_effect(tmp_p
     finally:
         await core.close()
         await sites.close()
+
+
+async def test_receipt_retention_deletes_ack_before_older_inbox(tmp_path):
+    core,sites,sender,receiver=await setup_pair(tmp_path)
+    try:
+        envelope=await enqueue(core,sender)
+        assert (await sender.relay({"sites":receiver})).delivered==1
+        timestamp=now()
+        async with core.transaction() as session:
+            await session.execute(update(DomainOutbox).values(
+                created_at=timestamp-timedelta(days=8)))
+        async with sites.transaction() as session:
+            await session.execute(update(DomainInbox).values(
+                created_at=timestamp-timedelta(days=15)))
+        assert await sender.prune_receipts(outbox_before=timestamp-timedelta(days=7),
+            inbox_before=timestamp-timedelta(days=14),limit=10)=={"outbox":1,"inbox":0}
+        assert await receiver.prune_receipts(outbox_before=timestamp-timedelta(days=7),
+            inbox_before=timestamp-timedelta(days=14),limit=10)=={"outbox":0,"inbox":1}
+    finally:
+        await core.close();await sites.close()
 
 
 async def test_persisted_envelope_links_receive_after_restart(tmp_path,monkeypatch):

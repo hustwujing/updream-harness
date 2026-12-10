@@ -22,6 +22,17 @@ Only append-only, immutable or schema-identity rows may omit the pair, and each
 such table is explicitly listed in `TIMESTAMP_EXEMPTIONS`. The convention test
 rejects missing mutable timestamps, stale exemptions and empty reasons.
 
+Stable protocol states and bounded numeric domains use database CHECK
+constraints. Extensible activity labels remain strings by design. Every domain
+also owns an append-only `schema_migrations` history; GPU uses
+`gpu_schema_migrations`. The current pre-launch baseline is schema version 2
+and does not provide compatibility with earlier test schemas.
+
+Acknowledged cross-domain Outbox commands are retained for seven days by
+default. Destination Inbox idempotency receipts are retained for fourteen days,
+so the replay fence outlives source deletion. PlatformWorker performs bounded
+per-domain batches; both windows, scan interval and batch size are configurable.
+
 ## Threads
 
 `threads` stores browser owner, frozen Harness defaults, title, checkpoint

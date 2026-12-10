@@ -31,6 +31,14 @@ class GPUSchemaIdentity(GPUBase):
     schema_digest:Mapped[str]=mapped_column(String(64))
 
 
+class GPUSchemaMigration(GPUBase):
+    __tablename__='gpu_schema_migrations'
+    digest:Mapped[str]=mapped_column(String(64),primary_key=True)
+    version:Mapped[int]=mapped_column(Integer)
+    description:Mapped[str]=mapped_column(String(200))
+    applied_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+
+
 class GPUNodeRow(GPUBase):
     __tablename__='gpu_nodes'
     id:Mapped[str]=mapped_column(String(160),primary_key=True)
@@ -66,7 +74,7 @@ class GPUReservationRow(GPUBase):
 
 
 class GPURepository:
-    schema_version=1
+    schema_version=2
 
     def __init__(self,database_url:str):
         apply_metadata_conventions(GPUBase.metadata)
@@ -114,6 +122,9 @@ class GPURepository:
             await connection.run_sync(GPUBase.metadata.create_all)
             await connection.execute(GPUSchemaIdentity.__table__.insert().values(
                 id=1,version=self.schema_version,schema_digest=self.schema_digest))
+            await connection.execute(GPUSchemaMigration.__table__.insert().values(
+                digest=self.schema_digest,version=self.schema_version,
+                description='fresh constrained schema baseline'))
             await connection.run_sync(self._check_shape)
 
     async def close(self)->None:await self.engine.dispose()

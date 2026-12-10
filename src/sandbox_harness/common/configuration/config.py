@@ -104,6 +104,14 @@ class Settings(BaseSettings):
         description="每轮保留维护最多领取的任务数，限制单次数据库工作量。")
     task_retention_concurrency: int = Field(default=2, ge=1, le=32,
         description="任务保留维护同时推进的持久化删除流程数。")
+    domain_receipt_retention_scan_seconds: int = Field(default=300,ge=30,le=86400,
+        description="跨域已确认命令和幂等回执保留维护的扫描间隔秒数。")
+    domain_outbox_retention_days: int = Field(default=7,ge=1,le=3650,
+        description="源域已确认 Outbox 命令在分批删除前至少保留的天数。")
+    domain_inbox_retention_days: int = Field(default=14,ge=2,le=3650,
+        description="目标域 Inbox 幂等回执保留天数，必须大于 Outbox 保留期。")
+    domain_receipt_retention_batch_size: int = Field(default=500,ge=1,le=10000,
+        description="单域每轮最多删除的 Outbox 和 Inbox 行数，分别应用该上限。")
     internal_task_clients: dict[str, dict[str, object]] = Field(default_factory=dict, repr=False)
     task_projection_enabled: bool = False
     task_projection_processes: int = Field(default=4, ge=1, le=32)

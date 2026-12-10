@@ -31,6 +31,8 @@ def test_every_fresh_table_and_column_is_documented_and_explicitly_named():
             mutable_tables[table.name]=table
             assert table.comment
             assert all(column.comment for column in table.columns)
+            assert "持久化记录" not in table.comment
+            assert all(not column.comment.endswith(" 字段") for column in table.columns)
             assert table.primary_key.name and table.primary_key.name.startswith("pk_")
             assert all(constraint.name and constraint.name.startswith("uk_")
                 for constraint in table.constraints if isinstance(constraint,UniqueConstraint))

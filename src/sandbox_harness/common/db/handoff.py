@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 from datetime import timedelta
 from typing import Awaitable, Callable
 
-from sqlalchemy import func, select, or_
+from sqlalchemy import delete,func, select, or_
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -248,6 +248,22 @@ class DomainHandoff:
                 row.state = "pending"
                 row.next_attempt_at = None
             return len(rows)
+
+    async def prune_receipts(self,*,outbox_before,inbox_before,limit:int)->dict:
+        if not 1<=limit<=10000 or inbox_before>=outbox_before:
+            raise ValueError("domain_receipt_retention_invalid")
+        async with self.database.transaction() as session:
+            outbox_ids=list((await session.scalars(select(DomainOutbox.id).where(
+                DomainOutbox.state=="acknowledged",DomainOutbox.created_at<outbox_before)
+                .order_by(DomainOutbox.created_at).limit(limit))).all())
+            if outbox_ids:await session.execute(delete(DomainOutbox).where(
+                DomainOutbox.id.in_(outbox_ids)))
+            inbox_ids=list((await session.scalars(select(DomainInbox.id).where(
+                DomainInbox.created_at<inbox_before).order_by(DomainInbox.created_at)
+                .limit(limit))).all())
+            if inbox_ids:await session.execute(delete(DomainInbox).where(
+                DomainInbox.id.in_(inbox_ids)))
+            return {"outbox":len(outbox_ids),"inbox":len(inbox_ids)}
 
     async def relay(self, destinations: dict[str, DomainHandoff], limit: int = 100) -> RelayResult:
         if not 1 <= limit <= 1000:

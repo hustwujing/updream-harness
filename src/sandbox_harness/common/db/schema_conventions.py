@@ -49,6 +49,7 @@ TABLE_PURPOSES={
     "domain_outbox":"跨权威域有序待投递命令", "domain_inbox":"跨权威域幂等消费回执",
     "domain_lifecycles":"跨权威域生命周期决策", "sandbox_ownership":"沙箱资源持久所有权",
     "gpu_nodes":"GPU节点资源清单", "gpu_reservations":"GPU资源围栏租约",
+    "schema_migrations":"数据库结构迁移历史", "gpu_schema_migrations":"GPU数据库结构迁移历史",
     "uploads":"用户上传对象的所有权记录", "project_files":"托管项目文件不可变版本",
     "artifacts":"Turn交付制品记录", "usage_ledger":"幂等追加的资源使用记录",
 }
@@ -92,6 +93,32 @@ CHECK_VALUES={
         "cancel_requested","succeeded","failed","cancelled","unknown"),
     ("media_jobs","kind"):("image","video","audio","model3d"),
     ("gpu_reservations","state"):("reserved","running","released"),
+    ("checkpoint_versions","state"):("STAGING","VERIFIED","ACTIVE","SUPERSEDED","INVALID"),
+    ("thread_controls","state"):("RUNNING","PAUSING","PAUSED","RESUMING"),
+    ("pause_participants","state"):("REQUESTED","QUIESCED","CHECKPOINTED","PAUSED","RESUMED","FAILED"),
+    ("events","kind"):("item.updated","text_delta","step_started","step_progress","step_finished","tool_started","tool_output","tool_finished","artifact_created","warning","error","waiting_user","done","state","public_activity"),
+    ("items","type"):("user_message","agent_message","reasoning","plan","command","tool","file_change","artifact","approval","warning","error"),
+    ("items","status"):("pending","in_progress","completed","failed","interrupted"),
+    ("interactions","kind"):("approval","question"),
+    ("interactions","status"):("pending","responding","responded","expired"),
+    ("job_group_drafts","state"):("DRAFT","AWAITING_CONFIRMATION","REJECTED","EXPIRED","CONFIRMED"),
+    ("job_groups","state"):("COMMITTED","RUNNING","TERMINAL","CONTINUED"),
+    ("provider_circuits","state"):("closed","open","half_open"),
+    ("account_registrations","state"):("waiting","committed","aborted","completed","refused"),
+    ("domain_outbox","state"):("pending","waiting_dependency","acknowledged","failed"),
+}
+
+CHECK_EXPRESSIONS={
+    "threads":(("priority IS NULL OR (priority >= 1 AND priority <= 32)","priority"),),
+    "owner_admission":(("priority >= 1 AND priority <= 32","priority"),),
+    "domain_streams":(("sequence >= 0","sequence"),),
+    "domain_outbox":(("sequence >= 1","sequence"),("attempts >= 0","attempts")),
+    "domain_inbox":(("sequence >= 1","sequence"),),
+    "uploads":(("size >= 0","size"),),
+    "artifacts":(("size >= 0","size"),),
+    "project_files":(("version >= 1","version"),("size >= 0","size")),
+    "turn_project_files":(("version >= 1","version"),("size >= 0","size")),
+    "job_artifacts":(("position >= 0","position"),("size >= 0","size")),
 }
 
 # Mutable rows must have both audit timestamps. This registry is also the exact
@@ -127,11 +154,13 @@ TIMESTAMP_EXEMPTIONS={
     "events":"append-only ordered event",
     "external_task_principals":"immutable external identity mapping",
     "gpu_schema_identity":"singleton schema identity",
+    "gpu_schema_migrations":"append-only GPU schema history",
     "internal_task_nonces":"immutable replay nonce deleted at expiry",
     "media_job_outputs":"immutable content-addressed output",
     "project_files":"immutable version row",
     "registration_intents":"immutable intent deleted after use or expiry",
     "sandbox_audit_events":"append-only audit event",
+    "schema_migrations":"append-only domain schema history",
     "site_draft_files":"immutable draft file",
     "site_files":"immutable deployed version file",
     "site_versions":"immutable deployed version",
@@ -174,7 +203,7 @@ def apply_metadata_conventions(metadata)->None:
     """Mutate SQLAlchemy metadata idempotently before shape/DDL generation."""
     for table in metadata.tables.values():
         table.comment=table.comment or TABLE_PURPOSES.get(
-            table.name,_humanize(table.name)+" 持久化记录")
+            table.name,_humanize(table.name)+" 权威业务记录及生命周期状态")
         for column in table.columns:
             if column.name=="updated_at" and column.onupdate is None:
                 column.onupdate=ColumnDefault(_audit_timestamp)
@@ -184,7 +213,7 @@ def apply_metadata_conventions(metadata)->None:
                     column.server_default=DefaultClause(_json_default_sql(
                         str(column.server_default.arg)))
             column.comment=column.comment or COMMON_COLUMN_COMMENTS.get(
-                column.name,_humanize(column.name)+" 字段")
+                column.name,f"{table.name} 中 {_humanize(column.name)} 的权威持久化值")
             if (not column.nullable and not column.primary_key and column.server_default is None):
                 default=(text("CURRENT_TIMESTAMP") if isinstance(column.type,DateTime)
                     else _json_default_sql(column.default.arg)
@@ -213,6 +242,11 @@ def apply_metadata_conventions(metadata)->None:
                 constraint=CheckConstraint(table.c[column_name].in_(values),name=name)
                 constraint.ddl_if(dialect="postgresql")
                 table.append_constraint(constraint)
+        for expression,suffix in CHECK_EXPRESSIONS.get(table.name,()):
+            name=safe_identifier("ck_"+table.name+"_"+suffix)
+            if name not in existing_checks:
+                constraint=CheckConstraint(expression,name=name)
+                constraint.ddl_if(dialect="postgresql");table.append_constraint(constraint)
         existing_indexes={index.name for index in table.indexes}
         for name,columns in ADDITIONAL_INDEXES.get(table.name,()):
             if name not in existing_indexes:
