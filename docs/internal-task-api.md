@@ -67,7 +67,7 @@ The timestamp and nonce follow the replay protections described by
 
 | Method and route | Usage |
 | --- | --- |
-| `POST /internal/v1/tasks` | JSON with required `extern_user_id`, `message`, and `idempotency_key`, plus optional Harness, model and attachment descriptors. For a standalone registered Operation, supply `operation` as a Job Request and map attachment names to roles with `input_roles`. Returns `202` with `task_id`. |
+| `POST /internal/v1/tasks` | JSON with required `extern_user_id`, `message`, and `idempotency_key`, plus optional Harness, model, attachment descriptors and a bounded `deliverables` filename list. For a standalone registered Operation, supply `operation` as a Job Request and map attachment names to roles with `input_roles`. Returns `202` with `task_id`. |
 | `GET /internal/v1/tasks` | List recent tasks for the authenticated application and external user. |
 | `GET /internal/v1/tasks/catalog` | Get registered Operation identities used when submitting a direct non-Agent task. |
 | `POST /internal/v1/tasks/uploads` | Upload raw file bytes with `name` and `mime` query parameters. Use the returned descriptor in `attachments`. |
@@ -116,6 +116,18 @@ short local circuit and do not fall through to PostgreSQL or update dirty state;
 the existing durable dirty generation is retried with bounded backoff.
 Deploy `tools/migrate_task_projections.py` during a zero-active-work rollout and
 coordinate Core consumers on the new schema digest.
+
+For Agent tasks, a completed Turn is not a completed Task. Before ending every
+Turn the Primary Harness must submit one Runtime decision through `sandbox-task`:
+`complete`, `continue`, `action-required`, or `fail`. A missing decision is
+treated as `continue`. `continue` creates one idempotent internal follower Turn;
+the configured continuation limit prevents an infinite loop. `complete` becomes
+authoritative only after every filename in the request's optional `deliverables`
+contract exists as a non-partial direct delivery or delivery-disposition Job
+Artifact. Inputs, candidates and workspace intermediates do not satisfy it.
+Pending Jobs or confirmations keep the projected Task nonterminal even after a
+valid completion receipt. The terminal result includes the committed completion
+receipt and its validation declarations.
 
 ## Projection configuration
 

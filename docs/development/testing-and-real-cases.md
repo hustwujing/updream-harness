@@ -106,6 +106,11 @@ and retention through the durable cross-domain deletion lifecycle.
 commands share one ordered Core-to-Media stream; every caller must wait for its
 own exact command receipt, return success, and leave exactly three Drafts.
 
+`EVO23` extends the catalog from 242 to 243 cases. A real B-side task must end
+its first Primary Turn with a structured `continue` decision, automatically
+receive one internal continuation Turn, publish the contracted Artifact and
+reach `SUCCEEDED` only after a verified structured `complete` receipt.
+
 `PV02` extends the catalog from 225 to 226 cases. It deliberately starts a real
 Ali listening process as an ordinary task and requires Runtime to terminate it
 with `background_service_misclassified` in under two minutes. The persisted

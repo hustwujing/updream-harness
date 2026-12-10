@@ -8,4 +8,4 @@ GPU_MIGRATIONS:tuple[MigrationStep,...]=()
 
 async def apply_gpu_migrations(database_url:str,steps:tuple[MigrationStep,...]|None=None):
     return await _apply_migrations(database_url,GPU_MIGRATIONS if steps is None else steps,
-        GPUSchemaIdentity.__table__,GPUSchemaMigration.__table__)
+        GPUSchemaIdentity.__table__,GPUSchemaMigration.__table__,baseline_version=2)

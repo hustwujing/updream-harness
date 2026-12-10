@@ -211,7 +211,7 @@ def _table_shape(table, dialect):
 
 
 class DomainDatabase:
-    schema_version = 2
+    schema_version = 3
 
     def __init__(self, domain: str, url: str):
         if domain not in DOMAIN_TABLES:
@@ -285,7 +285,7 @@ class DomainDatabase:
                 id=1, domain=self.domain, version=self.schema_version, schema_digest=self.schema_digest))
             await connection.execute(SchemaMigration.__table__.insert().values(
                 digest=self.schema_digest,version=self.schema_version,
-                description="fresh constrained schema baseline"))
+                description="task completion contract baseline"))
             await connection.run_sync(self._check_shape)
 
     @asynccontextmanager

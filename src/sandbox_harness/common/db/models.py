@@ -88,6 +88,10 @@ class InternalTaskRow(Base):
     execution_kind: Mapped[str] = mapped_column(String(16))
     projection_generation: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     projected_status: Mapped[str] = mapped_column(String(32), default="QUEUED", server_default="QUEUED")
+    expected_deliverables_json:Mapped[str]=mapped_column(Text,default="[]",server_default="[]")
+    completion_state:Mapped[str]=mapped_column(String(32),default="PENDING",server_default="PENDING")
+    completion_receipt_json:Mapped[str]=mapped_column(Text,default="{}",server_default="{}")
+    continuation_count:Mapped[int]=mapped_column(Integer,default=0,server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),
         default=audit_timestamp,onupdate=audit_timestamp)
@@ -201,6 +205,8 @@ class TurnRow(Base):
     public_activity_detail: Mapped[str] = mapped_column(String(500), default="", server_default="")
     public_activity_updated_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True)
+    task_decision:Mapped[str]=mapped_column(String(24),default="",server_default="")
+    task_decision_json:Mapped[str]=mapped_column(Text,default="{}",server_default="{}")
     state: Mapped[str] = mapped_column(String(24), index=True)
     admitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     sandbox_id: Mapped[str] = mapped_column(String(200), default="")

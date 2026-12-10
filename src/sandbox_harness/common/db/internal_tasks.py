@@ -1,12 +1,13 @@
 """Persistence and lease-fenced delivery for standalone tasks."""
+import json
 from datetime import timedelta
 
 from sqlalchemy import and_, case, delete, func, or_, select
 
 from sandbox_harness.common.contracts.domain import identifier, now
 from .models import (ArtifactRow, ExternalTaskPrincipalRow, InternalTaskNonceRow, InternalTaskRow,
-                     ItemRow, JobGroupRow, JobRow, OwnerAdmissionRow, TaskProjectionDirtyRow,
-                     ThreadRow, TurnRow, canonical_digest)
+                     ItemRow,JobArtifactRow, JobGroupRow, JobRow, OwnerAdmissionRow, TaskProjectionDirtyRow,
+                     ThreadRow,TurnOrderRow, TurnRow, canonical_digest,canonical_json)
 
 
 class InternalTaskTransactions:
@@ -141,6 +142,7 @@ class InternalTaskTransactions:
 
     async def reserve_internal_task(self, owner_id, client_id, key, digest, profile, title,
                                     execution_kind="agent",priority=None,*,
+                                    expected_deliverables=(),
                                     global_limit=None,app_limit=None,owner_limit=None):
         task_id = canonical_digest(["internal-task", owner_id, key])[:32]
         async with self.transaction() as db:
@@ -173,11 +175,95 @@ class InternalTaskTransactions:
                 created_at=timestamp, updated_at=timestamp))
             db.add(InternalTaskRow(id=task_id, owner_id=owner_id, client_id=client_id,
                 request_digest=digest, execution_kind=execution_kind,
-                projection_generation=1, created_at=timestamp))
+                projection_generation=1,expected_deliverables_json=canonical_json(
+                    list(expected_deliverables)),created_at=timestamp))
             db.add(TaskProjectionDirtyRow(task_id=task_id, owner_id=owner_id,
                 generation=1, urgency=0, due_at=timestamp, claim_id="", claim_owner="",
                 claim_expires_at=None, created_at=timestamp, updated_at=timestamp))
         return task_id
+
+    async def settle_internal_task_turn(self,turn_id,decision,payload,*,continuation_limit):
+        if decision not in {"","complete","continue","action_required","fail"}:
+            raise ValueError("task_decision_invalid")
+        async with self.transaction() as db:
+            turn=await db.get(TurnRow,turn_id,with_for_update=True)
+            if not turn or not turn.task_mode:return {"outcome":"ordinary"}
+            task=await db.get(InternalTaskRow,turn.thread_id,with_for_update=True)
+            if not task:raise RuntimeError("internal_task_missing")
+            receipt=dict(payload or {});receipt["decision"]=decision
+            if decision=="complete":
+                required=set(json.loads(task.expected_deliverables_json or "[]"))
+                declared=set(receipt.get("deliverable") or [])
+                rows=list((await db.execute(select(ArtifactRow.path,ArtifactRow.partial,
+                    JobArtifactRow.output_disposition).join(TurnRow,
+                        TurnRow.id==ArtifactRow.turn_id).outerjoin(JobArtifactRow,
+                        JobArtifactRow.artifact_id==ArtifactRow.id).where(
+                        TurnRow.thread_id==task.id))).all())
+                available={row.path.rsplit("/",1)[-1] for row in rows if not row.partial and (
+                    "/" not in row.path or row.output_disposition=="delivery")}
+                missing=sorted(required-available);undeclared=sorted(required-declared)
+                if not missing and not undeclared:
+                    task.completion_state="SUCCEEDED";task.completion_receipt_json=canonical_json(receipt)
+                    outcome="complete"
+                else:
+                    decision="continue";receipt={"decision":"continue",
+                        "reason":"required_deliverables_missing",
+                        "next_step":"Produce and publish: "+", ".join(sorted(set(missing+undeclared))),
+                        "missing":missing,"undeclared":undeclared};outcome="continue"
+            elif decision=="fail":
+                task.completion_state="FAILED";task.completion_receipt_json=canonical_json(receipt)
+                task.finished_at=task.finished_at or now();outcome="fail"
+            elif decision=="action_required":
+                task.completion_state="ACTION_REQUIRED";task.completion_receipt_json=canonical_json(receipt)
+                outcome="action_required"
+            else:
+                outcome="continue";receipt=(receipt if decision=="continue" else {
+                    "decision":"continue","reason":"task_completion_receipt_missing",
+                    "next_step":"Review the original objective and continue unfinished work."})
+            if outcome=="continue":
+                continuation_key="task-auto-continuation-"+turn.id
+                existing=(await db.execute(select(TurnRow).where(
+                    TurnRow.thread_id==task.id,TurnRow.idempotency_key==continuation_key)
+                    .with_for_update())).scalar_one_or_none()
+                if existing:
+                    task.completion_state="CONTINUING"
+                    return {"outcome":"continue","receipt":json.loads(
+                        task.completion_receipt_json or "{}"),"count":task.continuation_count,
+                        "continuation_turn_id":existing.id}
+                task.continuation_count+=1
+                if task.continuation_count>continuation_limit:
+                    task.completion_state="FAILED";task.finished_at=task.finished_at or now()
+                    receipt={"decision":"fail","reason":"task_auto_continuation_limit"}
+                    task.completion_receipt_json=canonical_json(receipt);outcome="fail"
+                else:
+                    task.completion_state="CONTINUING"
+                    task.completion_receipt_json=canonical_json(receipt)
+                    timestamp=now();message=("[task_auto_continuation] Continue the original "
+                        "standalone task. Do not repeat completed external side effects. "+
+                        canonical_json({"reason":receipt.get("reason","unfinished_work"),
+                            "next_step":receipt.get("next_step","Continue unfinished work."),
+                            "continuation_count":task.continuation_count}))
+                    follower=TurnRow(id=identifier(),thread_id=task.id,
+                        idempotency_key=continuation_key,message=message,public_message=message,
+                        attachments_json="[]",harness=turn.harness,model=turn.model,
+                        reasoning_level=turn.reasoning_level,reasoning_effort=turn.reasoning_effort,
+                        delivery_mode="queue",network_access=turn.network_access,internal=True,
+                        task_mode=True,runtime_image_digest=turn.runtime_image_digest,
+                        runtime_code_bundle_digest=turn.runtime_code_bundle_digest,
+                        runtime_bundle_digest=turn.runtime_bundle_digest,state="QUEUED",
+                        submit_traceparent=turn.last_traceparent or turn.submit_traceparent,
+                        created_at=timestamp,updated_at=timestamp)
+                    db.add(follower);sequence=await self.next_item_sequence(db,task.id)
+                    db.add(TurnOrderRow(turn_id=follower.id,thread_id=task.id,
+                        sequence=sequence,created_at=timestamp))
+                    db.add(ItemRow(id=identifier(),thread_id=task.id,turn_id=follower.id,
+                        sequence=sequence,type="user_message",status="completed",summary=message,
+                        payload_json=canonical_json({"attachments":[],"internal":True}),
+                        created_at=timestamp,updated_at=timestamp))
+            turn.task_decision=decision;turn.task_decision_json=canonical_json(receipt)
+            await self._mark_internal_task_projection(db,task.id,urgency=0,delay_milliseconds=0)
+            return {"outcome":outcome,"receipt":receipt,"count":task.continuation_count,
+                "continuation_turn_id":follower.id if outcome=="continue" else ""}
 
     async def bind_internal_task_inputs(self, turn_id, attachments):
         async with self.transaction() as db:

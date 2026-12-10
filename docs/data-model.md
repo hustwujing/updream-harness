@@ -26,8 +26,9 @@ Stable protocol states and bounded numeric domains use database CHECK
 constraints. Extensible activity labels remain strings but must match the
 shared identifier format. Every domain
 also owns an append-only `schema_migrations` history; GPU uses
-`gpu_schema_migrations`. The current pre-launch baseline is schema version 2
-and does not provide compatibility with earlier test schemas.
+`gpu_schema_migrations`. The current pre-launch business-domain baseline is
+schema version 3 (GPU remains version 2) and does not provide compatibility
+with earlier test schemas.
 
 Acknowledged cross-domain Outbox commands are retained for seven days by
 default. Destination Inbox receipts are eligible after fourteen days only when
@@ -140,6 +141,14 @@ cache loss is repaired only for a subsequently changed or requested task.
 status used by the paginated task list. The `(owner_id, created_at, id)` index
 supports descending keyset pagination without scanning or loading an owner's
 complete history.
+
+Agent task completion is independent from Turn completion. `internal_tasks`
+stores the caller's expected deliverable filenames, completion state, verified
+receipt and bounded continuation count. Each task-mode Turn stores one immutable
+structured decision. `continue` (and a missing decision) creates its follower
+Turn atomically under a source-derived idempotency key. `complete` is accepted
+only when every expected filename is backed by a non-partial delivery Artifact;
+pending actions and external work still keep the public task nonterminal.
 
 ## Items and events
 

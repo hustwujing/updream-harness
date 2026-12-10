@@ -547,6 +547,34 @@ def test_task_runtime_events_commit_without_redis_publication(tmp_path):
         assert "PRIVATE_TOOL_ARGUMENT" not in json.dumps(progress)
 
 
+def test_task_completion_requires_all_declared_durable_deliverables(tmp_path):
+    app=make_app(tmp_path);store=app.state.store
+    with TestClient(app) as client:
+        task_id=client.post("/api/tasks",json={"message":"render film",
+            "idempotency_key":"completion-contract-1","deliverables":["film.mp4"]}).json()["task_id"]
+        turn=client.portal.call(store.core.list_turns,task_id)[0]
+        async def settle(payload):return await store.core.settle_internal_task_turn(
+            turn.id,"complete",payload,continuation_limit=8)
+        first=client.portal.call(settle,{"summary":"done","deliverable":["film.mp4"]})
+        assert first["outcome"]=="continue" and first["receipt"]["missing"]==["film.mp4"]
+        follower_id=first["continuation_turn_id"]
+        async def add_artifact():
+            timestamp=now()
+            async with store.core.transaction() as db:
+                db.add(ArtifactRow(id=uuid.uuid4().hex,turn_id=follower_id,path="film.mp4",
+                    sha256="a"*64,size=1,mime="video/mp4",object_ref="sha256:"+"a"*64,
+                    partial=False,created_at=timestamp,updated_at=timestamp))
+        client.portal.call(add_artifact)
+        async def settle_follower():return await store.core.settle_internal_task_turn(
+            follower_id,"complete",{"summary":"done","deliverable":["film.mp4"],
+                "validation":["decodable"]},continuation_limit=8)
+        second=client.portal.call(settle_follower)
+        assert second["outcome"]=="complete"
+        async def completion_state():
+            async with store.core.connections() as db:return await db.get(InternalTaskRow,task_id)
+        assert client.portal.call(completion_state).completion_state=="SUCCEEDED"
+
+
 async def test_internal_task_migration_preserves_prior_core_schema(tmp_path):
     database_url = "sqlite+aiosqlite:///" + str(tmp_path / "migration.db")
     database = DomainDatabase("core", database_url)

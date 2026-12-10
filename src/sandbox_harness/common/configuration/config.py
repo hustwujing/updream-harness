@@ -54,6 +54,8 @@ class Settings(BaseSettings):
         description="单个 extern_user_id 映射用户尚未结束的 B 端任务硬上限。")
     internal_task_queue_max_wait_seconds: int = Field(default=86400, ge=60, le=30*86400,
         description="任务允许保持排队状态的最长秒数；超时任务由维护流程收敛。")
+    internal_task_auto_continuation_limit:int=Field(default=8,ge=1,le=32,
+        description="主 Agent 未提交有效完成回执或显式继续时，单任务允许的自动续接 Turn 上限。")
     task_poll_running_min_milliseconds: int = Field(default=5000, ge=250, le=300_000,
         description="运行中任务建议轮询间隔下限，客户端在上下限间加入抖动。")
     task_poll_running_max_milliseconds: int = Field(default=10000, ge=250, le=300_000,

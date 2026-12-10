@@ -16,5 +16,9 @@ describe('task media examples',()=>{
    expect(value.input.trim().length).toBeGreaterThan(20);
    expect(Array.isArray(value.files)).toBe(true);
   }
+  const completion=cases.find(value=>value.id==='completion-contract-drill');
+  expect(completion.deliverables).toEqual(['completion-proof.json']);
+  expect(completion.input).toContain('sandbox-task continue');
+  expect(completion.input).toContain('sandbox-task complete');
  });
 });

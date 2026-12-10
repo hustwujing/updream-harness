@@ -331,6 +331,15 @@ class PublicActivityCreate(BaseModel):
     detail: str = Field(default="",max_length=500,pattern=r"^[^\x00-\x1f\x7f]*$")
 
 
+class TaskDecisionCreate(BaseModel):
+    decision:Literal["complete","continue","action_required","fail"]
+    summary:str=Field(default="",max_length=1000)
+    reason:str=Field(default="",max_length=1000)
+    next_step:str=Field(default="",max_length=1000)
+    deliverable:list[str]=Field(default_factory=list,max_length=64)
+    validation:list[str]=Field(default_factory=list,max_length=64)
+
+
 @dataclass
 class BackgroundJob:
     id: str
@@ -491,6 +500,7 @@ class Execution:
     journal: ExecutionEventJournal | None = None
     public_activity_count: int = 0
     last_public_activity: dict[str,str] = field(default_factory=dict)
+    task_decision: dict[str,Any] = field(default_factory=dict)
 
 
 def execution_input_ids(execution: Execution) -> list[str]:
@@ -887,6 +897,9 @@ def create_app() -> FastAPI:
             execution.accepting_inputs = False
             if execution.cancel_requested:
                 result = {**result, "status": "cancelled", "error_code": "cancelled"}
+            if execution.task_decision:
+                result={**result,"task_decision":execution.task_decision["decision"],
+                    "task_decision_payload":execution.task_decision}
             append_event_locked(execution, {"type": "result", "result": result})
             execution.result = result
             execution.tools.close()
@@ -1439,6 +1452,10 @@ def create_app() -> FastAPI:
         progress_cli.write_text("#!/bin/sh\nexec \""+sys.executable+
             "\" -m sandbox_runtime.progress_cli \"$@\"\n")
         progress_cli.chmod(0o700)
+        task_cli=local_bin/"sandbox-task"
+        task_cli.write_text("#!/bin/sh\nexec \""+sys.executable+
+            "\" -m sandbox_runtime.task_cli \"$@\"\n")
+        task_cli.chmod(0o700)
         shell_environment=runtime_home/'.sandbox-harness-env'
         shell_environment.write_text('export PATH="'+str(local_bin)+':$PATH"\n')
         shell_environment.chmod(0o600)
@@ -2148,6 +2165,30 @@ def create_app() -> FastAPI:
             raise HTTPException(429,"public_activity_limit_exceeded")
         await publish(execution,{"kind":"public_activity","payload":payload})
         execution.public_activity_count+=1;execution.last_public_activity=payload
+        return {"accepted":True,"replayed":False}
+
+    @app.post("/v1/task-decision")
+    async def publish_task_decision(value:TaskDecisionCreate):
+        if not app.state.task_mode or app.state.child_mode:
+            raise HTTPException(409,"task_decision_requires_primary_task_mode")
+        execution=app.state.execution
+        if execution is None or execution.result is not None or not execution.accepting_inputs:
+            raise HTTPException(409,"No active Harness execution")
+        payload=value.model_dump()
+        if value.decision=="complete" and not value.summary:
+            raise HTTPException(422,"task_completion_summary_required")
+        if value.decision=="continue" and (not value.reason or not value.next_step):
+            raise HTTPException(422,"task_continuation_detail_required")
+        if value.decision in {"action_required","fail"} and not value.reason:
+            raise HTTPException(422,"task_decision_reason_required")
+        async with execution.condition:
+            if execution.result is not None or not execution.accepting_inputs:
+                raise HTTPException(409,"No active Harness execution")
+            if execution.task_decision:
+                if execution.task_decision!=payload:raise HTTPException(409,"task_decision_conflict")
+                return {"accepted":True,"replayed":True}
+            append_event_locked(execution,{"kind":"task_decision","payload":payload})
+            execution.task_decision=payload
         return {"accepted":True,"replayed":False}
 
     def background_problem(status:int,code:str,message:str,*,retryable:bool=False,

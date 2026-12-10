@@ -641,3 +641,20 @@ async def test_public_activity_is_task_mode_only_bounded_and_idempotent(tmp_path
             title='正在汇总结果',detail=''))
     assert limited.value.status_code==429
     await endpoint(app,'/v1/cancel')();await completed(app)
+
+
+async def test_task_decision_is_task_mode_only_immutable_and_terminal(tmp_path,monkeypatch):
+    app=runtime(tmp_path,monkeypatch,'import sys\nsys.stdin.readline()\n')
+    decide=endpoint(app,'/v1/task-decision')
+    value=runtime_app.TaskDecisionCreate(decision='continue',reason='more work',next_step='render')
+    with pytest.raises(HTTPException):await decide(value)
+    app.state.task_mode=True
+    await endpoint(app,'/v1/turns')(runtime_app.TurnRequest(message='work'))
+    assert not (await decide(value))['replayed']
+    assert (await decide(value))['replayed']
+    with pytest.raises(HTTPException) as conflict:
+        await decide(runtime_app.TaskDecisionCreate(decision='complete',summary='done'))
+    assert conflict.value.status_code==409
+    result=await completed(app)
+    assert result['task_decision']=='continue'
+    assert result['task_decision_payload']['next_step']=='render'

@@ -78,6 +78,7 @@ class EventKind(StrEnum):
     DONE = "done"
     STATE = "state"
     PUBLIC_ACTIVITY = "public_activity"
+    TASK_DECISION = "task_decision"
 
 
 class ItemType(StrEnum):
@@ -426,6 +427,8 @@ class RuntimeResult(BaseModel):
     runtime_sequence: int = Field(default=0, ge=0)
     missing_fields: list[str] = Field(default_factory=list)
     questions: list[str] = Field(default_factory=list)
+    task_decision: Literal["","complete","continue","action_required","fail"] = ""
+    task_decision_payload: dict[str,Any] = Field(default_factory=dict)
 
 
 class CapabilityClaims(BaseModel):

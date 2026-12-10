@@ -914,6 +914,10 @@
       "owner": "sandbox-runtime",
       "target": "src/sandbox_runtime/progress_cli.py"
     },
+    "src/sandbox_runtime/task_cli.py": {
+      "owner": "sandbox-runtime",
+      "target": "src/sandbox_runtime/task_cli.py"
+    },
     "src/sandbox_runtime/background_supervisor.py": {
       "owner": "sandbox-runtime",
       "target": "src/sandbox_runtime/background_supervisor.py"

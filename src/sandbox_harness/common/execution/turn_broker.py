@@ -1453,6 +1453,7 @@ class Broker:
         lost_lease = False
         cleanup_pending = False
         result=None
+        task_outcome=None
         execution_id=turn.runtime_execution_id or ''
         workspace_restore_confirmed=False
         project_file_preparation={"mode":"unknown"}
@@ -1709,9 +1710,23 @@ class Broker:
                 if result.status in ("completed", "waiting_user"):
                     await self._state(turn.id, TurnState.CHECKPOINTING, sandbox_id=sandbox.id)
                     await self._save_workspace(sandbox, thread.id, turn.id, result.native_thread_id)
-                    final_state = TurnState.COMPLETED if result.status == "completed" else TurnState.WAITING_USER
-                    error_code = ""
-                    error_detail = ""
+                    if turn.task_mode:
+                        task_outcome=await self.store.settle_internal_task_turn(turn.id,
+                            result.task_decision,result.task_decision_payload,
+                            continuation_limit=self.settings.internal_task_auto_continuation_limit)
+                    if task_outcome and task_outcome["outcome"]=="action_required":
+                        final_state=TurnState.WAITING_USER;error_code=error_detail=""
+                    elif task_outcome and task_outcome["outcome"]=="fail":
+                        final_state=TurnState.FAILED
+                        reason=str(task_outcome["receipt"].get("reason") or "task_failed")
+                        error_code=("task_auto_continuation_limit" if
+                            reason=="task_auto_continuation_limit" else
+                            "task_agent_reported_failure")
+                        error_detail=reason
+                    else:
+                        final_state = (TurnState.COMPLETED if result.status == "completed"
+                            else TurnState.WAITING_USER)
+                        error_code = "";error_detail = ""
                 elif result.status == "cancelled":
                     final_state = TurnState.CANCELLED
                     error_code = "cancelled"

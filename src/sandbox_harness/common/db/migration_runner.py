@@ -25,9 +25,11 @@ class MigrationStep:
     apply:MigrationAction
 
 
-async def _apply_migrations(database_url,steps,identity_table,history_table,expected_domain=None):
+async def _apply_migrations(database_url,steps,identity_table,history_table,expected_domain=None,
+                            baseline_version=3):
     ordered=tuple(sorted(steps,key=lambda value:value.version))
-    if tuple(value.version for value in ordered)!=tuple(range(3,3+len(ordered))):
+    if tuple(value.version for value in ordered)!=tuple(range(
+            baseline_version+1,baseline_version+1+len(ordered))):
         raise ValueError("schema_migration_sequence_invalid")
     engine=create_async_engine(database_url)
     try:
@@ -63,4 +65,4 @@ async def _apply_migrations(database_url,steps,identity_table,history_table,expe
 
 async def apply_domain_migrations(database_url:str,domain:str,steps:tuple[MigrationStep,...]|None=None):
     return await _apply_migrations(database_url,DOMAIN_MIGRATIONS[domain] if steps is None else steps,
-        DomainIdentity.__table__,SchemaMigration.__table__,domain)
+        DomainIdentity.__table__,SchemaMigration.__table__,domain,3)

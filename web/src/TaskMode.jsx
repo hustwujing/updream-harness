@@ -490,6 +490,7 @@ export default function TaskMode(){
     const key=makeKey();
     request.current={message:message.trim(),...(title.trim()?{title:title.trim()}:{}),priority,harness,idempotency_key:key,
      ...(entry?.operation?{operation:{...entry.operation,...descriptor,idempotency_key:key},input_roles:entry.inputRoles}:{}),
+     ...(entry?.deliverables?.length?{deliverables:entry.deliverables}:{}),
      attachments:await uploadAttachments(files)};
    }
    const {task_id}=await api('tasks',{method:'POST',body:JSON.stringify(request.current)});

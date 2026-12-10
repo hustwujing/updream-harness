@@ -22,7 +22,7 @@ async def test_postgres_v2_baseline_constraints_indexes_and_history():
         assert "idx_domain_inbox_retention" in indexes
         assert {"ck_persistent_workspace_operations_state_format",
                 "ck_persistent_workspace_operations_phase_format"}<=checks
-        assert len(history)==1 and history[0]["version"]==2
+        assert len(history)==1 and history[0]["version"]==3
         with pytest.raises(IntegrityError):
             async with database.engine.begin() as connection:
                 await connection.execute(OwnerAdmissionRow.__table__.insert().values(

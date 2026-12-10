@@ -6,7 +6,8 @@ from datetime import datetime
 from sqlalchemy import (func, select, text, update)
 from sqlalchemy.ext.asyncio import (AsyncSession)
 from sandbox_harness.common.contracts.domain import (RuntimeEvent, Event, EventKind, Item, ItemType, TurnState, identifier, now)
-from .models import (EventRow, InteractionRow, ItemRow, ThreadRow, TurnRow, utc_datetime)
+from .models import (EventRow, InteractionRow, ItemRow, ThreadRow, TurnRow,canonical_json,
+                     utc_datetime)
 
 
 class EventsTransactions:
@@ -53,12 +54,19 @@ class EventsTransactions:
                 payload={"code":code,"title":title,"detail":detail}
                 turn.public_activity_code=code;turn.public_activity_title=title
                 turn.public_activity_detail=detail;turn.public_activity_updated_at=timestamp
+            if value.kind==EventKind.TASK_DECISION:
+                decision=str(payload.get("decision") or "")
+                if (not turn.task_mode or decision not in {
+                        "complete","continue","action_required","fail"}):
+                    raise ValueError("task_decision_invalid")
+                turn.task_decision=decision;turn.task_decision_json=canonical_json(payload)
             if value.kind in {EventKind.TOOL_STARTED, EventKind.STEP_STARTED} and not payload.get("model_request_id"):
                 await db.execute(update(ItemRow).where(ItemRow.turn_id == turn_id,
                     ItemRow.type == ItemType.AGENT_MESSAGE.value, ItemRow.status == "in_progress")
                     .values(status="completed", updated_at=timestamp))
             item = None
-            if value.kind not in {EventKind.TOOL_OUTPUT,EventKind.PUBLIC_ACTIVITY}:
+            if value.kind not in {EventKind.TOOL_OUTPUT,EventKind.PUBLIC_ACTIVITY,
+                                  EventKind.TASK_DECISION}:
                 item_type = {EventKind.TEXT_DELTA: ItemType.AGENT_MESSAGE,
                     EventKind.TOOL_STARTED: ItemType.TOOL, EventKind.TOOL_FINISHED: ItemType.TOOL,
                     EventKind.STEP_STARTED: ItemType.PLAN, EventKind.STEP_PROGRESS: ItemType.PLAN,

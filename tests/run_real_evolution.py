@@ -11,6 +11,7 @@ from pathlib import Path
 import signal
 import shutil
 import subprocess
+import sys
 import time
 import uuid
 
@@ -723,7 +724,25 @@ async def evo22(client,args,repositories,settings):
         'durable_lifecycle_deleted':True}
 
 
-HANDLERS={f'EVO{index:02d}':globals()[f'evo{index:02d}'] for index in range(1,23)}
+async def evo23(client,args,repositories,settings):
+    report=args.report.parent/'EVO23-completion-contract-task.json'
+    command=[sys.executable,str(ROOT/'tests/run_real_internal_task_cases.py'),
+        '--case','completion-contract-drill','--base-url','http://127.0.0.1:24768/',
+        '--report',str(report),'--timeout',str(args.timeout)]
+    process=await asyncio.create_subprocess_exec(*command)
+    try:code=await asyncio.wait_for(process.wait(),args.timeout+60)
+    except TimeoutError:
+        process.kill();await process.wait();raise
+    if code or not report.is_file():raise AssertionError('completion_contract_runner_failed')
+    value=json.loads(report.read_text())
+    if not value.get('passed') or value.get('status')!='SUCCEEDED':
+        raise AssertionError('completion_contract_case_failed')
+    return {'classification':'success','task_id':value['task_id'],
+        'turn_count':2,'auto_continuation':True,'completion_receipt_verified':True,
+        'deliverable_contract_verified':True}
+
+
+HANDLERS={f'EVO{index:02d}':globals()[f'evo{index:02d}'] for index in range(1,24)}
 
 
 async def main():

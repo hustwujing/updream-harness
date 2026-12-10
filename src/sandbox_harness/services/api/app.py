@@ -94,6 +94,7 @@ class InternalTaskCreate(TurnCreate):
     priority: int | None = Field(default=None, ge=1, le=32)
     operation: JobRequest | None = None
     input_roles: dict[str, str] = Field(default_factory=dict, max_length=64)
+    deliverables: tuple[str,...] = Field(default=(),max_length=64)
 
     @field_validator("title")
     @classmethod
@@ -102,6 +103,13 @@ class InternalTaskCreate(TurnCreate):
         value=value.strip()
         if not value or any(ord(character)<32 for character in value):
             raise ValueError("task_title_invalid")
+        return value
+
+    @field_validator("deliverables")
+    @classmethod
+    def validate_deliverables(cls,value):
+        if len(set(value))!=len(value) or any(not valid_attachment_name(name) for name in value):
+            raise ValueError("task_deliverables_invalid")
         return value
 
 
@@ -2106,6 +2114,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             fallback=value.message[:72]+("…" if len(value.message)>72 else "")
             task_id = await store.reserve_internal_task(owner_id, client_id, value.idempotency_key,
                 digest, profile, value.title or fallback,priority=priority,
+                expected_deliverables=value.deliverables,
                 execution_kind="operation" if value.operation else "agent",
                 global_limit=settings.internal_task_queue_global_limit,
                 app_limit=settings.internal_task_queue_app_limit,
@@ -2114,7 +2123,8 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
                               if client_id else "public" if getattr(request.state, "account", None)
                               else "restricted")
             turn_value = TurnCreate.model_validate(
-                value.model_dump(exclude={"extern_user_id", "title", "priority", "operation", "input_roles"}))
+                value.model_dump(exclude={"extern_user_id", "title", "priority", "operation",
+                    "input_roles","deliverables"}))
             if value.operation:
                 origin, _, _ = await store.create_turn(task_id, turn_value, profile, owner_id, task_anchor=True)
                 identifiers = await store.bind_internal_task_inputs(origin.id, value.attachments)

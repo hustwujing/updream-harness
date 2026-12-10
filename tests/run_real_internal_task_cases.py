@@ -67,6 +67,7 @@ async def main():
                 response.raise_for_status();attachments.append(response.json())
             request={"message":case["input"],"idempotency_key":uuid.uuid4().hex,
                 "harness":args.harness,"attachments":attachments}
+            if case.get("deliverables"):request["deliverables"]=case["deliverables"]
             if operation:=case.get("operation"):
                 catalog=(await client.get("api/tasks/catalog",headers=b_headers)).json()["operations"]
                 descriptor=next(row for row in catalog
@@ -75,7 +76,7 @@ async def main():
                     input_roles=case.get("inputRoles",{}))
             response=await client.post("api/tasks",json=request,headers=b_headers);response.raise_for_status()
             task_id=response.json()["task_id"];deadline=time.monotonic()+args.timeout
-            pause_requested=False;resumed=False;cancel_requested=False;final=None
+            pause_requested=False;resumed=False;cancel_requested=False;final=None;status_history=[]
             pending_observed=False;generations=[]
             while time.monotonic()<deadline:
                 response=await client.get(f"api/tasks/{task_id}",headers=b_headers)
@@ -84,6 +85,7 @@ async def main():
                     await asyncio.sleep(response.json().get("retry_after_ms",1000)/1000)
                     continue
                 response.raise_for_status();final=response.json()
+                status_history.append(final["status"])
                 if "generation" in final:
                     if generations and final["generation"]<generations[-1]:
                         raise AssertionError("projection_generation_regressed")
@@ -148,6 +150,28 @@ async def main():
                 value=(await client.get(f"api/tasks/{task_id}/artifacts/{artifact['id']}",headers=b_headers)).json()
                 if value!={"confirmed":True,"source":"external-b-client"}:
                     raise AssertionError("confirmation_result_invalid")
+            if args.case=="completion-contract-drill":
+                artifact=next((row for row in final["result"]["artifacts"]
+                    if row["path"]=="completion-proof.json"),None)
+                if not artifact:raise AssertionError("completion_proof_missing")
+                value=(await client.get(f"api/tasks/{task_id}/artifacts/{artifact['id']}",
+                    headers=b_headers)).json()
+                if value!={"phase":2,"continued":True}:raise AssertionError(
+                    "completion_proof_invalid")
+                deployed=dotenv_values(ROOT/".data/config/platform.env")
+                database=str(deployed.get("SANDBOX_HARNESS_CORE_DATABASE_URL","")).replace(
+                    "+asyncpg","")
+                connection=await asyncpg.connect(database)
+                try:
+                    turns=await connection.fetch("SELECT id,internal,task_decision FROM turns "
+                        "WHERE thread_id=$1 ORDER BY created_at",task_id)
+                    task=await connection.fetchrow("SELECT completion_state,continuation_count "
+                        "FROM internal_tasks WHERE id=$1",task_id)
+                finally:await connection.close()
+                if (len(turns)!=2 or turns[0]["task_decision"]!="continue"
+                        or turns[1]["task_decision"]!="complete" or not turns[1]["internal"]
+                        or task["completion_state"]!="SUCCEEDED" or task["continuation_count"]!=1):
+                    raise AssertionError("completion_turn_contract_invalid")
             continuation_evidence={}
             if args.case=="podcast-to-social-video":
                 deployed=dotenv_values(ROOT/".data/config/platform.env")
@@ -182,6 +206,7 @@ async def main():
                 "actions":len(seen_actions),"paused":pause_requested,"resumed":resumed,
                 "projection_pending_observed":pending_observed,
                 "projection_generations":generations,
+                "status_history":status_history,
                 "extern_user_id":extern_user_id,
                 **continuation_evidence,
                 "revision":subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip(),

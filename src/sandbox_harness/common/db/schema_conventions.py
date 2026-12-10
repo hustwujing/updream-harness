@@ -149,6 +149,8 @@ ADDITIONAL_INDEXES={
 CHECK_VALUES={
     ("internal_tasks","projected_status"):("QUEUED","RUNNING","PAUSING","PAUSED","RESUMING",
         "ACTION_REQUIRED","CANCELLING","SUCCEEDED","FAILED","CANCELLED"),
+    ("internal_tasks","completion_state"):("PENDING","CONTINUING","ACTION_REQUIRED","SUCCEEDED","FAILED"),
+    ("turns","task_decision"):("","complete","continue","action_required","fail"),
     ("turns","state"):("QUEUED","RESTORING","STARTING","RUNNING","DRAINING_INPUTS",
         "AWAITING_USER","CHECKPOINTING","WAITING_USER","CLEANING","COMPLETED","FAILED",
         "CANCELLED","PAUSED"),
@@ -162,7 +164,7 @@ CHECK_VALUES={
     ("checkpoint_versions","state"):("STAGING","VERIFIED","ACTIVE","SUPERSEDED","INVALID"),
     ("thread_controls","state"):("RUNNING","PAUSING","PAUSED","RESUMING"),
     ("pause_participants","state"):("REQUESTED","QUIESCED","CHECKPOINTED","PAUSED","RESUMED","FAILED"),
-    ("events","kind"):("item.updated","text_delta","step_started","step_progress","step_finished","tool_started","tool_output","tool_finished","artifact_created","warning","error","waiting_user","done","state","public_activity"),
+    ("events","kind"):("item.updated","text_delta","step_started","step_progress","step_finished","tool_started","tool_output","tool_finished","artifact_created","warning","error","waiting_user","done","state","public_activity","task_decision"),
     ("items","type"):("user_message","agent_message","reasoning","plan","command","tool","file_change","artifact","approval","warning","error"),
     ("items","status"):("pending","in_progress","completed","failed","interrupted"),
     ("interactions","kind"):("approval","question"),

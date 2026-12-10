@@ -21,7 +21,7 @@ The current PostgreSQL DDL, JSONB and upload-identity migration is recorded in
 the [database standards migration evidence](../test-evidence/ali-database-standards-migration.md).
 
 For the isolated Ali checkout, first verify the directory and branch described
-in [Getting started](getting-started.md). The runnable catalog contains 242
+in [Getting started](getting-started.md). The runnable catalog contains 243
 cases. The latest completed release baseline is the
 [235-case report](../test-evidence/ali-projectfs-range-235-case-report.md);
 the [234-case report](../test-evidence/ali-projectfs-recovery-234-case-report.md)

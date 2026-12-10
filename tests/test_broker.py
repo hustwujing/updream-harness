@@ -483,6 +483,48 @@ class FailingRuntime(Runtime):
         yield RuntimeResult(status="failed", error_code="harness_exit", error_detail="native process exited")
 
 
+class TaskDecisionRuntime(Runtime):
+    def __init__(self):super().__init__();self.calls=0
+    async def run(self,sandbox,**kwargs):
+        self.calls+=1
+        if self.calls==1:
+            yield RuntimeResult(status="completed",native_thread_id="native-1",
+                task_decision="continue",task_decision_payload={"decision":"continue",
+                    "reason":"unfinished","next_step":"finish"})
+        else:
+            yield RuntimeResult(status="completed",native_thread_id="native-1",
+                task_decision="complete",task_decision_payload={"decision":"complete",
+                    "summary":"finished","deliverable":[],"validation":[]})
+
+
+async def test_task_continue_creates_durable_follower_before_success(tmp_path):
+    from sandbox_harness.common.db.core import CoreRepository
+    settings=Settings(data_root=tmp_path,database_url="sqlite+aiosqlite:///"+str(tmp_path/"task.db"),
+        backend="fake",gateway_signing_key="k"*32,gateway_url="http://127.0.0.1:9")
+    store=CoreRepository(settings.database_url,namespace="task-continuation-test")
+    await store.initialize();objects=ObjectStore(tmp_path/"objects")
+    backend=FakeSandboxBackend();pool=SandboxPool(backend,{h:"" for h in Harness},{h:0 for h in Harness})
+    catalog=HarnessCatalog();runtime=TaskDecisionRuntime();broker=Broker(
+        settings,store,objects,pool,runtime,catalog)
+    try:
+        profile=catalog.resolve("codex","gpt-5.6","standard");owner="a"*64
+        task_id=await store.reserve_internal_task(owner,"client","key","d"*64,profile,"task")
+        first=await broker.submit(task_id,TurnCreate(message="work",idempotency_key="first-turn"))
+        async with asyncio.timeout(10):
+            while True:
+                task=await store.get_internal_task(task_id,owner)
+                turns=await store.list_turns(task_id,owner)
+                if (task.completion_state=="SUCCEEDED" and len(turns)==2
+                        and all(turn.state==TurnState.COMPLETED for turn in turns)
+                        and not broker.tasks):break
+                await asyncio.sleep(.02)
+        assert runtime.calls==2
+        assert [turn.state for turn in turns]==[TurnState.COMPLETED,TurnState.COMPLETED]
+        assert turns[1].internal and turns[1].idempotency_key=="task-auto-continuation-"+first.id
+    finally:
+        await broker.close();await pool.close();await store.close()
+
+
 async def test_generic_native_429_recovers_local_budget_identity_only():
     class StoreStub:
         async def latest_model_activity_error(self,turn_id):return 'model_token_budget_exhausted'

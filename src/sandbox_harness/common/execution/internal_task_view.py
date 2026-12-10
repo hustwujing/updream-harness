@@ -387,6 +387,14 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
             status = "QUEUED" if all(job.state.value in {"CREATED", "QUEUED"} for job in jobs) else "RUNNING"
         elif jobs:
             status = "SUCCEEDED" if all(job.state.value == "SUCCEEDED" for job in jobs) else "FAILED"
+    elif task.execution_kind=="agent":
+        if task.completion_state=="SUCCEEDED":
+            status=("ACTION_REQUIRED" if actions else "RUNNING" if (
+                child_active or external_active or continuation_pending) else "SUCCEEDED")
+        elif task.completion_state=="FAILED":status="FAILED"
+        elif task.completion_state=="ACTION_REQUIRED":status="ACTION_REQUIRED"
+        elif task.completion_state in {"PENDING","CONTINUING"} and status=="SUCCEEDED":
+            status="RUNNING"
     items, messages = await asyncio.gather(
         store.internal_task_items(task_id, [ItemType.TOOL.value, ItemType.PLAN.value],
             max(16, recent_steps_limit * 2)),
@@ -475,7 +483,8 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
         files = [artifact for attempt in turns for artifact in await store.artifacts(attempt.id)]
         response["result"] = {"text": "\n\n".join(item.summary for item in reversed(messages)),
             "artifacts": [{"id": value.id, "path": value.path, "mime": value.mime, "size": value.size}
-                          for value in files]}
+                          for value in files],
+            "completion":json.loads(task.completion_receipt_json or "{}")}
         response["result"]["media"] = [{"id": value.id, "kind": value.kind,
             "status": value.status, "progress": value.progress, "error_code": value.error_code,
             "artifacts": [{"id": output.artifact_id, "path": output.filename,

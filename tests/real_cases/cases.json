@@ -14,12 +14,12 @@
     "evidence_root": ".data/evidence/real-campaign",
     "forbid_case_specific_product_fixes": true
   },
-  "runnable_case_count": 242,
+  "runnable_case_count": 243,
   "business_case_count": 78,
   "inherited_protocol_case_count": 51,
   "parallel_case_count": 48,
   "cross_database_case_count": 7,
-  "evolution_case_count": 22,
+  "evolution_case_count": 23,
   "supplemental_case_count": 36,
   "cases": [
     {
@@ -8809,6 +8809,32 @@
         "retention",
         "cross_database",
         "cleanup"
+      ],
+      "provenance": "production-hardening-2026-11-27"
+    },
+    {
+      "id": "EVO23",
+      "title": "主Agent提前结束时自动续接并验证交付契约",
+      "complexity": "production_evolution",
+      "assets": [],
+      "prompt": "验证多副本生产加固合同：主Agent提前结束时自动续接并验证交付契约",
+      "expect": {
+        "turn_count": 2,
+        "auto_continuation": true,
+        "completion_receipt_verified": true,
+        "deliverable_contract_verified": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_workers_databases_and_real_sandbox",
+      "executor": "evolution",
+      "required_features": [
+        "task_mode",
+        "completion_contract",
+        "auto_continuation",
+        "real_sandbox"
       ],
       "provenance": "production-hardening-2026-11-27"
     },

@@ -434,6 +434,10 @@ EVOLUTION_CASES=[
     evolution("EVO22","到期任务经持久化生命周期清理",
         {"candidate_selected":True,"durable_lifecycle_deleted":True},
         features=("retention","cross_database","cleanup")),
+    evolution("EVO23","主Agent提前结束时自动续接并验证交付契约",
+        {"turn_count":2,"auto_continuation":True,"completion_receipt_verified":True,
+            "deliverable_contract_verified":True},
+        features=("task_mode","completion_contract","auto_continuation","real_sandbox")),
 ]
 
 
