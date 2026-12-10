@@ -93,6 +93,48 @@ CHECK_VALUES={
     ("gpu_reservations","state"):("reserved","running","released"),
 }
 
+# Tables without the generic created_at/updated_at pair must declare the
+# authoritative semantic timestamp or immutable-record reason here.
+TIMESTAMP_EXEMPTIONS={
+    "account_registrations":"registration result is immutable after terminalization",
+    "artifacts":"immutable content-addressed publication",
+    "auth_sessions":"last_seen_at and expires_at are the lifecycle clocks",
+    "authorization_snapshots":"immutable authorization snapshot",
+    "budget_ledger":"append-only ledger",
+    "domain_barriers":"state is owned by the enclosing lifecycle decision",
+    "domain_identity":"singleton schema identity",
+    "domain_inbox":"append-only receipt with created_at",
+    "domain_lifecycles":"phase is fenced by the lifecycle operation",
+    "domain_outbox":"created_at plus next_attempt_at describe delivery lifecycle",
+    "domain_scopes":"generation-fenced singleton scope",
+    "domain_streams":"monotonic sequence singleton",
+    "events":"append-only ordered event",
+    "external_task_principals":"immutable external identity mapping",
+    "gpu_schema_identity":"singleton schema identity",
+    "internal_task_nonces":"expires_at is the complete TTL lifecycle",
+    "internal_task_webhooks":"due_at and delivered_at are the delivery clocks",
+    "internal_tasks":"observed_at, finished_at and cancel_requested_at are semantic clocks",
+    "job_artifacts":"immutable bytes with explicit review state receipts",
+    "job_attempts":"started_at, accepted_at and terminal_at are semantic clocks",
+    "job_leases":"expires_at and updated_at are lease clocks",
+    "media_job_outputs":"immutable content-addressed output",
+    "owner_admission":"updated_at is the singleton preference clock",
+    "platform_leaders":"updated_at and expires_at are leader clocks",
+    "project_files":"immutable version row",
+    "provider_circuits":"updated_at and opened_until are circuit clocks",
+    "registration_intents":"created_at and expires_at bound the intent",
+    "resource_reservations":"created_at, expires_at and released_at are reservation clocks",
+    "sandbox_audit_events":"append-only audit event",
+    "sandbox_port_grants":"created_at, expires_at and revoked_at are grant clocks",
+    "site_draft_files":"immutable draft file",
+    "site_files":"immutable deployed version file",
+    "site_versions":"immutable deployed version",
+    "turn_order":"immutable queue position",
+    "turn_project_files":"immutable frozen Turn snapshot",
+    "uploads":"immutable upload ownership receipt",
+    "usage_ledger":"append-only idempotent ledger",
+}
+
 
 def safe_identifier(value:str)->str:
     value=re.sub(r"[^a-z0-9_]","_",value.lower())

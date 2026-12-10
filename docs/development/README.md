@@ -17,6 +17,9 @@ Every deployment setting, default, unit and purpose is available from the
 [configuration reference](../configuration-reference.md); its generated inventory is
 checked against the service models in CI.
 
+The current PostgreSQL DDL, JSONB and upload-identity migration is recorded in
+the [database standards migration evidence](../test-evidence/ali-database-standards-migration.md).
+
 For the isolated Ali checkout, first verify the directory and branch described
 in [Getting started](getting-started.md). The runnable catalog contains 242
 cases. The latest completed release baseline is the

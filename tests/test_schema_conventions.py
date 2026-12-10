@@ -6,7 +6,8 @@ from sandbox_harness.common.db.domain_database import DomainDatabase,DomainIdent
 from sandbox_harness.common.db.media_models import MediaAuthorityBase
 from sandbox_harness.common.db.models import Base,canonical_digest
 from sandbox_harness.common.db.ownership_models import OwnershipBase
-from sandbox_harness.common.db.schema_conventions import apply_metadata_conventions
+from sandbox_harness.common.db.schema_conventions import (
+    TIMESTAMP_EXEMPTIONS,apply_metadata_conventions)
 from sandbox_harness.common.db.schema_conventions_migration import (
     legacy_convention_shape,migrate_schema_conventions)
 from sandbox_harness.common.db.upload_identity_migration import (
@@ -15,6 +16,7 @@ from sandbox_harness.services.gpu_scheduler.repository import GPUBase
 
 
 def test_every_fresh_table_and_column_is_documented_and_explicitly_named():
+    timestamp_exemptions=set()
     for metadata in (Base.metadata,AccountBase.metadata,OwnershipBase.metadata,
                      MediaAuthorityBase.metadata,ProtocolBase.metadata,GPUBase.metadata):
         apply_metadata_conventions(metadata)
@@ -29,6 +31,10 @@ def test_every_fresh_table_and_column_is_documented_and_explicitly_named():
             assert all(index.name.startswith("idx_") for index in table.indexes)
             assert all(column.server_default is not None for column in table.columns
                 if isinstance(column.type,DateTime) and not column.nullable and not column.primary_key)
+            if "created_at" not in table.c or "updated_at" not in table.c:
+                timestamp_exemptions.add(table.name)
+    assert timestamp_exemptions==set(TIMESTAMP_EXEMPTIONS)
+    assert all(reason.strip() for reason in TIMESTAMP_EXEMPTIONS.values())
 
 
 async def test_schema_convention_migration_is_exact_and_idempotent_on_sqlite(tmp_path):
