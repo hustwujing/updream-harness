@@ -18,6 +18,19 @@ mutable metadata table and separates each runtime DML role from its schema
 owner. Cluster administration and migration credentials are held in distinct
 root-only files rather than the service-readable platform environment.
 
+Follow-up revision `5623413` passed the full Python gate with 1925 passed, 27
+environment skips and zero failures in 456.26 seconds. In production, all five
+runtime roles own zero tables and have neither database nor public-schema CREATE
+authority; a real CREATE TABLE attempt was denied for every role. All five
+root-held migration owners returned `current` for their schema checks. The
+service account cannot read either privileged configuration file, and
+`platform.env` no longer contains the cluster-admin URL.
+
+XDB07 then passed in 0.538 seconds using the restricted Core and Media runtime
+roles: three concurrent commands produced three exact receipts, three Drafts
+and zero duplicates. Evidence:
+`.data/evidence/database-role-hardening-XDB07-5623413.json`.
+
 ## Implemented Standards
 
 - Every table and column has a PostgreSQL comment.
@@ -108,14 +121,14 @@ Outbox receipts were all acknowledged. Evidence:
 
 ## Selected Releases
 
-- API: `335ce6737026249e7fef07f023dc699173f09862280251eb6e31ef8f339af29d`
-- PlatformWorker: `8cff56b2f7fbb3961316e402f4ba5f62e023faa17d105455ab823d0f06a21eae`
-- TaskProjector: `68f44abe8feb52b001bd96529f0e01ef142a3f7204a90cdfe900b01c4810a5ed`
+- API: `9713a563fac486c8cbfc207fd8d2fc67a3370ebe413676ecddc632cfdd6002a2`
+- PlatformWorker: `18243678023f75837a9fc286d56c97d2798f14c0cae03b57f2b047a180553769`
+- TaskProjector: `d8adbc17ec627c065e0fce48a3b98d6644228c111845d585df125a72dab69e5e`
 - Task Client: `62c1f87df24bf948b420e84596f55be222212515c303f969d5bc84175598add0`
-- Sandbox Gateway: `5a6d6361759bdf161c42fe75a1d55dd8f078022a434872aa7d2cf079b2ea7079`
-- JobWorker: `dcca1cec97bc93d1dda736164def551bceae4040666772465cfc56b9f1108053`
-- AllocationWorker: `225e3e4760249e45e717e0580efa519c227f4493afe7e8d8c182dd4c059f1ff7`
-- ControlledWorker: `4fc72916663cfbabaab4c6e8fc449e185bfb9994d2f6b63a8612b61c7e8b4962`
-- MediaWorker: `11acefd79a5add08f1694dba7d14d1cd21f20a9917c683c70a172f5c1f2a6f41`
-- SiteWorker: `886bfcd178b5fd71cd54209cd76ecfb5af68d24008994c06c76aec7f3607d2de`
+- Sandbox Gateway: `bcf32ec0797648f8397b06cd1cc0608119368c1f53a325a491a49e5b3fd936aa`
+- JobWorker: `2d76bd38401bcfbe467f648efd04b6d4297c4c3d2b5f1f9a10d1cb521e158033`
+- AllocationWorker: `2996126ec870c88a608ef548f47868fd4d9df4a9c3ebe5053740302e7e846f2e`
+- ControlledWorker: `9670022ecec6e15e5bfdc2002b5b09b7c541246ec959b6d7d0e270eef7cbd6a4`
+- MediaWorker: `26cdd1b7e0115c0af2337c5151dce1fd235cd4cb124ac022aa68212fa7fb1039`
+- SiteWorker: `fe1868052a17aa87a919450df552f0568f22b8f57649480d1915c475bcd079a7`
 - GPU Scheduler: `473fe4d2103dbf35d0ca8c23721008d6474a84c0333b51969ccbbe23364255e5`
