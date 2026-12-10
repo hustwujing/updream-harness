@@ -5,13 +5,16 @@ import math
 import asyncio
 from datetime import datetime,timedelta,timezone
 
-from sqlalchemy import DateTime,Integer,String,Text,UniqueConstraint,select,text
+from sqlalchemy import DateTime,Integer,String,Text,UniqueConstraint,inspect,select,text
 from sqlalchemy.ext.asyncio import async_sessionmaker,create_async_engine
 from sqlalchemy.orm import DeclarativeBase,Mapped,mapped_column
 
 from sandbox_harness.common.contracts.domain import identifier
 from sandbox_harness.common.contracts.gpu_scheduler import (
     GPUNodeInventory,GPUReservationRequest,GPUReservationView,GPUSchedulerPolicy)
+from sandbox_harness.common.db.domain_database import _table_shape,_type_shape
+from sandbox_harness.common.db.models import SCHEMA_INITIALIZATION_LOCK_ID,canonical_digest
+from sandbox_harness.common.db.schema_conventions import apply_metadata_conventions
 
 
 def now()->datetime:return datetime.now(timezone.utc)
@@ -19,6 +22,13 @@ def aware(value:datetime)->datetime:return value if value.tzinfo else value.repl
 
 
 class GPUBase(DeclarativeBase):pass
+
+
+class GPUSchemaIdentity(GPUBase):
+    __tablename__='gpu_schema_identity'
+    id:Mapped[int]=mapped_column(Integer,primary_key=True)
+    version:Mapped[int]=mapped_column(Integer)
+    schema_digest:Mapped[str]=mapped_column(String(64))
 
 
 class GPUNodeRow(GPUBase):
@@ -56,14 +66,55 @@ class GPUReservationRow(GPUBase):
 
 
 class GPURepository:
+    schema_version=1
+
     def __init__(self,database_url:str):
+        apply_metadata_conventions(GPUBase.metadata)
         self.engine=create_async_engine(database_url)
         self.connections=async_sessionmaker(self.engine,expire_on_commit=False)
         self.reserve_lock=asyncio.Lock()
+        self.tables=dict(GPUBase.metadata.tables)
+        self.shape={name:_table_shape(table,self.engine.dialect.name)
+            for name,table in self.tables.items()}
+        self.schema_digest=canonical_digest(self.shape)
+
+    def _check_shape(self,connection,expected_shape=None):
+        expected_shape=expected_shape or self.shape;inspector=inspect(connection)
+        if set(inspector.get_table_names())!=set(expected_shape):
+            raise RuntimeError('gpu_database_schema_mismatch')
+        for name,expected in expected_shape.items():
+            primary=set(inspector.get_pk_constraint(name)['constrained_columns'])
+            columns={value['name']:(_type_shape(value['type'],connection.dialect.name),
+                bool(value['nullable']),value['name'] in primary)
+                for value in inspector.get_columns(name)}
+            indexes=sorted((value['name'],tuple(value['column_names']),bool(value['unique']))
+                for value in inspector.get_indexes(name) if not value.get('duplicates_constraint'))
+            unique=sorted(tuple(value['column_names'])
+                for value in inspector.get_unique_constraints(name))
+            actual={'columns':columns,'indexes':indexes,'unique':unique}
+            if 'checks' in expected:
+                actual['checks']=sorted(value['name'] for value in inspector.get_check_constraints(name))
+            if actual!=expected:raise RuntimeError('gpu_database_schema_mismatch')
 
     async def initialize(self)->None:
         async with self.engine.begin() as connection:
+            if connection.dialect.name=='postgresql':
+                await connection.execute(text('SELECT pg_advisory_xact_lock(:id)'),
+                    {'id':SCHEMA_INITIALIZATION_LOCK_ID})
+            elif connection.dialect.name=='sqlite':await connection.exec_driver_sql('BEGIN IMMEDIATE')
+            existing=await connection.run_sync(lambda value:set(inspect(value).get_table_names()))
+            if existing:
+                if GPUSchemaIdentity.__tablename__ not in existing:
+                    raise RuntimeError('gpu_database_unversioned')
+                identity=(await connection.execute(select(GPUSchemaIdentity.__table__))).mappings().all()
+                if (len(identity)!=1 or identity[0]['version']!=self.schema_version
+                        or identity[0]['schema_digest']!=self.schema_digest):
+                    raise RuntimeError('gpu_database_schema_mismatch')
+                await connection.run_sync(self._check_shape);return
             await connection.run_sync(GPUBase.metadata.create_all)
+            await connection.execute(GPUSchemaIdentity.__table__.insert().values(
+                id=1,version=self.schema_version,schema_digest=self.schema_digest))
+            await connection.run_sync(self._check_shape)
 
     async def close(self)->None:await self.engine.dispose()
 

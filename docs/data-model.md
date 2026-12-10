@@ -4,6 +4,14 @@ This document describes the tables implemented under
 `src/sandbox_harness/common/db/`. `domain.py` defines API/runtime models; not
 every domain concept has a separate table.
 
+All fresh authority schemas apply the shared DDL conventions: non-empty table
+and column comments, explicit `pk_`/`uk_`/`ck_`/`idx_` names, database defaults
+for scalar and required timestamp fields, and bounded CHECK constraints for the
+critical Task, Turn, Job, Media Job and GPU reservation states. Cross-domain
+relationships intentionally retain application-fenced identities instead of
+database foreign keys; this is an architecture exception rather than an
+implicit DDL default.
+
 ## Threads
 
 `threads` stores browser owner, frozen Harness defaults, title, checkpoint

@@ -362,6 +362,14 @@
       "owner": "common/db",
       "target": "src/sandbox_harness/common/db/sandbox.py"
     },
+    "src/sandbox_harness/common/db/schema_conventions.py": {
+      "owner": "common/db",
+      "target": "src/sandbox_harness/common/db/schema_conventions.py"
+    },
+    "src/sandbox_harness/common/db/schema_conventions_migration.py": {
+      "owner": "common/db",
+      "target": "src/sandbox_harness/common/db/schema_conventions_migration.py"
+    },
     "src/sandbox_harness/common/db/sandbox_ownership.py": {
       "owner": "common/db",
       "target": "src/sandbox_harness/common/db/sandbox_ownership.py"
@@ -725,6 +733,10 @@
     "src/sandbox_harness/services/gpu_scheduler/repository.py": {
       "owner": "gpu-scheduler",
       "target": "src/sandbox_harness/services/gpu_scheduler/repository.py"
+    },
+    "src/sandbox_harness/services/gpu_scheduler/schema_migration.py": {
+      "owner": "gpu-scheduler",
+      "target": "src/sandbox_harness/services/gpu_scheduler/schema_migration.py"
     },
     "src/sandbox_harness/services/job_worker/__init__.py": {
       "owner": "namespace initializer",

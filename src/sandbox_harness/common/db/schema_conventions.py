@@ -1,0 +1,121 @@
+"""Shared PostgreSQL DDL conventions for every authoritative metadata set."""
+from __future__ import annotations
+
+import hashlib
+import re
+
+from sqlalchemy import (CheckConstraint, DateTime, DefaultClause, Index,
+                        PrimaryKeyConstraint, UniqueConstraint, text)
+
+
+TABLE_PURPOSES={
+    "threads":"用户会话及其当前执行指针", "turns":"会话中的串行执行轮次",
+    "internal_tasks":"B端独立任务权威状态", "task_projection_dirty":"任务投影待计算队列",
+    "jobs":"通用异步任务权威状态", "job_attempts":"任务执行尝试及外部接受身份",
+    "media_drafts":"待用户确认的媒体生成草稿", "media_jobs":"媒体Provider任务权威状态",
+    "site_drafts":"待用户确认的站点发布草稿", "site_deploy_jobs":"站点部署任务",
+    "domain_outbox":"跨权威域有序待投递命令", "domain_inbox":"跨权威域幂等消费回执",
+    "domain_lifecycles":"跨权威域生命周期决策", "sandbox_ownership":"沙箱资源持久所有权",
+    "gpu_nodes":"GPU节点资源清单", "gpu_reservations":"GPU资源围栏租约",
+    "uploads":"用户上传对象的所有权记录", "project_files":"托管项目文件不可变版本",
+    "artifacts":"Turn交付制品记录", "usage_ledger":"幂等追加的资源使用记录",
+}
+
+COMMON_COLUMN_COMMENTS={
+    "id":"稳定记录标识", "owner_id":"资源所属用户标识", "thread_id":"所属Thread标识",
+    "turn_id":"所属Turn标识", "job_id":"所属Job标识", "group_id":"所属JobGroup标识",
+    "state":"状态机当前状态", "status":"当前处理状态", "phase":"当前处理阶段",
+    "kind":"记录类型", "type":"记录类型", "generation":"写入围栏代次",
+    "created_at":"记录创建时间", "updated_at":"记录最后更新时间",
+    "finished_at":"处理完成时间", "expires_at":"有效期截止时间",
+    "idempotency_key":"调用方幂等键", "sha256":"内容SHA-256摘要",
+    "size":"内容字节数", "mime":"内容MIME类型", "object_ref":"对象存储不可变引用",
+    "error_code":"稳定错误码", "error_detail":"内部错误详情",
+    "request_digest":"冻结请求摘要", "traceparent":"W3C链路上下文",
+}
+
+REDUNDANT_INDEXES={
+    ("child_job_continuations",("group_id",)),
+    ("gpu_reservations",("idempotency_key",)),
+    ("job_outbox",("group_id",)),
+    ("media_jobs",("draft_id",)),
+    ("site_deploy_jobs",("draft_id",)),
+}
+
+ADDITIONAL_INDEXES={
+    "internal_tasks":(("idx_internal_tasks_retention",("projected_status","finished_at","id")),),
+    "domain_outbox":(("idx_domain_outbox_delivery",("target","state","next_attempt_at","created_at")),),
+}
+
+CHECK_VALUES={
+    ("internal_tasks","projected_status"):("QUEUED","RUNNING","PAUSING","PAUSED","RESUMING",
+        "ACTION_REQUIRED","CANCELLING","SUCCEEDED","FAILED","CANCELLED"),
+    ("turns","state"):("QUEUED","RESTORING","STARTING","RUNNING","DRAINING_INPUTS",
+        "AWAITING_USER","CHECKPOINTING","WAITING_USER","CLEANING","COMPLETED","FAILED",
+        "CANCELLED","PAUSED"),
+    ("jobs","state"):("CREATED","QUEUED","RUNNING","WAITING_EXTERNAL","PAUSING","PAUSED",
+        "CANCELLING","SUCCEEDED","FAILED","CANCELLED","BLOCKED","UNKNOWN"),
+    ("jobs","kind"):("harness","provider","operation","site","document"),
+    ("media_jobs","status"):("created","submitted","running",
+        "cancel_requested","succeeded","failed","cancelled","unknown"),
+    ("media_jobs","kind"):("image","video","audio","model3d"),
+    ("gpu_reservations","state"):("reserved","running","released"),
+}
+
+
+def safe_identifier(value:str)->str:
+    value=re.sub(r"[^a-z0-9_]","_",value.lower())
+    if len(value)<=63:return value
+    digest=hashlib.sha256(value.encode()).hexdigest()[:10]
+    return value[:52]+"_"+digest
+
+
+def _humanize(value:str)->str:
+    return value.replace("_"," ")
+
+
+def _default_sql(value):
+    if isinstance(value,bool):return text("TRUE" if value else "FALSE")
+    if isinstance(value,(int,float)):return text(str(value))
+    if isinstance(value,str):return text("'"+value.replace("'","''")+"'")
+    return None
+
+
+def apply_metadata_conventions(metadata)->None:
+    """Mutate SQLAlchemy metadata idempotently before shape/DDL generation."""
+    for table in metadata.tables.values():
+        table.comment=table.comment or TABLE_PURPOSES.get(
+            table.name,_humanize(table.name)+" 持久化记录")
+        for column in table.columns:
+            column.comment=column.comment or COMMON_COLUMN_COMMENTS.get(
+                column.name,_humanize(column.name)+" 字段")
+            if (not column.nullable and not column.primary_key and column.server_default is None):
+                default=(text("CURRENT_TIMESTAMP") if isinstance(column.type,DateTime)
+                    else _default_sql(column.default.arg) if column.default is not None
+                    and column.default.is_scalar else None)
+                if default is not None:column.server_default=DefaultClause(default)
+        for constraint in list(table.constraints):
+            columns="_".join(column.name for column in getattr(constraint,"columns",()))
+            if isinstance(constraint,PrimaryKeyConstraint) and not constraint.name:
+                constraint.name=safe_identifier("pk_"+table.name)
+            elif isinstance(constraint,UniqueConstraint) and not constraint.name:
+                constraint.name=safe_identifier("uk_"+table.name+"_"+columns)
+        for index in list(table.indexes):
+            columns=tuple(column.name for column in index.columns)
+            if (table.name,columns) in REDUNDANT_INDEXES and not index.unique:
+                table.indexes.discard(index);continue
+            if index.name and index.name.startswith("ix_"):
+                index.name=safe_identifier("idx_"+index.name[3:])
+        existing_checks={constraint.name for constraint in table.constraints
+            if isinstance(constraint,CheckConstraint)}
+        for (table_name,column_name),values in CHECK_VALUES.items():
+            if table_name!=table.name or column_name not in table.c:continue
+            name=safe_identifier("ck_"+table.name+"_"+column_name)
+            if name not in existing_checks:
+                constraint=CheckConstraint(table.c[column_name].in_(values),name=name)
+                constraint.ddl_if(dialect="postgresql")
+                table.append_constraint(constraint)
+        existing_indexes={index.name for index in table.indexes}
+        for name,columns in ADDITIONAL_INDEXES.get(table.name,()):
+            if name not in existing_indexes:
+                Index(name,*(table.c[column] for column in columns))

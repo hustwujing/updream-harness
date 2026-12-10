@@ -5,7 +5,7 @@ from sandbox_harness.common.contracts.domain import now
 from sandbox_harness.common.db.domain_database import DomainDatabase,DomainIdentity
 from sandbox_harness.common.db.models import ThreadRow,canonical_digest
 from sandbox_harness.common.db.task_list_migration import (
-    INDEX_NAME,migrate_task_list,previous_task_list_shape)
+    INDEX_NAME,RETENTION_INDEX_NAME,migrate_task_list,previous_task_list_shape)
 
 
 async def old_database(url):
@@ -13,6 +13,7 @@ async def old_database(url):
     old_shape=previous_task_list_shape(database)
     async with database.engine.begin() as connection:
         await connection.exec_driver_sql("DROP INDEX "+INDEX_NAME)
+        await connection.exec_driver_sql("DROP INDEX "+RETENTION_INDEX_NAME)
         await connection.exec_driver_sql(
             "ALTER TABLE internal_tasks DROP COLUMN projected_status")
         await connection.execute(update(DomainIdentity.__table__).values(

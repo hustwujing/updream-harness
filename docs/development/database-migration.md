@@ -13,6 +13,13 @@ digest difference; service startup never performs an implicit business schema
 migration. A schema change therefore requires an explicit idempotent migration
 tool, coordinated consumer releases and a zero-active-work deployment window.
 
+Fresh DDL additionally passes through `common/db/schema_conventions.py`: every
+table and column is documented, PK/UK/CK/index names are explicit, scalar
+application defaults are mirrored as server defaults, and critical state
+columns have database CHECK constraints. Existing authorities adopt these
+conventions only through `tools/migrate_schema_conventions.py`; the independent
+GPU authority uses `tools/migrate_gpu_schema.py` and its own schema identity.
+
 ## Required implementation
 
 1. Update the row model and public/domain contract if exposed.

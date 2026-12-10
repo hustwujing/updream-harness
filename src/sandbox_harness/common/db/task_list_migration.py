@@ -6,7 +6,8 @@ from .domain_database import DomainDatabase,DomainIdentity
 from .models import SCHEMA_INITIALIZATION_LOCK_ID,TurnRow,canonical_digest
 
 
-INDEX_NAME="ix_internal_tasks_owner_created"
+INDEX_NAME="idx_internal_tasks_owner_created"
+RETENTION_INDEX_NAME="idx_internal_tasks_retention"
 
 
 def previous_task_list_shape(database):
@@ -15,7 +16,8 @@ def previous_task_list_shape(database):
     shape["internal_tasks"]={**table,
         "columns":{key:value for key,value in table["columns"].items()
                    if key!="projected_status"},
-        "indexes":[value for value in table["indexes"] if value[0]!=INDEX_NAME]}
+        "indexes":[value for value in table["indexes"]
+                   if value[0] not in {INDEX_NAME,RETENTION_INDEX_NAME}]}
     return shape
 
 
@@ -52,6 +54,9 @@ async def migrate_task_list(database_url:str)->bool:
                 "WHEN finished_at IS NOT NULL THEN 'SUCCEEDED' ELSE 'QUEUED' END")
             await connection.exec_driver_sql(
                 "CREATE INDEX "+INDEX_NAME+" ON internal_tasks (owner_id,created_at,id)")
+            await connection.exec_driver_sql(
+                "CREATE INDEX "+RETENTION_INDEX_NAME+
+                " ON internal_tasks (projected_status,finished_at,id)")
             await connection.run_sync(database._check_shape)
             await connection.execute(update(DomainIdentity.__table__).where(
                 DomainIdentity.id==1).values(schema_digest=database.schema_digest))

@@ -9,7 +9,8 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 import os
 
-from sqlalchemy import DateTime, Integer, String, Text, UniqueConstraint, event, inspect, select, text
+from sqlalchemy import (CheckConstraint,DateTime,Integer,String,Text,UniqueConstraint,
+                        event,inspect,select,text)
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 from sqlalchemy.sql import visitors
@@ -20,6 +21,7 @@ from .models import Base, SCHEMA_INITIALIZATION_LOCK_ID, canonical_digest
 from .account_models import AccountBase
 from .ownership_models import OwnershipBase
 from .media_models import MediaAuthorityBase
+from .schema_conventions import apply_metadata_conventions
 
 
 DOMAIN_TABLES = {
@@ -169,7 +171,7 @@ def _type_shape(value, dialect):
 
 
 def _table_shape(table, dialect):
-    return {
+    result={
         "columns": {
             c.name: (_type_shape(c.type, dialect), bool(c.nullable), bool(c.primary_key))
             for c in table.columns
@@ -178,6 +180,10 @@ def _table_shape(table, dialect):
         "unique": sorted(tuple(c.name for c in constraint.columns)
                          for constraint in table.constraints if isinstance(constraint, UniqueConstraint)),
     }
+    if dialect=="postgresql":
+        result["checks"]=sorted(constraint.name for constraint in table.constraints
+            if isinstance(constraint,CheckConstraint))
+    return result
 
 
 class DomainDatabase:
@@ -187,6 +193,9 @@ class DomainDatabase:
         if domain not in DOMAIN_TABLES:
             raise ValueError("database_domain_invalid")
         self.domain, self.url = domain, url
+        for metadata in (Base.metadata,AccountBase.metadata,OwnershipBase.metadata,
+                         MediaAuthorityBase.metadata,ProtocolBase.metadata):
+            apply_metadata_conventions(metadata)
         self.owned_tables = DOMAIN_TABLES[domain] | PROTOCOL_TABLES
         self.tables = {name: table for metadata in (Base.metadata, AccountBase.metadata,
                        OwnershipBase.metadata, MediaAuthorityBase.metadata)
@@ -217,7 +226,11 @@ class DomainDatabase:
             indexes = sorted((i["name"], tuple(i["column_names"]), bool(i["unique"]))
                 for i in inspector.get_indexes(name) if not i.get("duplicates_constraint"))
             unique = sorted(tuple(c["column_names"]) for c in inspector.get_unique_constraints(name))
-            if {"columns": columns, "indexes": indexes, "unique": unique} != expected:
+            actual={"columns":columns,"indexes":indexes,"unique":unique}
+            if "checks" in expected:
+                actual["checks"]=sorted(value["name"] for value in
+                    inspector.get_check_constraints(name))
+            if actual != expected:
                 raise RuntimeError("database_schema_mismatch")
 
     async def initialize(self):

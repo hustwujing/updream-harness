@@ -353,7 +353,8 @@ async def test_media_link_schema_upgrade_preserves_old_rows_and_is_idempotent(tm
             expires_at=now()+timedelta(hours=1),provider_spec=DECOMPOSE_SPEC)
         old=await store.confirm_media_draft(draft.id,'owner',provider_spec=DECOMPOSE_SPEC)
         async with store.engine.begin() as db:
-            await db.execute(text('DROP INDEX ix_media_jobs_source_job_id'))
+            await db.execute(text('DROP INDEX IF EXISTS ix_media_jobs_source_job_id'))
+            await db.execute(text('DROP INDEX IF EXISTS idx_media_jobs_source_job_id'))
             await db.execute(text('ALTER TABLE media_jobs DROP COLUMN source_job_id'))
         await store.initialize();await store.initialize()
         assert (await store.get_media_job(old.id,'owner')).id==old.id
