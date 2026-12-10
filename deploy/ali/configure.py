@@ -142,6 +142,7 @@ def build_environment(source:dict[str,str],*,token=lambda:secrets.token_urlsafe(
         "SANDBOX_HARNESS_DOMAIN_OUTBOX_RETENTION_DAYS":"7",
         "SANDBOX_HARNESS_DOMAIN_INBOX_RETENTION_DAYS":"14",
         "SANDBOX_HARNESS_DOMAIN_RECEIPT_RETENTION_BATCH_SIZE":"500",
+        "SANDBOX_HARNESS_DOMAIN_RECEIPT_BACKLOG_WARNING_ROWS":"100000",
         "SANDBOX_HARNESS_ADMIN_DATABASE_URL":(
             f"postgresql+asyncpg://{identity.POSTGRES_IDENTITY}:"
             f"{quote(database_secret,safe='')}@127.0.0.1:{identity.PORTS['postgres']}/"

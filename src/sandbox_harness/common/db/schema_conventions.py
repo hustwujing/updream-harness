@@ -6,8 +6,8 @@ import json
 import re
 from datetime import datetime,timezone
 
-from sqlalchemy import (CheckConstraint, ColumnDefault, DateTime, DefaultClause, Index,
-                        PrimaryKeyConstraint, Text, UniqueConstraint, text)
+from sqlalchemy import (BigInteger,CheckConstraint, ColumnDefault, DateTime, DefaultClause, Index,
+                        Integer,PrimaryKeyConstraint, Text, UniqueConstraint, text)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.types import TypeDecorator
 
@@ -53,6 +53,69 @@ TABLE_PURPOSES={
     "uploads":"用户上传对象的所有权记录", "project_files":"托管项目文件不可变版本",
     "artifacts":"Turn交付制品记录", "usage_ledger":"幂等追加的资源使用记录",
 }
+TABLE_PURPOSES.update({
+    "account_registrations":"跨域账号注册事务及终态结果",
+    "auth_sessions":"登录会话摘要、有效期与访问时间",
+    "authorization_snapshots":"Job 提交时冻结的授权证据",
+    "budget_accounts":"资源预算账户的当前余额",
+    "budget_ledger":"预算变化的幂等追加账本",
+    "budget_reservations":"Job 执行前冻结的预算额度",
+    "capability_ledger":"短期能力令牌的签发与撤销事实",
+    "checkpoint_versions":"Thread 工作区检查点的不可变版本",
+    "child_job_continuations":"子任务结果回送主会话的恢复状态",
+    "domain_barriers":"跨域生命周期参与者决策屏障",
+    "domain_identity":"权威域名称、版本与结构摘要",
+    "domain_scopes":"跨域操作作用域与冻结代次",
+    "domain_streams":"跨域有序命令流的接收序号水位",
+    "events":"Turn 的有序持久事件流",
+    "external_task_principals":"外部应用用户到内部 owner 的稳定映射",
+    "gpu_schema_identity":"GPU 权威库版本与结构摘要",
+    "interactions":"等待用户确认或回答的交互请求",
+    "internal_task_nonces":"签名任务请求的防重放 nonce",
+    "internal_task_webhooks":"历史任务通知投递记录",
+    "items":"用户可见转录与执行步骤条目",
+    "job_activities":"Job 内部有序执行活动",
+    "job_artifacts":"Job 输出制品及审核状态",
+    "job_cleanups":"外部执行完成后的持久清理义务",
+    "job_display_activities":"面向用户展示的 Job 进展",
+    "job_group_drafts":"待确认的多 Job 计划草稿",
+    "job_groups":"一次确认后提交的 Job 集合",
+    "job_leases":"Job Worker 的代次围栏租约",
+    "job_outbox":"JobGroup 终态续接主会话的投递记录",
+    "media_batches":"同一 Turn 的媒体草稿确认批次",
+    "media_job_executions":"媒体 Provider 的接受身份与尝试",
+    "media_job_outbox":"媒体终态向 Core 的可靠通知",
+    "media_job_outputs":"媒体 Provider 输出的不可变对象",
+    "media_reference_assets":"已解析可复用的媒体参考资源",
+    "media_reference_uploads":"媒体参考文件的上传票据",
+    "media_source_permits":"Core 授予媒体提交的代次许可",
+    "media_voice_clones":"用户声音克隆资产及处理状态",
+    "model_token_reservations":"模型调用令牌预算预留",
+    "nodes":"执行节点资源清单与心跳",
+    "owner_admission":"用户默认排队优先级",
+    "pause_participants":"Thread 暂停协议的参与者状态",
+    "persistent_workspace_bindings":"用户持久工作区的当前绑定",
+    "persistent_workspace_operations":"持久工作区外部操作及恢复进度",
+    "platform_leaders":"平台单例维护任务的数据库围栏",
+    "provider_circuits":"Provider 新建请求的持久熔断状态",
+    "registration_intents":"匿名 owner 注册完成后的短期恢复凭证",
+    "remote_obligations":"Core 尚未完成的跨域业务义务",
+    "resource_reservations":"Job 对节点资源的代次围栏预留",
+    "review_gates":"Reviewer 对源制品的审核门",
+    "sandbox_allocations":"Provider 沙箱创建意图与未知结果",
+    "sandbox_audit_events":"沙箱控制操作的追加审计事件",
+    "sandbox_controls":"用户接管沙箱的短期控制状态",
+    "sandbox_port_grants":"沙箱预览端口的 owner 授权",
+    "site_draft_files":"站点草稿中的不可变文件清单",
+    "site_files":"已部署站点版本的不可变文件",
+    "site_projects":"站点项目及当前激活版本",
+    "site_versions":"站点部署的不可变版本",
+    "thread_controls":"Thread 暂停、恢复与删除控制状态",
+    "turn_inputs":"Turn 的有序追加输入及投递结果",
+    "turn_order":"Thread 内 Turn 的不可变队列顺序",
+    "turn_project_files":"Turn 启动时冻结的项目文件快照",
+    "users":"注册用户凭据摘要与个人资料",
+})
 
 COMMON_COLUMN_COMMENTS={
     "id":"稳定记录标识", "owner_id":"资源所属用户标识", "thread_id":"所属Thread标识",
@@ -77,7 +140,10 @@ REDUNDANT_INDEXES={
 
 ADDITIONAL_INDEXES={
     "internal_tasks":(("idx_internal_tasks_retention",("projected_status","finished_at","id")),),
-    "domain_outbox":(("idx_domain_outbox_delivery",("target","state","next_attempt_at","created_at")),),
+    "domain_outbox":(
+        ("idx_domain_outbox_delivery",("target","state","next_attempt_at","created_at")),
+        ("idx_domain_outbox_retention",("state","created_at","id")),),
+    "domain_inbox":(("idx_domain_inbox_retention",("created_at","id")),),
 }
 
 CHECK_VALUES={
@@ -120,6 +186,16 @@ CHECK_EXPRESSIONS={
     "turn_project_files":(("version >= 1","version"),("size >= 0","size")),
     "job_artifacts":(("position >= 0","position"),("size >= 0","size")),
 }
+
+STATE_LIKE_COLUMNS=frozenset({"state","status","phase","kind","type"})
+STATE_LIKE_PATTERN=r"^[A-Za-z][A-Za-z0-9_.-]*$"
+NONNEGATIVE_NUMERIC_COLUMNS=frozenset({
+    "sequence","generation","attempts","attempt_count","failure_count","version","size",
+    "position","progress","cpu","memory_mb","disk_mb","quota_bytes","quota_files",
+    "used_bytes","used_files","member_count","runtime_sequence","next_item_sequence",
+    "source_sequence","allocation_replacements","charged","reserved","consumed","released",
+    "requested_output","retry_count","file_count","bytes_deleted","count",
+})
 
 # Mutable rows must have both audit timestamps. This registry is also the exact
 # additive migration plan from the preceding schema digest.
@@ -182,6 +258,17 @@ def _humanize(value:str)->str:
     return value.replace("_"," ")
 
 
+def _column_purpose(table_name,column_name):
+    if column_name.endswith("_json"):return f"{table_name} 的规范化结构化快照"
+    if column_name.endswith("_id"):return f"{table_name} 关联资源的稳定标识"
+    if column_name.endswith("_at"):return f"{table_name} 生命周期事件的 UTC 时间"
+    if column_name.endswith("_count"):return f"{table_name} 生命周期累计次数"
+    if column_name.endswith("_bytes") or column_name=="size":return f"{table_name} 的字节数量"
+    if column_name in {"state","status","phase"}:return f"{table_name} 状态机的当前阶段"
+    if column_name in {"kind","type"}:return f"{table_name} 的受约束业务分类"
+    return f"{table_name} 的 {_humanize(column_name)} 业务属性"
+
+
 def _audit_timestamp():
     return datetime.now(timezone.utc)
 
@@ -213,7 +300,7 @@ def apply_metadata_conventions(metadata)->None:
                     column.server_default=DefaultClause(_json_default_sql(
                         str(column.server_default.arg)))
             column.comment=column.comment or COMMON_COLUMN_COMMENTS.get(
-                column.name,f"{table.name} 中 {_humanize(column.name)} 的权威持久化值")
+                column.name,_column_purpose(table.name,column.name))
             if (not column.nullable and not column.primary_key and column.server_default is None):
                 default=(text("CURRENT_TIMESTAMP") if isinstance(column.type,DateTime)
                     else _json_default_sql(column.default.arg)
@@ -242,10 +329,27 @@ def apply_metadata_conventions(metadata)->None:
                 constraint=CheckConstraint(table.c[column_name].in_(values),name=name)
                 constraint.ddl_if(dialect="postgresql")
                 table.append_constraint(constraint)
+        enumerated={(table_name,column_name) for table_name,column_name in CHECK_VALUES}
+        for column in table.columns:
+            if (column.name not in STATE_LIKE_COLUMNS
+                    or (table.name,column.name) in enumerated):continue
+            name=safe_identifier("ck_"+table.name+"_"+column.name+"_format")
+            if name not in existing_checks:
+                constraint=CheckConstraint(column.op("~")(STATE_LIKE_PATTERN),name=name)
+                constraint.ddl_if(dialect="postgresql");table.append_constraint(constraint)
         for expression,suffix in CHECK_EXPRESSIONS.get(table.name,()):
             name=safe_identifier("ck_"+table.name+"_"+suffix)
             if name not in existing_checks:
                 constraint=CheckConstraint(expression,name=name)
+                constraint.ddl_if(dialect="postgresql");table.append_constraint(constraint)
+        current_checks={constraint.name for constraint in table.constraints
+            if isinstance(constraint,CheckConstraint)}
+        for column in table.columns:
+            if (column.name not in NONNEGATIVE_NUMERIC_COLUMNS
+                    or not isinstance(column.type,(Integer,BigInteger))):continue
+            name=safe_identifier("ck_"+table.name+"_"+column.name+"_nonnegative")
+            if name not in current_checks:
+                constraint=CheckConstraint(column>=0,name=name)
                 constraint.ddl_if(dialect="postgresql");table.append_constraint(constraint)
         existing_indexes={index.name for index in table.indexes}
         for name,columns in ADDITIONAL_INDEXES.get(table.name,()):

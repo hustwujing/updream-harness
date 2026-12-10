@@ -23,15 +23,18 @@ such table is explicitly listed in `TIMESTAMP_EXEMPTIONS`. The convention test
 rejects missing mutable timestamps, stale exemptions and empty reasons.
 
 Stable protocol states and bounded numeric domains use database CHECK
-constraints. Extensible activity labels remain strings by design. Every domain
+constraints. Extensible activity labels remain strings but must match the
+shared identifier format. Every domain
 also owns an append-only `schema_migrations` history; GPU uses
 `gpu_schema_migrations`. The current pre-launch baseline is schema version 2
 and does not provide compatibility with earlier test schemas.
 
 Acknowledged cross-domain Outbox commands are retained for seven days by
-default. Destination Inbox idempotency receipts are retained for fourteen days,
-so the replay fence outlives source deletion. PlatformWorker performs bounded
-per-domain batches; both windows, scan interval and batch size are configurable.
+default. Destination Inbox receipts are eligible after fourteen days only when
+a later receipt proves the same ordered stream advanced; the newest receipt in
+every stream is retained indefinitely for exact lost-ACK recovery.
+PlatformWorker performs indexed, bounded per-domain batches and publishes row
+counts plus a configurable backlog warning.
 
 ## Threads
 

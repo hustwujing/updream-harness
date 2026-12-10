@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 from datetime import timedelta
 from typing import Awaitable, Callable
 
-from sqlalchemy import delete,func, select, or_
+from sqlalchemy import delete,exists,func, select, or_
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -258,12 +258,23 @@ class DomainHandoff:
                 .order_by(DomainOutbox.created_at).limit(limit))).all())
             if outbox_ids:await session.execute(delete(DomainOutbox).where(
                 DomainOutbox.id.in_(outbox_ids)))
+            later=DomainInbox.__table__.alias("later_inbox")
+            # Retain the newest receipt in every ordered stream forever. A
+            # source that never durably ACKed its last command can therefore
+            # still recover the exact receipt after an arbitrarily long outage.
+            # Older receipts are safe to remove because source ordering cannot
+            # advance past them before their ACK is durable.
+            has_later=exists(select(later.c.id).where(
+                later.c.stream_id==DomainInbox.stream_id,
+                later.c.sequence>DomainInbox.sequence))
             inbox_ids=list((await session.scalars(select(DomainInbox.id).where(
-                DomainInbox.created_at<inbox_before).order_by(DomainInbox.created_at)
+                DomainInbox.created_at<inbox_before,has_later).order_by(DomainInbox.created_at)
                 .limit(limit))).all())
             if inbox_ids:await session.execute(delete(DomainInbox).where(
                 DomainInbox.id.in_(inbox_ids)))
-            return {"outbox":len(outbox_ids),"inbox":len(inbox_ids)}
+            return {"outbox":len(outbox_ids),"inbox":len(inbox_ids),
+                "outbox_remaining":await session.scalar(select(func.count()).select_from(DomainOutbox)),
+                "inbox_remaining":await session.scalar(select(func.count()).select_from(DomainInbox))}
 
     async def relay(self, destinations: dict[str, DomainHandoff], limit: int = 100) -> RelayResult:
         if not 1 <= limit <= 1000:

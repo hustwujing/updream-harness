@@ -16,7 +16,7 @@ from sandbox_harness.common.execution.platform_components import (
 )
 from sandbox_harness.common.execution.sandbox_inspector import SandboxInspector
 from sandbox_harness.common.observability.observability import (
-    add_link, canonical_traceparent, configure, event, operation,
+    add_link, business_metric,canonical_traceparent, configure, event, operation,
 )
 from sandbox_harness.common.sandbox.ownership_cleanup import OwnershipCleanup
 from sandbox_harness.common.storage.object_gc import (
@@ -192,8 +192,9 @@ class PlatformWorker:
         while not self.stop_event.is_set():
             try:
                 timestamp=now();count=0
-                for repository in (self.store.accounts,self.store.core,
-                                   self.store.media,self.store.sites):
+                for name,repository in (("accounts",self.store.accounts),
+                        ("core",self.store.core),("media",self.store.media),
+                        ("sites",self.store.sites)):
                     result=await repository.handoff.prune_receipts(
                         outbox_before=timestamp-timedelta(
                             days=self.settings.domain_outbox_retention_days),
@@ -201,6 +202,13 @@ class PlatformWorker:
                             days=self.settings.domain_inbox_retention_days),
                         limit=self.settings.domain_receipt_retention_batch_size)
                     count+=result["outbox"]+result["inbox"]
+                    for kind in ("outbox","inbox"):
+                        rows=result[kind+"_remaining"]
+                        business_metric("updream.domain_receipt.rows",rows,
+                            authority=name,kind=kind)
+                        if rows>=self.settings.domain_receipt_backlog_warning_rows:
+                            event("domain.receipt_retention.backlog",level=30,
+                                peer_service=name,state=kind,count=rows)
                 event("domain.receipt_retention.completed",count=count)
             except asyncio.CancelledError:raise
             except Exception as exc:event("domain.receipt_retention.failed",level=40,exc=exc)

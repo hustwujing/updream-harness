@@ -370,21 +370,9 @@
       "owner": "common/db",
       "target": "src/sandbox_harness/common/db/schema_conventions.py"
     },
-    "src/sandbox_harness/common/db/schema_conventions_migration.py": {
+    "src/sandbox_harness/common/db/migration_runner.py": {
       "owner": "common/db",
-      "target": "src/sandbox_harness/common/db/schema_conventions_migration.py"
-    },
-    "src/sandbox_harness/common/db/audit_timestamp_migration.py": {
-      "owner": "common/db",
-      "target": "src/sandbox_harness/common/db/audit_timestamp_migration.py"
-    },
-    "src/sandbox_harness/common/db/jsonb_migration.py": {
-      "owner": "common/db",
-      "target": "src/sandbox_harness/common/db/jsonb_migration.py"
-    },
-    "src/sandbox_harness/common/db/upload_identity_migration.py": {
-      "owner": "common/db",
-      "target": "src/sandbox_harness/common/db/upload_identity_migration.py"
+      "target": "src/sandbox_harness/common/db/migration_runner.py"
     },
     "src/sandbox_harness/common/db/sandbox_ownership.py": {
       "owner": "common/db",
@@ -746,13 +734,13 @@
       "owner": "gpu-scheduler",
       "target": "src/sandbox_harness/services/gpu_scheduler/gpu_service.py"
     },
+    "src/sandbox_harness/services/gpu_scheduler/migration_runner.py": {
+      "owner": "gpu-scheduler",
+      "target": "src/sandbox_harness/services/gpu_scheduler/migration_runner.py"
+    },
     "src/sandbox_harness/services/gpu_scheduler/repository.py": {
       "owner": "gpu-scheduler",
       "target": "src/sandbox_harness/services/gpu_scheduler/repository.py"
-    },
-    "src/sandbox_harness/services/gpu_scheduler/schema_migration.py": {
-      "owner": "gpu-scheduler",
-      "target": "src/sandbox_harness/services/gpu_scheduler/schema_migration.py"
     },
     "src/sandbox_harness/services/job_worker/__init__.py": {
       "owner": "namespace initializer",

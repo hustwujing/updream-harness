@@ -8,9 +8,8 @@ image-inference and future vLLM-Omni engines.
 - Authority: independent GPU PostgreSQL database
 - Policy: frozen YAML selected by `SANDBOX_HARNESS_GPU_SCHEDULER_POLICY_PATH`
 
-The GPU database carries a versioned schema identity and fails closed on drift.
-Legacy unversioned deployments require the explicit `migrate_gpu_schema.py`
-migration; service startup never creates or alters tables implicitly.
+The GPU database carries a versioned schema identity and migration history and
+fails closed on drift. Pre-version-2 test schemas are not supported.
 Structured inventory and reservation payloads are JSONB on PostgreSQL while
 the repository preserves its canonical JSON-string contract.
 

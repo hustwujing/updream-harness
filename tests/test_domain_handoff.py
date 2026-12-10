@@ -31,9 +31,10 @@ async def setup_pair(tmp_path):
     await sites.initialize()
 
     async def create_site(session, envelope):
-        session.add(SiteProjectRow(id=envelope.aggregate_id, owner_id=envelope.owner_id,
-            thread_id="thread", slug=envelope.aggregate_id, name="site", current_version_id="",
-            created_at=now(), updated_at=now()))
+        if await session.get(SiteProjectRow,envelope.aggregate_id) is None:
+            session.add(SiteProjectRow(id=envelope.aggregate_id, owner_id=envelope.owner_id,
+                thread_id="thread", slug=envelope.aggregate_id, name="site", current_version_id="",
+                created_at=now(), updated_at=now()))
         await session.flush()
         return {"project_id": envelope.aggregate_id}
 
@@ -100,10 +101,23 @@ async def test_receipt_retention_deletes_ack_before_older_inbox(tmp_path):
         async with sites.transaction() as session:
             await session.execute(update(DomainInbox).values(
                 created_at=timestamp-timedelta(days=15)))
-        assert await sender.prune_receipts(outbox_before=timestamp-timedelta(days=7),
-            inbox_before=timestamp-timedelta(days=14),limit=10)=={"outbox":1,"inbox":0}
-        assert await receiver.prune_receipts(outbox_before=timestamp-timedelta(days=7),
-            inbox_before=timestamp-timedelta(days=14),limit=10)=={"outbox":0,"inbox":1}
+        result=await sender.prune_receipts(outbox_before=timestamp-timedelta(days=7),
+            inbox_before=timestamp-timedelta(days=14),limit=10)
+        assert (result["outbox"],result["inbox"])==(1,0)
+        result=await receiver.prune_receipts(outbox_before=timestamp-timedelta(days=7),
+            inbox_before=timestamp-timedelta(days=14),limit=10)
+        assert (result["outbox"],result["inbox"])==(0,0)
+        second=await enqueue(core,sender,command="command-2",aggregate="project")
+        assert (await sender.relay({"sites":receiver})).delivered==1
+        async with sites.transaction() as session:
+            await session.execute(update(DomainInbox).values(
+                created_at=timestamp-timedelta(days=15)))
+        result=await receiver.prune_receipts(outbox_before=timestamp-timedelta(days=7),
+            inbox_before=timestamp-timedelta(days=14),limit=10)
+        assert (result["outbox"],result["inbox"])==(0,1)
+        async with sites.connections() as session:
+            remaining=await session.scalar(select(func.count()).select_from(DomainInbox))
+        assert remaining==1 and second.sequence==2
     finally:
         await core.close();await sites.close()
 

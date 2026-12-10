@@ -77,39 +77,6 @@ async def test_gpu_repository_atomically_excludes_devices_and_reuses_identity(tm
     finally:await repo.close()
 
 
-async def test_gpu_schema_requires_identity_and_migrates_legacy_database(tmp_path):
-    from sqlalchemy import inspect
-    from sandbox_harness.services.gpu_scheduler.schema_migration import migrate_gpu_schema
-    url='sqlite+aiosqlite:///'+str(tmp_path/'legacy-gpu.db')
-    repo=GPURepository(url);await repo.initialize()
-    async with repo.engine.begin() as connection:
-        await connection.exec_driver_sql('DROP TABLE gpu_schema_identity')
-        indexes=await connection.run_sync(lambda value:{row['name']:row
-            for table in ('gpu_nodes','gpu_reservations')
-            for row in inspect(value).get_indexes(table)})
-        for name,row in indexes.items():
-            if not name.startswith('idx_'):continue
-            table='gpu_nodes' if name.startswith('idx_gpu_nodes_') else 'gpu_reservations'
-            legacy='ix_'+name[4:]
-            await connection.exec_driver_sql(f'DROP INDEX "{name}"')
-            await connection.exec_driver_sql(f'CREATE '+('UNIQUE ' if row['unique'] else '')+
-                f'INDEX "{legacy}" ON "{table}" ('+
-                ','.join(f'"{column}"' for column in row['column_names'])+')')
-        await connection.exec_driver_sql('CREATE INDEX "ix_gpu_reservations_idempotency_key" '
-            'ON "gpu_reservations" ("idempotency_key")')
-    await repo.close()
-    stale=GPURepository(url)
-    try:
-        with pytest.raises(RuntimeError,match='gpu_database_unversioned'):
-            await stale.initialize()
-    finally:await stale.close()
-    assert await migrate_gpu_schema(url)
-    assert not await migrate_gpu_schema(url)
-    current=GPURepository(url)
-    try:await current.initialize()
-    finally:await current.close()
-
-
 async def test_gpu_scheduler_http_client_auth_capacity_and_lifecycle(tmp_path):
     repo=GPURepository('sqlite+aiosqlite:///'+str(tmp_path/'gpu.db'));await repo.initialize()
     await repo.register_node(GPUNodeInventory(node_id='node',generation=1,

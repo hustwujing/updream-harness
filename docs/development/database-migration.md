@@ -18,24 +18,20 @@ from earlier test schemas. `schema_migrations` (and GPU's corresponding table)
 records every subsequently applied digest. Compatibility migrations predating
 this baseline are not part of the supported deployment path.
 
-Fresh DDL additionally passes through `common/db/schema_conventions.py`: every
-table and column is documented, PK/UK/CK/index names are explicit, scalar
-application defaults are mirrored as server defaults, and critical state
-columns have database CHECK constraints. Existing authorities adopt these
-conventions only through `tools/migrate_schema_conventions.py`; the independent
-GPU authority uses `tools/migrate_gpu_schema.py` and its own schema identity.
-PostgreSQL JSON payloads use the canonical-string compatibility type backed by
-JSONB. Existing TEXT payloads migrate through `tools/migrate_jsonb.py` only
-after value validation. Core runs `migrate_upload_identity.py` first so the
-legacy `uploads(owner_id, object_ref TEXT)` primary key is replaced by a fixed
-SHA-256 identity before the JSONB digest transition.
-Mutable tables require both generic audit timestamps. Existing authorities run
-`tools/migrate_audit_timestamps.py` after the JSONB/upload migrations; it accepts
-only the exact preceding digest, backfills both values with the migration time,
-adds non-null PostgreSQL defaults and updates the domain identity atomically.
-Core rejects queued/running/cleanup work and every nonterminal Job. An unleased
-`WAITING_USER` or `PAUSED` Turn may remain durable across this additive migration
-without being cancelled or forced terminal.
+Post-baseline changes are registered as contiguous `MigrationStep` values in
+`common/db/migration_runner.py` and executed with
+`tools/run_schema_migrations.py`. Each step runs transactionally under the
+schema advisory lock, requires its exact predecessor, updates domain identity
+and appends history atomically. Conflicting or skipped versions fail closed.
+
+Fresh DDL passes through `common/db/schema_conventions.py`: every table and
+column is documented, PK/UK/CK/index names are explicit, scalar defaults are
+mirrored in PostgreSQL, and state/numeric columns have database constraints.
+PostgreSQL JSON payloads use JSONB while SQLite tests retain canonical JSON
+TEXT. Pre-version-2 compatibility migration tools have been removed; an old
+test schema must be restored only for inspection or replaced by the current
+baseline.
+Mutable tables require both generic audit timestamps.
 Append-only, immutable and schema-identity rows are the only reviewed
 `TIMESTAMP_EXEMPTIONS`.
 

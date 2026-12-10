@@ -112,6 +112,8 @@ class Settings(BaseSettings):
         description="目标域 Inbox 幂等回执保留天数，必须大于 Outbox 保留期。")
     domain_receipt_retention_batch_size: int = Field(default=500,ge=1,le=10000,
         description="单域每轮最多删除的 Outbox 和 Inbox 行数，分别应用该上限。")
+    domain_receipt_backlog_warning_rows: int = Field(default=100000,ge=1000,le=100000000,
+        description="单域 Inbox 或 Outbox 行数达到该值时记录容量告警。")
     internal_task_clients: dict[str, dict[str, object]] = Field(default_factory=dict, repr=False)
     task_projection_enabled: bool = False
     task_projection_processes: int = Field(default=4, ge=1, le=32)
