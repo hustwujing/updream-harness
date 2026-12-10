@@ -19,6 +19,8 @@ checked against the service models in CI.
 
 The current PostgreSQL DDL, JSONB and upload-identity migration is recorded in
 the [database standards migration evidence](../test-evidence/ali-database-standards-migration.md).
+The current standalone Task completion and automatic continuation contract is
+recorded in the [Task completion evidence](../test-evidence/ali-task-completion-contract.md).
 
 For the isolated Ali checkout, first verify the directory and branch described
 in [Getting started](getting-started.md). The runnable catalog contains 243
