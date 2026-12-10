@@ -1,5 +1,6 @@
 """Files persistence; transaction boundaries are preserved."""
 from __future__ import annotations
+import hashlib
 import json
 import re
 from sqlalchemy import (select, update)
@@ -13,6 +14,10 @@ from .models import (ArtifactRow, ItemRow, JobArtifactRow, JobRow, ProjectFileRo
 
 
 class FilesTransactions:
+    @staticmethod
+    def upload_identity(owner_id:str,object_ref:str)->str:
+        return hashlib.sha256(("upload\0"+owner_id+"\0"+object_ref).encode()).hexdigest()
+
     @observed("db.artifact.commit")
     async def add_artifact(self, turn_id: str, *, path: str, sha256: str, size: int, mime: str, object_ref: str,
                            lease_owner: str | None = None, recovery_generation: int | None = None) -> Artifact:
@@ -516,16 +521,17 @@ class FilesTransactions:
 
     async def record_upload(self, owner_id: str, attachment) -> None:
         async with self.connections.begin() as db:
-            values={"owner_id":owner_id,"object_ref":attachment.object_ref,
+            values={"id":self.upload_identity(owner_id,attachment.object_ref),
+                "owner_id":owner_id,"object_ref":attachment.object_ref,
                 "sha256":attachment.sha256,"size":attachment.size,"name":attachment.name,
                 "mime":attachment.mime,"created_at":now()}
             dialect=db.bind.dialect.name
             if dialect=="postgresql":
                 statement=postgresql_insert(UploadRow).values(**values).on_conflict_do_nothing(
-                    index_elements=[UploadRow.owner_id,UploadRow.object_ref])
+                    index_elements=[UploadRow.id])
             elif dialect=="sqlite":
                 statement=sqlite_insert(UploadRow).values(**values).on_conflict_do_nothing(
-                    index_elements=[UploadRow.owner_id,UploadRow.object_ref])
+                    index_elements=[UploadRow.id])
             else:
                 raise RuntimeError("upload_idempotency_requires_supported_database")
             await db.execute(statement)
@@ -536,7 +542,7 @@ class FilesTransactions:
             return True
         async with self.connections() as db:
             for attachment in attachments:
-                row = await db.get(UploadRow, (owner_id, attachment.object_ref))
+                row = await db.get(UploadRow,self.upload_identity(owner_id,attachment.object_ref))
                 if not row or row.sha256 != attachment.sha256 or row.size != attachment.size:
                     return False
         return True

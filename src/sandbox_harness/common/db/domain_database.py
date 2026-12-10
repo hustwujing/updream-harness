@@ -21,7 +21,7 @@ from .models import Base, SCHEMA_INITIALIZATION_LOCK_ID, canonical_digest
 from .account_models import AccountBase
 from .ownership_models import OwnershipBase
 from .media_models import MediaAuthorityBase
-from .schema_conventions import apply_metadata_conventions
+from .schema_conventions import CanonicalJSONString,apply_metadata_conventions
 
 
 DOMAIN_TABLES = {
@@ -161,6 +161,8 @@ def _check_models(session, flush_context, instances):
 
 
 def _type_shape(value, dialect):
+    if isinstance(value,CanonicalJSONString) and dialect=="postgresql":
+        return {"type":"JSON"}
     result = {"type": value._type_affinity.__name__}
     for name in ("length", "precision", "scale", "timezone", "collation"):
         if name == "timezone" and dialect == "sqlite":

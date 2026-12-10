@@ -11,6 +11,10 @@ critical Task, Turn, Job, Media Job and GPU reservation states. Cross-domain
 relationships intentionally retain application-fenced identities instead of
 database foreign keys; this is an architecture exception rather than an
 implicit DDL default.
+Structured `*_json` columns are JSONB in PostgreSQL and canonical JSON TEXT in
+SQLite tests. The application boundary continues to expose canonical strings,
+including the historical empty-string sentinel represented as a JSON string in
+PostgreSQL, so existing digest and idempotency comparisons remain stable.
 
 ## Threads
 
@@ -130,7 +134,10 @@ Streams only wake clients and retain a bounded replay aid.
 
 ## Files
 
-`uploads` associates immutable uploaded objects with a browser owner.
+`uploads` associates immutable uploaded objects with a browser owner. Its
+single-column `id` is a deterministic SHA-256 of owner and object reference;
+the unbounded object reference is ordinary data and is no longer part of a
+primary key or unique index.
 `artifacts` indexes immutable `/workspace/outputs` exports by Turn. Its
 non-null `partial` flag records whether that Turn exposed the file before a
 degraded or failed publication boundary. Once partial within a Turn it cannot

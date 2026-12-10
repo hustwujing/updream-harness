@@ -11,13 +11,19 @@ from sandbox_harness.common.contracts.job_contracts import TERMINAL_JOB_STATES
 from .domain_database import DomainDatabase,DomainIdentity
 from .models import (JobRow,MediaJobRow,SCHEMA_INITIALIZATION_LOCK_ID,
                      SiteDeployJobRow,TurnRow,canonical_digest)
-from .schema_conventions import ADDITIONAL_INDEXES,REDUNDANT_INDEXES
+from .schema_conventions import ADDITIONAL_INDEXES,CanonicalJSONString,REDUNDANT_INDEXES
 
 
 def legacy_convention_shape(database:DomainDatabase):
     shape=deepcopy(database.shape)
     for table_name,table in shape.items():
         table.pop("checks",None)
+        if database.engine.dialect.name=="postgresql":
+            source=database.tables[table_name]
+            for column in source.columns:
+                if isinstance(column.type,CanonicalJSONString):
+                    _,nullable,primary=table["columns"][column.name]
+                    table["columns"][column.name]=({"type":"String"},nullable,primary)
         indexes=[]
         for name,columns,unique in table["indexes"]:
             if any(name==added for added,_ in ADDITIONAL_INDEXES.get(table_name,())):
@@ -139,7 +145,10 @@ async def migrate_schema_conventions(domain:str,database_url:str)->bool:
                 raise RuntimeError("schema_conventions_migration_schema_unknown")
             await connection.run_sync(database._check_shape,legacy)
             await _assert_idle(connection,domain)
-            if connection.dialect.name=="postgresql":await _postgresql_conventions(connection,database)
+            if connection.dialect.name=="postgresql":
+                await _postgresql_conventions(connection,database)
+                from .jsonb_migration import migrate_postgresql_json_columns
+                await migrate_postgresql_json_columns(connection,database.tables)
             else:await _sqlite_indexes(connection,database)
             await connection.run_sync(database._check_shape)
             await connection.execute(update(DomainIdentity.__table__).where(

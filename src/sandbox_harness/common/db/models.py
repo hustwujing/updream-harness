@@ -282,8 +282,9 @@ class ItemRow(Base):
 
 class UploadRow(Base):
     __tablename__ = "uploads"
-    owner_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    object_ref: Mapped[str] = mapped_column(Text, primary_key=True)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(String(64), index=True)
+    object_ref: Mapped[str] = mapped_column(Text)
     sha256: Mapped[str] = mapped_column(String(64))
     size: Mapped[int] = mapped_column(Integer)
     name: Mapped[str] = mapped_column(String(255))

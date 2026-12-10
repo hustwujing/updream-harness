@@ -2,10 +2,41 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 
 from sqlalchemy import (CheckConstraint, DateTime, DefaultClause, Index,
-                        PrimaryKeyConstraint, UniqueConstraint, text)
+                        PrimaryKeyConstraint, Text, UniqueConstraint, text)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.types import TypeDecorator
+
+
+class CanonicalJSONString(TypeDecorator):
+    """JSONB on PostgreSQL and canonical JSON text at the application boundary."""
+    impl=Text
+    cache_ok=True
+
+    class comparator_factory(TypeDecorator.Comparator):
+        def like(self,other,escape=None):
+            return self.expr.cast(Text).like(other,escape=escape)
+        def ilike(self,other,escape=None):
+            return self.expr.cast(Text).ilike(other,escape=escape)
+
+    def load_dialect_impl(self,dialect):
+        return dialect.type_descriptor(JSONB() if dialect.name=="postgresql" else Text())
+
+    def process_bind_param(self,value,dialect):
+        if value is None:return None
+        parsed=("" if value=="" else json.loads(value)) if isinstance(value,str) else value
+        return parsed if dialect.name=="postgresql" else json.dumps(
+            parsed,ensure_ascii=True,sort_keys=True,separators=(",",":"),default=str)
+
+    def process_result_value(self,value,dialect):
+        if value is None:return None
+        if value=="":return ""
+        parsed=json.loads(value) if isinstance(value,str) else value
+        if parsed=="":return ""
+        return json.dumps(parsed,ensure_ascii=True,sort_keys=True,separators=(",",":"),default=str)
 
 
 TABLE_PURPOSES={
@@ -81,18 +112,31 @@ def _default_sql(value):
     return None
 
 
+def _json_default_sql(value):
+    parsed="" if value=="" else json.loads(value) if isinstance(value,str) else value
+    encoded=json.dumps(parsed,ensure_ascii=True,sort_keys=True,separators=(",",":"),default=str)
+    return text("'"+encoded.replace("'","''")+"'")
+
+
 def apply_metadata_conventions(metadata)->None:
     """Mutate SQLAlchemy metadata idempotently before shape/DDL generation."""
     for table in metadata.tables.values():
         table.comment=table.comment or TABLE_PURPOSES.get(
             table.name,_humanize(table.name)+" 持久化记录")
         for column in table.columns:
+            if column.name.endswith("_json") and isinstance(column.type,Text):
+                column.type=CanonicalJSONString()
+                if column.server_default is not None:
+                    column.server_default=DefaultClause(_json_default_sql(
+                        str(column.server_default.arg)))
             column.comment=column.comment or COMMON_COLUMN_COMMENTS.get(
                 column.name,_humanize(column.name)+" 字段")
             if (not column.nullable and not column.primary_key and column.server_default is None):
                 default=(text("CURRENT_TIMESTAMP") if isinstance(column.type,DateTime)
-                    else _default_sql(column.default.arg) if column.default is not None
-                    and column.default.is_scalar else None)
+                    else _json_default_sql(column.default.arg)
+                    if isinstance(column.type,CanonicalJSONString) and column.default is not None
+                    and column.default.is_scalar else _default_sql(column.default.arg)
+                    if column.default is not None and column.default.is_scalar else None)
                 if default is not None:column.server_default=DefaultClause(default)
         for constraint in list(table.constraints):
             columns="_".join(column.name for column in getattr(constraint,"columns",()))

@@ -9,6 +9,8 @@ from sandbox_harness.common.db.ownership_models import OwnershipBase
 from sandbox_harness.common.db.schema_conventions import apply_metadata_conventions
 from sandbox_harness.common.db.schema_conventions_migration import (
     legacy_convention_shape,migrate_schema_conventions)
+from sandbox_harness.common.db.upload_identity_migration import (
+    migrate_upload_identity,previous_upload_identity_shape)
 from sandbox_harness.services.gpu_scheduler.repository import GPUBase
 
 
@@ -47,3 +49,31 @@ async def test_schema_convention_migration_is_exact_and_idempotent_on_sqlite(tmp
     finally:await database.close()
     assert await migrate_schema_conventions("core",url)
     assert not await migrate_schema_conventions("core",url)
+
+
+async def test_upload_identity_migration_replaces_large_composite_primary_key(tmp_path):
+    url="sqlite+aiosqlite:///"+str(tmp_path/"uploads.db")
+    database=DomainDatabase("core",url);await database.initialize()
+    previous=previous_upload_identity_shape(database)
+    try:
+        async with database.engine.begin() as connection:
+            await connection.exec_driver_sql("DROP TABLE uploads")
+            await connection.exec_driver_sql("CREATE TABLE uploads (owner_id VARCHAR(64) NOT NULL, "
+                "object_ref TEXT NOT NULL, sha256 VARCHAR(64) NOT NULL, size INTEGER NOT NULL, "
+                "name VARCHAR(255) NOT NULL, mime VARCHAR(200) NOT NULL, created_at DATETIME NOT NULL, "
+                "PRIMARY KEY (owner_id,object_ref))")
+            await connection.exec_driver_sql("INSERT INTO uploads VALUES "
+                "('owner','sha256:abc','abc',3,'a.bin','application/octet-stream',CURRENT_TIMESTAMP)")
+            await connection.execute(update(DomainIdentity.__table__).where(
+                DomainIdentity.id==1).values(schema_digest=canonical_digest(previous)))
+    finally:await database.close()
+    assert await migrate_upload_identity(url)
+    assert not await migrate_upload_identity(url)
+    database=DomainDatabase("core",url)
+    try:
+        await database.initialize()
+        async with database.engine.connect() as connection:
+            row=(await connection.exec_driver_sql(
+                "SELECT id,owner_id,object_ref FROM uploads")).one()
+            assert len(row.id)==64 and row.owner_id=="owner" and row.object_ref=="sha256:abc"
+    finally:await database.close()

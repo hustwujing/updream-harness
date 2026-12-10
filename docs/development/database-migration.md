@@ -19,6 +19,11 @@ application defaults are mirrored as server defaults, and critical state
 columns have database CHECK constraints. Existing authorities adopt these
 conventions only through `tools/migrate_schema_conventions.py`; the independent
 GPU authority uses `tools/migrate_gpu_schema.py` and its own schema identity.
+PostgreSQL JSON payloads use the canonical-string compatibility type backed by
+JSONB. Existing TEXT payloads migrate through `tools/migrate_jsonb.py` only
+after value validation. Core runs `migrate_upload_identity.py` first so the
+legacy `uploads(owner_id, object_ref TEXT)` primary key is replaced by a fixed
+SHA-256 identity before the JSONB digest transition.
 
 ## Required implementation
 
