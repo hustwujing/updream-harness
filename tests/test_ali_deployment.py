@@ -141,10 +141,22 @@ def test_ali_postgresql_scripts_use_dedicated_cluster_under_data2():
 def test_ali_postgresql_initializer_validates_exact_environment_identity():
     source=(ROOT/"deploy/ali/init-postgresql.sh").read_text()
     assert "SANDBOX_HARNESS_ADMIN_DATABASE_URL" in source
+    assert "database-admin.env" in source
     assert "@127.0.0.1:28433/postgres" in source
     assert "createdb" not in source
     assert "unexpected_project_root" in source
     assert "run as root" in source
+
+
+def test_ali_runtime_database_roles_have_no_ddl_authority():
+    source=(ROOT/"deploy/ali/harden-database-roles.py").read_text()
+    for contract in ("REASSIGN OWNED BY","ALTER SCHEMA public OWNER TO",
+                     "REVOKE CREATE ON SCHEMA public","GRANT USAGE ON SCHEMA public",
+                     "GRANT SELECT,INSERT,UPDATE,DELETE","database-migration.env"):
+        assert contract in source
+    configurator=(ROOT/"deploy/ali/configure.py").read_text()
+    assert 'values.pop("SANDBOX_HARNESS_ADMIN_DATABASE_URL")' in configurator
+    assert 'database-admin.env' in configurator
 
 
 def test_aliyun_provider_release_overlay_is_complete_and_immutable():

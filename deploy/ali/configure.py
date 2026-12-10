@@ -223,6 +223,7 @@ def main()->None:
         for port in identity.PORTS.values():check_port(port)
     if args.check_only:return
     target=DATA_ROOT/"config/platform.env"
+    admin_target=DATA_ROOT/"config/database-admin.env"
     if target.exists() and not args.force:raise FileExistsError(target)
     staging_paths=tuple(DATA_ROOT/"tmp"/name for name in (
         "job-artifacts","child-job-artifacts",
@@ -253,10 +254,16 @@ def main()->None:
         os.chown(path,service_uid,service_gid);path.chmod(0o700)
     for path in controlled_paths:
         os.chown(path,0,0);path.chmod(0o700)
+    admin_url=values.pop("SANDBOX_HARNESS_ADMIN_DATABASE_URL")
     temporary=target.with_suffix(".tmp")
     temporary.write_text(render_environment(values));temporary.chmod(0o600)
     temporary.replace(target);os.chown(target,service_uid,service_gid)
     os.chmod(target,stat.S_IRUSR|stat.S_IWUSR)
+    admin_temporary=admin_target.with_suffix(".tmp")
+    admin_temporary.write_text(render_environment({
+        "SANDBOX_HARNESS_ADMIN_DATABASE_URL":admin_url}))
+    admin_temporary.chmod(0o600);admin_temporary.replace(admin_target)
+    os.chown(admin_target,0,0);admin_target.chmod(0o600)
     print(f"configured {target}")
 
 

@@ -82,3 +82,6 @@ both production entry points require independent database credentials.
 These boundaries are verified on SQLite and disposable PostgreSQL databases. The
 Ali deployment uses distinct database roles with cross-database CONNECT revoked,
 and service releases resolve immutable source and dependency digests before launch.
+Each authority has a root-held schema-owner login for explicit migrations and a
+separate runtime login limited to DML. The admin and migration URL files are not
+readable by the service account.

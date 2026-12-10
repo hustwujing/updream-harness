@@ -16,7 +16,8 @@ SQLite tests. The application boundary continues to expose canonical strings,
 including the historical empty-string sentinel represented as a JSON string in
 PostgreSQL, so existing digest and idempotency comparisons remain stable.
 Every mutable row has non-null `created_at` and `updated_at`; SQLAlchemy update
-statements advance `updated_at`, while PostgreSQL owns safe insert defaults.
+statements receive a shared client-side `updated_at` default, while PostgreSQL
+owns safe insert defaults. Dialect-specific upserts set `updated_at` explicitly.
 Only append-only, immutable or schema-identity rows may omit the pair, and each
 such table is explicitly listed in `TIMESTAMP_EXEMPTIONS`. The convention test
 rejects missing mutable timestamps, stale exemptions and empty reasons.

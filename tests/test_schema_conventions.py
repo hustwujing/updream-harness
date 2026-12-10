@@ -41,12 +41,13 @@ def test_every_fresh_table_and_column_is_documented_and_explicitly_named():
                 if isinstance(column.type,DateTime) and not column.nullable and not column.primary_key)
             if "created_at" not in table.c or "updated_at" not in table.c:
                 timestamp_exemptions.add(table.name)
+            if "updated_at" in table.c:
+                assert table.c.updated_at.onupdate is not None
     assert timestamp_exemptions==set(TIMESTAMP_EXEMPTIONS)
     assert all(reason.strip() for reason in TIMESTAMP_EXEMPTIONS.values())
     for table_name in MUTABLE_AUDIT_TIMESTAMP_ADDITIONS:
         table=mutable_tables[table_name]
         assert {"created_at","updated_at"}<=set(table.c.keys())
-        assert table.c.updated_at.onupdate is not None
 
 
 async def test_schema_convention_migration_is_exact_and_idempotent_on_sqlite(tmp_path):

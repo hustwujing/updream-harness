@@ -17,6 +17,12 @@ removes the cluster administrator credential and exposes only the databases
 required by the selected service. Do not add a shared application database or
 cross-domain SQL session.
 
+Runtime database logins do not own schemas or tables and have no CREATE/ALTER/
+DROP authority. Explicit migration tools use the per-domain owner URLs from the
+root-only `database-migration.env`; provisioning uses the root-only
+`database-admin.env`. Never copy either file into a service environment or make
+it readable by the `sandbox-harness` account.
+
 ## Releases
 
 1. Inspect the working tree and preserve concurrent edits.

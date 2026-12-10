@@ -13,6 +13,11 @@ remains authoritative and no cross-domain foreign keys were introduced.
 - Both API replicas and both Task Client replicas are healthy after rollout.
 - PlatformWorker is active and the API reports zero active Turns.
 
+The follow-up hardening applies one shared `updated_at` update default to every
+mutable metadata table and separates each runtime DML role from its schema
+owner. Cluster administration and migration credentials are held in distinct
+root-only files rather than the service-readable platform environment.
+
 ## Implemented Standards
 
 - Every table and column has a PostgreSQL comment.

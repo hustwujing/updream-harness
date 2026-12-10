@@ -13,15 +13,17 @@ if [[ $EUID -ne 0 ]]; then
 fi
 
 env_file="$root/.data/config/platform.env"
+admin_env_file="$root/.data/config/database-admin.env"
 data_root="$root/.data/postgresql"
 socket_root="$root/.data/postgresql/run"
 log_file="$root/.data/postgresql/postgresql.log"
-if [[ ! -f "$env_file" ]]; then
-  echo "missing $env_file" >&2
+if [[ ! -f "$env_file" || ! -f "$admin_env_file" ]]; then
+  echo "missing database environment" >&2
   exit 1
 fi
 set -a
 source "$env_file"
+source "$admin_env_file"
 set +a
 if [[ "$SANDBOX_HARNESS_ADMIN_DATABASE_URL" != *"@127.0.0.1:28433/postgres" ]]; then
   echo "admin database identity must be sandbox_harness_parallel_ali@127.0.0.1:28433/postgres" >&2

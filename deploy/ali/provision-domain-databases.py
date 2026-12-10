@@ -15,6 +15,7 @@ from dotenv import dotenv_values
 
 ROOT=Path(__file__).resolve().parents[2]
 ENV=ROOT/".data/config/platform.env"
+ADMIN_ENV=ROOT/".data/config/database-admin.env"
 DOMAINS=("accounts","core","media","sites","gpu")
 
 
@@ -49,11 +50,12 @@ def _updated_environment(source, values):
     return "\n".join(lines)+"\n"
 
 
-async def provision(env_file=ENV):
+async def provision(env_file=ENV,admin_env_file=ADMIN_ENV):
     if ROOT != Path("/data/wujing02/sandbox-harness-platform-parallel-ali"):
         raise RuntimeError("unexpected_project_root")
     source=env_file.read_text();configured=dotenv_values(env_file)
-    admin=_connection(configured.get("SANDBOX_HARNESS_ADMIN_DATABASE_URL", ""))
+    admin_configured=dotenv_values(admin_env_file)
+    admin=_connection(admin_configured.get("SANDBOX_HARNESS_ADMIN_DATABASE_URL", ""))
     passwords={}
     for domain in DOMAINS:
         existing=configured.get(f"SANDBOX_HARNESS_{domain.upper()}_DATABASE_URL")
@@ -63,6 +65,7 @@ async def provision(env_file=ENV):
     try:
         for domain in DOMAINS:
             role=f"sandbox_harness_ali_{domain}";database=f"sandbox_harness_ali_{domain}"
+            owner=role+"_owner"
             password=passwords[domain].replace("'","''")
             exists=await connection.fetchval("select 1 from pg_roles where rolname=$1",role)
             if not exists:
@@ -73,7 +76,10 @@ async def provision(env_file=ENV):
             if not exists:
                 await connection.execute(f"CREATE DATABASE {_identifier(database)} OWNER {_identifier(role)}")
             else:
-                await connection.execute(f"ALTER DATABASE {_identifier(database)} OWNER TO {_identifier(role)}")
+                owner_exists=await connection.fetchval(
+                    "select 1 from pg_roles where rolname=$1",owner)
+                await connection.execute(f"ALTER DATABASE {_identifier(database)} OWNER TO "
+                    f"{_identifier(owner if owner_exists else role)}")
             await connection.execute(f"REVOKE ALL ON DATABASE {_identifier(database)} FROM PUBLIC")
             await connection.execute(f"GRANT CONNECT, TEMPORARY ON DATABASE {_identifier(database)} TO {_identifier(role)}")
     finally:

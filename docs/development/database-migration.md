@@ -34,6 +34,13 @@ without being cancelled or forced terminal.
 Append-only, immutable and schema-identity rows are the only reviewed
 `TIMESTAMP_EXEMPTIONS`.
 
+Production migration commands source the root-only
+`.data/config/database-migration.env`. Each domain migration login owns its
+database schema but is never exposed to an application service. Runtime domain
+roles have only CONNECT, schema USAGE and table/sequence DML. The cluster admin
+URL lives separately in root-only `.data/config/database-admin.env`; neither
+secret file is sourced by `run-service.sh`.
+
 ## Required implementation
 
 1. Update the row model and public/domain contract if exposed.

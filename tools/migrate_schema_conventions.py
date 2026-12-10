@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 import argparse,asyncio
 
-from sandbox_harness.common.configuration.databases import DatabaseSettings
+from sandbox_harness.common.configuration.migration_databases import migration_database_urls
 from sandbox_harness.common.db.schema_conventions_migration import migrate_schema_conventions
 
 
 async def main():
     parser=argparse.ArgumentParser();parser.add_argument("--domain",choices=(
         "accounts","core","media","sites","all"),default="all")
-    args=parser.parse_args();values=DatabaseSettings()._configured()
+    args=parser.parse_args();values=migration_database_urls()
     domains=("accounts","core","media","sites") if args.domain=="all" else (args.domain,)
     for domain in domains:
         print(domain,"migrated" if await migrate_schema_conventions(domain,values[domain]) else "current")

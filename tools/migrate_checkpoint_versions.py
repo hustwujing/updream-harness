@@ -4,12 +4,12 @@ from __future__ import annotations
 import asyncio
 import json
 
-from sandbox_harness.common.configuration.databases import DatabaseSettings
+from sandbox_harness.common.configuration.migration_databases import migration_database_urls
 from sandbox_harness.common.db.checkpoint_migration import migrate_checkpoint_versions
 
 
 async def main():
-    database_url=DatabaseSettings().for_service('platform-worker')['core']
+    database_url=migration_database_urls()['core']
     print(json.dumps(await migrate_checkpoint_versions(database_url),sort_keys=True))
 
 

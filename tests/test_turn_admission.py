@@ -4,7 +4,7 @@ import os
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select,update
 
 from sandbox_harness.common.catalog.catalog import HarnessCatalog
 from sandbox_harness.common.contracts.domain import Harness, ThreadCreate, TurnCreate, TurnState, now
@@ -42,6 +42,24 @@ def test_lottery_uses_available_weights_and_oldest_overdue(monkeypatch):
         assert choose_priority([low, high], timestamp - timedelta(seconds=120)) == winner
     low.created_at -= timedelta(seconds=121)
     assert choose_priority([low, high], timestamp - timedelta(seconds=120)) == "low"
+
+
+async def test_thread_priority_update_advances_generic_audit_timestamp(tmp_path):
+    store=CoreRepository("sqlite+aiosqlite:///"+str(tmp_path/"audit.db"),
+        namespace="turn-admission-test")
+    await store.initialize()
+    try:
+        profile=HarnessCatalog().resolve("codex","gpt-5.6","standard")
+        thread=await store.create_thread(ThreadCreate(harness=Harness.CODEX,model=profile.model),
+            profile,"owner")
+        old=now()-timedelta(days=1)
+        async with store.transaction() as db:
+            await db.execute(update(ThreadRow).where(ThreadRow.id==thread.id).values(updated_at=old))
+        await store.set_thread_priority(thread.id,3)
+        async with store.connections() as db:
+            changed=await db.scalar(select(ThreadRow).where(ThreadRow.id==thread.id))
+        assert changed.priority==3 and changed.updated_at.date()>old.date()
+    finally:await store.close()
 
 
 @pytest.mark.parametrize("postgres", [False, True])

@@ -4,8 +4,9 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from datetime import datetime,timezone
 
-from sqlalchemy import (CheckConstraint, DateTime, DefaultClause, Index,
+from sqlalchemy import (CheckConstraint, ColumnDefault, DateTime, DefaultClause, Index,
                         PrimaryKeyConstraint, Text, UniqueConstraint, text)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.types import TypeDecorator
@@ -152,6 +153,10 @@ def _humanize(value:str)->str:
     return value.replace("_"," ")
 
 
+def _audit_timestamp():
+    return datetime.now(timezone.utc)
+
+
 def _default_sql(value):
     if isinstance(value,bool):return text("TRUE" if value else "FALSE")
     if isinstance(value,(int,float)):return text(str(value))
@@ -171,6 +176,8 @@ def apply_metadata_conventions(metadata)->None:
         table.comment=table.comment or TABLE_PURPOSES.get(
             table.name,_humanize(table.name)+" 持久化记录")
         for column in table.columns:
+            if column.name=="updated_at" and column.onupdate is None:
+                column.onupdate=ColumnDefault(_audit_timestamp)
             if column.name.endswith("_json") and isinstance(column.type,Text):
                 column.type=CanonicalJSONString()
                 if column.server_default is not None:
