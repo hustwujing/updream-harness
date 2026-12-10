@@ -3,11 +3,12 @@
 ## Result
 
 The authoritative Accounts, Core, Media, Sites and GPU PostgreSQL databases
-were migrated in two bounded, idle-window phases on 2026-12-10. PostgreSQL
+were migrated in three bounded maintenance phases on 2026-12-10. PostgreSQL
 remains authoritative and no cross-domain foreign keys were introduced.
 
 - DDL conventions and migration: `0959bf5`
 - JSONB and upload identity migration: `88aad90`
+- Mutable audit timestamps: `5846cf4`
 - All migration commands return `current` on an immediate repeat.
 - Both API replicas and both Task Client replicas are healthy after rollout.
 - PlatformWorker is active and the API reports zero active Turns.
@@ -36,12 +37,12 @@ remains authoritative and no cross-domain foreign keys were introduced.
 
 | Domain | Tables | Columns | JSONB | Missing table comments | Missing column comments |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Accounts | 11 | 72 | 6 | 0 | 0 |
-| Core | 58 | 654 | 48 | 0 | 0 |
-| Media | 17 | 188 | 13 | 0 | 0 |
-| Sites | 13 | 117 | 6 | 0 | 0 |
+| Accounts | 11 | 83 | 6 | 0 | 0 |
+| Core | 58 | 676 | 48 | 0 | 0 |
+| Media | 17 | 197 | 13 | 0 | 0 |
+| Sites | 13 | 126 | 6 | 0 | 0 |
 | GPU | 3 | 28 | 4 | 0 | 0 |
-| Total | 102 | 1059 | 77 | 0 | 0 |
+| Total | 102 | 1110 | 77 | 0 | 0 |
 
 The same audit found zero non-standard constraint names, zero legacy `ix_`
 indexes and zero required timestamp columns without a server default. Core
@@ -85,16 +86,31 @@ The focused mutable-write gate passed 194 tests, the deployment/module boundary
 gate passed 27 tests, and the final full Python gate passed 1922 tests with 27
 environment skips and zero failures in 464.97 seconds.
 
+Production retained three unleased `WAITING_USER` Turns and one unleased
+`PAUSED` Turn through the maintenance window. Their identities and states were
+unchanged after PlatformWorker recovered at leader generation 129. The
+migration itself changed Accounts/Core/Media/Sites once and returned `current`
+for all four on its immediate repeat. The final physical audit found all 51 new
+columns non-null, defaulted and commented, and zero missing column comments
+across the four business authorities.
+
+Affected real case XDB07 passed on the deployed timestamp release in 0.514
+seconds: all three concurrent Core-to-Media commands returned their exact
+receipts, exactly three Drafts existed and duplicate count was zero. Cleanup
+removed its Core Thread/Turn and Media Drafts; its eight retained lifecycle
+Outbox receipts were all acknowledged. Evidence:
+`.data/evidence/audit-timestamps-XDB07-5846cf4.json`.
+
 ## Selected Releases
 
-- API: `89db32e1f9964fad96b0732fa78b7a0afe3e77fbd323c8dda59067ffd2ecbb05`
-- PlatformWorker: `9e50a93f8a5911d99a3b57f5f192d3d8b41f2501c1dd15b042fa5fa66e561bb7`
-- TaskProjector: `fa51330d2cd15945bcd57f35544c962c046145dd3e666cf569054d94c52a58cb`
+- API: `335ce6737026249e7fef07f023dc699173f09862280251eb6e31ef8f339af29d`
+- PlatformWorker: `8cff56b2f7fbb3961316e402f4ba5f62e023faa17d105455ab823d0f06a21eae`
+- TaskProjector: `68f44abe8feb52b001bd96529f0e01ef142a3f7204a90cdfe900b01c4810a5ed`
 - Task Client: `62c1f87df24bf948b420e84596f55be222212515c303f969d5bc84175598add0`
-- Sandbox Gateway: `aeb16fede8e2bee14dd920bb79d2afbaf6c31ac5958442362afe17ab49244db2`
-- JobWorker: `8e35e2bb4b4954512afcae6c538bb003214f07c6582a90f8ba5a3212d48eeda6`
-- AllocationWorker: `3b79af3e5ea282a1e2e70b2b38a3e8625e4b79bee0031a13fb25f75ae2b33f4c`
-- ControlledWorker: `454fa4bb392202ed4dda7c0dadfc7ce65a1011ada9ab8f3202a59204e20afaa9`
-- MediaWorker: `1fc38c1984171042952be93f04ac3af5fc1568a884ec0c58d4914f2ca77dda22`
-- SiteWorker: `a3a9098d5ece064f1517918fbe3a188325fdaf304d428eff5751f30c4f0d1daa`
+- Sandbox Gateway: `5a6d6361759bdf161c42fe75a1d55dd8f078022a434872aa7d2cf079b2ea7079`
+- JobWorker: `dcca1cec97bc93d1dda736164def551bceae4040666772465cfc56b9f1108053`
+- AllocationWorker: `225e3e4760249e45e717e0580efa519c227f4493afe7e8d8c182dd4c059f1ff7`
+- ControlledWorker: `4fc72916663cfbabaab4c6e8fc449e185bfb9994d2f6b63a8612b61c7e8b4962`
+- MediaWorker: `11acefd79a5add08f1694dba7d14d1cd21f20a9917c683c70a172f5c1f2a6f41`
+- SiteWorker: `886bfcd178b5fd71cd54209cd76ecfb5af68d24008994c06c76aec7f3607d2de`
 - GPU Scheduler: `473fe4d2103dbf35d0ca8c23721008d6474a84c0333b51969ccbbe23364255e5`
