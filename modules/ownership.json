@@ -370,6 +370,10 @@
       "owner": "common/db",
       "target": "src/sandbox_harness/common/db/schema_conventions_migration.py"
     },
+    "src/sandbox_harness/common/db/audit_timestamp_migration.py": {
+      "owner": "common/db",
+      "target": "src/sandbox_harness/common/db/audit_timestamp_migration.py"
+    },
     "src/sandbox_harness/common/db/jsonb_migration.py": {
       "owner": "common/db",
       "target": "src/sandbox_harness/common/db/jsonb_migration.py"

@@ -27,7 +27,8 @@ remains authoritative and no cross-domain foreign keys were introduced.
 - GPU schema initialization is digest-gated and fails closed on drift instead
   of silently relying on `create_all()`.
 - Tables without the generic `created_at`/`updated_at` pair have an explicit,
-  tested semantic-clock or immutable-row exemption.
+  tested append-only, immutable-row or schema-identity exemption. Mutable rows
+  are not exempt.
 - Five redundant indexes were removed. The task-retention and ordered-domain-
   outbox access paths gained explicit composite indexes.
 
@@ -63,6 +64,26 @@ reports the `uploads` primary key as exactly `id`.
 - Final phase-two Python gate: 1921 passed, 27 skipped, 0 failed.
 - The final schema-convention regression, including exact timestamp-exemption
   coverage, passes independently.
+
+## Mutable Timestamp Follow-Up
+
+The initial exemption review was deliberately tightened after rollout. Eighteen
+mutable logical tables gained all 24 missing `created_at`/`updated_at` columns;
+the shared protocol tables make this 51 physical PostgreSQL columns across the
+four business authorities. Existing rows are backfilled with the migration
+time, new inserts have PostgreSQL defaults, and service-side SQLAlchemy updates
+advance `updated_at`. The exemption registry fell from 37 to 19 tables and now
+contains only append-only, immutable or schema-identity records.
+
+The migration was exercised from the exact preceding digest in four disposable
+PostgreSQL databases. Accounts added 11 physical columns, Core 22, Media 9 and
+Sites 9. Every added column was non-null, defaulted and commented; a historical
+Core lifecycle row was backfilled. An immediate repeat returned `current` for
+all four domains, and all four temporary databases were removed.
+
+The focused mutable-write gate passed 194 tests, the deployment/module boundary
+gate passed 27 tests, and the final full Python gate passed 1922 tests with 27
+environment skips and zero failures in 464.97 seconds.
 
 ## Selected Releases
 

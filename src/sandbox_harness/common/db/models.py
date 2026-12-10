@@ -12,6 +12,10 @@ class Base(DeclarativeBase):
     pass
 
 
+def audit_timestamp() -> datetime:
+    return datetime.now(timezone.utc)
+
+
 def valid_project_file_path(path: str, source_type: str) -> bool:
     pure = PurePosixPath(path)
     expected_root = "assets" if source_type == "upload" else "artifacts" if source_type == "artifact" else ""
@@ -85,6 +89,8 @@ class InternalTaskRow(Base):
     projection_generation: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     projected_status: Mapped[str] = mapped_column(String(32), default="QUEUED", server_default="QUEUED")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),
+        default=audit_timestamp,onupdate=audit_timestamp)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -115,6 +121,9 @@ class InternalTaskWebhookRow(Base):
     due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     claim_id: Mapped[str] = mapped_column(String(32))
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),default=audit_timestamp)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),
+        default=audit_timestamp,onupdate=audit_timestamp)
 
 
 class CheckpointVersionRow(Base):
@@ -263,6 +272,8 @@ class ArtifactRow(Base):
     object_ref: Mapped[str] = mapped_column(Text)
     partial: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),
+        default=audit_timestamp,onupdate=audit_timestamp)
 
 
 class ItemRow(Base):
@@ -658,6 +669,8 @@ class SandboxPortGrantRow(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     revoked: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),
+        default=audit_timestamp,onupdate=audit_timestamp)
 
 
 class SandboxAuditRow(Base):
@@ -692,6 +705,8 @@ class AuthSessionRow(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),
+        default=audit_timestamp,onupdate=audit_timestamp)
 
 
 class RegistrationIntentRow(Base):
@@ -812,6 +827,9 @@ class JobAttemptRow(Base):
     outcome: Mapped[str] = mapped_column(String(32), default="", server_default="")
     error_code: Mapped[str] = mapped_column(String(160), default="", server_default="")
     error_detail: Mapped[str] = mapped_column(Text, default="", server_default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),default=audit_timestamp)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),
+        default=audit_timestamp,onupdate=audit_timestamp)
 
 
 class JobLeaseRow(Base):
@@ -821,7 +839,8 @@ class JobLeaseRow(Base):
     worker_id: Mapped[str] = mapped_column(String(64), index=True)
     generation: Mapped[int] = mapped_column(Integer)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),default=audit_timestamp)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),onupdate=audit_timestamp)
 
 
 class PlatformLeaderRow(Base):
@@ -830,7 +849,8 @@ class PlatformLeaderRow(Base):
     owner: Mapped[str] = mapped_column(String(160), default="", server_default="")
     generation: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),default=audit_timestamp)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),onupdate=audit_timestamp)
 
 
 class ProviderCircuitRow(Base):
@@ -842,14 +862,16 @@ class ProviderCircuitRow(Base):
     probe_owner: Mapped[str] = mapped_column(String(160), default="", server_default="")
     probe_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     generation: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),default=audit_timestamp)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),onupdate=audit_timestamp)
 
 
 class OwnerAdmissionRow(Base):
     __tablename__ = "owner_admission"
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     priority: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),default=audit_timestamp)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),onupdate=audit_timestamp)
 
 
 class SandboxAllocationRow(Base):
@@ -917,6 +939,8 @@ class JobArtifactRow(Base):
     review_receipts_json: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
     state: Mapped[str] = mapped_column(String(24), default="committed", server_default="committed")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),
+        default=audit_timestamp,onupdate=audit_timestamp)
 
 
 class ReviewGateRow(Base):
@@ -1086,6 +1110,8 @@ class ResourceReservationRow(Base):
     state: Mapped[str] = mapped_column(String(24), index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),
+        default=audit_timestamp,onupdate=audit_timestamp)
     released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 

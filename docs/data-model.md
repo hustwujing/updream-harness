@@ -15,10 +15,11 @@ Structured `*_json` columns are JSONB in PostgreSQL and canonical JSON TEXT in
 SQLite tests. The application boundary continues to expose canonical strings,
 including the historical empty-string sentinel represented as a JSON string in
 PostgreSQL, so existing digest and idempotency comparisons remain stable.
-Tables without the generic `created_at`/`updated_at` pair are explicitly listed
-in `TIMESTAMP_EXEMPTIONS` with their immutable-record reason or authoritative
-semantic clocks. The schema-convention test rejects any new omission without a
-reviewed exemption.
+Every mutable row has non-null `created_at` and `updated_at`; SQLAlchemy update
+statements advance `updated_at`, while PostgreSQL owns safe insert defaults.
+Only append-only, immutable or schema-identity rows may omit the pair, and each
+such table is explicitly listed in `TIMESTAMP_EXEMPTIONS`. The convention test
+rejects missing mutable timestamps, stale exemptions and empty reasons.
 
 ## Threads
 

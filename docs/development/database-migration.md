@@ -24,6 +24,15 @@ JSONB. Existing TEXT payloads migrate through `tools/migrate_jsonb.py` only
 after value validation. Core runs `migrate_upload_identity.py` first so the
 legacy `uploads(owner_id, object_ref TEXT)` primary key is replaced by a fixed
 SHA-256 identity before the JSONB digest transition.
+Mutable tables require both generic audit timestamps. Existing authorities run
+`tools/migrate_audit_timestamps.py` after the JSONB/upload migrations; it accepts
+only the exact preceding digest, backfills both values with the migration time,
+adds non-null PostgreSQL defaults and updates the domain identity atomically.
+Core rejects queued/running/cleanup work and every nonterminal Job. An unleased
+`WAITING_USER` or `PAUSED` Turn may remain durable across this additive migration
+without being cancelled or forced terminal.
+Append-only, immutable and schema-identity rows are the only reviewed
+`TIMESTAMP_EXEMPTIONS`.
 
 ## Required implementation
 

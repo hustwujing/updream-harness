@@ -1,5 +1,5 @@
 """Account authority records for durable registration orchestration."""
-from datetime import datetime
+from datetime import datetime,timezone
 
 from sqlalchemy import DateTime, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -7,6 +7,10 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 class AccountBase(DeclarativeBase):
     pass
+
+
+def audit_timestamp()->datetime:
+    return datetime.now(timezone.utc)
 
 
 class AccountRegistration(AccountBase):
@@ -22,3 +26,5 @@ class AccountRegistration(AccountBase):
     state: Mapped[str] = mapped_column(String(24), index=True)
     error_code: Mapped[str] = mapped_column(String(80), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),
+        default=audit_timestamp,onupdate=audit_timestamp)

@@ -17,7 +17,7 @@ from sqlalchemy.sql import visitors
 from sqlalchemy.sql.elements import TextClause
 from sqlalchemy.sql.schema import Table
 
-from .models import Base, SCHEMA_INITIALIZATION_LOCK_ID, canonical_digest
+from .models import Base, SCHEMA_INITIALIZATION_LOCK_ID, audit_timestamp,canonical_digest
 from .account_models import AccountBase
 from .ownership_models import OwnershipBase
 from .media_models import MediaAuthorityBase
@@ -76,6 +76,9 @@ class DomainStream(ProtocolBase):
     __tablename__ = "domain_streams"
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     sequence: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),default=audit_timestamp)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),
+        default=audit_timestamp,onupdate=audit_timestamp)
 
 
 class DomainOutbox(ProtocolBase):
@@ -93,6 +96,8 @@ class DomainOutbox(ProtocolBase):
     next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     error_code: Mapped[str] = mapped_column(String(80), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),
+        default=audit_timestamp,onupdate=audit_timestamp)
 
 
 class DomainInbox(ProtocolBase):
@@ -114,6 +119,9 @@ class DomainScope(ProtocolBase):
     generation: Mapped[int] = mapped_column(Integer, default=0)
     state: Mapped[str] = mapped_column(String(24), default="open")
     frozen_by: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),default=audit_timestamp)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),
+        default=audit_timestamp,onupdate=audit_timestamp)
 
 
 class DomainBarrier(ProtocolBase):
@@ -122,6 +130,9 @@ class DomainBarrier(ProtocolBase):
     proposal_json: Mapped[str] = mapped_column(Text)
     state: Mapped[str] = mapped_column(String(24))
     error_code: Mapped[str] = mapped_column(String(80), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),default=audit_timestamp)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),
+        default=audit_timestamp,onupdate=audit_timestamp)
 
 
 class DomainLifecycle(ProtocolBase):
@@ -133,6 +144,9 @@ class DomainLifecycle(ProtocolBase):
     phase: Mapped[str] = mapped_column(String(24), index=True)
     error_code: Mapped[str] = mapped_column(String(80), default="")
     requester: Mapped[str] = mapped_column(String(32), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),default=audit_timestamp)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),
+        default=audit_timestamp,onupdate=audit_timestamp)
 
 
 PROTOCOL_TABLES = frozenset(ProtocolBase.metadata.tables)
