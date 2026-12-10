@@ -33,7 +33,7 @@ and zero duplicates. Evidence:
 
 ## Pre-launch Version 2 Baseline
 
-Revision `4eadff8` deliberately drops compatibility with earlier test schemas.
+Revision `cd1acd8` deliberately drops compatibility with earlier test schemas.
 The five prior databases were backed up under
 `.data/backups/pre-schema-v2-20261210T045930Z`; its manifest records the source
 revision, exact byte sizes and SHA-256 for all five non-empty custom-format
@@ -55,7 +55,7 @@ remain greater than the Outbox window.
 The full Python gate passed 1926 tests with 27 environment skips and zero
 failures in 449.81 seconds. XDB07 passed on the empty version-2 production
 baseline in 0.505 seconds with three exact concurrent receipts and zero
-duplicates; evidence is `.data/evidence/schema-v2-XDB07-4eadff8.json`.
+duplicates; evidence is `.data/evidence/schema-v2-XDB07-cd1acd8.json`.
 
 ## Implemented Standards
 
