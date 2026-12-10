@@ -57,6 +57,37 @@ failures in 449.81 seconds. XDB07 passed on the empty version-2 production
 baseline in 0.505 seconds with three exact concurrent receipts and zero
 duplicates; evidence is `.data/evidence/schema-v2-XDB07-cd1acd8.json`.
 
+## Engineering Follow-Up 1–9
+
+Revision `4f67216` completes the requested engineering items 1–9:
+
+- Inbox cleanup retains the newest exact receipt in every ordered stream and
+  deletes only older receipts whose successor proves durable source progress.
+- Dedicated Outbox/Inbox retention indexes, row-count metrics, bounded batches
+  and a configurable 100,000-row warning provide capacity governance.
+- All 62 state/status/phase/kind/type columns are CHECK-covered: stable domains
+  use exact enumerations and extensible labels use one strict identifier format.
+- Critical counters, sizes, versions, sequences and resource quantities have
+  nonnegative or bounded database checks.
+- The transactional migration runner enforces contiguous versions, exact
+  predecessor identity, advisory locking and atomic identity/history commits
+  for all business domains and GPU.
+- Pre-version-2 compatibility migration modules, tools, ownership entries and
+  tests were removed.
+- All 83 tables have explicit business-purpose documentation; column fallback
+  comments now describe IDs, timestamps, JSON snapshots, state, units and the
+  owning entity instead of placeholder wording.
+- Real PostgreSQL tests cover the version-2 constraints/index/history contract
+  and the owner/runtime DDL boundary. Temporary databases and roles are removed.
+
+The final physical CHECK totals are Accounts 16, Core 119, Media 35, Sites 27
+and GPU 4. Every column remains commented, runtime roles own zero tables and
+have no CREATE authority. XDB07 passed in 0.531 seconds with three exact
+receipts and zero duplicates; evidence:
+`.data/evidence/database-engineering-1-9-XDB07-4f67216.json`.
+The final current-revision Python gate passed 1923 tests with 29 environment
+skips and zero failures in 448.54 seconds.
+
 ## Implemented Standards
 
 - Every table and column has a PostgreSQL comment.
@@ -147,14 +178,14 @@ Outbox receipts were all acknowledged. Evidence:
 
 ## Selected Releases
 
-- API: `11335f5e210f1fefb1edfec2642d3ccd0ae2513472b583ae33a2c551a1b9370b`
-- PlatformWorker: `c191c35f9681aa1483148219494862388b72eafd751bf7f28f66d74382bd7ca1`
-- TaskProjector: `00b0a18479f0fbab6ab1c5feff3aff8623b1ebe7a8a629969c244c49dbe59043`
+- API: `14a28fc9439bf7d9a9fed8243724967c2c81657bf6c7e5835887c0d2a4c12732`
+- PlatformWorker: `9e637d5f8a16ea7fe704b870efbc87bd19b22f2cd11a4265fe6256aa7e244ded`
+- TaskProjector: `ca99796618908d57596c59da52e32954e0dbcda341c7c56ed02b3dd7346e9848`
 - Task Client: `62c1f87df24bf948b420e84596f55be222212515c303f969d5bc84175598add0`
-- Sandbox Gateway: `01296dbe2758a34ff0485abbeeeef38dac64788d2082aa65423d34ccd522c739`
-- JobWorker: `e96ed1c80037167b7e9b4d4450ab4c932b1227672867d554f7308b900a8f0c0c`
-- AllocationWorker: `9281d2fc1dea3372586b96be9fb8723f5e4660f186a9170b8b4788ea4653c19b`
-- ControlledWorker: `1cb640eace29787d6428db5a30632bb2f0c663a1077266b70a2ae77be758a533`
-- MediaWorker: `10a262fbc1fd7e243b63c9cbe3b550a2e9b0594143b366afd3879cd776e1acec`
-- SiteWorker: `93102f2f7310987227799c2eba6d6f45f95171e19a2f5734a664c840bdf05f77`
-- GPU Scheduler: `f6622c2ff947185ca5f9c1f455048c31a0f0d170b23718173cc6b258094ac4ed`
+- Sandbox Gateway: `d645ed9c6242acd43f8ac27bd4d822b5264923d1e3fcf7bea2785f72a10b45e3`
+- JobWorker: `0dc70e3e75386bcf63196bb2ba5ba8910a56567ee8f3b744c5f84e01f6a0ae69`
+- AllocationWorker: `2f5ec65b39e6a6d78e6d9663d6b01249eaa609da156903ca1e9cf00f76ad90ff`
+- ControlledWorker: `11a64ba230592f8daf7959959217c93a682cc58bb18add6f6e3c97174a8ae06b`
+- MediaWorker: `6afc658de7a4a25a05841fb66b7ed6b10db34532054b330cbb9e7612a1eb4c73`
+- SiteWorker: `afedfddc449df626152289cb785a1ca218dff34aba6f1852751c553ed120605c`
+- GPU Scheduler: `eb6bdf10b4733038062ff99697b8519c900c1cabf99a6a26e0c866b09453208e`
