@@ -63,6 +63,12 @@ must not depend on Redis.
 - The composer remains available during active work for appended input. A
   Harness is fixed per Thread; model and reasoning behavior follows the current
   product controls and frozen Turn record.
+- Composer submission clears the accepted local draft before awaiting network
+  admission, while preventing a second concurrent submit. The user may type the
+  next draft during that wait. A failed request restores the original text,
+  uploaded-file receipts and selected private Skills without overwriting text
+  typed meanwhile. IME protection covers only the same composition event chain;
+  it must not impose a perceptible post-composition Enter delay.
 - Stream follow occurs only near the bottom. User scrolling must not be pulled
   back by new output.
 - Live transcript overlays deduplicate by execution and Runtime sequence. A

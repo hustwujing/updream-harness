@@ -4,6 +4,9 @@
 - Base lifecycle navigation on durable API status. Thread deletion can clear the
   selection when the API returns `deletion_committed: true` or completion.
 - Preserve responsive layout, accessibility labels and inspector workflow ergonomics.
+- Sending must optimistically clear the accepted draft and keep the textarea
+  editable while admission is pending; restore the complete draft on failure.
+  Keep IME candidate confirmation distinct from a later explicit Enter.
 - Polling must be visibility-aware, non-overlapping and reference-stable for an
   unchanged snapshot. Keep large optional panels out of the critical bundle
   and verify the one-click lazy-load path in browser tests.

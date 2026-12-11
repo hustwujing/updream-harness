@@ -73,3 +73,9 @@ otherwise complete App/Transcript/account rerender. Long offscreen Turns use
 browser content-visibility containment. The production build passed 61 frontend
 tests plus account, private-Skill, conversation-Skill/delete and one-click
 Execution Graph desktop/mobile browser cases.
+
+Composer latency was tested with Turn creation deliberately delayed by 600 ms.
+The request started 7 ms after Enter and the accepted text cleared in 24 ms;
+the textarea accepted and retained the next draft while the first request was
+still pending. Failure restoration retains the original text, attachment
+receipts and private-Skill selection.
