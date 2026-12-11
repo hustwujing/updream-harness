@@ -97,6 +97,12 @@ must not depend on Redis.
   density, radii and responsive breakpoints. Do not introduce a second visual
   system or expose the browser's native English file-input label. At 390 CSS
   pixels it remains a single column with no horizontal overflow.
+- Private Skill management is an account-panel subpage, not a separate design
+  system. It reuses the main font stack, neutral tokens, borders, radii and
+  controls. At 390 CSS pixels the file tree and editor stack vertically, use
+  safe-area padding and never widen the document. File, ZIP and URL import each
+  expose visible pending/success/failure state; a rejected Promise may not be
+  left unhandled.
 - The task list uses a new keyset-paginated `{items,next_cursor,has_more}`
   contract with a default page of twenty and a hard maximum of fifty. Scrolling
   to the sentinel loads the next page. Loaded nonterminal rows refresh through

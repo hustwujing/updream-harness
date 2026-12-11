@@ -10,9 +10,9 @@ async def test_migration_runner_requires_contiguous_identity_and_is_idempotent(t
     database=DomainDatabase("core",url);await database.initialize();await database.close()
     async def apply(connection):
         await connection.execute(text("CREATE TABLE migration_probe(id INTEGER PRIMARY KEY)"))
-    step=MigrationStep(4,"f"*64,"probe",apply)
-    assert await apply_domain_migrations(url,"core",(step,))==(4,)
+    step=MigrationStep(5,"f"*64,"probe",apply)
+    assert await apply_domain_migrations(url,"core",(step,))==(5,)
     assert await apply_domain_migrations(url,"core",(step,))==()
-    conflict=MigrationStep(4,"e"*64,"probe",apply)
+    conflict=MigrationStep(5,"e"*64,"probe",apply)
     with pytest.raises(RuntimeError,match="schema_migration_identity_conflict"):
         await apply_domain_migrations(url,"core",(conflict,))

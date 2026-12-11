@@ -410,6 +410,10 @@
       "owner": "common/db",
       "target": "src/sandbox_harness/common/db/usage.py"
     },
+    "src/sandbox_harness/common/db/user_skills.py": {
+      "owner": "common/db",
+      "target": "src/sandbox_harness/common/db/user_skills.py"
+    },
     "src/sandbox_harness/common/events/__init__.py": {
       "owner": "namespace initializer",
       "target": "src/sandbox_harness/common/events/__init__.py"
@@ -653,6 +657,10 @@
     "src/sandbox_harness/common/storage/object_gc.py": {
       "owner": "common/storage",
       "target": "src/sandbox_harness/common/storage/object_gc.py"
+    },
+    "src/sandbox_harness/common/user_skill_import.py": {
+      "owner": "common/user-skills",
+      "target": "src/sandbox_harness/common/user_skill_import.py"
     },
     "src/sandbox_harness/common/storage/objects.py": {
       "owner": "common/storage",
@@ -917,6 +925,10 @@
     "src/sandbox_runtime/task_cli.py": {
       "owner": "sandbox-runtime",
       "target": "src/sandbox_runtime/task_cli.py"
+    },
+    "src/sandbox_runtime/user_skill_cli.py": {
+      "owner": "sandbox-runtime",
+      "target": "src/sandbox_runtime/user_skill_cli.py"
     },
     "src/sandbox_runtime/background_supervisor.py": {
       "owner": "sandbox-runtime",

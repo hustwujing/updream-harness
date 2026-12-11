@@ -7,7 +7,8 @@ from sqlalchemy import and_, case, delete, func, or_, select
 from sandbox_harness.common.contracts.domain import identifier, now
 from .models import (ArtifactRow, ExternalTaskPrincipalRow, InternalTaskNonceRow, InternalTaskRow,
                      ItemRow,JobArtifactRow, JobGroupRow, JobRow, OwnerAdmissionRow, TaskProjectionDirtyRow,
-                     ThreadRow,TurnOrderRow, TurnRow, canonical_digest,canonical_json)
+                     ThreadRow,TurnOrderRow,TurnUserSkillRow, TurnRow,
+                     canonical_digest,canonical_json)
 
 
 class InternalTaskTransactions:
@@ -202,14 +203,15 @@ class InternalTaskTransactions:
                 available={row.path.rsplit("/",1)[-1] for row in rows if not row.partial and (
                     "/" not in row.path or row.output_disposition=="delivery")}
                 missing=sorted(required-available);undeclared=sorted(required-declared)
-                if not missing and not undeclared:
+                missing_skills=await self.required_turn_user_skills_missing(db,turn_id)
+                if not missing and not undeclared and not missing_skills:
                     task.completion_state="SUCCEEDED";task.completion_receipt_json=canonical_json(receipt)
                     outcome="complete"
                 else:
                     decision="continue";receipt={"decision":"continue",
                         "reason":"required_deliverables_missing",
                         "next_step":"Produce and publish: "+", ".join(sorted(set(missing+undeclared))),
-                        "missing":missing,"undeclared":undeclared};outcome="continue"
+                        "missing":missing,"undeclared":undeclared,"unused_skills":missing_skills};outcome="continue"
             elif decision=="fail":
                 task.completion_state="FAILED";task.completion_receipt_json=canonical_json(receipt)
                 task.finished_at=task.finished_at or now();outcome="fail"
@@ -254,6 +256,12 @@ class InternalTaskTransactions:
                         submit_traceparent=turn.last_traceparent or turn.submit_traceparent,
                         created_at=timestamp,updated_at=timestamp)
                     db.add(follower);sequence=await self.next_item_sequence(db,task.id)
+                    bindings=list((await db.scalars(select(TurnUserSkillRow).where(
+                        TurnUserSkillRow.turn_id==turn.id))).all())
+                    for binding in bindings:db.add(TurnUserSkillRow(id=identifier(),
+                        turn_id=follower.id,skill_id=binding.skill_id,
+                        version_id=binding.version_id,slug=binding.slug,digest=binding.digest,
+                        mode=binding.mode,manifest_json=binding.manifest_json,created_at=timestamp))
                     db.add(TurnOrderRow(turn_id=follower.id,thread_id=task.id,
                         sequence=sequence,created_at=timestamp))
                     db.add(ItemRow(id=identifier(),thread_id=task.id,turn_id=follower.id,

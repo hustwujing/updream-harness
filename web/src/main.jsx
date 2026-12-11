@@ -1,8 +1,9 @@
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Archive,ArchiveRestore,ArrowDown,AudioLines,Box,ChevronDown,ChevronRight,CircleAlert,CircleCheck,CircleX,Clock3,Download,ExternalLink,EyeOff,File,Film,Globe2,Image as ImageIcon,KeyRound,LoaderCircle,LogIn,LogOut,Maximize2,Menu,MessageSquare,Paperclip,PanelRight,Pause,Pencil,Play,Plus,RotateCcw,Search,Send,Square,Trash2,Upload,UserRound,X} from 'lucide-react';
-import {activateSiteVersion,apiUrl,appendTurnInput,cancelBackgroundJob,cancelMediaBatch,cancelMediaDraft,cancelSiteDraft,compareProjectFiles,confirmJobGroupDraft,confirmMediaBatch,confirmMediaDraft,confirmSiteDraft,createPortGrant,createThread,createTurn,deleteAccountAvatar,deleteProjectFile,deleteThread,editJobGroupDraft,ensureSession,getHarnessCatalog,getMediaJob,getThreadPause,interruptTurn,listBackgroundJobs,listInteractions,listItems,listJobGroupDrafts,listJobWaits,listMediaDrafts,listMediaJobs,listProjectFiles,listSiteDrafts,listSiteJobs,listSiteProjects,listThreads,listTurnProjectFiles,listTurns,loginAccount,pauseThread,registerAccount,rejectJobGroupDraft,resumeThread,retrySiteJob,revokePortGrant,logoutAccount,markThreadRead,projectFileHistory,refreshMediaJob,renameProjectFile,respondInteraction,restoreProjectFile,setThreadArchived,stopAllThread,stopBackgroundService,unpublishSite,updateAccountProfile,getAccountTurnPriority,updateAccountTurnPriority,upload,uploadAccountAvatar,uploadProjectFile,cancelMediaJob} from './api';
+import {activateSiteVersion,apiUrl,appendTurnInput,cancelBackgroundJob,cancelMediaBatch,cancelMediaDraft,cancelSiteDraft,compareProjectFiles,confirmJobGroupDraft,confirmMediaBatch,confirmMediaDraft,confirmSiteDraft,createPortGrant,createThread,createTurn,deleteAccountAvatar,deleteProjectFile,deleteThread,editJobGroupDraft,ensureSession,getHarnessCatalog,getMediaJob,getThreadPause,interruptTurn,listBackgroundJobs,listInteractions,listItems,listJobGroupDrafts,listJobWaits,listMediaDrafts,listMediaJobs,listProjectFiles,listSiteDrafts,listSiteJobs,listSiteProjects,listThreads,listTurnProjectFiles,listTurns,listUserSkills,loginAccount,pauseThread,registerAccount,rejectJobGroupDraft,resumeThread,retrySiteJob,revokePortGrant,logoutAccount,markThreadRead,projectFileHistory,refreshMediaJob,renameProjectFile,respondInteraction,restoreProjectFile,setThreadArchived,stopAllThread,stopBackgroundService,unpublishSite,updateAccountProfile,getAccountTurnPriority,updateAccountTurnPriority,upload,uploadAccountAvatar,uploadProjectFile,cancelMediaJob} from './api';
 import AgentMarkdown from './AgentMarkdown';
+import UserSkillsPanel from './UserSkillsPanel';
 import MediaPreview from './MediaPreview';
 import ExecutionGraph from './ExecutionGraph';
 import {modelHealthLabel,loadModelChoice,saveModelChoice} from './model-choice';
@@ -296,7 +297,7 @@ function AccountTurnPriority(){
   }catch(error){setError(error.message||'调度优先级保存失败')}
   finally{setSaving(false)}
  }
- return <form className="schedule-priority-form" onSubmit={save}>
+ return <><form className="schedule-priority-form" onSubmit={save}>
   <h2>任务调度</h2>
   <label><span>调度优先级</span>
    <select value={priority} disabled={!setting||saving} onChange={event=>{
@@ -312,7 +313,7 @@ function AccountTurnPriority(){
   <button disabled={!setting||saving||setting.priority===priority}>
    {saving?'正在保存':'保存优先级'}
   </button>
- </form>;
+ </form><UserSkillsPanel/></>;
 }
 
 function AccountPanel({session,required=false,onClose,onSession}){

@@ -13,6 +13,9 @@
   returns `202` and marks one durable dirty generation; never synchronously
   rebuild or expose tool arguments, output or raw diagnostics.
 - Sandbox cleanup must confirm provider absence before capacity release.
+- Private Skill CRUD and downloads are authenticated-owner scoped. Never return
+  object references; enforce bounded file/ZIP admission and persist URL import
+  intent before external fetch. Publication creates immutable versions only.
 - SSE may overlay owner-checked Redis live text, but reconnect correctness and
   terminal closure remain anchored to PostgreSQL committed cursors.
 - Complete with focused API/Broker tests, frontend tests/build and live health evidence.

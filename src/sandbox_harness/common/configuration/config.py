@@ -56,6 +56,34 @@ class Settings(BaseSettings):
         description="任务允许保持排队状态的最长秒数；超时任务由维护流程收敛。")
     internal_task_auto_continuation_limit:int=Field(default=8,ge=1,le=32,
         description="主 Agent 未提交有效完成回执或显式继续时，单任务允许的自动续接 Turn 上限。")
+    user_skill_max_count:int=Field(default=50,ge=1,le=500,
+        description="单个 owner 可保留的未删除私有 Skill 数量上限。")
+    user_skill_max_versions:int=Field(default=20,ge=1,le=100,
+        description="单个私有 Skill 可保留的不可变发布版本数。")
+    user_skill_max_files:int=Field(default=100,ge=1,le=1000,
+        description="单个私有 Skill 草稿或版本允许的文件数。")
+    user_skill_max_file_bytes:int=Field(default=10*1024*1024,ge=1024,le=100*1024*1024,
+        description="私有 Skill 单文件允许的最大字节数。")
+    user_skill_max_archive_bytes:int=Field(default=20*1024*1024,ge=1024,le=200*1024*1024,
+        description="私有 Skill ZIP 导入包允许的最大压缩字节数。")
+    user_skill_max_unpacked_bytes:int=Field(default=50*1024*1024,ge=1024,le=500*1024*1024,
+        description="私有 Skill ZIP 或链接导入解包后的最大总字节数。")
+    user_skill_max_turn_count:int=Field(default=20,ge=1,le=64,
+        description="单个 Turn 最多冻结的私有 Skill 数量。")
+    user_skill_max_turn_bytes:int=Field(default=20*1024*1024,ge=1024,le=200*1024*1024,
+        description="单个 Turn 冻结私有 Skill 文件的最大总字节数。")
+    user_skill_import_concurrency:int=Field(default=2,ge=1,le=16,
+        description="平台同时处理的私有 Skill 公共链接导入任务数。")
+    user_skill_import_scan_seconds:float=Field(default=1,ge=.1,le=60,
+        description="私有 Skill 链接导入持久队列的兜底扫描间隔秒数。")
+    user_skill_import_lease_seconds:int=Field(default=60,ge=10,le=600,
+        description="私有 Skill 链接导入任务的数据库领取租约秒数。")
+    user_skill_import_max_attempts:int=Field(default=5,ge=1,le=50,
+        description="私有 Skill 链接导入在进入稳定失败前允许的最大领取尝试数。")
+    user_skill_deleted_retention_days:int=Field(default=7,ge=1,le=365,
+        description="已删除私有 Skill 在物理清理前可恢复保留的天数。")
+    user_skill_gc_scan_seconds:int=Field(default=300,ge=30,le=86400,
+        description="私有 Skill 删除保留和对象引用清理的扫描间隔秒数。")
     task_poll_running_min_milliseconds: int = Field(default=5000, ge=250, le=300_000,
         description="运行中任务建议轮询间隔下限，客户端在上下限间加入抖动。")
     task_poll_running_max_milliseconds: int = Field(default=10000, ge=250, le=300_000,

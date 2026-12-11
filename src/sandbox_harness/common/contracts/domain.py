@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from enum import StrEnum
 from typing import Any, Literal
 import unicodedata
+import re
 from uuid import uuid4
 
 from pathlib import Path
@@ -79,6 +80,7 @@ class EventKind(StrEnum):
     STATE = "state"
     PUBLIC_ACTIVITY = "public_activity"
     TASK_DECISION = "task_decision"
+    USER_SKILL_USED = "user_skill_used"
 
 
 class ItemType(StrEnum):
@@ -246,10 +248,14 @@ class TurnCreate(BaseModel):
     model: str | None = Field(default=None, min_length=1, max_length=160)
     reasoning_level: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,31}$")
     delivery_mode: Literal["start", "queue", "steer"] = "start"
+    user_skill_ids:list[str]|None=Field(default=None,max_length=20)
 
     @model_validator(mode="after")
     def safe_attachment_names(self):
         validate_attachment_names(self.attachments)
+        if (self.user_skill_ids is not None and (len(set(self.user_skill_ids))!=len(self.user_skill_ids)
+                or any(not re.fullmatch(r"[0-9a-f]{32}",value) for value in self.user_skill_ids))):
+            raise ValueError("user_skill_ids_invalid")
         return self
 
 
@@ -320,7 +326,7 @@ class TurnView(BaseModel):
     environment_phase: Literal["","allocating_sandbox","reconciling_sandbox","retiring_sandbox","configuring_runtime",
         "restoring_checkpoint","verifying_project_files","reusing_project_files",
         "updating_project_files","adding_project_files","deleting_project_files",
-        "materializing_project_files","mounting_project_files","materializing_input",
+        "materializing_project_files","mounting_project_files","restoring_user_skills","materializing_input",
         "starting_harness"] = ""
     environment_current: int = Field(default=0, ge=0)
     environment_total: int = Field(default=0, ge=0)

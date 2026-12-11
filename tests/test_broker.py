@@ -27,8 +27,15 @@ from test_support.checkpoints import (checkpoint_bytes)
 
 
 class Runtime:
-    def __init__(self): self.project_files=[]
+    def __init__(self): self.project_files=[];self.user_skills=[]
     async def inject(self, sandbox, **kwargs): pass
+    async def configure_user_skills(self,sandbox,skills,**kwargs):
+        loader=kwargs.get("content_loader")
+        if loader:
+            for skill in skills:
+                for item in skill["files"]:item["content"]=await loader(item)
+        self.user_skills=skills;return {
+        "configured":True,"skill_count":len(skills)}
     async def restore(self, sandbox, archive, *, size):
         self.restored=b''.join([chunk async for chunk in archive])
     async def put_attachment(self, sandbox, name, data, mime): pass
@@ -42,6 +49,9 @@ class Runtime:
     async def project_file_manifest(self,sandbox):return {'items':[],'truncated':False,'unsafe':False}
     async def delete_project_file(self,sandbox,path):return {'path':path,'deleted':True}
     async def run(self, sandbox, **kwargs):
+        if skill_id:=getattr(self,"required_skill_id",""):
+            yield RuntimeEvent(kind=EventKind.USER_SKILL_USED,payload={
+                "skill_id":skill_id,"slug":"private","script":""})
         yield RuntimeEvent(kind=EventKind.TEXT_DELTA, payload={"text": "done"})
         yield RuntimeEvent(kind=EventKind.TOOL_FINISHED, payload={"name": "write", "result": "ok"})
         yield RuntimeResult(status="completed", native_thread_id="native-1")
@@ -523,6 +533,41 @@ async def test_task_continue_creates_durable_follower_before_success(tmp_path):
         assert turns[1].internal and turns[1].idempotency_key=="task-auto-continuation-"+first.id
     finally:
         await broker.close();await pool.close();await store.close()
+
+
+async def test_broker_materializes_exact_frozen_private_skill_for_same_thread_turn(tmp_path):
+    from sandbox_harness.common.db.core import CoreRepository
+    settings=Settings(data_root=tmp_path,database_url="sqlite+aiosqlite:///"+str(tmp_path/"private.db"),
+        backend="fake",gateway_signing_key="k"*32,gateway_url="http://127.0.0.1:9")
+    store=CoreRepository(settings.database_url,namespace="private-skill-test");await store.initialize()
+    objects=ObjectStore(tmp_path/"objects");content=b"---\nname: private\ndescription: test\n---\n"
+    object_ref,digest=objects.put(content);runtime=Runtime();backend=FakeSandboxBackend()
+    pool=SandboxPool(backend,{h:"" for h in Harness},{h:0 for h in Harness});catalog=HarnessCatalog()
+    broker=Broker(settings,store,objects,pool,runtime,catalog)
+    try:
+        profile=catalog.resolve("codex","gpt-5.6","standard");owner="a"*64
+        skill=await store.create_user_skill(owner,"private","Private","test",{
+            "object_ref":object_ref,"sha256":digest,"size":len(content),"mime":"text/markdown"})
+        published=await store.publish_user_skill(skill["id"],owner)
+        runtime.required_skill_id=skill["id"]
+        thread=await store.create_thread(ThreadCreate(harness=Harness.CODEX,model=profile.model),profile,owner)
+        turn=await broker.submit(thread.id,TurnCreate(message="use",idempotency_key="private-turn",
+            user_skill_ids=[skill["id"]]))
+        async with asyncio.timeout(10):
+            while turn.id in broker.tasks:await asyncio.sleep(.02)
+        current=await store.get_turn(turn.id)
+        assert runtime.user_skills,(current.state,current.error_code,current.error_detail)
+        assert runtime.user_skills[0]["version_id"]==published["version_id"]
+        assert runtime.user_skills[0]["files"][0]["content"]==content
+        runtime.required_skill_id=""
+        ignored=await broker.submit(thread.id,TurnCreate(message="ignore",
+            idempotency_key="private-turn-ignored",delivery_mode="queue",
+            user_skill_ids=[skill["id"]]))
+        async with asyncio.timeout(10):
+            while ignored.id in broker.tasks:await asyncio.sleep(.02)
+        ignored=await store.get_turn(ignored.id)
+        assert ignored.state==TurnState.FAILED and ignored.error_code=="required_user_skill_not_used"
+    finally:await broker.close();await pool.close();await store.close()
 
 
 async def test_generic_native_429_recovers_local_budget_identity_only():

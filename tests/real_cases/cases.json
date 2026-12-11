@@ -14,13 +14,13 @@
     "evidence_root": ".data/evidence/real-campaign",
     "forbid_case_specific_product_fixes": true
   },
-  "runnable_case_count": 243,
+  "runnable_case_count": 245,
   "business_case_count": 78,
   "inherited_protocol_case_count": 51,
   "parallel_case_count": 48,
   "cross_database_case_count": 7,
   "evolution_case_count": 23,
-  "supplemental_case_count": 36,
+  "supplemental_case_count": 38,
   "cases": [
     {
       "id": "S01",
@@ -8858,6 +8858,61 @@
       "required_features": [
         "environment_progress",
         "real_sandbox"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "USK01",
+      "title": "用户私有Skill真实执行、隔离、升级与删除",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：用户私有Skill真实执行、隔离、升级与删除",
+      "expect": {
+        "same_thread_version_switch": true,
+        "same_sandbox_reused": true,
+        "owner_isolation": true,
+        "zip_import": true,
+        "script_usage_receipts": 2,
+        "deleted_skill_absent_next_turn": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "private_skill",
+        "real_sandbox",
+        "owner_isolation",
+        "version_freeze",
+        "zip_import"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "USK02",
+      "title": "用户私有Skill公共链接导入跨Worker硬杀恢复",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：用户私有Skill公共链接导入跨Worker硬杀恢复",
+      "expect": {
+        "platform_worker_restarted": true,
+        "durable_import_recovered": true,
+        "public_https_import": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "private_skill",
+        "url_import",
+        "worker_restart",
+        "ssrf_protection",
+        "recovery"
       ],
       "provenance": "supplemental-gates-2026-11-30"
     },

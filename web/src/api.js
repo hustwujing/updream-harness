@@ -51,6 +51,22 @@ export const updateAccountTurnPriority=priority=>api('auth/turn-priority',{
 });
 export const uploadAccountAvatar=file=>api('auth/avatar',{method:'POST',body:file,headers:{'Content-Type':file.type||'application/octet-stream'}});
 export const deleteAccountAvatar=()=>api('auth/avatar',{method:'DELETE'});
+export const listUserSkills=(includeDeleted=false)=>api(`user-skills?include_deleted=${includeDeleted}`);
+export const createUserSkill=value=>api('user-skills',{method:'POST',body:JSON.stringify(value)});
+export const updateUserSkill=(id,value)=>api(`user-skills/${id}`,{method:'PATCH',body:JSON.stringify(value)});
+export const editUserSkill=id=>api(`user-skills/${id}/draft`,{method:'POST'});
+export const listUserSkillFiles=id=>api(`user-skills/${id}/draft/files`);
+export async function readUserSkillFile(id,path){const response=await fetch(apiUrl(`user-skills/${id}/draft/files/${path.split('/').map(encodeURIComponent).join('/')}`));if(!response.ok)throw await responseError(response);return {text:await response.text(),mime:response.headers.get('content-type')||'text/plain'};}
+export const putUserSkillFile=(id,path,file)=>api(`user-skills/${id}/draft/files/${path.split('/').map(encodeURIComponent).join('/')}?mime=${encodeURIComponent(file.type||'application/octet-stream')}`,{method:'PUT',body:file,headers:{'Content-Type':file.type||'application/octet-stream'}});
+export const deleteUserSkillFile=(id,path)=>api(`user-skills/${id}/draft/files/${path.split('/').map(encodeURIComponent).join('/')}`,{method:'DELETE'});
+export const importUserSkillArchive=(id,file)=>api(`user-skills/${id}/draft/import?filename=${encodeURIComponent(file.name)}`,{method:'POST',body:file,headers:{'Content-Type':file.type||'application/zip'}});
+export const importUserSkillUrl=(id,url)=>api(`user-skills/${id}/draft/import-url`,{method:'POST',body:JSON.stringify({url})});
+export const getUserSkillOperation=id=>api(`user-skill-operations/${id}`);
+export const publishUserSkill=id=>api(`user-skills/${id}/publish`,{method:'POST'});
+export const listUserSkillVersions=id=>api(`user-skills/${id}/versions`);
+export const activateUserSkillVersion=(id,version)=>api(`user-skills/${id}/versions/${version}/activate`,{method:'POST'});
+export const deleteUserSkill=id=>api(`user-skills/${id}`,{method:'DELETE'});
+export const restoreUserSkill=id=>api(`user-skills/${id}/restore`,{method:'POST'});
 export const getHarnessCatalog=()=>api('catalog/harnesses');
 export const getMediaCatalog=(kind='')=>api(`catalog/media${kind?`?kind=${encodeURIComponent(kind)}`:''}`);
 export const listJobGroupDrafts=threadId=>api(`threads/${threadId}/job-group-drafts`);

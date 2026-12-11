@@ -22,6 +22,7 @@ from sandbox_harness.common.sandbox.ownership_cleanup import OwnershipCleanup
 from sandbox_harness.common.storage.object_gc import (
     ObjectGarbageCollector, authoritative_object_references,
 )
+from sandbox_harness.common.user_skill_import import fetch_public_https,unpack_user_skill
 
 from .job_continuation import ContinuationDispatcher
 
@@ -214,6 +215,56 @@ class PlatformWorker:
             except Exception as exc:event("domain.receipt_retention.failed",level=40,exc=exc)
             await self._wait(self.settings.domain_receipt_retention_scan_seconds)
 
+    async def _user_skill_imports(self)->None:
+        semaphore=asyncio.Semaphore(self.settings.user_skill_import_concurrency)
+        async def process(row):
+            async with semaphore:
+                try:
+                    data,filename,_=await fetch_public_https(row["request"]["url"],
+                        maximum=self.settings.user_skill_max_archive_bytes)
+                    unpacked=await asyncio.to_thread(unpack_user_skill,data,filename,
+                        max_archive_bytes=self.settings.user_skill_max_archive_bytes,
+                        max_file_bytes=self.settings.user_skill_max_file_bytes,
+                        max_unpacked_bytes=self.settings.user_skill_max_unpacked_bytes,
+                        max_files=self.settings.user_skill_max_files)
+                    current=await self.store.core.list_user_skill_draft_files(
+                        row["skill_id"],row["owner_id"])
+                    if (len({item["path"] for item in current}|{path for path,_,_ in unpacked})
+                            >self.settings.user_skill_max_files):
+                        raise ValueError("user_skill_file_count_limit")
+                    files=[]
+                    for path,content,mime in unpacked:
+                        object_ref,digest=await asyncio.to_thread(self.components.objects.put,content)
+                        files.append((path,{"object_ref":object_ref,"sha256":digest,
+                            "size":len(content),"mime":mime}))
+                    await self.store.core.finish_user_skill_operation(row["id"],self.owner,files=files)
+                    event("user_skill.import.completed",operation_id=row["id"],count=len(files))
+                except asyncio.CancelledError:raise
+                except Exception as exc:
+                    await self.store.core.finish_user_skill_operation(row["id"],self.owner,
+                        error_code="user_skill_import_failed")
+                    event("user_skill.import.failed",level=30,operation_id=row["id"],exc=exc)
+        while not self.stop_event.is_set():
+            try:
+                rows=await self.store.core.claim_user_skill_operations(self.owner,
+                    limit=self.settings.user_skill_import_concurrency,
+                    lease_seconds=self.settings.user_skill_import_lease_seconds,
+                    max_attempts=self.settings.user_skill_import_max_attempts)
+                if rows:await asyncio.gather(*(process(row) for row in rows))
+            except asyncio.CancelledError:raise
+            except Exception as exc:event("user_skill.import.scan_failed",level=40,exc=exc)
+            await self._wait(self.settings.user_skill_import_scan_seconds)
+
+    async def _user_skill_gc(self)->None:
+        while not self.stop_event.is_set():
+            try:
+                purged=await self.store.core.purge_deleted_user_skills(
+                    now()-timedelta(days=self.settings.user_skill_deleted_retention_days),100)
+                if purged:event("user_skill.gc.completed",count=len(purged))
+            except asyncio.CancelledError:raise
+            except Exception as exc:event("user_skill.gc.failed",level=40,exc=exc)
+            await self._wait(self.settings.user_skill_gc_scan_seconds)
+
     async def _warm_pool(self)->None:
         await supervise_warm_pool(self,self.pool,
             initial_delay=self.settings.supervisor_retry_initial_seconds,
@@ -232,7 +283,8 @@ class PlatformWorker:
         self.leader_generation=generation
         await self.inspector.start()
         loops=[self._domain_protocols(),self._draft_expiry(),self._orphan_reaper(),
-            self._domain_receipt_retention(),self._leader_renewal(generation)]
+            self._domain_receipt_retention(),self._user_skill_imports(),
+            self._user_skill_gc(),self._leader_renewal(generation)]
         if self.settings.model_catalog_discovery:loops.append(self._catalog_refresh())
         if self.pool.backend.provider!="fake":loops.append(self._warm_pool())
         if self.settings.object_gc_enabled:loops.append(self._object_gc())

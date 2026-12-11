@@ -984,6 +984,37 @@ class Broker:
                 raise ValueError("Attachment size does not match its immutable record")
             await self.runtime.put_attachment(sandbox, attachment.name, data, attachment.mime)
 
+    async def _configure_user_skills(self,sandbox,turn)->dict:
+        skills=await self.store.turn_user_skills(turn.id)
+        if not skills and (not sandbox.reused or not hasattr(self.runtime,"configure_user_skills")):
+            return {"configured":True,"skill_count":0}
+        if len(skills)>self.settings.user_skill_max_turn_count:
+            raise RuntimeError("user_skill_turn_count_limit")
+        total=sum(item["size"] for skill in skills for item in skill["files"])
+        if total>self.settings.user_skill_max_turn_bytes:
+            raise RuntimeError("user_skill_turn_size_limit")
+        file_count=sum(len(skill["files"]) for skill in skills)
+        if file_count:await self._environment_phase(turn.id,"restoring_user_skills",total=file_count,
+            bytes_total=total)
+        for skill in skills:
+            manifest=skill["manifest"]
+            skill["name"]=str(manifest.get("name") or skill["slug"])
+            skill["description"]=str(manifest.get("description") or skill["name"])
+            for item in skill["files"]:
+                if item["object_ref"]!="sha256:"+item["sha256"]:
+                    raise RuntimeError("user_skill_object_identity_invalid")
+        async def load(item):
+            content=await asyncio.to_thread(self.objects.get,item["object_ref"],
+                maximum=self.settings.user_skill_max_file_bytes)
+            if len(content)!=item["size"] or hashlib.sha256(content).hexdigest()!=item["sha256"]:
+                raise RuntimeError("user_skill_object_digest_mismatch")
+            return content
+        async def progress(current,bytes_current):
+            await self._environment_phase(turn.id,"restoring_user_skills",current=current,
+                total=file_count,bytes_current=bytes_current,bytes_total=total)
+        return await self.runtime.configure_user_skills(sandbox,skills,progress=progress,
+            content_loader=load)
+
     async def _register_project_attachments(self, thread_id: str, turn_id: str, attachments) -> list:
         values = []
         generation = self.leases.get(turn_id)
@@ -1596,6 +1627,7 @@ class Broker:
                         skill_digests={identity:self.catalog.profile_resolver.skills[identity].digest
                             for identity in primary_skills} if self.catalog.profile_resolver else {},
                     )
+                    await self._configure_user_skills(sandbox,turn)
                     if thread.checkpoint_ref and not sandbox.reused:
                         archive_size = await asyncio.to_thread(self.objects.size,
                             thread.checkpoint_ref, maximum=self.settings.max_checkpoint_bytes)
@@ -1714,7 +1746,13 @@ class Broker:
                         task_outcome=await self.store.settle_internal_task_turn(turn.id,
                             result.task_decision,result.task_decision_payload,
                             continuation_limit=self.settings.internal_task_auto_continuation_limit)
-                    if task_outcome and task_outcome["outcome"]=="action_required":
+                    elif missing_skills:=await self.store.required_user_skills_missing(turn.id):
+                        task_outcome={"outcome":"required_skill_failure","missing":missing_skills}
+                    if task_outcome and task_outcome["outcome"]=="required_skill_failure":
+                        final_state=TurnState.FAILED;error_code="required_user_skill_not_used"
+                        error_detail=("Required private Skills were not activated: "+
+                            ", ".join(task_outcome["missing"]))
+                    elif task_outcome and task_outcome["outcome"]=="action_required":
                         final_state=TurnState.WAITING_USER;error_code=error_detail=""
                     elif task_outcome and task_outcome["outcome"]=="fail":
                         final_state=TurnState.FAILED

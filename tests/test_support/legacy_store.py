@@ -28,6 +28,7 @@ from sandbox_harness.common.db.sites import SitesTransactions
 from sandbox_harness.common.db.usage import UsageTransactions
 from sandbox_harness.common.db.provider_circuits import ProviderCircuitTransactions
 from sandbox_harness.common.db.checkpoints import CheckpointTransactions
+from sandbox_harness.common.db.user_skills import UserSkillTransactions
 
 
 class Store(BaseConnections, UpgradesTransactions, CapabilitiesTransactions,
@@ -40,7 +41,7 @@ class Store(BaseConnections, UpgradesTransactions, CapabilitiesTransactions,
             CheckpointTransactions,
             ThreadsTransactions, SandboxTransactions, TurnsTransactions,
             InternalTaskTransactions, FilesTransactions, InteractionsTransactions, MediaReferencesTransactions,
-            MediaDraftsTransactions, MediaJobsTransactions, SitesTransactions):
+            MediaDraftsTransactions, MediaJobsTransactions, SitesTransactions,UserSkillTransactions):
     """Preserves historical transaction tests without shipping a production facade."""
 
     def __init__(self,database_url:str,redis_url:str="",

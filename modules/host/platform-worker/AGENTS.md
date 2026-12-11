@@ -18,6 +18,9 @@
   cleanup precedes checkpoint. A cleanup failure retains source bytes and must
   not rewrite a successful delivery outcome.
 - Keep API request handling out of this module.
+- Claim private-Skill URL imports by durable lease, revalidate every HTTPS
+  redirect against public DNS, bound archive expansion and let delete/draft
+  generation supersede late results. Never log source URLs or file content.
 - Freeze only READY provider-neutral workspace mounts into new Primary Sandbox
   requests. Any miss or unsupported backend stays on CAS; never mount the user
   workspace into Child, Reviewer or Operation execution.

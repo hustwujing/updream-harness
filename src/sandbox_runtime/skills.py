@@ -55,6 +55,34 @@ def clear_materialized_skills(harness: str, workspace: Path) -> list[str]:
     return sorted(previous)
 
 
+def clear_materialized_user_skills(harness:str,workspace:Path)->list[str]:
+    destination=destination_root(harness,workspace);marker=destination/".user-skills.json"
+    previous=[]
+    if marker.is_file():
+        try:previous=list(json.loads(marker.read_text()).get("links",[]))
+        except (OSError,ValueError,TypeError):previous=[]
+    for name in previous:remove_path(destination/name)
+    marker.unlink(missing_ok=True)
+    return sorted(previous)
+
+
+def materialize_user_skills(harness:str,workspace:Path,root:Path,skills:list[dict])->dict:
+    destination=destination_root(harness,workspace);destination.mkdir(parents=True,exist_ok=True)
+    clear_materialized_user_skills(harness,workspace);links=[]
+    for value in skills:
+        name="user--"+value["slug"];target=root/value["skill_id"]
+        if not target.is_dir() or not (target/"SKILL.md").is_file():
+            raise ValueError("User Skill materialization is incomplete")
+        link=destination/name;remove_path(link);link.symlink_to(target,target_is_directory=True)
+        links.append(name)
+    marker=destination/".user-skills.json";temporary=marker.with_suffix(".tmp")
+    temporary.write_text(json.dumps({"links":sorted(links),"skills":[{
+        "skill_id":value["skill_id"],"slug":value["slug"],"digest":value["digest"],
+        "mode":value["mode"]} for value in skills]},sort_keys=True,separators=(",",":"))+"\n")
+    temporary.replace(marker)
+    return {"skill_count":len(skills),"links":sorted(links),"root":str(root)}
+
+
 def materialize_skills(harness: str, workspace: Path, skill_ids: list[str] | tuple[str, ...],
                        expected_digests: dict[str, str] | None = None) -> dict:
     source = bundle_root()

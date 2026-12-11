@@ -18,6 +18,7 @@ from collections import defaultdict, deque
 from contextlib import suppress
 from contextlib import asynccontextmanager
 from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
 from urllib.parse import urljoin, urlsplit
 from urllib.parse import quote
 
@@ -64,6 +65,8 @@ from sandbox_harness.common.storage.objects import object_store
 from sandbox_harness.common.contracts.sandbox_contracts import SandboxProviderError
 import sandbox_harness.common.sandbox.sandbox_factory as sandbox_factory
 from sandbox_harness.common.execution.sandbox_inspector import (SandboxInspector, websocket_endpoint_headers)
+from sandbox_harness.common.user_skill_import import (unpack_user_skill,validate_user_skill_entry,
+    validate_user_skill_file)
 from sandbox_harness.common.contracts.sandbox_contracts import (SandboxProviderError)
 from sandbox_harness.common.sites.site_bundle import (safe_site_path)
 from sandbox_harness.services.api.sessions import (COOKIE, Sessions)
@@ -121,6 +124,33 @@ class InternalTaskDecision(InteractionResponse):
 class InternalTaskResume(BaseModel):
     model_config = ConfigDict(extra="forbid")
     pause_generation: int = Field(ge=1)
+
+
+class UserSkillCreate(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    slug:str=Field(pattern=r"^[a-z](?:[a-z0-9-]{0,62}[a-z0-9])?$")
+    name:str=Field(min_length=1,max_length=120)
+    description:str=Field(min_length=1,max_length=500)
+
+    @field_validator("name","description")
+    @classmethod
+    def normalize_user_skill_text(cls,value):
+        value=value.strip()
+        if not value or any(ord(character)<32 and character not in "\n\t" for character in value):
+            raise ValueError("user_skill_text_invalid")
+        return value
+
+
+class UserSkillUpdate(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    name:str|None=Field(default=None,min_length=1,max_length=120)
+    description:str|None=Field(default=None,min_length=1,max_length=500)
+    default_enabled:bool|None=None
+
+
+class UserSkillUrlImport(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    url:str=Field(min_length=8,max_length=2000)
 
 
 def public_job_view(value: JobView) -> dict:
@@ -294,6 +324,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             "debug":settings.api_debug_global_concurrency}.items()},
         wait_milliseconds=settings.request_admission_wait_milliseconds,
         retry_after_seconds=settings.request_admission_retry_after_seconds)
+    user_skill_imports=asyncio.Semaphore(settings.user_skill_import_concurrency)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -331,6 +362,8 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     def admission_category(scope)->str:
         path=scope.get("path","");method=scope.get("method","")
         if "/execution-graph" in path or "/activities" in path:return "debug"
+        if "/user-skills/" in path and ("/draft/files/" in path
+                or path.endswith("/draft/import")) and method in {"POST","PUT"}:return "upload"
         if path.endswith("/uploads") and method=="POST":return "upload"
         if path in {"/api/tasks","/internal/v1/tasks"} and method=="POST":return "create"
         if method=="DELETE" or any(token in path for token in (
@@ -1033,6 +1066,194 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             raise HTTPException(422, "turn_priority_invalid")
         await store.set_owner_turn_priority(account.owner_id, value.priority)
         return {"priority": value.priority, "max_priority": settings.turn_priority_levels}
+
+    def private_skill_owner(request:Request):
+        account=request.state.account
+        if not account:raise HTTPException(401,"authentication_required")
+        return account.owner_id
+
+    async def store_skill_files(skill_id,owner_id,rows):
+        current=await store.core.list_user_skill_draft_files(skill_id,owner_id)
+        if len({row["path"] for row in current}|{path for path,_,_ in rows})>settings.user_skill_max_files:
+            raise HTTPException(409,"user_skill_file_count_limit")
+        values=[]
+        for path,data,mime in rows:
+            digest=hashlib.sha256(data).hexdigest()
+            object_ref,stored=await asyncio.to_thread(objects.put,data)
+            if stored!=digest:raise RuntimeError("user_skill_object_digest_mismatch")
+            values.append((path,{"object_ref":object_ref,"sha256":digest,
+                "size":len(data),"mime":mime}))
+        await store.core.put_user_skill_draft_files(skill_id,owner_id,values)
+
+    @app.get("/api/user-skills")
+    async def list_private_skills(request:Request,include_deleted:bool=False):
+        return {"items":await store.core.list_user_skills(
+            private_skill_owner(request),include_deleted=include_deleted)}
+
+    @app.post("/api/user-skills",status_code=201)
+    async def create_private_skill(value:UserSkillCreate,request:Request):
+        owner_id=private_skill_owner(request)
+        existing=await store.core.list_user_skills(owner_id,include_deleted=False)
+        if len(existing)>=settings.user_skill_max_count:
+            raise HTTPException(409,"user_skill_count_limit")
+        content=("---\nname: "+value.slug+"\ndescription: "+value.description.replace("\n"," ")+
+            "\n---\n\n# "+value.name+"\n\n请描述何时使用此 Skill、执行步骤和验收标准。\n").encode()
+        object_ref,digest=await asyncio.to_thread(objects.put,content)
+        try:created=await store.core.create_user_skill(owner_id,value.slug,value.name,
+            value.description,{"object_ref":object_ref,"sha256":digest,"size":len(content),
+                "mime":"text/markdown"})
+        except RuntimeError as exc:raise HTTPException(409,str(exc)) from exc
+        if sum(row["default_enabled"] for row in existing)>=settings.user_skill_max_turn_count:
+            await store.core.update_user_skill(created["id"],owner_id,default_enabled=False)
+            created=await store.core.get_user_skill(created["id"],owner_id)
+        return created
+
+    @app.get("/api/user-skills/{skill_id}")
+    async def get_private_skill(skill_id:str,request:Request):
+        value=await store.core.get_user_skill(skill_id,private_skill_owner(request),include_deleted=True)
+        if not value:raise HTTPException(404,"user_skill_not_found")
+        return value
+
+    @app.patch("/api/user-skills/{skill_id}")
+    async def update_private_skill(skill_id:str,value:UserSkillUpdate,request:Request):
+        owner_id=private_skill_owner(request)
+        if value.default_enabled:
+            enabled=sum(row["default_enabled"] and row["id"]!=skill_id
+                for row in await store.core.list_user_skills(owner_id))
+            if enabled>=settings.user_skill_max_turn_count:
+                raise HTTPException(409,"user_skill_turn_count_limit")
+        try:await store.core.update_user_skill(skill_id,owner_id,**value.model_dump())
+        except KeyError as exc:raise HTTPException(404,"user_skill_not_found") from exc
+        return await store.core.get_user_skill(skill_id,owner_id)
+
+    @app.post("/api/user-skills/{skill_id}/draft")
+    async def edit_private_skill(skill_id:str,request:Request):
+        owner_id=private_skill_owner(request)
+        try:draft_id=await store.core.ensure_user_skill_draft(skill_id,owner_id)
+        except KeyError as exc:raise HTTPException(404,"user_skill_not_found") from exc
+        return {"draft_id":draft_id,
+            "files":await store.core.list_user_skill_draft_files(skill_id,owner_id)}
+
+    @app.get("/api/user-skills/{skill_id}/draft/files")
+    async def list_private_skill_files(skill_id:str,request:Request):
+        try:return {"items":await store.core.list_user_skill_draft_files(
+            skill_id,private_skill_owner(request))}
+        except KeyError as exc:raise HTTPException(404,"user_skill_draft_not_found") from exc
+
+    @app.put("/api/user-skills/{skill_id}/draft/files/{path:path}")
+    async def put_private_skill_file(skill_id:str,path:str,request:Request,
+                                     mime:str="application/octet-stream"):
+        owner_id=private_skill_owner(request)
+        data=await limited_body(request,settings.user_skill_max_file_bytes)
+        try:mime=validate_user_skill_file(path,data,settings.user_skill_max_file_bytes)
+        except (ValueError,SyntaxError) as exc:raise HTTPException(422,
+            public_exception_code(exc,"user_skill_file_invalid")) from exc
+        object_ref,digest=await asyncio.to_thread(objects.put,data)
+        current=await store.core.list_user_skill_draft_files(skill_id,owner_id)
+        if path not in {row["path"] for row in current} and len(current)>=settings.user_skill_max_files:
+            raise HTTPException(409,"user_skill_file_count_limit")
+        try:await store.core.put_user_skill_draft_file(skill_id,owner_id,path,
+            {"object_ref":object_ref,"sha256":digest,"size":len(data),"mime":mime})
+        except KeyError as exc:raise HTTPException(404,"user_skill_draft_not_found") from exc
+        except ValueError as exc:raise HTTPException(422,
+            public_exception_code(exc,"user_skill_file_invalid")) from exc
+        return {"path":path,"sha256":digest,"size":len(data),"mime":mime}
+
+    @app.get("/api/user-skills/{skill_id}/draft/files/{path:path}")
+    async def get_private_skill_file(skill_id:str,path:str,request:Request):
+        value=await store.core.get_user_skill_draft_file(skill_id,private_skill_owner(request),path)
+        if not value:raise HTTPException(404,"user_skill_file_not_found")
+        return await immutable_object_response(SimpleNamespace(**value),maximum=settings.user_skill_max_file_bytes,
+            request=request,filename=PurePosixPath(path).name,inline=True)
+
+    @app.delete("/api/user-skills/{skill_id}/draft/files/{path:path}",status_code=204)
+    async def delete_private_skill_file(skill_id:str,path:str,request:Request):
+        try:await store.core.delete_user_skill_draft_file(
+            skill_id,private_skill_owner(request),path)
+        except KeyError as exc:raise HTTPException(404,"user_skill_file_not_found") from exc
+        return Response(status_code=204)
+
+    @app.post("/api/user-skills/{skill_id}/draft/import",status_code=202)
+    async def import_private_skill_archive(skill_id:str,request:Request,filename:str="skill.zip"):
+        owner_id=private_skill_owner(request);data=await limited_body(
+            request,settings.user_skill_max_archive_bytes)
+        async with user_skill_imports:
+            try:rows=await asyncio.to_thread(unpack_user_skill,data,filename,
+                max_archive_bytes=settings.user_skill_max_archive_bytes,
+                max_file_bytes=settings.user_skill_max_file_bytes,
+                max_unpacked_bytes=settings.user_skill_max_unpacked_bytes,
+                max_files=settings.user_skill_max_files)
+            except (ValueError,SyntaxError) as exc:raise HTTPException(422,
+                public_exception_code(exc,"user_skill_import_invalid")) from exc
+            try:await store_skill_files(skill_id,owner_id,rows)
+            except KeyError as exc:raise HTTPException(404,"user_skill_draft_not_found") from exc
+            except ValueError as exc:raise HTTPException(422,
+                public_exception_code(exc,"user_skill_import_invalid")) from exc
+        return {"imported":len(rows),"files":await store.core.list_user_skill_draft_files(
+            skill_id,owner_id)}
+
+    @app.post("/api/user-skills/{skill_id}/draft/import-url",status_code=202)
+    async def import_private_skill_url(skill_id:str,value:UserSkillUrlImport,request:Request):
+        owner_id=private_skill_owner(request)
+        try:operation_id=await store.core.create_user_skill_url_import(
+            skill_id,owner_id,value.url)
+        except KeyError as exc:raise HTTPException(404,"user_skill_draft_not_found") from exc
+        except RuntimeError as exc:raise HTTPException(409,
+            public_exception_code(exc,"user_skill_import_conflict")) from exc
+        return {"operation_id":operation_id,"state":"PENDING"}
+
+    @app.get("/api/user-skill-operations/{operation_id}")
+    async def private_skill_operation(operation_id:str,request:Request):
+        value=await store.core.get_user_skill_operation(operation_id,private_skill_owner(request))
+        if not value:raise HTTPException(404,"user_skill_operation_not_found")
+        return value
+
+    @app.post("/api/user-skills/{skill_id}/publish")
+    async def publish_private_skill(skill_id:str,request:Request):
+        owner_id=private_skill_owner(request)
+        files=await store.core.list_user_skill_draft_files(skill_id,owner_id,include_object_refs=True)
+        if len(files)>settings.user_skill_max_files or sum(row["size"] for row in files)>settings.user_skill_max_unpacked_bytes:
+            raise HTTPException(409,"user_skill_size_limit")
+        versions=await store.core.list_user_skill_versions(skill_id,owner_id)
+        if len(versions)>=settings.user_skill_max_versions:raise HTTPException(
+            409,"user_skill_version_limit")
+        entry=next((row for row in files if row["path"]=="SKILL.md"),None)
+        if not entry:raise HTTPException(422,"user_skill_entry_missing")
+        try:
+            data=await asyncio.to_thread(objects.get,entry["object_ref"],
+                maximum=min(settings.user_skill_max_file_bytes,1024*1024))
+            validate_user_skill_entry(data)
+        except (ValueError,KeyError) as exc:raise HTTPException(422,
+            public_exception_code(exc,"user_skill_publish_invalid")) from exc
+        try:return await store.core.publish_user_skill(skill_id,owner_id)
+        except (KeyError,ValueError) as exc:raise HTTPException(
+            404 if isinstance(exc,KeyError) else 422,public_exception_code(exc,"user_skill_publish_invalid")) from exc
+
+    @app.get("/api/user-skills/{skill_id}/versions")
+    async def list_private_skill_versions(skill_id:str,request:Request):
+        try:return {"items":await store.core.list_user_skill_versions(
+            skill_id,private_skill_owner(request))}
+        except KeyError as exc:raise HTTPException(404,"user_skill_not_found") from exc
+
+    @app.post("/api/user-skills/{skill_id}/versions/{version_id}/activate")
+    async def activate_private_skill_version(skill_id:str,version_id:str,request:Request):
+        owner_id=private_skill_owner(request)
+        try:await store.core.activate_user_skill_version(skill_id,version_id,owner_id)
+        except KeyError as exc:raise HTTPException(404,"user_skill_version_not_found") from exc
+        return await store.core.get_user_skill(skill_id,owner_id)
+
+    @app.delete("/api/user-skills/{skill_id}",status_code=202)
+    async def delete_private_skill(skill_id:str,request:Request):
+        try:await store.core.delete_user_skill(skill_id,private_skill_owner(request))
+        except KeyError as exc:raise HTTPException(404,"user_skill_not_found") from exc
+        return {"deleted":True,"recoverable":True}
+
+    @app.post("/api/user-skills/{skill_id}/restore")
+    async def restore_private_skill(skill_id:str,request:Request):
+        owner_id=private_skill_owner(request)
+        try:await store.core.restore_user_skill(skill_id,owner_id)
+        except KeyError as exc:raise HTTPException(404,"user_skill_not_found") from exc
+        return await store.core.get_user_skill(skill_id,owner_id)
 
     @app.get("/api/auth/avatar")
     async def get_avatar(request: Request):

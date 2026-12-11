@@ -107,6 +107,9 @@ _PUBLIC_ERRORS = {
         "model_token_budget_exhausted", "本轮模型预算已达到上限。", "请减少长工具输出或图片预览后继续。"),
     "model_request_too_large": (
         "model_request_too_large", "本轮发送给模型的内容超过大小上限。", "请减少图片预览或长工具输出后继续。"),
+    "required_user_skill_not_used": (
+        "required_user_skill_not_used","主 Agent 未使用你为本轮明确选择的私有 Skill。",
+        "请重试本轮；系统会保留冻结的 Skill 版本和使用要求。"),
 }
 
 

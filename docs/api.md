@@ -3,6 +3,13 @@
 See [Internal Task API](internal-task-api.md) for signed application requests
 and the standalone task mode.
 
+Authenticated browser users manage owner-private Skills through
+`/api/user-skills`: create, edit draft files, import files/ZIP/public HTTPS,
+publish immutable versions, activate history, delete and restore. Turn creation
+accepts optional `user_skill_ids`; omission resolves the user's default-enabled
+set, while an explicit list freezes required bindings. See
+[Private user Skills](development/private-user-skills.md).
+
 ## Durable Thread Pause
 
 - `GET /api/threads/{thread_id}/pause` returns the Thread control generation and all pause participants.

@@ -8,7 +8,7 @@ from sandbox_harness.common.observability.observability import (observed)
 from sandbox_harness.common.contracts.domain import (Event, EventKind, ItemType, ThreadControlState, TurnCreate, TurnInputCreate, TurnInputView, TurnState, TurnView, TERMINAL, identifier, now)
 from sandbox_harness.common.catalog.catalog import (ResolvedProfile)
 from sandbox_harness.common.contracts.job_contracts import (TERMINAL_JOB_STATES)
-from .models import (ArtifactRow, EventRow, InteractionRow, InternalTaskRow, ItemRow, JobRow, MediaBatchRow, OwnerAdmissionRow, ProjectFileRow, ThreadControlRow, ThreadRow, TurnInputRow, TurnOrderRow, TurnRow, canonical_json, utc_datetime)
+from .models import (ArtifactRow, EventRow, InteractionRow, InternalTaskRow, ItemRow, JobRow, MediaBatchRow, OwnerAdmissionRow, ProjectFileRow, ThreadControlRow, ThreadRow, TurnInputRow, TurnOrderRow,TurnUserSkillRow, TurnRow, canonical_json, utc_datetime)
 
 
 _INTERNAL_CONTEXT_FORWARDED = "forwarded:"
@@ -59,6 +59,10 @@ class TurnsTransactions:
                         or existing.delivery_mode != value.delivery_mode
                         or existing.network_access != network_access or existing.internal != internal):
                     raise RuntimeError("idempotency_conflict")
+                if value.user_skill_ids is not None:
+                    frozen=set((await db.scalars(select(TurnUserSkillRow.skill_id).where(
+                        TurnUserSkillRow.turn_id==existing.id))).all())
+                    if frozen!=set(value.user_skill_ids):raise RuntimeError("idempotency_conflict")
                 return self.turn_view(existing), False, thread.active_turn_id == existing.id
             control = await db.get(ThreadControlRow, thread_id)
             if control and control.state != ThreadControlState.RUNNING.value:
@@ -123,6 +127,12 @@ class TurnsTransactions:
                 submit_traceparent=traceparent, created_at=timestamp, updated_at=timestamp,
             )
             db.add(row)
+            inherited_turn_id=""
+            if internal and value.user_skill_ids is None:
+                inherited_turn_id=(await db.scalar(select(TurnOrderRow.turn_id).where(
+                    TurnOrderRow.thread_id==thread_id).order_by(TurnOrderRow.sequence.desc()).limit(1))) or ""
+            await self.freeze_turn_user_skills(db,row,owner_id,value.user_skill_ids,
+                inherit_turn_id=inherited_turn_id)
             item_sequence = await self.next_item_sequence(db, thread_id)
             db.add(TurnOrderRow(turn_id=row.id, thread_id=thread_id,
                 sequence=item_sequence, created_at=timestamp))

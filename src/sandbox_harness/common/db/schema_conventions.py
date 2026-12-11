@@ -50,6 +50,14 @@ TABLE_PURPOSES={
     "domain_lifecycles":"跨权威域生命周期决策", "sandbox_ownership":"沙箱资源持久所有权",
     "gpu_nodes":"GPU节点资源清单", "gpu_reservations":"GPU资源围栏租约",
     "schema_migrations":"数据库结构迁移历史", "gpu_schema_migrations":"GPU数据库结构迁移历史",
+    "user_skills":"用户私有 Skill 的逻辑身份与当前版本",
+    "user_skill_drafts":"用户私有 Skill 的可编辑草稿",
+    "user_skill_draft_files":"私有 Skill 草稿的文件树",
+    "user_skill_versions":"私有 Skill 的不可变发布版本",
+    "user_skill_files":"私有 Skill 发布版本的不可变文件",
+    "user_skill_operations":"私有 Skill 导入、验证和删除任务",
+    "turn_user_skills":"Turn 冻结使用的私有 Skill 版本",
+    "turn_user_skill_usage":"Turn 对私有 Skill 的激活和脚本使用回执",
     "uploads":"用户上传对象的所有权记录", "project_files":"托管项目文件不可变版本",
     "artifacts":"Turn交付制品记录", "usage_ledger":"幂等追加的资源使用记录",
 }
@@ -144,6 +152,8 @@ ADDITIONAL_INDEXES={
         ("idx_domain_outbox_delivery",("target","state","next_attempt_at","created_at")),
         ("idx_domain_outbox_retention",("state","created_at","id")),),
     "domain_inbox":(("idx_domain_inbox_retention",("created_at","id")),),
+    "user_skill_operations":(("idx_user_skill_operations_claim",
+        ("state","claim_expires_at","created_at","id")),),
 }
 
 CHECK_VALUES={
@@ -164,7 +174,7 @@ CHECK_VALUES={
     ("checkpoint_versions","state"):("STAGING","VERIFIED","ACTIVE","SUPERSEDED","INVALID"),
     ("thread_controls","state"):("RUNNING","PAUSING","PAUSED","RESUMING"),
     ("pause_participants","state"):("REQUESTED","QUIESCED","CHECKPOINTED","PAUSED","RESUMED","FAILED"),
-    ("events","kind"):("item.updated","text_delta","step_started","step_progress","step_finished","tool_started","tool_output","tool_finished","artifact_created","warning","error","waiting_user","done","state","public_activity","task_decision"),
+    ("events","kind"):("item.updated","text_delta","step_started","step_progress","step_finished","tool_started","tool_output","tool_finished","artifact_created","warning","error","waiting_user","done","state","public_activity","task_decision","user_skill_used"),
     ("items","type"):("user_message","agent_message","reasoning","plan","command","tool","file_change","artifact","approval","warning","error"),
     ("items","status"):("pending","in_progress","completed","failed","interrupted"),
     ("interactions","kind"):("approval","question"),
@@ -174,6 +184,12 @@ CHECK_VALUES={
     ("provider_circuits","state"):("closed","open","half_open"),
     ("account_registrations","state"):("waiting","committed","aborted","completed","refused"),
     ("domain_outbox","state"):("pending","waiting_dependency","acknowledged","failed"),
+    ("user_skills","state"):("ACTIVE","DELETED"),
+    ("user_skill_drafts","state"):("DRAFT","VALIDATING","FAILED"),
+    ("user_skill_versions","state"):("READY","RETIRED"),
+    ("user_skill_operations","kind"):("url_import","delete"),
+    ("user_skill_operations","state"):("PENDING","RUNNING","COMPLETED","FAILED","OBSOLETE"),
+    ("turn_user_skills","mode"):("auto","required"),
 }
 
 CHECK_EXPRESSIONS={
@@ -197,6 +213,7 @@ NONNEGATIVE_NUMERIC_COLUMNS=frozenset({
     "used_bytes","used_files","member_count","runtime_sequence","next_item_sequence",
     "source_sequence","allocation_replacements","charged","reserved","consumed","released",
     "requested_output","retry_count","file_count","bytes_deleted","count",
+    "activation_count","script_run_count",
 })
 
 # Mutable rows must have both audit timestamps. This registry is also the exact
@@ -246,6 +263,9 @@ TIMESTAMP_EXEMPTIONS={
     "turn_project_files":"immutable frozen Turn snapshot",
     "uploads":"immutable upload ownership receipt",
     "usage_ledger":"append-only idempotent ledger",
+    "user_skill_versions":"immutable published Skill version",
+    "user_skill_files":"immutable published Skill file manifest",
+    "turn_user_skills":"immutable Turn-frozen Skill binding",
 }
 
 

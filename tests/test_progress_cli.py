@@ -1,6 +1,6 @@
 import json
 
-from sandbox_runtime import progress_cli,task_cli
+from sandbox_runtime import progress_cli,task_cli,user_skill_cli
 
 
 class Response:
@@ -37,3 +37,18 @@ def test_task_cli_requires_task_mode_and_posts_structured_decision(monkeypatch):
         "--validation","decodable"])==0
     assert json.loads(calls[0][0].data)=={"decision":"complete","summary":"done",
         "deliverable":["film.mp4"],"validation":["decodable"]}
+
+
+def test_user_skill_cli_lists_uses_and_runs_frozen_script(monkeypatch,capsys):
+    calls=[]
+    monkeypatch.setattr(user_skill_cli,"request",lambda path,body=None:
+        calls.append((path,body)) or ({"skills":[]} if body is None else {
+            "root":"/tmp/private-skill","script":"/tmp/private.py",
+            "skill_id":"a"*32,"slug":"private"}))
+    monkeypatch.setattr(user_skill_cli.subprocess,"Popen",lambda *args,**kwargs:type("Process",(),{
+        "wait":lambda self,timeout:0,"pid":123})())
+    assert user_skill_cli.main(["list"])==0
+    assert user_skill_cli.main(["use","a"*32])==0
+    assert user_skill_cli.main(["run","a"*32,"--script","scripts/run.py","--","x"])==0
+    assert calls[-1][1]=={"script":"scripts/run.py"}
+    assert '"skills": []' in capsys.readouterr().out

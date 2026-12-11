@@ -29,9 +29,10 @@ def test_campaign_runner_has_bounded_parallel_stop_and_resume_protocol():
 
 def test_real_case_catalog_includes_every_inherited_d_case_with_provenance():
     catalog=__import__('json').loads((ROOT/'tests/real_cases/cases.json').read_text())
-    groups={prefix:[] for prefix in ('S','C','R','D','P','K','XDB','EVO','ER','PF','PV','PI','QW','MC','GPU','AFS')}
+    groups={prefix:[] for prefix in ('S','C','R','D','P','K','XDB','EVO','ER','USK','PF','PV','PI','QW','MC','GPU','AFS')}
     for case in catalog['cases']:
-        prefix=('XDB' if case['id'].startswith('XDB') else 'AFS'
+        prefix=('XDB' if case['id'].startswith('XDB') else 'USK'
+            if case['id'].startswith('USK') else 'AFS'
             if case['id'].startswith('AFS') else 'GPU'
             if case['id'].startswith('GPU') else 'EVO'
             if case['id'].startswith('EVO') else 'ER' if case['id'].startswith('ER')
@@ -41,9 +42,9 @@ def test_real_case_catalog_includes_every_inherited_d_case_with_provenance():
             if case['id'].startswith('PV') else case['id'][0])
         groups[prefix].append(case)
     assert {key:len(value) for key,value in groups.items()}=={
-        'S':31,'C':30,'R':17,'D':51,'P':31,'K':17,'XDB':7,'EVO':23,'ER':1,'PF':9,
+        'S':31,'C':30,'R':17,'D':51,'P':31,'K':17,'XDB':7,'EVO':23,'ER':1,'USK':2,'PF':9,
         'PV':3,'PI':3,'QW':1,'MC':1,'GPU':6,'AFS':12}
-    assert len(catalog['cases'])==243 and catalog['runnable_case_count']==243
+    assert len(catalog['cases'])==245 and catalog['runnable_case_count']==245
     assert not catalog['superseded_cases']
     assert [case['id'] for case in groups['XDB']]==[
         f'XDB{index:02d}' for index in range(1,8)]
@@ -160,7 +161,7 @@ def test_campaign_routes_supplemental_cases_to_real_runners():
     assert '"QW01"' in campaign
     assert 'GPU_RUNNER="run_real_gpu_scheduler.py"' in campaign
     assert 'AGENTICFS_RUNNER="run_real_agenticfs_workspace.py"' in campaign
-    assert 'case["id"].startswith(("GPU","AFS","PI"))' in campaign
+    assert 'case["id"].startswith(("GPU","AFS","PI","USK"))' in campaign
     assert '"MC02"' in campaign and 'run_real_media_continuation_operations.py' in campaign
 
 

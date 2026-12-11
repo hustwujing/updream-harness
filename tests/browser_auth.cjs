@@ -18,6 +18,7 @@ const assert=require('node:assert/strict');
   if(path.endsWith('/api/auth/profile')){const body=route.request().postDataJSON();if(ingress==='frpc'&&body.username)return json({detail:'account_action_not_available'},403);user={...user,username:body.username||user.username};return json({authenticated:true,user})}
   if(path.endsWith('/api/auth/avatar')){if(route.request().method()==='GET')return route.fulfill({status:200,contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')});if(ingress==='frpc')return json({detail:'account_action_not_available'},403);user={...user,avatar_version:(user.avatar_version||0)+1};return json({authenticated:true,user})}
   if(path.endsWith('/api/auth/logout')){authenticated=false;return json({authenticated:false})}
+  if(path.endsWith('/api/user-skills'))return json({items:[]});
   if(path.endsWith('/api/catalog/harnesses'))return json([{id:'codex',label:'Codex',available:true,default_model:'gpt-5.6',models:[{id:'gpt-5.6',label:'GPT-5.6',available:true,reasoning:[{id:'standard',label:'标准'}]}]}]);
   if(path.endsWith('/api/threads'))return json([]);
   return json([]);

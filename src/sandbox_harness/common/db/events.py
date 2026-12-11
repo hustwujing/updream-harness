@@ -60,6 +60,12 @@ class EventsTransactions:
                         "complete","continue","action_required","fail"}):
                     raise ValueError("task_decision_invalid")
                 turn.task_decision=decision;turn.task_decision_json=canonical_json(payload)
+            if value.kind==EventKind.USER_SKILL_USED:
+                payload={"skill_id":str(payload.get("skill_id") or ""),
+                    "slug":str(payload.get("slug") or "")[:64],
+                    "script":str(payload.get("script") or "")[:500]}
+                await self._record_turn_user_skill_usage(db,turn_id,payload)
+                payload["name"]="使用个人 Skill："+payload["slug"]
             if value.kind in {EventKind.TOOL_STARTED, EventKind.STEP_STARTED} and not payload.get("model_request_id"):
                 await db.execute(update(ItemRow).where(ItemRow.turn_id == turn_id,
                     ItemRow.type == ItemType.AGENT_MESSAGE.value, ItemRow.status == "in_progress")
@@ -71,10 +77,12 @@ class EventsTransactions:
                     EventKind.TOOL_STARTED: ItemType.TOOL, EventKind.TOOL_FINISHED: ItemType.TOOL,
                     EventKind.STEP_STARTED: ItemType.PLAN, EventKind.STEP_PROGRESS: ItemType.PLAN,
                     EventKind.STEP_FINISHED: ItemType.PLAN, EventKind.WARNING: ItemType.WARNING,
+                    EventKind.USER_SKILL_USED:ItemType.PLAN,
                     EventKind.ERROR: ItemType.ERROR, EventKind.WAITING_USER: ItemType.APPROVAL,
                     EventKind.ARTIFACT_CREATED: ItemType.ARTIFACT}.get(value.kind, ItemType.REASONING)
                 status = "failed" if payload.get("is_error") or value.kind == EventKind.ERROR else (
-                    "completed" if value.kind in {EventKind.TOOL_FINISHED, EventKind.STEP_FINISHED, EventKind.WARNING} else "in_progress")
+                    "completed" if value.kind in {EventKind.TOOL_FINISHED, EventKind.STEP_FINISHED,
+                        EventKind.WARNING,EventKind.USER_SKILL_USED} else "in_progress")
                 summary = str(payload.get("name") or payload.get("text") or value.kind.value)
                 if value.kind == EventKind.TEXT_DELTA:
                     item = (await db.execute(select(ItemRow).where(ItemRow.turn_id == turn_id,
@@ -324,7 +332,7 @@ class EventsTransactions:
         allowed={"allocating_sandbox","reconciling_sandbox","retiring_sandbox","configuring_runtime","restoring_checkpoint",
             "verifying_project_files","reusing_project_files","updating_project_files",
             "adding_project_files","deleting_project_files","materializing_project_files",
-            "mounting_project_files",
+            "mounting_project_files","restoring_user_skills",
             "materializing_input","starting_harness"}
         if (phase not in allowed or min(current,total,bytes_current,bytes_total)<0
                 or current>total or bytes_current>bytes_total):

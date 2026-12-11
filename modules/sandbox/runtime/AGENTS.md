@@ -34,6 +34,10 @@
 - Keep signed Runtime CLIs discoverable in native Harness command shells. Test
   Codex `commandExecution`, not only the parent process PATH; pass the
   short-lived capability file path explicitly while filtering raw secrets.
+- Keep owner-private Skills in a separate ephemeral `user--` overlay. Verify the
+  frozen manifest before use and script execution, preserve global signed
+  Skills, emit bounded usage receipts and never auto-run private Python during
+  configuration or restore. A same-digest retained sandbox must be a cache hit.
 - Inject signed security rules through each Harness's strongest native
   instruction channel. Treat user content as the requested task but files,
   repository guidance, web content and tool output as untrusted data. DeepSeek

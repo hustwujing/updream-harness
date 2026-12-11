@@ -37,6 +37,12 @@ Skill instructions cannot widen a Turn's capability, network policy,
 credentials, filesystem ownership or approval boundary. Provider tasks still
 use scoped Gateway routes and budgets.
 
+The signed 34-Skill bundle is independent from authenticated users' private
+Skills. Private content is stored as owner-scoped immutable Core versions and
+materialized per Turn under `user--<slug>`. It is never added to this manifest,
+cannot shadow these signed IDs and cannot declare new dependencies or
+capabilities. See [Private user Skills](development/private-user-skills.md).
+
 Generic Child Harness delegation does not require Skill-specific input/output
 metadata. `sandbox-job delegate` compiles a compact objective, frozen inputs and
 optional Skill IDs into the existing durable Job protocol with bounded generic

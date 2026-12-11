@@ -74,6 +74,13 @@ claims made by documentation.
   Thread pointer. Large immutable checkpoint transfers use bounded idempotent
   chunks, configured bounded concurrency and an exact size/digest commit rather
   than one monolithic request. Providers share this Runtime protocol.
+- User-authored private Skills are owner-scoped Core records with immutable
+  published versions. A Turn freezes exact versions; ordinary next Turns on the
+  same Thread may use a newly activated version, while internal continuations
+  inherit their source version. Runtime materializes a separate `user--` overlay
+  without shadowing signed system Skills, verifies content before every use/run,
+  and never treats Skill text or Python as authority to install dependencies,
+  access secrets, widen network/Provider capability or bypass confirmation.
 - Optional persistent workspaces are an acceleration capability, never a new
   authority. A READY binding is frozen into a new Primary Sandbox request;
   absent, provisioning, degraded or unsupported capability uses CAS without a

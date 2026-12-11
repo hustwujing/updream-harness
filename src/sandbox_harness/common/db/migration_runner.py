@@ -65,4 +65,4 @@ async def _apply_migrations(database_url,steps,identity_table,history_table,expe
 
 async def apply_domain_migrations(database_url:str,domain:str,steps:tuple[MigrationStep,...]|None=None):
     return await _apply_migrations(database_url,DOMAIN_MIGRATIONS[domain] if steps is None else steps,
-        DomainIdentity.__table__,SchemaMigration.__table__,domain,3)
+        DomainIdentity.__table__,SchemaMigration.__table__,domain,4)

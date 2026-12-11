@@ -68,7 +68,7 @@ def test_task_mode_visibility_instructions_are_isolated(monkeypatch):
     monkeypatch.setenv("HARNESS_TASK_MODE","1")
     value=runtime_instructions()
     assert TASK_MODE_INSTRUCTIONS in value
-    assert "sandbox-progress" in value and "public_title" in value
+    assert "sandbox-progress" in value and "sandbox-skill" in value and "public_title" in value
 
 
 def test_runtime_guidance_keeps_reproducible_intermediates_out_of_checkpoints():

@@ -1121,6 +1121,121 @@ class ResourceReservationRow(Base):
     released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class UserSkillRow(Base):
+    __tablename__="user_skills"
+    __table_args__=(UniqueConstraint("owner_id","slug"),)
+    id:Mapped[str]=mapped_column(String(32),primary_key=True)
+    owner_id:Mapped[str]=mapped_column(String(64),index=True)
+    slug:Mapped[str]=mapped_column(String(64))
+    name:Mapped[str]=mapped_column(String(120))
+    description:Mapped[str]=mapped_column(String(500))
+    state:Mapped[str]=mapped_column(String(24),index=True,default="ACTIVE",server_default="ACTIVE")
+    default_enabled:Mapped[bool]=mapped_column(Boolean,default=True,server_default="true")
+    active_version_id:Mapped[str]=mapped_column(String(32),default="",server_default="")
+    generation:Mapped[int]=mapped_column(Integer,default=1,server_default="1")
+    created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True))
+    updated_at:Mapped[datetime]=mapped_column(DateTime(timezone=True))
+    deleted_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+
+
+class UserSkillDraftRow(Base):
+    __tablename__="user_skill_drafts"
+    __table_args__=(UniqueConstraint("skill_id"),)
+    id:Mapped[str]=mapped_column(String(32),primary_key=True)
+    skill_id:Mapped[str]=mapped_column(String(32),index=True)
+    owner_id:Mapped[str]=mapped_column(String(64),index=True)
+    base_version_id:Mapped[str]=mapped_column(String(32),default="",server_default="")
+    state:Mapped[str]=mapped_column(String(24),default="DRAFT",server_default="DRAFT")
+    error_code:Mapped[str]=mapped_column(String(80),default="",server_default="")
+    generation:Mapped[int]=mapped_column(Integer,default=1,server_default="1")
+    created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True))
+    updated_at:Mapped[datetime]=mapped_column(DateTime(timezone=True))
+
+
+class UserSkillDraftFileRow(Base):
+    __tablename__="user_skill_draft_files"
+    __table_args__=(UniqueConstraint("draft_id","path"),)
+    id:Mapped[str]=mapped_column(String(32),primary_key=True)
+    draft_id:Mapped[str]=mapped_column(String(32),index=True)
+    path:Mapped[str]=mapped_column(String(500))
+    object_ref:Mapped[str]=mapped_column(Text)
+    sha256:Mapped[str]=mapped_column(String(64))
+    size:Mapped[int]=mapped_column(BigInteger)
+    mime:Mapped[str]=mapped_column(String(200))
+    created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True))
+    updated_at:Mapped[datetime]=mapped_column(DateTime(timezone=True))
+
+
+class UserSkillVersionRow(Base):
+    __tablename__="user_skill_versions"
+    __table_args__=(UniqueConstraint("skill_id","version"),UniqueConstraint("skill_id","digest"))
+    id:Mapped[str]=mapped_column(String(32),primary_key=True)
+    skill_id:Mapped[str]=mapped_column(String(32),index=True)
+    owner_id:Mapped[str]=mapped_column(String(64),index=True)
+    version:Mapped[int]=mapped_column(Integer)
+    digest:Mapped[str]=mapped_column(String(64))
+    manifest_json:Mapped[str]=mapped_column(Text)
+    state:Mapped[str]=mapped_column(String(24),default="READY",server_default="READY")
+    created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True))
+
+
+class UserSkillFileRow(Base):
+    __tablename__="user_skill_files"
+    __table_args__=(UniqueConstraint("version_id","path"),)
+    id:Mapped[str]=mapped_column(String(32),primary_key=True)
+    version_id:Mapped[str]=mapped_column(String(32),index=True)
+    path:Mapped[str]=mapped_column(String(500))
+    object_ref:Mapped[str]=mapped_column(Text)
+    sha256:Mapped[str]=mapped_column(String(64))
+    size:Mapped[int]=mapped_column(BigInteger)
+    mime:Mapped[str]=mapped_column(String(200))
+
+
+class UserSkillOperationRow(Base):
+    __tablename__="user_skill_operations"
+    id:Mapped[str]=mapped_column(String(32),primary_key=True)
+    owner_id:Mapped[str]=mapped_column(String(64),index=True)
+    skill_id:Mapped[str]=mapped_column(String(32),index=True)
+    draft_id:Mapped[str]=mapped_column(String(32))
+    kind:Mapped[str]=mapped_column(String(24))
+    state:Mapped[str]=mapped_column(String(24),index=True,default="PENDING",server_default="PENDING")
+    request_json:Mapped[str]=mapped_column(Text,default="{}",server_default="{}")
+    claim_owner:Mapped[str]=mapped_column(String(64),default="",server_default="")
+    claim_expires_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    attempts:Mapped[int]=mapped_column(Integer,default=0,server_default="0")
+    error_code:Mapped[str]=mapped_column(String(80),default="",server_default="")
+    created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True))
+    updated_at:Mapped[datetime]=mapped_column(DateTime(timezone=True))
+
+
+class TurnUserSkillRow(Base):
+    __tablename__="turn_user_skills"
+    __table_args__=(UniqueConstraint("turn_id","skill_id"),)
+    id:Mapped[str]=mapped_column(String(32),primary_key=True)
+    turn_id:Mapped[str]=mapped_column(String(32),index=True)
+    skill_id:Mapped[str]=mapped_column(String(32),index=True)
+    version_id:Mapped[str]=mapped_column(String(32))
+    slug:Mapped[str]=mapped_column(String(64))
+    digest:Mapped[str]=mapped_column(String(64))
+    mode:Mapped[str]=mapped_column(String(16))
+    manifest_json:Mapped[str]=mapped_column(Text)
+    created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True))
+
+
+class TurnUserSkillUsageRow(Base):
+    __tablename__="turn_user_skill_usage"
+    __table_args__=(UniqueConstraint("turn_id","skill_id"),)
+    id:Mapped[str]=mapped_column(String(32),primary_key=True)
+    turn_id:Mapped[str]=mapped_column(String(32),index=True)
+    skill_id:Mapped[str]=mapped_column(String(32))
+    version_id:Mapped[str]=mapped_column(String(32))
+    activation_count:Mapped[int]=mapped_column(Integer,default=0,server_default="0")
+    script_run_count:Mapped[int]=mapped_column(Integer,default=0,server_default="0")
+    activated_at:Mapped[datetime]=mapped_column(DateTime(timezone=True))
+    created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True))
+    updated_at:Mapped[datetime]=mapped_column(DateTime(timezone=True))
+
+
 class JobActivityRow(Base):
     __tablename__ = "job_activities"
     __table_args__ = (UniqueConstraint("job_id", "sequence"),)
@@ -1159,6 +1274,7 @@ OWNER_MIGRATION_ROWS = (
     SandboxControlRow, SandboxPortGrantRow, SandboxAuditRow,
     JobGroupDraftRow, AuthorizationSnapshotRow, JobGroupRow, JobRow, BudgetAccountRow,
     UsageLedgerRow,
+    UserSkillRow,UserSkillDraftRow,UserSkillVersionRow,UserSkillOperationRow,
 )
 
 

@@ -660,6 +660,8 @@ SUPPLEMENTAL_RUNNERS={
     "PI03":"run_real_prompt_injection.py",
     "QW01":"run_real_turn_ready_wakeup.py",
     "MC02":"run_real_media_continuation_operations.py",
+    "USK01":"run_real_user_skills.py",
+    "USK02":"run_real_user_skills.py",
 }
 
 GPU_RUNNER="run_real_gpu_scheduler.py"
@@ -672,8 +674,9 @@ async def supplemental_case(case,args,running):
     script=(GPU_RUNNER if case["id"].startswith("GPU") else AGENTICFS_RUNNER
         if case["id"].startswith("AFS") else SUPPLEMENTAL_RUNNERS[case["id"]])
     command=[str(ROOT/".venv/bin/python"),str(ROOT/"tests"/script),"--report",str(report)]
-    if case["id"].startswith(("GPU","AFS","PI")):command.extend(["--case",case["id"]])
+    if case["id"].startswith(("GPU","AFS","PI","USK")):command.extend(["--case",case["id"]])
     if case["id"]=="PF08":command.extend(["--platform-worker-unit",args.platform_worker_unit])
+    if case["id"]=="USK02":command.extend(["--platform-worker-unit",args.platform_worker_unit])
     if case["id"].startswith("AFS"):command.extend(["--base-url",args.base_url])
     elif not case["id"].startswith("GPU") and case["id"]!="PF01":
         command.extend(["--base-url",args.base_url])

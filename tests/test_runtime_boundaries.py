@@ -658,3 +658,37 @@ async def test_task_decision_is_task_mode_only_immutable_and_terminal(tmp_path,m
     result=await completed(app)
     assert result['task_decision']=='continue'
     assert result['task_decision_payload']['next_step']=='render'
+
+
+async def test_private_skill_materialization_is_digest_frozen_and_emits_usage(tmp_path,monkeypatch):
+    import hashlib,json
+    app=runtime(tmp_path,monkeypatch,'import sys,time\nsys.stdin.readline()\ntime.sleep(60)\n')
+    app.state.harness='codex';content=b'---\nname: private\ndescription: test\n---\n'
+    file={"path":"SKILL.md","sha256":hashlib.sha256(content).hexdigest(),
+        "size":len(content),"mime":"text/markdown"}
+    skill={"skill_id":"a"*32,"version_id":"b"*32,"slug":"private-skill",
+        "digest":"c"*64,"mode":"required","name":"Private","description":"test",
+        "files":[file]}
+    config_id=hashlib.sha256(json.dumps([skill],sort_keys=True,separators=(",",":"),
+        ensure_ascii=True).encode()).hexdigest()
+    class Request:
+        async def stream(self):yield content
+    staged=endpoint(app,'/v1/user-skills/staging/{config_id}/{skill_id}/{path:path}')
+    await staged(config_id,"a"*32,"SKILL.md",Request(),len(content),file["sha256"])
+    configured=await endpoint(app,'/v1/user-skills/configure')(
+        runtime_app.UserSkillConfigure(config_id=config_id,skills=[skill]))
+    assert configured["skill_count"]==1
+    link=tmp_path/'workspace/state/codex/skills/user--private-skill'
+    assert link.is_symlink() and (link/'SKILL.md').read_bytes()==content
+    await endpoint(app,'/v1/turns')(runtime_app.TurnRequest(message='use skill'))
+    used=await endpoint(app,'/v1/user-skills/{skill_id}/use')(
+        "a"*32,runtime_app.UserSkillUse())
+    assert used["skill_md"].endswith("/SKILL.md")
+    rows=[row for row in app.state.execution.events if row.get("kind")=="user_skill_used"]
+    assert len(rows)==1 and rows[0]["payload"]["skill_id"]=="a"*32
+    (link/'SKILL.md').write_text('tampered')
+    with pytest.raises(HTTPException) as changed:
+        await endpoint(app,'/v1/user-skills/{skill_id}/use')(
+            "a"*32,runtime_app.UserSkillUse())
+    assert changed.value.status_code==409
+    await endpoint(app,'/v1/cancel')();await completed(app)

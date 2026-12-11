@@ -362,6 +362,16 @@ four focused Superpowers workflows, three data-quality/SQL workflows and the
 complete pinned `anthropics/skills` collection with declared runtime
 dependencies. See [Runtime Skill Bundle](docs/skills.md).
 
+Authenticated users also own a private Skill registry in Core. They can author
+or import bounded documents and Python scripts, publish immutable versions,
+enable them for future Turns on the same Thread, and delete or restore them.
+Each Turn freezes exact owner-scoped versions. Runtime installs them under a
+separate `user--…` overlay, verifies SHA-256 before `sandbox-skill use/run`, and
+never lets private content shadow the signed system bundle or expand network,
+Provider, credential or dependency authority. Unchanged manifests on a retained
+sandbox are cache hits and perform no object read or transfer. See
+[Private user Skills](docs/development/private-user-skills.md).
+
 ## Workspace
 
 ```text

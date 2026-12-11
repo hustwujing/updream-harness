@@ -16,7 +16,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from urllib.parse import urljoin
+from urllib.parse import quote,urljoin
 
 import httpx
 
@@ -286,6 +286,49 @@ class RuntimeClient:
             response = await self._request_with_startup_retry(
                 client,"POST","/v1/configure",json=payload)
             self._raise_for_status(sandbox,response)
+
+    async def configure_user_skills(self,sandbox:Sandbox,skills:list[dict],progress=None,
+                                    content_loader=None)->dict:
+        public=[]
+        for skill in skills:
+            public.append({key:skill[key] for key in (
+                "skill_id","version_id","slug","digest","mode","name","description")} | {
+                "files":[{key:item[key] for key in ("path","sha256","size","mime")}
+                    for item in skill["files"]]})
+        encoded=json.dumps(public,sort_keys=True,separators=(",",":"),ensure_ascii=True).encode()
+        config_id=hashlib.sha256(encoded).hexdigest();await self._resolve_endpoint(sandbox)
+        async with observed_async_client('sandbox-runtime',base_url=sandbox.runtime_url,
+                headers={**sandbox.runtime_headers,**carrier()},timeout=300,
+                trust_env=False,transport=self.transport) as client:
+            current=await self._request_with_startup_retry(client,"GET","/v1/user-skills")
+            self._raise_for_status(sandbox,current)
+            if current.json().get("config_id")==config_id:
+                if progress:await progress(sum(len(skill["files"]) for skill in skills),
+                    sum(item["size"] for skill in skills for item in skill["files"]))
+                return {"configured":True,"replayed":True,"config_id":config_id,
+                    "skill_count":len(skills)}
+            semaphore=asyncio.Semaphore(4)
+            progress_lock=asyncio.Lock();completed=completed_bytes=0
+            async def upload(skill,item):
+                nonlocal completed,completed_bytes
+                async with semaphore:
+                    content=item.get("content")
+                    if content is None and content_loader:content=await content_loader(item)
+                    if not isinstance(content,(bytes,bytearray)):
+                        raise RuntimeTransferError("user_skill_content_missing")
+                    response=await self._request_with_startup_retry(client,"PUT",
+                        f"/v1/user-skills/staging/{config_id}/{skill['skill_id']}/"+
+                        quote(item["path"],safe="/"),
+                        params={"size":item["size"],"sha256":item["sha256"]},content=content,
+                        headers={"Content-Type":item["mime"],"Content-Length":str(item["size"])})
+                    self._raise_for_status(sandbox,response)
+                    async with progress_lock:
+                        completed+=1;completed_bytes+=item["size"]
+                        if progress:await progress(completed,completed_bytes)
+            await asyncio.gather(*(upload(skill,item) for skill in skills for item in skill["files"]))
+            response=await self._request_with_startup_retry(client,"POST","/v1/user-skills/configure",
+                json={"config_id":config_id,"skills":public})
+            self._raise_for_status(sandbox,response);return response.json()
 
     async def restore_persistent_checkpoint(self,sandbox:Sandbox,reference:str,size:int)->bool:
         digest=reference.removeprefix('sha256:')

@@ -20,6 +20,35 @@ def test_runtime_client_does_not_create_staging_until_a_transfer(tmp_path):
     assert not staging.exists()
 
 
+async def test_runtime_client_uploads_and_commits_frozen_private_skills(tmp_path):
+    content=b"# private skill\n";digest=hashlib.sha256(content).hexdigest();requests=[];current={"id":""}
+    def respond(request):
+        requests.append(request)
+        if request.method=="GET":return httpx.Response(200,json={"config_id":current["id"],"skills":[]})
+        if request.method=="PUT":
+            assert request.content==content
+            return httpx.Response(200,json={"path":"SKILL.md","size":len(content),"sha256":digest})
+        current["id"]=json.loads(request.content)["config_id"]
+        return httpx.Response(200,json={"configured":True,"skill_count":1,
+            "config_id":current["id"]})
+    runtime=RuntimeClient(transport=httpx.MockTransport(respond),staging_root=tmp_path/"stage")
+    sandbox=Sandbox(id="sandbox",harness=Harness.CODEX,image="image",runtime_url="http://runtime",
+        metadata={})
+    result=await runtime.configure_user_skills(sandbox,[{"skill_id":"a"*32,
+        "version_id":"b"*32,"slug":"private","digest":"c"*64,"mode":"required",
+        "name":"Private","description":"test","files":[{"path":"SKILL.md",
+            "sha256":digest,"size":len(content),"mime":"text/markdown","content":content}]}])
+    assert result["configured"] and [request.method for request in requests]==["GET","PUT","POST"]
+    requests.clear()
+    async def forbidden_loader(_):raise AssertionError("cache hit must not read object storage")
+    cached=await runtime.configure_user_skills(sandbox,[{"skill_id":"a"*32,
+        "version_id":"b"*32,"slug":"private","digest":"c"*64,"mode":"required",
+        "name":"Private","description":"test","files":[{"path":"SKILL.md",
+            "sha256":digest,"size":len(content),"mime":"text/markdown"}]}],
+        content_loader=forbidden_loader)
+    assert cached["replayed"] and [request.method for request in requests]==["GET"]
+
+
 async def test_checkpoint_download_retries_only_interrupted_range_and_verifies_digest(tmp_path, monkeypatch):
     payload = b"a" * (2 * 1024 * 1024 + 17)
     digest = hashlib.sha256(payload).hexdigest()

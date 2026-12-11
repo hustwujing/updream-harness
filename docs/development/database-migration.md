@@ -13,7 +13,7 @@ digest difference; service startup never performs an implicit business schema
 migration. A schema change therefore requires an explicit idempotent migration
 tool, coordinated consumer releases and a zero-active-work deployment window.
 
-The pre-launch business-domain version-3 baseline is intentionally rebuilt rather than upgraded
+The pre-launch business-domain version-4 baseline is intentionally rebuilt rather than upgraded
 from earlier test schemas. `schema_migrations` (and GPU's corresponding table)
 records every subsequently applied digest. Compatibility migrations predating
 this baseline are not part of the supported deployment path.

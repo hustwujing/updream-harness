@@ -11,7 +11,8 @@ from fastapi.testclient import TestClient
 import pytest
 
 import sandbox_runtime.app as runtime_app
-from sandbox_runtime.skills import destination_root, materialize_skills
+from sandbox_runtime.skills import (clear_materialized_user_skills,destination_root,
+    materialize_skills,materialize_user_skills)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -155,6 +156,22 @@ def test_skills_materialize_for_each_native_harness_and_upgrade_managed_entries(
         assert not (root/'removed-skill').exists()
         assert (root/'custom-skill').is_dir()
         assert len(list(root.glob('*/SKILL.md')))==34
+
+
+def test_private_skill_overlay_coexists_with_signed_global_bundle(tmp_path,monkeypatch):
+    monkeypatch.setenv('SANDBOX_RUNTIME_SKILL_ROOT',str(ROOT/'runtime/skills'))
+    for harness in ('codex','claude','deepseek'):
+        workspace=tmp_path/harness;root=destination_root(harness,workspace)
+        materialize_skills(harness,workspace,['anatomy'])
+        source=workspace/'tmp/user-skills/config';private=source/("a"*32)
+        private.mkdir(parents=True);(private/'SKILL.md').write_text('# private')
+        result=materialize_user_skills(harness,workspace,source,[{"skill_id":"a"*32,
+            "slug":"private","digest":"b"*64,"mode":"auto"}])
+        assert result['skill_count']==1
+        assert (root/'anatomy/SKILL.md').is_file()
+        assert (root/'user--private/SKILL.md').read_text()=='# private'
+        clear_materialized_user_skills(harness,workspace)
+        assert (root/'anatomy/SKILL.md').is_file() and not (root/'user--private').exists()
 
 
 def test_deferred_skill_install_replaces_checkpoint_copy_after_restore(tmp_path, monkeypatch):

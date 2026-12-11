@@ -21,6 +21,11 @@ describe('environment stage detail',()=>{
    environment_total:3,environment_bytes_current:1024,
    environment_bytes_total:4096}))
    .toBe('挂载按需项目文件 1/3 · 1.0 KiB/4.0 KiB');
+  expect(environmentStageLabel({execution_stage:'environment_restore',
+   environment_phase:'restoring_user_skills',environment_current:3,
+   environment_total:5,environment_bytes_current:1024,
+   environment_bytes_total:2048}))
+   .toBe('恢复个人 Skill 3/5 · 1.0 KiB/2.0 KiB');
  });
  it('does not override non-environment stages',()=>{
   expect(environmentStageLabel({execution_stage:'harness',

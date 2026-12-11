@@ -23,7 +23,7 @@ The current standalone Task completion and automatic continuation contract is
 recorded in the [Task completion evidence](../test-evidence/ali-task-completion-contract.md).
 
 For the isolated Ali checkout, first verify the directory and branch described
-in [Getting started](getting-started.md). The runnable catalog contains 243
+in [Getting started](getting-started.md). The runnable catalog contains 245
 cases. The latest completed release baseline is the
 [235-case report](../test-evidence/ali-projectfs-range-235-case-report.md);
 the [234-case report](../test-evidence/ali-projectfs-recovery-234-case-report.md)
@@ -71,6 +71,7 @@ retains the original split-database evidence.
 | Add a Runtime CLI or image dependency | [Sandbox and Harness](sandbox-and-harness.md), [Adding a Runtime tool](add-runtime-tool.md) |
 | Add an OS, Python, Node or media dependency to Runtime images | [Adding an image dependency](add-image-dependency.md), [Skill and image lifecycle](skill-and-image-lifecycle.md) |
 | Add, upgrade or retire an Agent Skill; change Skill runtime requirements | [Adding an Agent Skill](add-agent-skill.md), [Skill and image lifecycle](skill-and-image-lifecycle.md), [Sandbox and Harness](sandbox-and-harness.md) |
+| User-authored private Skill, import, version, Runtime overlay, deletion or personal-center UI | [Private user Skills](private-user-skills.md), [API and frontend](api-and-frontend.md), [Database migrations](database-migration.md), [Sandbox and Harness](sandbox-and-harness.md) |
 | Add a non-model Gateway capability | [Adding a Gateway capability](add-gateway-capability.md), [Gateway, security and Providers](gateway-security-providers.md) |
 | Public network or proxy policy | [Gateway, security and Providers](gateway-security-providers.md), [Changing public network policy](change-public-network-policy.md) |
 | Account, Cookie, ingress or FRPC authentication | [Authentication and ingress](authentication-and-ingress.md), [Database migrations](database-migration.md) |

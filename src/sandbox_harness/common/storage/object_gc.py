@@ -14,14 +14,15 @@ async def authoritative_object_references(repositories)->set[str]:
         ArtifactRow, JobArtifactRow, MediaDraftRow, MediaJobOutputRow, MediaJobRow,
         MediaReferenceAssetRow, MediaVoiceCloneRow, ProjectFileRow, SiteDraftFileRow,
         SiteDraftRow, SiteFileRow, ThreadRow, TurnProjectFileRow, UploadRow,
-        CheckpointVersionRow,UserRow,
+        CheckpointVersionRow,UserRow,UserSkillDraftFileRow,UserSkillFileRow,
     )
     result=set()
     async with repositories.accounts.connections() as db:
         result.update(value for value in (await db.scalars(select(
             UserRow.avatar_object_ref).where(UserRow.avatar_object_ref!=""))).all() if value)
     async with repositories.core.connections() as db:
-        for model in (ArtifactRow,UploadRow,ProjectFileRow,TurnProjectFileRow,JobArtifactRow):
+        for model in (ArtifactRow,UploadRow,ProjectFileRow,TurnProjectFileRow,JobArtifactRow,
+                      UserSkillDraftFileRow,UserSkillFileRow):
             result.update(value for value in (await db.scalars(select(model.object_ref).where(
                 model.object_ref!=""))).all() if value)
         result.update(value for value in (await db.scalars(select(ThreadRow.checkpoint_ref).where(

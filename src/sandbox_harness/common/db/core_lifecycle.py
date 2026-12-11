@@ -2,7 +2,7 @@
 from sqlalchemy import delete, or_, select, update
 from sandbox_harness.common.contracts.domain import TERMINAL, now
 from sandbox_harness.common.contracts.job_contracts import JobState, JobGroupState, TERMINAL_JOB_STATES
-from .models import (ArtifactRow, AuthorizationSnapshotRow, BudgetAccountRow, BudgetLedgerRow, BudgetReservationRow, CheckpointVersionRow, EventRow, InteractionRow, InternalTaskRow, InternalTaskWebhookRow, ItemRow, JobActivityRow, JobArtifactRow, JobAttemptRow, JobCleanupRow, JobDisplayActivityRow, JobGroupDraftRow, JobGroupRow, JobLeaseRow, JobOutboxRow, JobRow, PauseParticipantRow, ProjectFileRow, ResourceReservationRow, ReviewGateRow, SandboxAllocationRow, SandboxAuditRow, SandboxControlRow, SandboxPortGrantRow, TaskProjectionDirtyRow, ThreadControlRow, ThreadRow, TurnInputRow, TurnOrderRow, TurnProjectFileRow, TurnRow)
+from .models import (ArtifactRow, AuthorizationSnapshotRow, BudgetAccountRow, BudgetLedgerRow, BudgetReservationRow, CheckpointVersionRow, EventRow, InteractionRow, InternalTaskRow, InternalTaskWebhookRow, ItemRow, JobActivityRow, JobArtifactRow, JobAttemptRow, JobCleanupRow, JobDisplayActivityRow, JobGroupDraftRow, JobGroupRow, JobLeaseRow, JobOutboxRow, JobRow, PauseParticipantRow, ProjectFileRow, ResourceReservationRow, ReviewGateRow, SandboxAllocationRow, SandboxAuditRow, SandboxControlRow, SandboxPortGrantRow, TaskProjectionDirtyRow, ThreadControlRow, ThreadRow,TurnUserSkillRow,TurnUserSkillUsageRow, TurnInputRow, TurnOrderRow, TurnProjectFileRow, TurnRow)
 from .domain_database import DomainOutbox
 from .ownership_models import RemoteObligationRow
 
@@ -135,6 +135,9 @@ class CoreThreadLifecycle:
                 InternalTaskWebhookRow.task_id == thread_id))
             await db.delete(task)
         if turn_ids:
+            await db.execute(delete(TurnUserSkillUsageRow).where(
+                TurnUserSkillUsageRow.turn_id.in_(turn_ids)))
+            await db.execute(delete(TurnUserSkillRow).where(TurnUserSkillRow.turn_id.in_(turn_ids)))
             await db.execute(delete(TurnOrderRow).where(TurnOrderRow.turn_id.in_(turn_ids)))
             await db.execute(delete(TurnProjectFileRow).where(TurnProjectFileRow.turn_id.in_(turn_ids)))
             await db.execute(delete(EventRow).where(EventRow.turn_id.in_(turn_ids)))

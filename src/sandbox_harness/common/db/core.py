@@ -39,9 +39,10 @@ from .usage import UsageTransactions
 from .provider_circuits import ProviderCircuitTransactions
 from .checkpoints import CheckpointTransactions
 from .persistent_workspaces import PersistentWorkspaceTransactions
+from .user_skills import UserSkillTransactions
 
 
-class CoreRepository(CoreThreadLifecycle, DomainDatabase, BaseConnections, CapabilitiesTransactions, ViewsTransactions, PauseTransactions, BudgetsTransactions, JobActivityTransactions, JobGroupsTransactions, JobAttemptsTransactions, AllocationsTransactions, CleanupTransactions, JobTerminalTransactions, JobArtifactsTransactions, EventsTransactions, ThreadsTransactions, SandboxTransactions, TurnsTransactions, TurnAdmissionTransactions, InternalTaskTransactions, FilesTransactions, InteractionsTransactions, PlatformLeaderTransactions, UsageTransactions, ProviderCircuitTransactions, CheckpointTransactions, PersistentWorkspaceTransactions):
+class CoreRepository(CoreThreadLifecycle, DomainDatabase, BaseConnections, CapabilitiesTransactions, ViewsTransactions, PauseTransactions, BudgetsTransactions, JobActivityTransactions, JobGroupsTransactions, JobAttemptsTransactions, AllocationsTransactions, CleanupTransactions, JobTerminalTransactions, JobArtifactsTransactions, EventsTransactions, ThreadsTransactions, SandboxTransactions, TurnsTransactions, TurnAdmissionTransactions, InternalTaskTransactions, FilesTransactions, InteractionsTransactions, PlatformLeaderTransactions, UsageTransactions, ProviderCircuitTransactions, CheckpointTransactions, PersistentWorkspaceTransactions,UserSkillTransactions):
     def __init__(self, database_url: str, redis_url: str = "", redis_prefix: str = "sandbox-harness:", *,
                  namespace: str, handoff_max_attempts: int = 8,
                  handoff_max_age_seconds: int = 900,

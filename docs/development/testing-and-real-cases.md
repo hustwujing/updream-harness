@@ -111,6 +111,17 @@ its first Primary Turn with a structured `continue` decision, automatically
 receive one internal continuation Turn, publish the contracted Artifact and
 reach `SUCCEEDED` only after a verified structured `complete` receipt.
 
+`USK01` extends the catalog from 243 to 244 cases. A registered user publishes
+a private Skill containing `SKILL.md` and Python, runs it in a real Codex/Ali
+Sandbox, upgrades through ZIP on the same Thread and retained Sandbox, proves
+v1/v2 Turn freezing and usage receipts, verifies another owner gets 404, then
+deletes it and proves the next Turn no longer installs it.
+
+`USK02` extends the catalog from 244 to 245 cases. A public HTTPS import is
+persisted before download, PlatformWorker is SIGKILLed, and its replacement
+must claim the same operation, preserve SSRF checks, import the exact file and
+leave no duplicate version or operation.
+
 `PV02` extends the catalog from 225 to 226 cases. It deliberately starts a real
 Ali listening process as an ordinary task and requires Runtime to terminate it
 with `background_service_misclassified` in under two minutes. The persisted

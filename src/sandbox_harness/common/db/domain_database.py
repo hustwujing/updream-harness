@@ -43,6 +43,9 @@ DOMAIN_TABLES = {
         "thread_controls", "threads", "turn_inputs", "turn_order", "turn_project_files",
         "turns", "uploads",
         "usage_ledger",
+        "user_skills","user_skill_drafts","user_skill_draft_files",
+        "user_skill_versions","user_skill_files","user_skill_operations",
+        "turn_user_skills","turn_user_skill_usage",
         "sandbox_ownership",
         "remote_obligations",
         "persistent_workspace_bindings", "persistent_workspace_operations",
@@ -211,7 +214,7 @@ def _table_shape(table, dialect):
 
 
 class DomainDatabase:
-    schema_version = 3
+    schema_version = 4
 
     def __init__(self, domain: str, url: str):
         if domain not in DOMAIN_TABLES:
@@ -285,7 +288,7 @@ class DomainDatabase:
                 id=1, domain=self.domain, version=self.schema_version, schema_digest=self.schema_digest))
             await connection.execute(SchemaMigration.__table__.insert().values(
                 digest=self.schema_digest,version=self.schema_version,
-                description="task completion contract baseline"))
+                description="private user skill baseline"))
             await connection.run_sync(self._check_shape)
 
     @asynccontextmanager

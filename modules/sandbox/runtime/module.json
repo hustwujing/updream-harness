@@ -12,6 +12,7 @@
     "src/sandbox_runtime/preview_cli.py",
     "src/sandbox_runtime/progress_cli.py",
     "src/sandbox_runtime/task_cli.py",
+    "src/sandbox_runtime/user_skill_cli.py",
     "src/sandbox_runtime/artifact_cli.py",
     "src/sandbox_runtime/background_cli.py",
     "src/sandbox_runtime/background_supervisor.py",

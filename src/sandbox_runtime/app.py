@@ -39,7 +39,8 @@ from .instructions import RUNTIME_GUIDANCE, runtime_guidance
 from .runtime_bundle import (MAX_BUNDLE_BYTES,activate_runtime_bundle,
     decode_runtime_bundle_transport,verify_runtime_bundle_signature)
 from .pty_service import PtyManager
-from .skills import clear_materialized_skills, materialize_skills
+from .skills import (clear_materialized_skills,clear_materialized_user_skills,
+    materialize_skills,materialize_user_skills)
 from .state import runtime_state_dir
 from .project_uploads import ProjectUploads, CHUNK_BYTES
 from .event_journal import ExecutionEventJournal
@@ -340,6 +341,33 @@ class TaskDecisionCreate(BaseModel):
     validation:list[str]=Field(default_factory=list,max_length=64)
 
 
+class UserSkillFileManifest(BaseModel):
+    path:str=Field(min_length=1,max_length=500)
+    sha256:str=Field(pattern=r"^[0-9a-f]{64}$")
+    size:int=Field(ge=1,le=10*1024*1024)
+    mime:str=Field(min_length=1,max_length=200)
+
+
+class UserSkillManifest(BaseModel):
+    skill_id:str=Field(pattern=r"^[0-9a-f]{32}$")
+    version_id:str=Field(pattern=r"^[0-9a-f]{32}$")
+    slug:str=Field(pattern=r"^[a-z](?:[a-z0-9-]{0,62}[a-z0-9])?$")
+    digest:str=Field(pattern=r"^[0-9a-f]{64}$")
+    mode:Literal["auto","required"]
+    name:str=Field(min_length=1,max_length=120)
+    description:str=Field(min_length=1,max_length=500)
+    files:list[UserSkillFileManifest]=Field(min_length=1,max_length=100)
+
+
+class UserSkillConfigure(BaseModel):
+    config_id:str=Field(pattern=r"^[0-9a-f]{64}$")
+    skills:list[UserSkillManifest]=Field(max_length=20)
+
+
+class UserSkillUse(BaseModel):
+    script:str=Field(default="",max_length=500)
+
+
 @dataclass
 class BackgroundJob:
     id: str
@@ -592,6 +620,9 @@ def create_app() -> FastAPI:
     app.state.runtime_profile_id = ""
     app.state.skill_ids = []
     app.state.skill_digests = {}
+    app.state.user_skills={}
+    app.state.user_skill_config_id=""
+    app.state.user_skill_change_frame=None
     app.state.capability_change_frame = None
     app.state.child_mode = False
     app.state.task_mode = False
@@ -1456,6 +1487,10 @@ def create_app() -> FastAPI:
         task_cli.write_text("#!/bin/sh\nexec \""+sys.executable+
             "\" -m sandbox_runtime.task_cli \"$@\"\n")
         task_cli.chmod(0o700)
+        user_skill_cli=local_bin/"sandbox-skill"
+        user_skill_cli.write_text("#!/bin/sh\nexec \""+sys.executable+
+            "\" -m sandbox_runtime.user_skill_cli \"$@\"\n")
+        user_skill_cli.chmod(0o700)
         shell_environment=runtime_home/'.sandbox-harness-env'
         shell_environment.write_text('export PATH="'+str(local_bin)+':$PATH"\n')
         shell_environment.chmod(0o600)
@@ -1942,7 +1977,9 @@ def create_app() -> FastAPI:
             change_frame = app.state.capability_change_frame
             prefix = ((json.dumps(change_frame, ensure_ascii=False, sort_keys=True) + "\n\n")
                 if change_frame else "")
-            prompt = prefix + (runtime_guidance() if initial else "") + value.message
+            skill_frame=(json.dumps(app.state.user_skill_change_frame,ensure_ascii=False,
+                sort_keys=True)+"\n\n" if initial and app.state.user_skill_change_frame else "")
+            prompt = prefix + (runtime_guidance() if initial else "") + skill_frame + value.message
             if value.attachments:
                 prompt += "\n\nAttached files are available in /workspace/inbox. Their immutable records are listed in attachments.json."
                 (WORKSPACE / "inbox" / "attachments.json").write_text(json.dumps(value.attachments, ensure_ascii=False))
@@ -2190,6 +2227,109 @@ def create_app() -> FastAPI:
             append_event_locked(execution,{"kind":"task_decision","payload":payload})
             execution.task_decision=payload
         return {"accepted":True,"replayed":False}
+
+    def safe_user_skill_path(value:str)->Path:
+        path=PurePosixPath(value)
+        if (path.is_absolute() or not path.parts or len(path.parts)>12
+                or any(part in {"",".",".."} or part.startswith(".") for part in path.parts)):
+            raise HTTPException(422,"user_skill_path_invalid")
+        return Path(*path.parts)
+
+    @app.put("/v1/user-skills/staging/{config_id}/{skill_id}/{path:path}")
+    async def stage_user_skill_file(config_id:str,skill_id:str,path:str,request:Request,
+                                    size:int,sha256:str):
+        if (not re.fullmatch(r"[0-9a-f]{64}",config_id)
+                or not re.fullmatch(r"[0-9a-f]{64}",sha256)
+                or not re.fullmatch(r"[0-9a-f]{32}",skill_id)
+                or not 1<=size<=10*1024*1024):
+            raise HTTPException(422,"user_skill_file_manifest_invalid")
+        relative=safe_user_skill_path(path);root=WORKSPACE/"tmp"/"user-skills-staging"/config_id/skill_id
+        target=root/relative;target.parent.mkdir(parents=True,exist_ok=True)
+        if not target.parent.resolve().is_relative_to(root.resolve()):
+            raise HTTPException(422,"user_skill_path_invalid")
+        digest=hashlib.sha256();written=0;temporary=target.with_name("."+target.name+".tmp")
+        with temporary.open("wb") as output:
+            async for chunk in request.stream():
+                written+=len(chunk)
+                if written>size:raise HTTPException(413,"user_skill_file_size_mismatch")
+                digest.update(chunk);output.write(chunk)
+            output.flush();os.fsync(output.fileno())
+        if written!=size or digest.hexdigest()!=sha256:
+            temporary.unlink(missing_ok=True);raise HTTPException(409,"user_skill_file_digest_mismatch")
+        os.chmod(temporary,0o400);temporary.replace(target)
+        return {"path":path,"size":size,"sha256":sha256}
+
+    @app.post("/v1/user-skills/configure")
+    async def configure_user_skills(value:UserSkillConfigure):
+        encoded=json.dumps([item.model_dump(mode="json") for item in value.skills],
+            sort_keys=True,separators=(",",":"),ensure_ascii=True).encode()
+        if hashlib.sha256(encoded).hexdigest()!=value.config_id:
+            raise HTTPException(409,"user_skill_config_digest_mismatch")
+        if not value.skills:
+            materialized=materialize_user_skills(app.state.harness,WORKSPACE,
+                WORKSPACE/"tmp"/"user-skills-empty",[])
+            previous=dict(app.state.user_skills)
+            app.state.user_skills={};app.state.user_skill_config_id=value.config_id
+            app.state.user_skill_change_frame={"private_skill_bindings":[],
+                "revoked_private_skill_versions":[{"skill_id":key,"version_id":item["version_id"],
+                    "digest":item["digest"]} for key,item in sorted(previous.items())]}
+            return {"configured":True,"config_id":value.config_id,**materialized}
+        staging=WORKSPACE/"tmp"/"user-skills-staging"/value.config_id
+        active_root=WORKSPACE/"tmp"/"user-skills-active"/value.config_id
+        source_root=active_root if active_root.is_dir() else staging
+        for skill in value.skills:
+            for item in skill.files:
+                target=source_root/skill.skill_id/safe_user_skill_path(item.path)
+                if not target.is_file() or target.stat().st_size!=item.size:
+                    raise HTTPException(409,"user_skill_materialization_incomplete")
+                if hashlib.sha256(target.read_bytes()).hexdigest()!=item.sha256:
+                    raise HTTPException(409,"user_skill_file_digest_mismatch")
+        if not active_root.exists():
+            active_root.parent.mkdir(parents=True,exist_ok=True);staging.rename(active_root)
+        selected=[item.model_dump(mode="json") for item in value.skills]
+        materialized=materialize_user_skills(app.state.harness,WORKSPACE,active_root,selected)
+        previous=dict(app.state.user_skills)
+        app.state.user_skills={item.skill_id:item.model_dump(mode="json") for item in value.skills}
+        app.state.user_skill_config_id=value.config_id
+        app.state.user_skill_change_frame={"private_skill_bindings":[{
+            "skill_id":item.skill_id,"version_id":item.version_id,"slug":item.slug,
+            "name":item.name,"description":item.description,
+            "digest":item.digest,"mode":item.mode} for item in value.skills],
+            "revoked_private_skill_versions":[{"skill_id":key,"version_id":item["version_id"],
+                "digest":item["digest"]} for key,item in sorted(previous.items())
+                if key not in app.state.user_skills or app.state.user_skills[key]["digest"]!=item["digest"]],
+            "instruction":"Use only these frozen private Skill versions for this Turn; do not rely on remembered content from superseded versions."}
+        return {"configured":True,"config_id":value.config_id,**materialized}
+
+    @app.get("/v1/user-skills")
+    async def list_user_skills_runtime():
+        return {"config_id":app.state.user_skill_config_id,"skills":[{
+            "skill_id":value["skill_id"],"slug":value["slug"],"name":value["name"],
+            "description":value["description"],"mode":value["mode"],"digest":value["digest"]}
+            for value in app.state.user_skills.values()]}
+
+    @app.post("/v1/user-skills/{skill_id}/use")
+    async def use_user_skill(skill_id:str,value:UserSkillUse):
+        skill=app.state.user_skills.get(skill_id)
+        execution=app.state.execution
+        if not skill or execution is None or execution.result is not None:
+            raise HTTPException(404,"user_skill_not_available")
+        root=WORKSPACE/"tmp"/"user-skills-active"/app.state.user_skill_config_id/skill_id
+        for item in skill["files"]:
+            target=root/safe_user_skill_path(item["path"])
+            if not target.is_file() or target.stat().st_size!=item["size"] or hashlib.sha256(
+                    target.read_bytes()).hexdigest()!=item["sha256"]:
+                raise HTTPException(409,"user_skill_file_digest_mismatch")
+        script=""
+        if value.script:
+            candidate=root/safe_user_skill_path(value.script)
+            if not candidate.is_file() or candidate.suffix.lower()!=".py":
+                raise HTTPException(422,"user_skill_script_invalid")
+            script=str(candidate)
+        await publish(execution,{"kind":"user_skill_used","payload":{
+            "skill_id":skill_id,"slug":skill["slug"],"script":value.script}})
+        return {"skill_id":skill_id,"slug":skill["slug"],"root":str(root),
+            "skill_md":str(root/"SKILL.md"),"script":script}
 
     def background_problem(status:int,code:str,message:str,*,retryable:bool=False,
                            allowed_actions:list[str]|None=None,**detail):

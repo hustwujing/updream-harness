@@ -27,7 +27,7 @@ constraints. Extensible activity labels remain strings but must match the
 shared identifier format. Every domain
 also owns an append-only `schema_migrations` history; GPU uses
 `gpu_schema_migrations`. The current pre-launch business-domain baseline is
-schema version 3 (GPU remains version 2) and does not provide compatibility
+schema version 4 (GPU remains version 2) and does not provide compatibility
 with earlier test schemas.
 
 Acknowledged cross-domain Outbox commands are retained for seven days by
@@ -149,6 +149,22 @@ structured decision. `continue` (and a missing decision) creates its follower
 Turn atomically under a source-derived idempotency key. `complete` is accepted
 only when every expected filename is backed by a non-partial delivery Artifact;
 pending actions and external work still keep the public task nonterminal.
+
+## Private user Skills
+
+`user_skills` is the owner-scoped logical identity and active-version pointer.
+One `user_skill_drafts` row and its draft files are mutable; publication creates
+immutable `user_skill_versions` and `user_skill_files` rows under an exact
+manifest digest. `user_skill_operations` owns durable public-URL import claims,
+leases, retries and delete supersession. Deleted Skills are hidden immediately
+and retained for the configured recovery window.
+
+`turn_user_skills` freezes exact versions and mode (`auto` or `required`) before
+a Turn becomes executable. A normal next Turn on the same Thread resolves the
+current active version; internal continuation Turns copy their source bindings.
+`turn_user_skill_usage` records Runtime-verified activation and Python execution
+counts. Required bindings gate chat/Task completion. Skill files remain normal
+content-addressed objects and are included in object-GC reference snapshots.
 
 ## Items and events
 
