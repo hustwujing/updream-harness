@@ -21,6 +21,9 @@ The current PostgreSQL DDL, JSONB and upload-identity migration is recorded in
 the [database standards migration evidence](../test-evidence/ali-database-standards-migration.md).
 The current standalone Task completion and automatic continuation contract is
 recorded in the [Task completion evidence](../test-evidence/ali-task-completion-contract.md).
+The owner-private Skill registry, conversation authoring, Python adaptation,
+responsive account workspace and affected real cases are recorded in the
+[private user Skill release evidence](../test-evidence/ali-private-user-skills-report.md).
 
 For the isolated Ali checkout, first verify the directory and branch described
 in [Getting started](getting-started.md). The runnable catalog contains 246
