@@ -66,6 +66,13 @@ path for conversational edits of a non-default Skill: the Agent sees only that
 selected immutable version, not the owner's entire library. A running Turn
 cannot change its Skill set through appended input.
 
+The chat composer also lists the owner's published Skills and drafts with a
+delete action. The browser asks for confirmation and calls the existing
+authenticated `DELETE /api/user-skills/{skill_id}` route. API derives the owner
+from the account Session, and Core checks the same owner under the Skill row
+lock before marking it deleted. Foreign Skill IDs return 404; deletion removes
+the Skill from future selections while existing Turns keep their frozen version.
+
 ## Runtime effect
 
 Host computes one canonical manifest digest before reading object bytes. A

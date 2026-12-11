@@ -50,6 +50,16 @@ must not depend on Redis.
   empty list. Primary message/interaction/file/pause failures gate dependent
   controls until retry converges. Background polling and SSE schedule the same
   refresh path and clear the stale banner only after success.
+- Sidebar convergence uses one self-scheduled request at a time: two seconds
+  while any summary is nonterminal and five seconds while idle. Hidden pages do
+  not issue the request and refresh immediately when visible. An unchanged
+  server snapshot must retain the current React array reference so polling does
+  not rerender Transcript, Composer or the account workspace.
+- Large optional surfaces are code-split. Execution Graph loads on browser idle
+  for an existing Thread or immediately on its first click; Markdown parsing and
+  private-Skill management load only when rendered. Long offscreen Turn blocks
+  use browser `content-visibility` containment without changing durable data or
+  scroll ownership.
 - The composer remains available during active work for appended input. A
   Harness is fixed per Thread; model and reasoning behavior follows the current
   product controls and frozen Turn record.

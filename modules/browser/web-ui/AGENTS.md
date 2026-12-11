@@ -4,6 +4,9 @@
 - Base lifecycle navigation on durable API status. Thread deletion can clear the
   selection when the API returns `deletion_committed: true` or completion.
 - Preserve responsive layout, accessibility labels and inspector workflow ergonomics.
+- Polling must be visibility-aware, non-overlapping and reference-stable for an
+  unchanged snapshot. Keep large optional panels out of the critical bundle
+  and verify the one-click lazy-load path in browser tests.
 - Private Skill management lives in the profile/scheduling/Skill account
   workspace. The editor must stack file navigation and content on phone widths,
   retain visible import/publish errors and never overflow the viewport.

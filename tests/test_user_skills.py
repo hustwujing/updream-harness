@@ -93,8 +93,10 @@ def test_private_skill_api_is_owner_scoped_and_supports_files_zip_versions_delet
         assert first.post("/api/auth/register",json={"username":"skill.other",
             "password":"other private password"}).status_code==200
         assert first.get(f"/api/user-skills/{identity}").status_code==404
+        assert first.delete(f"/api/user-skills/{identity}").status_code==404
         first.post("/api/auth/logout");first.post("/api/auth/login",json={
             "username":"skill.owner","password":"private skill password"})
+        assert first.get(f"/api/user-skills/{identity}").status_code==200
         assert first.delete(f"/api/user-skills/{identity}").status_code==202
         assert first.get("/api/user-skills").json()["items"]==[]
         assert first.post(f"/api/user-skills/{identity}/restore").status_code==200

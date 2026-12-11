@@ -338,6 +338,7 @@ body[data-network-access="restricted"] .topbar>div:nth-child(2)>span::after{cont
 .account-nav button>span{min-width:0}.account-nav b,.account-nav small{display:block}.account-nav b{font-size:11px;font-weight:620}.account-nav small{margin-top:3px;overflow:hidden;color:#92938d;text-overflow:ellipsis;white-space:nowrap;font-size:9px}.account-nav button>svg:last-child{color:#a3a49e}
 .account-content{min-width:0;overflow:auto;background:#fff}
 .account-section{padding:27px 30px}.account-section>header{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:22px;padding-bottom:18px;border-bottom:1px solid #ecece8}
+.account-loading{color:#858680;font-size:11px}
 .account-section>header h2{margin:0;font-size:16px;font-weight:650}.account-section>header p{max-width:550px;margin:6px 0 0;color:#777872;font-size:11px;line-height:1.6}
 .account-section .profile-form,.account-section .schedule-priority-form{padding:0;border:0}.account-section .profile-form{max-width:570px}.account-section .schedule-priority-form{max-width:430px}.account-section .schedule-priority-form>h2{display:none}
 .account-section .avatar-remove{flex:none;border:1px solid #dfd1cf;border-radius:6px;padding:6px 9px;background:#fff;color:#8a5c56;font-size:9px}
@@ -441,6 +442,8 @@ body[data-network-access="restricted"] .topbar>div:nth-child(2)>span::after{cont
 }
 
 .input-status {display:block;font-size:12px;margin-top:6px;color:#7b8493}
+.message-loading{color:#93948e;font-size:11px}
+.transcript-inner>.turn{content-visibility:auto;contain-intrinsic-size:auto 320px}
 .input-status.failed {color:#bd4545}
 .input-status.applied-warning {color:#9a5b16}
 .input-status.unknown {color:#8a6a2f}

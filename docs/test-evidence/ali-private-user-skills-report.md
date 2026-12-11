@@ -57,3 +57,19 @@ affected real cases were executed:
 After the cases, both API and TaskClient replicas responded, PlatformWorker held
 the current leader generation, PostgreSQL was available, and there were no
 nonterminal Turns, Jobs or private-Skill import operations.
+
+## Frontend performance follow-up
+
+The account/conversation release was followed by a production-build performance
+pass. The critical JavaScript chunk fell from about 625 KB to 370 KB (gzip from
+about 200 KB to 118 KB) by loading Markdown, Execution Graph and private-Skill
+management only when needed. Local empty-workspace FCP improved from about 64 ms
+to 56 ms.
+
+Thread-summary convergence now uses non-overlapping, visibility-aware scheduling
+(two seconds with nonterminal summaries and five seconds while idle). Equal
+server snapshots preserve the existing React array reference, avoiding an
+otherwise complete App/Transcript/account rerender. Long offscreen Turns use
+browser content-visibility containment. The production build passed 61 frontend
+tests plus account, private-Skill, conversation-Skill/delete and one-click
+Execution Graph desktop/mobile browser cases.

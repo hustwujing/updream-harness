@@ -14,7 +14,7 @@ export default function UserSkillsPanel(){
  const [editing,setEditing]=useState(null),[content,setContent]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const fileInput=useRef(null),zipInput=useRef(null);
  const run=async action=>{setBusy(true);setError('');setNotice('');try{return await action()}catch(value){setError(value.message||'操作失败');return null}finally{setBusy(false)}};
- const refresh=async()=>{const value=await listUserSkills(true);setSkills(value.items);return value.items};
+ const refresh=async()=>{const value=await listUserSkills(true);setSkills(value.items);dispatchEvent(new CustomEvent('user-skill-installed'));return value.items};
  useEffect(()=>{refresh().catch(value=>setError(value.message||'Skill 列表加载失败'))},[]);
  async function open(skill){await run(async()=>{await editUserSkill(skill.id);const [filePage,versionPage]=await Promise.all([listUserSkillFiles(skill.id),listUserSkillVersions(skill.id)]);setSelected(skill);setFiles(filePage.items);setVersions(versionPage.items);setEditing(null)})}
  async function create(event){event.preventDefault();await run(async()=>{const skill=await createUserSkill(form);setCreating(false);setForm({slug:'',name:'',description:''});await refresh();await open(skill);setNotice('Skill 草稿已创建')})}

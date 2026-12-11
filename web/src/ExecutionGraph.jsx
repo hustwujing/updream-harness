@@ -212,7 +212,7 @@ class DetailBoundary extends React.Component {
 
 export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGraph,
   loadActivities=listJobActivities,artifactHref=(id)=>apiUrl(`artifacts/${id}`),lazy=false,
-  pollMinMs=3000,pollMaxMs=6000,maxOpenSeconds=0}) {
+  pollMinMs=3000,pollMaxMs=6000,maxOpenSeconds=0,openByDefault=false}) {
   const [graph, setGraph] = useState({
     nodes: [],
     edges: [],
@@ -227,7 +227,7 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
     [now, setNow] = useState(Date.now());
   const [graphError, setGraphError] = useState(""),
     [activityError, setActivityError] = useState(""),
-    [open, setOpen] = useState(false);
+    [open, setOpen] = useState(openByDefault);
   useEffect(()=>{
     if(!open||!maxOpenSeconds)return;
     const timer=setTimeout(()=>setOpen(false),maxOpenSeconds*1000);
