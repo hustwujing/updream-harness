@@ -8,7 +8,7 @@ from pathlib import PurePosixPath
 from sqlalchemy import delete,func,or_,select
 
 from sandbox_harness.common.contracts.domain import identifier,now
-from .models import (ThreadRow,TurnRow,TurnUserSkillRow,TurnUserSkillUsageRow,
+from .models import (InteractionRow,ThreadRow,TurnRow,TurnUserSkillRow,TurnUserSkillUsageRow,
     UserSkillDraftFileRow,UserSkillDraftRow,UserSkillFileRow,UserSkillOperationRow,
     UserSkillRow,UserSkillVersionRow,canonical_digest,canonical_json)
 
@@ -26,6 +26,12 @@ def valid_user_skill_path(value:str)->bool:
 
 
 class UserSkillTransactions:
+    @staticmethod
+    def _mark_user_skill_deleted(row,timestamp):
+        if row.state=="DELETED":return
+        row.state="DELETED";row.default_enabled=False;row.deleted_at=timestamp
+        row.generation+=1;row.updated_at=timestamp
+
     @staticmethod
     def user_skill_view(row,version=None,draft=None):
         return {"id":row.id,"slug":row.slug,"name":row.name,"description":row.description,
@@ -294,7 +300,7 @@ class UserSkillTransactions:
         async with self.transaction() as db:
             row=await db.get(UserSkillRow,skill_id,with_for_update=True)
             if not row or row.owner_id!=owner_id:raise KeyError("user_skill_not_found")
-            row.state="DELETED";row.default_enabled=False;row.deleted_at=now();row.generation+=1;row.updated_at=now()
+            self._mark_user_skill_deleted(row,now())
 
     async def restore_user_skill(self,skill_id,owner_id):
         async with self.transaction() as db:
@@ -448,7 +454,14 @@ class UserSkillTransactions:
             TurnUserSkillRow.turn_id==turn_id,TurnUserSkillRow.mode=="required"))).all())
         used=set((await db.scalars(select(TurnUserSkillUsageRow.skill_id).where(
             TurnUserSkillUsageRow.turn_id==turn_id))).all())
-        return [row.slug for row in required if row.skill_id not in used]
+        approvals=list((await db.execute(select(InteractionRow.request_json,
+            InteractionRow.response_json).where(InteractionRow.turn_id==turn_id,
+            InteractionRow.kind=="approval",InteractionRow.status.in_(["responding","responded"])))).all())
+        deleted={request.get("skill_delete_skill_id") for request,response in (
+            (json.loads(request_json),json.loads(response_json))
+            for request_json,response_json in approvals)
+            if response.get("action")=="approve"}
+        return [row.slug for row in required if row.skill_id not in used|deleted]
 
     async def required_user_skills_missing(self,turn_id):
         async with self.connections() as db:

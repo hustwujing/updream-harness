@@ -144,13 +144,14 @@ function ArtifactCollection({items,onOpen}){const media=items.filter(mediaArtifa
 function InteractionCard({interaction,onRespond}){
  const [answers,setAnswers]=useState(interaction.response?.answers||{}),[submission,setSubmission]=useState(null),[error,setError]=useState(''),submissionRef=useRef(null);
  const request=interaction.request||{},pending=['pending','responding'].includes(interaction.status),editable=interaction.status==='pending'&&!submission,response=submission||interaction.response;
+ const skillDeleteSlug=typeof request.skill_delete_slug==='string'?request.skill_delete_slug:'';
  useEffect(()=>{if(interaction.status!=='pending'){submissionRef.current=null;setSubmission(null)}},[interaction.status]);
  const submit=async action=>{if(submissionRef.current||interaction.status!=='pending')return;const value={idempotency_key:idempotencyKey(),action,answers:{...answers}};submissionRef.current=value;setSubmission(value);setError('');try{await onRespond(interaction,value)}catch(cause){submissionRef.current=null;setSubmission(null);setError(cause.message||'提交失败')}};
  const questions=(request.questions||[]).length?request.questions:[{id:'answer',question:request.prompt||'请补充信息',options:request.options||[]}];
- const responseSummary=response?(interaction.kind==='approval'?(response.action==='approve'?'允许':'拒绝'):Object.values(response.answers||{}).filter(Boolean).join(' · ')):'';
+ const responseSummary=response?(interaction.kind==='approval'?(response.action==='approve'?(skillDeleteSlug?(pending?'正在确认删除':'已删除'):'允许'):'拒绝'):Object.values(response.answers||{}).filter(Boolean).join(' · ')):'';
  return <section className={`interaction-card ${pending?'pending':'resolved'}`}>
   <header><span className={pending?'activity-pulse':''}/><b>{interaction.kind==='approval'?'需要确认':'需要你的回答'}</b><small>{interaction.status==='responding'?'等待确认送达':interaction.status==='expired'?'已失效':pending?'等待操作':'已响应'}</small></header>
-  <p>{request.prompt||'Harness 正在等待用户输入'}</p>
+  <p>{skillDeleteSlug?`删除你的个人 Skill「${skillDeleteSlug}」？已开始的任务仍保留当时冻结的版本。`:request.prompt||'Harness 正在等待用户输入'}</p>
   {editable&&interaction.kind==='question'&&<div className="interaction-fields">{questions.map((question,index)=>{
    const id=String(question.id||question.name||index),options=question.options||[];
    return <label key={id}><span>{question.question||question.header||question.label||`问题 ${index+1}`}</span>{options.length?
@@ -534,7 +535,13 @@ function App(){
  const send=async(message,attachments,userSkillIds=[])=>{let selected=thread;if(!selected){selected=await createThread({...settings,title:message.slice(0,72)});viewEpoch.current+=1;selectedThread.current=selected.id;setThreads(current=>[selected,...current]);setThread(selected);writeThreadUrl(selected.id)}if(threadControl?.state==='PAUSING'||threadControl?.state==='RESUMING')throw new Error('暂停状态正在切换，请稍后发送');if(threadControl?.state==='PAUSED')setThreadControl(await resumeThread(selected.id));if(activeTurn){try{await appendTurnInput(activeTurn.id,{message,attachments,idempotency_key:idempotencyKey()});await refresh(selected);return}catch(error){await refresh(selected);if(error.code!=='turn_not_accepting_input')throw error}}const turn=await createTurn(selected.id,{message,attachments,idempotency_key:idempotencyKey(),...settings,delivery_mode:'queue',...(userSkillIds.length?{user_skill_ids:userSkillIds}:{})});setTurns(current=>[...current,turn]);connect(turn,selected);await refresh(selected)};
  const stop=async()=>{if(thread){setThreadControl(await pauseThread(thread.id));await refresh(thread)}};
  const togglePause=async()=>{if(!thread||controlBusy.current)return;controlBusy.current=thread.id;setControlAction({busy:true,error:''});try{if(threadControl?.state==='PAUSED')setThreadControl(await resumeThread(thread.id));else setThreadControl(await pauseThread(thread.id));await refresh(thread)}catch(value){setControlAction({busy:false,error:value.message||'暂停状态切换失败，请重试'})}finally{controlBusy.current='';setControlAction(current=>({...current,busy:false}))}};
- const answerInteraction=useCallback(async(interaction,value)=>{const result=await respondInteraction(interaction.id,value);refresh(thread).catch(()=>{});return result},[thread,refresh]);
+ const answerInteraction=useCallback(async(interaction,value)=>{
+  const result=await respondInteraction(interaction.id,value);
+  if(interaction.request?.skill_delete_slug&&value.action==='approve')
+   dispatchEvent(new CustomEvent('user-skill-installed'));
+  refresh(thread).catch(()=>{});
+  return result;
+ },[thread,refresh]);
  const cancelJob=async job=>{if(activeTurn){await (job.lifecycle==='service'?stopBackgroundService:cancelBackgroundJob)(activeTurn.id,job.id);await refresh(thread)}};
  const latest=turns.at(-1);
  useEffect(()=>{setDismissedFailureTurn(latest?.state==='FAILED'&&failureTipDismissed(latest.id)?latest.id:'')},[latest?.id,latest?.state]);

@@ -8,9 +8,9 @@ from sqlalchemy import update
 
 from sandbox_harness.common.catalog.catalog import HarnessCatalog
 from sandbox_harness.common.configuration.config import Settings
-from sandbox_harness.common.contracts.domain import Harness,ThreadCreate,TurnCreate,TurnState,now
+from sandbox_harness.common.contracts.domain import EventKind,Harness,RuntimeEvent,ThreadCreate,TurnCreate,TurnState,now
 from sandbox_harness.common.db.core import CoreRepository
-from sandbox_harness.common.db.models import UserSkillOperationRow
+from sandbox_harness.common.db.models import TurnRow,UserSkillOperationRow
 from sandbox_harness.common.user_skill_import import fetch_public_https,unpack_user_skill
 from sandbox_harness.services.api.app import create_app
 
@@ -63,6 +63,73 @@ async def test_private_skill_versions_freeze_by_owner_and_required_usage(tmp_pat
     finally:await store.close()
 
 
+async def test_chat_skill_delete_approval_is_owner_scoped_and_retry_safe(tmp_path):
+    store=CoreRepository("sqlite+aiosqlite:///"+str(tmp_path/"chat-delete.db"),namespace="chat-delete")
+    await store.initialize();profile=HarnessCatalog().resolve("codex","gpt-5.6","standard")
+    initial={"object_ref":"sha256:"+"a"*64,"sha256":"a"*64,"size":10,"mime":"text/markdown"}
+    try:
+        own=await store.create_user_skill("owner-a","research-helper","Research","Research",initial)
+        foreign=await store.create_user_skill("owner-b","research-helper","Research","Research",initial)
+        await store.publish_user_skill(own["id"],"owner-a")
+        thread=await store.create_thread(ThreadCreate(harness=Harness.CODEX,model=profile.model),profile,"owner-a")
+        turn,_,_=await store.create_turn(thread.id,TurnCreate(message="delete research-helper",
+            idempotency_key="chat-delete",user_skill_ids=[own["id"]]),profile,"owner-a")
+        async with store.transaction() as db:
+            row=await db.get(TurnRow,turn.id,with_for_update=True)
+            row.state=TurnState.RUNNING.value;row.runtime_execution_id="execution"
+        await store.persist_runtime_event(thread.id,turn.id,RuntimeEvent(kind=EventKind.WAITING_USER,
+            payload={"interaction_id":"runtime-delete","interaction_kind":"approval",
+                "prompt":"untrusted prompt","skill_delete_slug":"research-helper",
+                "skill_delete_skill_id":foreign["id"],"skill_delete_generation":999}),"execution")
+        interaction=(await store.list_interactions(thread.id,"owner-a"))[0]
+        assert interaction.request["skill_delete_skill_id"]==own["id"]
+        assert interaction.request["skill_delete_generation"]==(
+            await store.get_user_skill(own["id"],"owner-a"))["generation"]
+        assert interaction.request["prompt"]=="删除你的个人 Skill「research-helper」？"
+        response={"action":"approve","answers":{}}
+        with pytest.raises(KeyError):
+            await store.claim_interaction_response(interaction.id,"owner-b","foreign-key",response)
+        assert await store.get_user_skill(own["id"],"owner-a")
+        assert await store.get_user_skill(foreign["id"],"owner-b")
+        await store.claim_interaction_response(interaction.id,"owner-a","approve-key",response)
+        deleted=await store.get_user_skill(own["id"],"owner-a",include_deleted=True)
+        assert deleted["state"]=="DELETED" and not deleted["default_enabled"]
+        async with store.transaction() as db:
+            assert await store.required_turn_user_skills_missing(db,turn.id)==[]
+        assert await store.get_user_skill(foreign["id"],"owner-b")
+        await store.finish_interaction_response(interaction.id,delivered=False)
+        await store.claim_interaction_response(interaction.id,"owner-a","retry-key",response)
+        assert (await store.get_user_skill(own["id"],"owner-a",include_deleted=True))["generation"]==deleted["generation"]
+    finally:await store.close()
+
+
+async def test_chat_skill_delete_rejects_changed_target_and_rejection(tmp_path):
+    store=CoreRepository("sqlite+aiosqlite:///"+str(tmp_path/"chat-delete-race.db"),namespace="chat-delete-race")
+    await store.initialize();profile=HarnessCatalog().resolve("codex","gpt-5.6","standard")
+    initial={"object_ref":"sha256:"+"a"*64,"sha256":"a"*64,"size":10,"mime":"text/markdown"}
+    try:
+        skill=await store.create_user_skill("owner","research-helper","Research","Research",initial)
+        thread=await store.create_thread(ThreadCreate(harness=Harness.CODEX,model=profile.model),profile,"owner")
+        turn,_,_=await store.create_turn(thread.id,TurnCreate(message="delete research-helper",
+            idempotency_key="chat-delete-race"),profile,"owner")
+        async with store.transaction() as db:
+            row=await db.get(TurnRow,turn.id,with_for_update=True)
+            row.state=TurnState.RUNNING.value;row.runtime_execution_id="execution"
+        await store.persist_runtime_event(thread.id,turn.id,RuntimeEvent(kind=EventKind.WAITING_USER,
+            payload={"interaction_id":"runtime-delete","interaction_kind":"approval",
+                "prompt":"delete","skill_delete_slug":"research-helper"}),"execution")
+        interaction=(await store.list_interactions(thread.id,"owner"))[0]
+        await store.update_user_skill(skill["id"],"owner",description="Updated")
+        with pytest.raises(RuntimeError,match="user_skill_state_changed"):
+            await store.claim_interaction_response(interaction.id,"owner","approve-key",
+                {"action":"approve","answers":{}})
+        assert await store.get_user_skill(skill["id"],"owner")
+        await store.claim_interaction_response(interaction.id,"owner","reject-key",
+            {"action":"reject","answers":{}})
+        assert await store.get_user_skill(skill["id"],"owner")
+    finally:await store.close()
+
+
 def test_private_skill_api_is_owner_scoped_and_supports_files_zip_versions_delete(tmp_path):
     settings=Settings(data_root=tmp_path,database_url="sqlite+aiosqlite:///"+str(tmp_path/"api.db"),
         redis_url="",backend="fake",object_backend="local",model_catalog_discovery=False,
@@ -100,6 +167,53 @@ def test_private_skill_api_is_owner_scoped_and_supports_files_zip_versions_delet
         assert first.delete(f"/api/user-skills/{identity}").status_code==202
         assert first.get("/api/user-skills").json()["items"]==[]
         assert first.post(f"/api/user-skills/{identity}/restore").status_code==200
+
+
+def test_chat_skill_delete_requires_the_thread_owner_approval(tmp_path):
+    settings=Settings(data_root=tmp_path,database_url="sqlite+aiosqlite:///"+str(tmp_path/"chat-owner.db"),
+        redis_url="",backend="fake",object_backend="local",model_catalog_discovery=False,
+        session_signing_key="chat-skill-delete-owner-test")
+    app=create_app(settings);profile=HarnessCatalog().resolve("codex","gpt-5.6","standard")
+    with TestClient(app) as client:
+        assert client.post("/api/auth/register",json={"username":"delete.owner",
+            "password":"private skill password"}).status_code==200
+        skill=client.post("/api/user-skills",json={"slug":"research-helper","name":"Research",
+            "description":"Research helper"}).json()
+        assert client.post("/api/auth/logout").status_code==200
+        client.cookies.clear()
+        assert client.post("/api/auth/register",json={"username":"delete.other",
+            "password":"other private password"}).status_code==200
+        assert client.post("/api/auth/logout").status_code==200
+        assert client.post("/api/auth/login",json={"username":"delete.owner",
+            "password":"private skill password"}).status_code==200
+        owner=client.portal.call(app.state.store.get_user_by_username,"delete.owner")[0]
+        thread=client.portal.call(app.state.store.create_thread,ThreadCreate(
+            harness=Harness.CODEX,model=profile.model),profile,owner.owner_id)
+        turn=client.portal.call(app.state.store.create_turn,thread.id,TurnCreate(
+            message="删除 research-helper",idempotency_key="delete-owner-turn"),profile,owner.owner_id)[0]
+        async def prepare():
+            async with app.state.store.core.transaction() as db:
+                row=await db.get(TurnRow,turn.id,with_for_update=True)
+                row.state=TurnState.RUNNING.value;row.runtime_execution_id="execution"
+            await app.state.store.persist_runtime_event(thread.id,turn.id,
+                RuntimeEvent(kind=EventKind.WAITING_USER,payload={
+                    "interaction_id":"runtime-delete","interaction_kind":"approval",
+                    "prompt":"delete","skill_delete_slug":"research-helper"}),"execution")
+        client.portal.call(prepare)
+        interaction=client.get(f"/api/threads/{thread.id}/interactions").json()[0]
+        decision={"action":"approve","answers":{},"idempotency_key":"owner-delete-approval"}
+        assert client.post("/api/auth/logout").status_code==200
+        client.cookies.clear()
+        assert client.post("/api/auth/login",json={"username":"delete.other",
+            "password":"other private password"}).status_code==200
+        assert client.post(f"/api/interactions/{interaction['id']}/respond",json=decision).status_code==404
+        assert client.post("/api/auth/logout").status_code==200
+        assert client.post("/api/auth/login",json={"username":"delete.owner",
+            "password":"private skill password"}).status_code==200
+        assert client.get(f"/api/user-skills/{skill['id']}").status_code==200
+        assert client.post(f"/api/interactions/{interaction['id']}/respond",json=decision).status_code==200
+        assert client.get(f"/api/user-skills/{skill['id']}").status_code==200  # deleted state remains owner-visible
+        assert client.get("/api/user-skills").json()["items"]==[]
 
 
 def test_conversation_skill_artifact_installs_idempotently_and_updates_version(tmp_path):

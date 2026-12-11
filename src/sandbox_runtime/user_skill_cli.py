@@ -79,13 +79,13 @@ def pack_skill(root_value:str,output_value:str)->dict:
         "instruction":"Deliver this .skill.zip file; the user can add it to My Skills from its file card."}
 
 
-def request(path:str,body:dict|None=None):
+def request(path:str,body:dict|None=None,*,timeout:int=30):
     encoded=(json.dumps(body,ensure_ascii=False,separators=(",",":")).encode()
         if body is not None else None)
     value=urllib.request.Request("http://127.0.0.1:8080"+path,data=encoded,
         method="POST" if body is not None else "GET",
         headers={"Content-Type":"application/json"} if body is not None else {})
-    with urllib.request.urlopen(value,timeout=30) as response:return json.loads(response.read())
+    with urllib.request.urlopen(value,timeout=timeout) as response:return json.loads(response.read())
 
 
 def main(argv:list[str]|None=None)->int:
@@ -98,15 +98,28 @@ def main(argv:list[str]|None=None)->int:
     pack=sub.add_parser("pack",help="Package a skill-creator folder as an installable delivery")
     pack.add_argument("--root",required=True);pack.add_argument("--output",required=True)
     use=sub.add_parser("use");use.add_argument("skill_id")
+    delete=sub.add_parser("delete-request",help="Ask the owner to confirm deleting a private Skill")
+    delete.add_argument("slug",help="Exact private Skill slug")
     run=sub.add_parser("run");run.add_argument("skill_id");run.add_argument("--script",required=True)
     run.add_argument("--timeout",type=int,default=300)
     args,extra=parser.parse_known_args(argv)
     if args.command=="run" and not 1<=args.timeout<=3600:
         parser.error("--timeout must be between 1 and 3600 seconds")
+    if args.command=="delete-request" and extra:
+        parser.error("delete-request accepts only the Skill slug")
     try:
         if args.command=="audit":value=audit_skill(args.root)
         elif args.command=="pack":value=pack_skill(args.root,args.output)
         elif args.command=="list":value=request("/v1/user-skills")
+        elif args.command=="delete-request":
+            if not re.fullmatch(r"[a-z][a-z0-9-]{0,62}",args.slug):
+                raise ValueError("user_skill_slug_invalid")
+            decision=request("/v1/native-interactions",{
+                "kind":"approval", "prompt":f"删除我的个人 Skill「{args.slug}」？",
+                "skill_delete_slug":args.slug},timeout=86400)
+            value={"slug":args.slug,"deleted":decision.get("action")=="approve",
+                "status":"deleted" if decision.get("action")=="approve" else
+                    "rejected" if decision.get("action")=="reject" else "unavailable"}
         else:
             value=request(f"/v1/user-skills/{args.skill_id}/use",{
                 "script":args.script if args.command=="run" else ""})
@@ -124,6 +137,8 @@ def main(argv:list[str]|None=None)->int:
         print(json.dumps(value,ensure_ascii=False,indent=2));return 0
     except urllib.error.HTTPError as exc:
         print(exc.read().decode(),file=sys.stderr);return 1
+    except ValueError as exc:
+        print(json.dumps({"error":str(exc)}),file=sys.stderr);return 1
 
 
 if __name__=="__main__":raise SystemExit(main())

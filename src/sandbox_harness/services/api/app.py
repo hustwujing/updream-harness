@@ -1520,8 +1520,9 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     async def respond_interaction(interaction_id: str, value: InteractionResponse, request: Request):
         try:
             return await broker.respond_interaction(interaction_id, request.state.owner_id, value)
-        except KeyError:
-            raise HTTPException(404, "Interaction not found")
+        except KeyError as exc:
+            raise HTTPException(404,"user_skill_not_found" if str(exc).strip("'")=="user_skill_not_found"
+                else "Interaction not found") from exc
         except ValueError as exc:
             raise HTTPException(422, public_exception_code(exc,"request_invalid"))
         except RuntimeError as exc:

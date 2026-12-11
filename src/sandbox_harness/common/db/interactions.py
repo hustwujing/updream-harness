@@ -5,7 +5,7 @@ from datetime import (timedelta)
 from sqlalchemy import (or_, select, update)
 from sandbox_harness.common.observability.observability import (observed)
 from sandbox_harness.common.contracts.domain import (Interaction, ItemType, TurnState, identifier, now)
-from .models import (InteractionRow, ItemRow, ThreadRow, TurnRow, utc_datetime)
+from .models import (InteractionRow, ItemRow, ThreadRow, TurnRow, UserSkillRow, utc_datetime)
 
 
 class InteractionsTransactions:
@@ -82,6 +82,19 @@ class InteractionsTransactions:
                     # A new browser key is allowed, a different answer is not.
                     if stored_response != response:
                         raise RuntimeError("interaction_response_conflict")
+                request=json.loads(row.request_json)
+                slug=request.get("skill_delete_slug")
+                if slug and response.get("action")=="approve":
+                    if row.kind!="approval":raise RuntimeError("user_skill_delete_interaction_invalid")
+                    target_id=request.get("skill_delete_skill_id")
+                    generation=request.get("skill_delete_generation")
+                    skill=await db.get(UserSkillRow,target_id,with_for_update=True) if target_id else None
+                    if not skill or skill.owner_id!=owner_id or skill.slug!=slug:
+                        raise KeyError("user_skill_not_found")
+                    if skill.state=="ACTIVE" and skill.generation==generation:
+                        self._mark_user_skill_deleted(skill,timestamp)
+                    elif skill.state!="DELETED" or skill.generation!=generation+1:
+                        raise RuntimeError("user_skill_state_changed")
                 row.status = "responding"; row.response_key = response_key
                 row.response_json = json.dumps(response, ensure_ascii=False)
                 row.response_owner = claim_owner

@@ -73,6 +73,20 @@ from the account Session, and Core checks the same owner under the Skill row
 lock before marking it deleted. Foreign Skill IDs return 404; deletion removes
 the Skill from future selections while existing Turns keep their frozen version.
 
+Natural-language deletion uses the signed `sandbox-skill delete-request SLUG`
+Runtime tool. It publishes an approval interaction for the exact slug; the chat
+card renders the target from the structured request instead of the Harness
+prompt. When the authenticated owner approves, Core checks the Thread owner,
+the Skill owner, and the Skill identity/generation frozen when the interaction
+was recorded. The approval and soft deletion commit in one Core transaction.
+Rejecting the card preserves the Skill. A stale generation refuses deletion so
+an updated or restored Skill is not removed by an old approval. Runtime receives
+the approved response through the existing idempotent interaction protocol.
+If the deleted Skill was explicitly selected for this Turn, its approved delete
+interaction satisfies the Turn's required-Skill gate without recording a false
+usage receipt. The current Turn may complete while its frozen files remain
+available until Runtime cleanup.
+
 ## Runtime effect
 
 Host computes one canonical manifest digest before reading object bytes. A

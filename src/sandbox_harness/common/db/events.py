@@ -6,7 +6,7 @@ from datetime import datetime
 from sqlalchemy import (func, select, text, update)
 from sqlalchemy.ext.asyncio import (AsyncSession)
 from sandbox_harness.common.contracts.domain import (RuntimeEvent, Event, EventKind, Item, ItemType, TurnState, identifier, now)
-from .models import (EventRow, InteractionRow, ItemRow, ThreadRow, TurnRow,canonical_json,
+from .models import (EventRow, InteractionRow, ItemRow, ThreadRow, TurnRow, UserSkillRow,canonical_json,
                      utc_datetime)
 
 
@@ -163,6 +163,18 @@ class EventsTransactions:
                     kind = payload.get("interaction_kind", "approval")
                     if not native_id or kind not in {"approval", "question"}:
                         raise ValueError("Invalid Runtime interaction")
+                    skill_slug=payload.get("skill_delete_slug")
+                    if skill_slug:
+                        if kind!="approval" or not isinstance(skill_slug,str) or not re.fullmatch(
+                                r"[a-z][a-z0-9-]{0,62}",skill_slug):
+                            raise ValueError("user_skill_delete_interaction_invalid")
+                        thread=await db.get(ThreadRow,thread_id)
+                        target=await db.scalar(select(UserSkillRow).where(
+                            UserSkillRow.owner_id==thread.owner_id,UserSkillRow.slug==skill_slug,
+                            UserSkillRow.state=="ACTIVE"))
+                        payload["skill_delete_skill_id"]=target.id if target else ""
+                        payload["skill_delete_generation"]=target.generation if target else 0
+                        payload["prompt"]=f"删除你的个人 Skill「{skill_slug}」？"
                     interaction = (await db.execute(select(InteractionRow).where(InteractionRow.turn_id == turn_id,
                         InteractionRow.runtime_interaction_id == native_id))).scalar_one_or_none()
                     if interaction is None:
