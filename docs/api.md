@@ -10,6 +10,10 @@ accepts optional `user_skill_ids`; omission resolves the user's default-enabled
 set, while an explicit list freezes required bindings. See
 [Private user Skills](development/private-user-skills.md).
 
+`POST /api/artifacts/{artifact_id}/install-user-skill` accepts only an
+owner-scoped `.skill.zip` Artifact, revalidates its bounded content and creates
+v1 or the next immutable version for the same slug. Exact retry is idempotent.
+
 ## Durable Thread Pause
 
 - `GET /api/threads/{thread_id}/pause` returns the Thread control generation and all pause participants.

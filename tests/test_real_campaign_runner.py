@@ -42,9 +42,9 @@ def test_real_case_catalog_includes_every_inherited_d_case_with_provenance():
             if case['id'].startswith('PV') else case['id'][0])
         groups[prefix].append(case)
     assert {key:len(value) for key,value in groups.items()}=={
-        'S':31,'C':30,'R':17,'D':51,'P':31,'K':17,'XDB':7,'EVO':23,'ER':1,'USK':2,'PF':9,
+        'S':31,'C':30,'R':17,'D':51,'P':31,'K':17,'XDB':7,'EVO':23,'ER':1,'USK':3,'PF':9,
         'PV':3,'PI':3,'QW':1,'MC':1,'GPU':6,'AFS':12}
-    assert len(catalog['cases'])==245 and catalog['runnable_case_count']==245
+    assert len(catalog['cases'])==246 and catalog['runnable_case_count']==246
     assert not catalog['superseded_cases']
     assert [case['id'] for case in groups['XDB']]==[
         f'XDB{index:02d}' for index in range(1,8)]

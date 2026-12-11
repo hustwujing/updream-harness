@@ -151,7 +151,7 @@ def test_skills_materialize_for_each_native_harness_and_upgrade_managed_entries(
         (root/'.image-bundle.json').write_text(json.dumps({'bundle_version':'old','skills':['anatomy','removed-skill']}))
         (root/'removed-skill').mkdir()
         result=materialize_skills(harness,workspace,all_ids)
-        assert result['bundle_version']=='2026.11.19.1' and result['skill_count']==34
+        assert result['bundle_version']=='2026.12.11.1' and result['skill_count']==34
         assert (root/'anatomy').is_symlink() and (root/'anatomy/SKILL.md').is_file()
         assert not (root/'removed-skill').exists()
         assert (root/'custom-skill').is_dir()

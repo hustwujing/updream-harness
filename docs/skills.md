@@ -42,6 +42,8 @@ Skills. Private content is stored as owner-scoped immutable Core versions and
 materialized per Turn under `user--<slug>`. It is never added to this manifest,
 cannot shadow these signed IDs and cannot declare new dependencies or
 capabilities. See [Private user Skills](development/private-user-skills.md).
+The signed global `skill-creator` may author a conversation delivery, but only
+Host validation plus the user's Artifact-card action can install or update it.
 
 Generic Child Harness delegation does not require Skill-specific input/output
 metadata. `sandbox-job delegate` compiles a compact objective, frozen inputs and

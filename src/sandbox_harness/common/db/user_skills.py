@@ -74,6 +74,62 @@ class UserSkillTransactions:
                 created_at=timestamp,updated_at=timestamp,**initial_file))
         return await self.get_user_skill(skill_id,owner_id)
 
+    async def install_user_skill(self,owner_id,slug,name,description,files,*,max_count,max_versions,
+                                 default_enabled=True):
+        if not USER_SKILL_SLUG.fullmatch(slug):raise ValueError("user_skill_slug_invalid")
+        if not files or not any(path=="SKILL.md" for path,_ in files):
+            raise ValueError("user_skill_entry_missing")
+        paths=[path for path,_ in files]
+        if len(paths)!=len(set(paths)) or any(not valid_user_skill_path(path) for path in paths):
+            raise ValueError("user_skill_file_invalid")
+        timestamp=now();skill_id=identifier();version_id=identifier()
+        async with self.transaction() as db:
+            existing=await db.scalar(select(UserSkillRow).where(
+                UserSkillRow.owner_id==owner_id,UserSkillRow.slug==slug).with_for_update())
+            if existing:
+                version=await db.get(UserSkillVersionRow,existing.active_version_id)
+                current=list((await db.scalars(select(UserSkillFileRow).where(
+                    UserSkillFileRow.version_id==existing.active_version_id))).all()) if version else []
+                expected=sorted((path,value["sha256"],value["size"]) for path,value in files)
+                actual=sorted((row.path,row.sha256,row.size) for row in current)
+                if existing.state=="ACTIVE" and expected==actual:
+                    return {**self.user_skill_view(existing,version),"replayed":True}
+                number=(await db.scalar(select(func.max(UserSkillVersionRow.version)).where(
+                    UserSkillVersionRow.skill_id==existing.id)) or 0)+1
+                if number>max_versions:raise RuntimeError("user_skill_version_limit")
+                manifest={"skill_id":existing.id,"slug":slug,"name":name,
+                    "description":description,"files":[{"path":path,"sha256":value["sha256"],
+                        "size":value["size"],"mime":value["mime"]} for path,value in files]}
+                version=UserSkillVersionRow(id=version_id,skill_id=existing.id,owner_id=owner_id,
+                    version=number,digest=canonical_digest(manifest),
+                    manifest_json=canonical_json(manifest),state="READY",created_at=timestamp)
+                db.add(version)
+                for path,value in files:db.add(UserSkillFileRow(id=identifier(),
+                    version_id=version_id,path=path,**value))
+                existing.name=name;existing.description=description;existing.state="ACTIVE"
+                existing.deleted_at=None;existing.active_version_id=version_id
+                existing.generation+=1;existing.updated_at=timestamp
+                installed_id=existing.id
+            else:
+                count=await db.scalar(select(func.count()).select_from(UserSkillRow).where(
+                    UserSkillRow.owner_id==owner_id,UserSkillRow.state=="ACTIVE"))
+                if count>=max_count:raise RuntimeError("user_skill_count_limit")
+                manifest={"skill_id":skill_id,"slug":slug,"name":name,
+                    "description":description,"files":[{"path":path,"sha256":value["sha256"],
+                        "size":value["size"],"mime":value["mime"]} for path,value in files]}
+                digest=canonical_digest(manifest)
+                skill=UserSkillRow(id=skill_id,owner_id=owner_id,slug=slug,name=name,
+                    description=description,state="ACTIVE",default_enabled=default_enabled,
+                    active_version_id=version_id,generation=1,created_at=timestamp,updated_at=timestamp)
+                version=UserSkillVersionRow(id=version_id,skill_id=skill_id,owner_id=owner_id,
+                    version=1,digest=digest,manifest_json=canonical_json(manifest),state="READY",
+                    created_at=timestamp)
+                db.add(skill);db.add(version)
+                for path,value in files:db.add(UserSkillFileRow(id=identifier(),version_id=version_id,
+                    path=path,**value))
+                installed_id=skill_id
+        return {**await self.get_user_skill(installed_id,owner_id),"replayed":False}
+
     async def ensure_user_skill_draft(self,skill_id,owner_id):
         timestamp=now()
         async with self.transaction() as db:

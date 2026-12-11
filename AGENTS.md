@@ -157,6 +157,11 @@ claims made by documentation.
   state events. The browser may format stable phase codes and numeric progress,
   but must not infer sandbox allocation, checkpoint restore or file transfer
   from elapsed time.
+- Conversation-authored private Skills leave the Sandbox only as a validated
+  `.skill.zip` Artifact. The Sandbox cannot mutate the owner registry. One
+  authenticated owner action installs v1 or atomically activates the next
+  immutable same-slug version; exact retry is idempotent. Uploaded Python is
+  adapted and audited for sandbox execution before packaging.
 - Local GPU allocation is owned only by the independent GPU Scheduler and its
   database. Consumers request model capabilities, use UUID-fenced leases and
   may not select cards or coordinate through filesystem locks. Lease expiry

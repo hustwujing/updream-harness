@@ -4,9 +4,11 @@
 - Base lifecycle navigation on durable API status. Thread deletion can clear the
   selection when the API returns `deletion_committed: true` or completion.
 - Preserve responsive layout, accessibility labels and inspector workflow ergonomics.
-- Private Skill management reuses the account panel's visual language. The
-  editor must stack file navigation and content on phone widths, retain visible
-  import/publish errors and never overflow the viewport.
+- Private Skill management lives in the profile/scheduling/Skill account
+  workspace. The editor must stack file navigation and content on phone widths,
+  retain visible import/publish errors and never overflow the viewport.
+  Conversation Skill packages require one explicit owner action; exact Skill
+  selection applies only to the next new Turn, never an appended active input.
 - Keep task mode on its separate polling page. Case selection fills local input
   and attachments and does not submit until the user acts.
 - Render preparation only from API phase codes and numeric progress. Never infer

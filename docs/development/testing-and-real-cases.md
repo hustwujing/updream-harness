@@ -122,6 +122,13 @@ persisted before download, PlatformWorker is SIGKILLed, and its replacement
 must claim the same operation, preserve SSRF checks, import the exact file and
 leave no duplicate version or operation.
 
+`USK03` extends the catalog from 245 to 246 cases. Real Codex uses the signed
+global `skill-creator` to convert an attached developer-machine Python script,
+creates `SKILL.md`, `assets/`, `references/` and `scripts/`, passes
+`sandbox-skill audit`, and delivers an installable package. The user action
+installs v1; a later Turn freezes that Skill and conversationally updates the
+same slug to v2 without overwriting v1.
+
 `PV02` extends the catalog from 225 to 226 cases. It deliberately starts a real
 Ali listening process as an ordinary task and requires Runtime to terminate it
 with `background_service_misclassified` in under two minutes. The persisted

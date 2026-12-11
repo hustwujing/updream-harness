@@ -365,6 +365,11 @@ dependencies. See [Runtime Skill Bundle](docs/skills.md).
 Authenticated users also own a private Skill registry in Core. They can author
 or import bounded documents and Python scripts, publish immutable versions,
 enable them for future Turns on the same Thread, and delete or restore them.
+They can also ask the global `skill-creator` to create or modify a Skill in an
+ordinary conversation. Runtime adapts and audits uploaded Python, publishes a
+`.skill.zip`, and the file card saves it as a new immutable version with one
+explicit action. The composer can select an exact Skill as the next Turn's edit
+context without exposing the rest of the owner's library.
 Each Turn freezes exact owner-scoped versions. Runtime installs them under a
 separate `user--…` overlay, verifies SHA-256 before `sandbox-skill use/run`, and
 never lets private content shadow the signed system bundle or expand network,

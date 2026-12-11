@@ -67,6 +67,7 @@ export const listUserSkillVersions=id=>api(`user-skills/${id}/versions`);
 export const activateUserSkillVersion=(id,version)=>api(`user-skills/${id}/versions/${version}/activate`,{method:'POST'});
 export const deleteUserSkill=id=>api(`user-skills/${id}`,{method:'DELETE'});
 export const restoreUserSkill=id=>api(`user-skills/${id}/restore`,{method:'POST'});
+export const installUserSkillArtifact=id=>api(`artifacts/${id}/install-user-skill`,{method:'POST'});
 export const getHarnessCatalog=()=>api('catalog/harnesses');
 export const getMediaCatalog=(kind='')=>api(`catalog/media${kind?`?kind=${encodeURIComponent(kind)}`:''}`);
 export const listJobGroupDrafts=threadId=>api(`threads/${threadId}/job-group-drafts`);

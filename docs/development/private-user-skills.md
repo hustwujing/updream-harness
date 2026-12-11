@@ -40,7 +40,31 @@ only after the recovery window and after no Turn binding remains.
   credentials are forwarded. Process loss retries the same operation identity.
 - Python is parsed and compiled but never executed during import/publication.
   Startup hooks, package archives and native binaries are forbidden. Runtime
-  package installation is not a private-Skill capability.
+  package installation is not a private-Skill capability. Safe arbitrary
+  resource suffixes and nested folders are retained so `assets/`, `references/`,
+  `scripts/` and domain-specific directories do not need a central MIME list.
+
+## Conversation creation and updates
+
+The ordinary chat surface is the lightweight authoring entry point. A user may
+ask the Primary Harness to create a personal Skill or attach source files. The
+signed global `skill-creator` builds the standard folder and Runtime's
+`sandbox-skill audit` checks Python for sandbox-incompatible interactive input,
+developer-machine paths and runtime package installation. The Harness adapts
+source Python into argument-driven `scripts/` entries, verifies it, and uses
+`sandbox-skill pack` to publish one `.skill.zip` Artifact.
+
+The Artifact card has one explicit **保存到我的 Skill** action. Host revalidates
+the bounded archive, frontmatter, paths, syntax and object digests; the Sandbox
+cannot write the owner library directly. A new slug creates v1. Saving a changed
+package with the same slug atomically creates and activates the next immutable
+version, while exact retry is idempotent. Prior versions remain available for
+rollback in the personal center.
+
+The composer can freeze selected private Skills into the next Turn. This is the
+path for conversational edits of a non-default Skill: the Agent sees only that
+selected immutable version, not the owner's entire library. A running Turn
+cannot change its Skill set through appended input.
 
 ## Runtime effect
 
@@ -66,12 +90,12 @@ the Primary Harness may decide they are irrelevant.
 
 ## UI and progress
 
-Private Skill management lives inside the existing account panel and reuses the
-main product's type scale, neutral palette, controls, borders and responsive
-breakpoints. The editor becomes a full-width account subpage. At 390 CSS pixels
-the file tree and editor stack vertically, remain within the viewport and use
-safe-area padding. Browser actions always surface success or a recoverable
-error.
+Private Skill management is one section of the account workspace beside account
+profile and scheduling. Desktop uses persistent section navigation and an
+independent content pane; mobile uses a compact three-section top navigation.
+The Skill editor is a second-level page. At 390 CSS pixels the file tree and
+editor stack vertically, remain within the viewport and use safe-area padding.
+Browser actions always surface success or a recoverable error.
 
 Environment progress uses the durable `restoring_user_skills` phase with exact
 file and byte counts. It appears before model output in both chat and task mode.
@@ -86,5 +110,7 @@ No Skill content, source URL, script arguments or object identity is projected.
   usage receipt and required-Skill completion gates.
 - PostgreSQL schema and concurrent import claim/recovery tests.
 - Frontend unit/build plus desktop and 390px browser screenshots.
-- `USK01` real Codex/Ali execution and `USK02` PlatformWorker SIGKILL URL-import
-  recovery. Preserve actual revision, Runtime Bundle and cleanup evidence.
+- `USK01` real Codex/Ali execution, `USK02` PlatformWorker SIGKILL URL-import
+  recovery, and `USK03` real conversational create/update with incompatible
+  Python adaptation. Preserve actual revision, Runtime/Content Bundles and
+  cleanup evidence.

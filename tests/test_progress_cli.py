@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 from sandbox_runtime import progress_cli,task_cli,user_skill_cli
 
@@ -52,3 +53,26 @@ def test_user_skill_cli_lists_uses_and_runs_frozen_script(monkeypatch,capsys):
     assert user_skill_cli.main(["run","a"*32,"--script","scripts/run.py","--","x"])==0
     assert calls[-1][1]=={"script":"scripts/run.py"}
     assert '"skills": []' in capsys.readouterr().out
+
+
+def test_user_skill_cli_audits_and_packs_conversation_skill(tmp_path,monkeypatch):
+    root=tmp_path/"skill";root.mkdir();(root/"scripts").mkdir();(root/"assets").mkdir()
+    (root/"SKILL.md").write_text("---\nname: dialog-skill\ndescription: dialog test\n---\n")
+    (root/"scripts/run.py").write_text("from pathlib import Path\nprint(Path.cwd())\n")
+    (root/"assets/template.custom").write_bytes(b"asset")
+    delivery=tmp_path/"outputs";delivery.mkdir();output=delivery/"dialog-skill.skill.zip"
+    monkeypatch.setattr(user_skill_cli,"Path",lambda value:Path(str(value).replace(
+        "/workspace/outputs",str(delivery))) if str(value).startswith("/workspace/outputs") else Path(value))
+    assert user_skill_cli.audit_skill(str(root))["compatible"]
+    value=user_skill_cli.pack_skill(str(root),str(output))
+    assert value["files"]==3 and output.is_file()
+
+
+def test_user_skill_cli_rejects_unadapted_python(tmp_path):
+    root=tmp_path/"skill";root.mkdir();(root/"scripts").mkdir()
+    (root/"SKILL.md").write_text("---\nname: bad-skill\ndescription: bad test\n---\n")
+    (root/"scripts/run.py").write_text("name=input('name')\nopen('/home/me/output.txt','w')\n")
+    audit=user_skill_cli.audit_skill(str(root))
+    assert not audit["compatible"]
+    assert {item["code"] for item in audit["blockers"]}=={
+        "interactive_input_unsupported","host_absolute_path"}

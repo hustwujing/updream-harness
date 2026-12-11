@@ -662,6 +662,7 @@ SUPPLEMENTAL_RUNNERS={
     "MC02":"run_real_media_continuation_operations.py",
     "USK01":"run_real_user_skills.py",
     "USK02":"run_real_user_skills.py",
+    "USK03":"run_real_user_skills.py",
 }
 
 GPU_RUNNER="run_real_gpu_scheduler.py"

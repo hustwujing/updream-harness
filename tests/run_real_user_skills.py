@@ -22,7 +22,8 @@ async def run_url_recovery(args):
         operation_id=operation.json()["operation_id"]
         old_pid=subprocess.check_output(["systemctl","show","-p","MainPID","--value",
             args.platform_worker_unit],text=True).strip()
-        subprocess.run(["systemctl","kill","--signal=SIGKILL",args.platform_worker_unit],check=True)
+        subprocess.run(["systemctl","kill","--kill-who=main","--signal=SIGKILL",
+            args.platform_worker_unit],check=True)
         deadline=time.monotonic()+args.timeout;state=None
         while time.monotonic()<deadline:
             response=await client.get(f"api/user-skill-operations/{operation_id}")
@@ -51,6 +52,71 @@ async def wait_turn(client,thread_id,turn_id,timeout):
         if turn["state"] in {"COMPLETED","FAILED","CANCELLED"}:return turn
         await asyncio.sleep(.5)
     raise TimeoutError("private_skill_turn_timeout")
+
+
+async def run_conversation_skill(args):
+    username="skill.chat."+uuid.uuid4().hex[:10];password="conversation skill real password"
+    thread_id="";skill_id=""
+    async with httpx.AsyncClient(base_url=args.base_url,timeout=None,trust_env=False) as client:
+        try:
+            registered=await client.post("api/auth/register",json={"username":username,"password":password})
+            registered.raise_for_status()
+            catalog=(await client.get("api/catalog/harnesses")).json()
+            codex=next(row for row in catalog if row["id"]=="codex")
+            model=next(row["id"] for row in codex["models"] if row.get("available",True))
+            thread=(await client.post("api/threads",json={"harness":"codex","model":model,
+                "reasoning_level":"standard","title":"Conversation Skill creator real case"})).json()
+            thread_id=thread["id"]
+            legacy=("name = input('name: ')\n"
+                "open('/home/developer/result.txt','w').write('hello '+name)\n").encode()
+            uploaded=await client.post("api/uploads",params={"name":"legacy.py","mime":"text/x-python"},
+                content=legacy);uploaded.raise_for_status()
+            prompt=("Use the signed global skill-creator to create a personal Skill named conversation-python "
+                "from attached legacy.py. Convert it for the sandbox: scripts/run.py must use argparse --name "
+                "and --output, contain no input() and no /home path. Include useful assets/template.txt and "
+                "references/usage.md, plus SKILL.md. Run sandbox-skill audit. Allocate and pack exactly "
+                "conversation-python.skill.zip with sandbox-skill pack, then deliver it. Do not ask questions.")
+            created=await client.post(f"api/threads/{thread_id}/turns",json={"message":prompt,
+                "attachments":[uploaded.json()],"idempotency_key":uuid.uuid4().hex,
+                "delivery_mode":"queue"});created.raise_for_status()
+            terminal=await wait_turn(client,thread_id,created.json()["id"],args.timeout)
+            if terminal["state"]!="COMPLETED":raise AssertionError("conversation_skill_create_failed")
+            items=(await client.get(f"api/threads/{thread_id}/items")).json()
+            packages=[item for item in items if item["type"]=="artifact" and
+                item["summary"].endswith(".skill.zip")]
+            if len(packages)!=1:raise AssertionError("conversation_skill_package_missing")
+            first_artifact=packages[0]["payload"]["artifact_id"]
+            installed=await client.post(f"api/artifacts/{first_artifact}/install-user-skill")
+            installed.raise_for_status();skill=installed.json();skill_id=skill["id"]
+            package=(await client.get(f"api/artifacts/{first_artifact}")).content
+            with zipfile.ZipFile(io.BytesIO(package)) as value:
+                names=set(value.namelist());script=value.read("scripts/run.py").decode()
+            required={"SKILL.md","scripts/run.py","assets/template.txt","references/usage.md"}
+            if not required.issubset(names) or "input(" in script or "/home/" in script or "argparse" not in script:
+                raise AssertionError("conversation_skill_python_not_adapted")
+            modified=await client.post(f"api/threads/{thread_id}/turns",json={
+                "message":"Use the selected personal Skill as the source. Call sandbox-skill use, change its description and make scripts/run.py output JSON while preserving argparse --name and --output. Audit it, package the same conversation-python.skill.zip name, and deliver it.",
+                "user_skill_ids":[skill_id],"idempotency_key":uuid.uuid4().hex,
+                "delivery_mode":"queue"});modified.raise_for_status()
+            terminal=await wait_turn(client,thread_id,modified.json()["id"],args.timeout)
+            if terminal["state"]!="COMPLETED":raise AssertionError("conversation_skill_update_failed")
+            items=(await client.get(f"api/threads/{thread_id}/items")).json()
+            packages=[item for item in items if item["type"]=="artifact" and
+                item["summary"].endswith(".skill.zip") and item["payload"]["artifact_id"]!=first_artifact]
+            if len(packages)!=1:raise AssertionError("conversation_skill_update_package_missing")
+            updated=await client.post(f"api/artifacts/{packages[0]['payload']['artifact_id']}/install-user-skill")
+            updated.raise_for_status()
+            if updated.json()["id"]!=skill_id or updated.json()["active_version"]!=2:
+                raise AssertionError("conversation_skill_version_update_failed")
+            return {"passed":True,"case":"USK03","thread_id":thread_id,"skill_id":skill_id,
+                "skill_creator_used":True,"python_compatibility_conversion":True,
+                "standard_directories":True,"conversation_install":True,
+                "conversation_update_version":2}
+        finally:
+            if skill_id:
+                with __import__('contextlib').suppress(Exception):await client.delete(f"api/user-skills/{skill_id}")
+            if thread_id:
+                with __import__('contextlib').suppress(Exception):await client.delete(f"api/threads/{thread_id}")
 
 
 def skill_files(version):
@@ -86,12 +152,21 @@ async def upload_version(client,skill_id,version,*,zip_import=False):
 async def main():
     parser=argparse.ArgumentParser();parser.add_argument("--base-url",default="http://127.0.0.1:24767/")
     parser.add_argument("--report",required=True);parser.add_argument("--timeout",type=int,default=900)
-    parser.add_argument("--case",choices=("USK01","USK02"),default="USK01")
+    parser.add_argument("--case",choices=("USK01","USK02","USK03"),default="USK01")
     parser.add_argument("--platform-worker-unit",default="sandbox-harness-parallel-ali-platform-worker.service")
     args=parser.parse_args();started=time.monotonic();thread_id="";skill_id=""
     if args.case=="USK02":
         try:result=await run_url_recovery(args)
         except Exception as exc:result={"passed":False,"case":"USK02",
+            "reason":type(exc).__name__+":"+str(exc)[:300]}
+        result["elapsed_seconds"]=round(time.monotonic()-started,3)
+        target=Path(args.report);target.parent.mkdir(parents=True,exist_ok=True);target.write_text(
+            json.dumps(result,ensure_ascii=False,indent=2)+"\n");print(json.dumps(result,ensure_ascii=False))
+        if not result["passed"]:raise SystemExit(2)
+        return
+    if args.case=="USK03":
+        try:result=await run_conversation_skill(args)
+        except Exception as exc:result={"passed":False,"case":"USK03",
             "reason":type(exc).__name__+":"+str(exc)[:300]}
         result["elapsed_seconds"]=round(time.monotonic()-started,3)
         target=Path(args.report);target.parent.mkdir(parents=True,exist_ok=True);target.write_text(

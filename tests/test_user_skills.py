@@ -1,6 +1,7 @@
-import asyncio,io,json,zipfile
+import asyncio,hashlib,io,json,zipfile
 
 from datetime import timedelta
+from functools import partial
 from fastapi.testclient import TestClient
 import pytest
 from sqlalchemy import update
@@ -97,6 +98,40 @@ def test_private_skill_api_is_owner_scoped_and_supports_files_zip_versions_delet
         assert first.delete(f"/api/user-skills/{identity}").status_code==202
         assert first.get("/api/user-skills").json()["items"]==[]
         assert first.post(f"/api/user-skills/{identity}/restore").status_code==200
+
+
+def test_conversation_skill_artifact_installs_idempotently_and_updates_version(tmp_path):
+    settings=Settings(data_root=tmp_path,database_url="sqlite+aiosqlite:///"+str(tmp_path/"chat.db"),
+        redis_url="",backend="fake",object_backend="local",model_catalog_discovery=False,
+        session_signing_key="conversation-skill-secret")
+    app=create_app(settings);profile=HarnessCatalog().resolve("codex","gpt-5.6","standard")
+    with TestClient(app) as client:
+        assert client.post("/api/auth/register",json={"username":"dialog.skill",
+            "password":"conversation skill password"}).status_code==200
+        account=client.portal.call(app.state.store.get_user_by_username,"dialog.skill")[0]
+        thread=client.portal.call(app.state.store.create_thread,ThreadCreate(
+            harness=Harness.CODEX,model=profile.model),profile,account.owner_id)
+        turn=client.portal.call(app.state.store.create_turn,thread.id,TurnCreate(
+            message="create my skill",idempotency_key="conversation-skill"),profile,
+            account.owner_id)[0]
+        def add_package(script):
+            package=archive([("SKILL.md",b"---\nname: conversation-skill\n"
+                b"description: A conversation-created private skill\n---\n\n# Conversation\n"),
+                ("scripts/run.py",script),("assets/template.custom",b"asset")])
+            reference,digest=app.state.objects.put(package)
+            return client.portal.call(partial(app.state.store.add_artifact,turn.id,
+                path="conversation-skill.skill.zip",sha256=digest,size=len(package),
+                mime="application/zip",object_ref=reference))
+        first=add_package(b"print('v1')\n")
+        installed=client.post(f"/api/artifacts/{first.id}/install-user-skill")
+        assert installed.status_code==201 and installed.json()["active_version"]==1
+        replay=client.post(f"/api/artifacts/{first.id}/install-user-skill")
+        assert replay.status_code==201 and replay.json()["replayed"] is True
+        second=add_package(b"print('v2')\n")
+        updated=client.post(f"/api/artifacts/{second.id}/install-user-skill")
+        assert updated.status_code==201 and updated.json()["active_version"]==2
+        skills=client.get("/api/user-skills").json()["items"]
+        assert len(skills)==1 and skills[0]["slug"]=="conversation-skill"
 
 
 def test_private_skill_zip_rejects_traversal_symlink_bomb_and_startup_hooks():

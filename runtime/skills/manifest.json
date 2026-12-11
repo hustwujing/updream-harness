@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "bundle_version": "2026.11.19.1",
+  "bundle_version": "2026.12.11.1",
   "retired_skills": [],
   "skills": [
     {
@@ -1169,13 +1169,13 @@
     },
     {
       "id": "skill-creator",
-      "version": "2c5958ec",
+      "version": "2c5958ec+updream.1",
       "profile": "skill-authoring",
       "network": {
         "mode": "optional",
         "origins": []
       },
-      "test_case": "run skill structure checks",
+      "test_case": "run skill structure checks and sandbox-skill Python compatibility audit",
       "network_notes": "optional for browser review",
       "source": "anthropics-skills",
       "source_url": "https://github.com/anthropics/skills",
@@ -1211,7 +1211,7 @@
           "typescript"
         ]
       },
-      "content_sha256": "412558e2d4103a965f8bd319273797a4787f1d4635c2b16f1df0d77d7e0680f4",
+      "content_sha256": "2a5991e107a3f8f0ec4a78505a9bc369d4c3674bf77b08fbe0d2a7e391bffa4d",
       "file_count": 18
     },
     {

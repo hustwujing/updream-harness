@@ -6,25 +6,26 @@ from io import BytesIO
 from pathlib import PurePosixPath
 from urllib.parse import urljoin,urlsplit
 
+import certifi
+
 from sandbox_harness.common.db.user_skills import valid_user_skill_path
 from sandbox_harness.common.security.network import normalize_host,public_address
 
 
-ALLOWED_SUFFIXES={".md",".txt",".json",".yaml",".yml",".csv",".py",".pdf",".docx",
-    ".xlsx",".pptx",".png",".jpg",".jpeg",".webp",".gif",".svg",".html",".css",
-    ".js",".toml",".xml"}
+TEXT_SUFFIXES={".md",".txt",".json",".yaml",".yml",".csv",".py",".svg",".html",
+    ".css",".js",".toml",".xml"}
 FORBIDDEN_NAMES={"setup.py","sitecustomize.py","usercustomize.py"}
 ARCHIVE_SUFFIXES={".zip",".tar",".gz",".bz2",".xz",".whl"}
+NATIVE_SUFFIXES={".so",".dll",".dylib",".exe",".com",".msi",".apk",".deb",".rpm"}
 
 
 def validate_user_skill_file(path:str,data:bytes,maximum:int)->str:
     if not valid_user_skill_path(path) or not data or len(data)>maximum:
         raise ValueError("user_skill_file_invalid")
     name=PurePosixPath(path).name.lower();suffix=PurePosixPath(path).suffix.lower()
-    if name in FORBIDDEN_NAMES or suffix in ARCHIVE_SUFFIXES or suffix not in ALLOWED_SUFFIXES:
+    if name in FORBIDDEN_NAMES or suffix in ARCHIVE_SUFFIXES|NATIVE_SUFFIXES:
         raise ValueError("user_skill_file_type_forbidden")
-    if suffix in {".md",".txt",".json",".yaml",".yml",".csv",".py",".svg",".html",
-                  ".css",".js",".toml",".xml"}:
+    if suffix in TEXT_SUFFIXES:
         try:text=data.decode("utf-8")
         except UnicodeDecodeError as exc:raise ValueError("user_skill_text_utf8_required") from exc
         if "\x00" in text:raise ValueError("user_skill_text_invalid")
@@ -100,7 +101,8 @@ async def fetch_public_https(url:str,*,maximum:int,redirects:int=3)->tuple[bytes
         for address in addresses:
             try:
                 reader,writer=await asyncio.wait_for(asyncio.open_connection(address,port,
-                    ssl=ssl.create_default_context(),server_hostname=parsed.hostname),10)
+                    ssl=ssl.create_default_context(cafile=certifi.where()),
+                    server_hostname=parsed.hostname),10)
                 break
             except (OSError,TimeoutError) as exc:last=exc
         else:raise ConnectionError("user_skill_url_unavailable") from last

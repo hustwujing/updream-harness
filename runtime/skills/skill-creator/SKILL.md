@@ -29,6 +29,42 @@ Then after the skill is done (but again, the order is flexible), you can also ru
 
 Cool? Cool.
 
+## Updream personal Skill workflow
+
+When `sandbox-skill` is available and the user wants a reusable personal Skill,
+produce an installable conversation deliverable instead of modifying a global
+or Harness-owned Skill directory.
+
+- A personal Skill is one folder with required `SKILL.md` and only the useful
+  supporting material. Use `assets/` for output ingredients and templates,
+  `references/` for selectively loaded documentation, and `scripts/` for
+  deterministic helpers. Other safe subdirectories are allowed when those
+  names communicate the real purpose better. Do not create empty placeholder
+  directories.
+- For an update, preserve the existing folder name and `name` frontmatter.
+  Copy the frozen read-only Skill to a writable work directory, change that
+  copy, and package it under the same name. Saving the resulting package creates
+  a new immutable user version; it must not erase the prior version.
+- Treat uploaded Python as source material, not a ready-to-run Skill script.
+  Inspect it before copying. Remove package installation and secret/environment
+  assumptions; replace interactive `input()` with arguments; replace developer
+  machine absolute paths with explicit input/output arguments; resolve bundled
+  resources relative to the Skill root; keep outputs under a caller-supplied
+  path; and give long work a bounded timeout. Preserve an original only under
+  `references/original/` when it is useful for review, while the compatible
+  implementation belongs under `scripts/`.
+- Run `sandbox-skill audit --root FOLDER`. Resolve every blocker. Review network
+  and environment warnings and either adapt the script or explain the remaining
+  requirement in `SKILL.md`. Then run each adapted entry point with a small
+  deterministic fixture using the sandbox's isolated Python.
+- Allocate one delivery path ending in `.skill.zip` with `sandbox-file allocate
+  --role delivery --name NAME.skill.zip`, then run `sandbox-skill pack --root
+  FOLDER --output DELIVERY_PATH`. Deliver that package. Do not install it
+  silently: the user saves or updates it from the conversation file card.
+
+This workflow does not grant a Skill credentials, Provider access, dependency
+installation, or additional filesystem/network authority.
+
 ## Communicating with the user
 
 The skill creator is liable to be used by people across a wide range of familiarity with coding jargon. If you haven't heard (and how could you, it's only very recently that it started), there's a trend now where the power of Claude is inspiring plumbers to open up their terminals, parents and grandparents to google "how to install npm". On the other hand, the bulk of users are probably fairly computer-literate.

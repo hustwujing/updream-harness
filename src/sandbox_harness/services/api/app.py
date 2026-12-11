@@ -364,6 +364,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         if "/execution-graph" in path or "/activities" in path:return "debug"
         if "/user-skills/" in path and ("/draft/files/" in path
                 or path.endswith("/draft/import")) and method in {"POST","PUT"}:return "upload"
+        if path.endswith("/install-user-skill") and method=="POST":return "upload"
         if path.endswith("/uploads") and method=="POST":return "upload"
         if path in {"/api/tasks","/internal/v1/tasks"} and method=="POST":return "create"
         if method=="DELETE" or any(token in path for token in (
@@ -1089,6 +1090,45 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     async def list_private_skills(request:Request,include_deleted:bool=False):
         return {"items":await store.core.list_user_skills(
             private_skill_owner(request),include_deleted=include_deleted)}
+
+    @app.post("/api/artifacts/{artifact_id}/install-user-skill",status_code=201)
+    async def install_private_skill_artifact(artifact_id:str,request:Request):
+        owner_id=private_skill_owner(request)
+        artifact=await store.get_artifact_for_owner(artifact_id,owner_id)
+        if not artifact or not artifact.path.lower().endswith(".skill.zip"):
+            raise HTTPException(404,"user_skill_package_not_found")
+        if artifact.size>settings.user_skill_max_archive_bytes:
+            raise HTTPException(409,"user_skill_archive_too_large")
+        data=await asyncio.to_thread(objects.get,artifact.object_ref,
+            maximum=settings.user_skill_max_archive_bytes)
+        async with user_skill_imports:
+            try:rows=await asyncio.to_thread(unpack_user_skill,data,PurePosixPath(artifact.path).name,
+                max_archive_bytes=settings.user_skill_max_archive_bytes,
+                max_file_bytes=settings.user_skill_max_file_bytes,
+                max_unpacked_bytes=settings.user_skill_max_unpacked_bytes,
+                max_files=settings.user_skill_max_files)
+            except (ValueError,SyntaxError) as exc:raise HTTPException(422,
+                public_exception_code(exc,"user_skill_import_invalid")) from exc
+        entry=next((content for path,content,_ in rows if path=="SKILL.md"),None)
+        if entry is None:raise HTTPException(422,"user_skill_entry_missing")
+        try:metadata=validate_user_skill_entry(entry)
+        except ValueError as exc:raise HTTPException(422,
+            public_exception_code(exc,"user_skill_publish_invalid")) from exc
+        values=[]
+        for path,content,mime in rows:
+            object_ref,digest=await asyncio.to_thread(objects.put,content)
+            values.append((path,{"object_ref":object_ref,"sha256":digest,
+                "size":len(content),"mime":mime}))
+        existing=await store.core.list_user_skills(owner_id)
+        default_enabled=sum(row["default_enabled"] for row in existing)<settings.user_skill_max_turn_count
+        try:return await store.core.install_user_skill(owner_id,metadata["name"],metadata["name"],
+            metadata["description"],values,max_count=settings.user_skill_max_count,
+            max_versions=settings.user_skill_max_versions,
+            default_enabled=default_enabled)
+        except RuntimeError as exc:raise HTTPException(409,
+            public_exception_code(exc,"user_skill_install_conflict")) from exc
+        except ValueError as exc:raise HTTPException(422,
+            public_exception_code(exc,"user_skill_install_invalid")) from exc
 
     @app.post("/api/user-skills",status_code=201)
     async def create_private_skill(value:UserSkillCreate,request:Request):
