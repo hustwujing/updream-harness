@@ -266,6 +266,10 @@ offline wheel installation. `runtime/harness_client_probe.py` runs as UID 10001
 inside every final Profile × Harness image before registry push. Superseded OCI
 images and Ali templates remain immutable rollback/dependent-project assets and
 are deleted only after explicit operator authorization.
+After provider templates are ready, pass their complete immutable release
+overlay to `runtime/build_profile_catalog.py --provider-overlay`. The builder
+rejects incomplete profile/harness matrices and signs one catalog containing
+both OCI and provider-template identities.
 Native dependencies, helper executables, Harness clients, system packages,
 Bootstrap or either Bundle verification protocol still require an image build.
 

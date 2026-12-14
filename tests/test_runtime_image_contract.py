@@ -232,10 +232,13 @@ def test_profile_catalog_builder_requires_complete_digest_pinned_matrix(tmp_path
     output=tmp_path/"catalog.json"
     subprocess.run([sys.executable,str(ROOT/"runtime/build_profile_catalog.py"),
         "--matrix",str(matrix),"--template",str(ROOT/"deploy/profile-catalog.example.json"),
-        "--output",str(output),"--signing-key",str(key)],check=True)
+        "--output",str(output),"--signing-key",str(key),"--provider-overlay",
+        str(ROOT/"deploy/ali/provider-releases.json")],check=True)
     built=json.loads(output.read_text())
     assert output.with_suffix(".json.sig").is_file()
     assert all(set(row["provider_releases"]["opensandbox"])==set(row["supported_harnesses"])
+        for row in built["runtime_dependency_profiles"])
+    assert all(set(row["provider_releases"]["aliyun"])==set(row["supported_harnesses"])
         for row in built["runtime_dependency_profiles"])
     matrix.write_text("\n".join(rows[:-1])+"\n")
     failure=subprocess.run([sys.executable,str(ROOT/"runtime/build_profile_catalog.py"),
