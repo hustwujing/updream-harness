@@ -12,7 +12,7 @@ import sys
 ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from runtime.provider_release_publish import (ProviderPublishRequest,load_matrix,
-    validate_overlay)
+    validate_overlay,validate_receipt)
 
 
 def load_publisher(provider:str):
@@ -42,8 +42,10 @@ def main():
     if not request.execute:
         print(json.dumps({"provider":implementation.provider,"execute":False,
             "templates":implementation.plan(request)},sort_keys=True));return
-    print(json.dumps(validate_overlay(implementation.publish(request),request,
-        implementation.provider),sort_keys=True,separators=(",",":")))
+    overlay=validate_overlay(implementation.publish(request),request,implementation.provider)
+    receipt=validate_receipt(implementation.verify(request,overlay),implementation.provider)
+    print(json.dumps(receipt,sort_keys=True,separators=(",",":")),file=sys.stderr)
+    print(json.dumps(overlay,sort_keys=True,separators=(",",":")))
 
 
 if __name__=="__main__":main()

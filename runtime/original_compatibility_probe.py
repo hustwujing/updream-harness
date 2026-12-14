@@ -9,7 +9,7 @@ import subprocess
 
 COMMANDS = (
     'apply_patch','chromium','cmake','convert','curl','dot','drawio','dvisvgm','ffmpeg','ffprobe',
-    'file','g++','gcc','git','identify','jq','latex','libreoffice','make','manim','node','npm',
+    'file','fusermount3','g++','gcc','git','identify','jq','latex','libreoffice','make','manim','node','npm',
     'pandoc','pdftoppm','pkg-config','playwright','python','qpdf','rg','sandbox-browser-render',
     'sandbox-browser-screenshot','sandbox-transcribe','tesseract','unzip','xz','zip',
 )
@@ -20,12 +20,13 @@ MODULES = {
     'manim':'manim','moviepy':'moviepy','mutagen':'mutagen','numpy':'numpy','onnxruntime':'onnxruntime',
     'openai':'openai','openpyxl':'openpyxl','pandas':'pandas','Pillow':'PIL','playwright':'playwright',
     'PyMuPDF':'pymupdf','pypdf':'pypdf','rembg':'rembg','reportlab':'reportlab','scipy':'scipy',
+    'fusepy':'fuse',
     'Shapely':'shapely','scikit-image':'skimage','scikit-learn':'sklearn','SoundFile':'soundfile',
     'SVGWrite':'svgwrite','trimesh':'trimesh',
 }
 PACKAGES = (
     'fonts-liberation2','fonts-noto-color-emoji','fonts-wqy-zenhei','libegl-mesa0','libegl1',
-    'libgles2','lmodern','mesa-utils','xauth',
+    'libgles2','libfuse2','fuse3','lmodern','mesa-utils','xauth',
 )
 FONTS = {
     'emoji':('Noto Color Emoji','Noto Color Emoji'),

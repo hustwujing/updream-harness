@@ -66,7 +66,9 @@ it does not claim that a JuiceFS filesystem or mount is configured.
 New Provider template releases use the provider-neutral
 `runtime/publish_provider_releases.py` entry point; Provider adapters own their
 registry, network and build details, and the Ali adapter always installs the
-managed storage clients before a release can be selected.
+managed storage clients before a release can be selected. ProjectFS release
+selection also requires image-level `libfuse2`/`fusepy` probes and a real
+Provider mount/read/unmount canary.
 The [live model character progress report](docs/test-evidence/ali-live-model-character-progress-report.md)
 records the Gateway/API/browser progress path and remains supplemental to the
 212-case catalog.

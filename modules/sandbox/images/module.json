@@ -25,6 +25,7 @@
     "runtime/deepseek.Dockerfile",
     "runtime/drawio_wrapper.sh",
     "runtime/foundation.Dockerfile",
+    "runtime/fuse_probe.py",
     "runtime/harness_client_probe.py",
     "runtime/manim_smoke.py",
     "runtime/media_probe.py",

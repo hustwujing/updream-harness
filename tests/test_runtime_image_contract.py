@@ -218,6 +218,16 @@ def test_harness_clients_are_latest_integrity_pinned_releases():
     assert 'sha256sum -c -' in deepseek
 
 
+def test_every_harness_image_probes_projectfs_fuse_dependencies():
+    common=(ROOT/'runtime/common.Dockerfile').read_text()
+    requirements=(ROOT/'runtime/requirements-common.txt').read_text()
+    harness_probe=(ROOT/'runtime/harness_client_probe.py').read_text()
+    assert 'fuse3 libfuse2' in common
+    assert 'runtime/fuse_probe.py /usr/local/bin/sandbox-fuse-probe' in common
+    assert 'fusepy==3.0.1' in requirements
+    assert '["sandbox-fuse-probe","--import-only"]' in harness_probe
+
+
 def test_profile_catalog_builder_requires_complete_digest_pinned_matrix(tmp_path):
     private=Ed25519PrivateKey.generate(); key=tmp_path/"key.pem"
     key.write_bytes(private.private_bytes(serialization.Encoding.PEM,

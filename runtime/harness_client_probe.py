@@ -15,6 +15,7 @@ def output(command:list[str])->str:
 def probe(harness:str,expected:str)->dict:
     if os.getuid()!=10001 or os.getgid()!=10001:
         raise RuntimeError("harness_probe_identity_invalid")
+    output(["sandbox-fuse-probe","--import-only"])
     if harness=="codex":
         version=output(["codex","--version"]).strip()
         help_text=output(["codex","app-server","--listen","stdio://","--help"])
@@ -34,7 +35,8 @@ def probe(harness:str,expected:str)->dict:
                 "start","start_session","resume_session","close")):
             raise RuntimeError("deepseek_client_contract_invalid")
     else:raise ValueError("harness_probe_unknown")
-    return {"harness":harness,"version":expected,"uid":os.getuid(),"contract":"verified"}
+    return {"harness":harness,"version":expected,"uid":os.getuid(),
+        "fuse":"verified","contract":"verified"}
 
 
 def main()->None:

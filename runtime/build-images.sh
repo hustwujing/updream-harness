@@ -46,7 +46,7 @@ fi
 common_hash=$(content_hash "$bootstrap_hash" "$root/runtime/common.Dockerfile" \
   "$root/runtime/requirements-common.txt" "$root/runtime/proxy_bridge.cjs" \
   "$root/runtime/playwright_proxy_patch.cjs" "$root/runtime/apply_patch.py" \
-  "$root/runtime/original_compatibility_probe.py")
+  "$root/runtime/fuse_probe.py" "$root/runtime/original_compatibility_probe.py")
 common="$local_prefix-common:$common_hash"
 if ! "$docker" image inspect "$common" >/dev/null 2>&1; then
   "$docker" build --network host -f "$root/runtime/common.Dockerfile" \

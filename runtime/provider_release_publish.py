@@ -30,6 +30,7 @@ class ProviderReleasePublisher(Protocol):
     provider:str
     def plan(self,request:ProviderPublishRequest)->list[dict]:...
     def publish(self,request:ProviderPublishRequest)->dict:...
+    def verify(self,request:ProviderPublishRequest,overlay:dict)->dict:...
 
 
 def load_matrix(path:Path)->dict[tuple[str,str],str]:
@@ -57,4 +58,12 @@ def validate_overlay(value:dict,request:ProviderPublishRequest,provider:str)->di
                 raise ValueError("provider_publish_overlay_invalid")
             actual[(profile,harness)]=release["artifact_digest"]
     if actual!=expected:raise ValueError("provider_publish_overlay_incomplete")
+    return value
+
+
+def validate_receipt(value:dict,provider:str)->dict:
+    if (value.get("schema_version")!=1 or value.get("provider")!=provider
+            or value.get("status")!="passed" or not isinstance(value.get("checks"),dict)
+            or not value["checks"]):
+        raise ValueError("provider_publish_verification_failed")
     return value

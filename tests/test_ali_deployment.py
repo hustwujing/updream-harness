@@ -189,6 +189,7 @@ def test_aliyun_runtime_template_publisher_requires_storage_clients():
     assert request.body.runtime_config.sandbox_config.registry_type=="acree"
     assert request.body.runtime_config.sandbox_config.image.endswith(
         ":primary-full-cpu-codex-e4ecdaec5df7")
+    assert callable(publisher.publisher().verify)
 
 
 def test_ali_network_rule_is_disjoint_from_parallel_gateway():

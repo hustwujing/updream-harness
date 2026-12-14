@@ -2,8 +2,10 @@
 """Ali implementation of the provider-neutral Sandbox release contract."""
 from __future__ import annotations
 
+import asyncio
 import os
 import time
+from uuid import uuid4
 
 from runtime.provider_release_publish import ProviderPublishRequest
 
@@ -104,6 +106,31 @@ class AliyunRuntimeTemplatePublisher:
             profiles.setdefault(profile,{})[harness]={"ref":created[(profile,harness)],
                 "revision":"sha256:"+digest,"artifact_digest":digest}
         return {"schema_version":1,"provider":self.provider,"profiles":profiles}
+
+    def verify(self,request:ProviderPublishRequest,overlay:dict)->dict:
+        return asyncio.run(self._verify(overlay))
+
+    async def _verify(self,overlay:dict)->dict:
+        from e2b import AsyncSandbox
+        template_id=overlay["profiles"]["primary-full-cpu"]["codex"]["ref"]
+        api_key=os.environ.get("SANDBOX_HARNESS_ALIYUN_SANDBOX_API_KEY","")
+        api_url=os.environ.get("SANDBOX_HARNESS_ALIYUN_SANDBOX_API_URL","")
+        domain=os.environ.get("SANDBOX_HARNESS_ALIYUN_SANDBOX_DOMAIN","")
+        if not api_key or not api_url or not domain:
+            raise ValueError("aliyun_sandbox_canary_credentials_required")
+        sandbox=None
+        try:
+            sandbox=await AsyncSandbox.create(template=template_id,timeout=600,
+                metadata={"sandbox-harness.io/namespace":"template-fuse-canary-"+uuid4().hex},
+                envs={},secure=True,network={"allow_public_traffic":False},api_key=api_key,
+                api_url=api_url,domain=domain,request_timeout=90)
+            result=await sandbox.commands.run("sandbox-fuse-probe --mount",timeout=60)
+            if result.exit_code!=0 or "fuse mount ok" not in result.stdout:
+                raise RuntimeError("aliyun_template_fuse_canary_failed")
+            return {"schema_version":1,"provider":self.provider,"status":"passed",
+                "checks":{"fuse_mount":"passed"},"template_id":template_id}
+        finally:
+            if sandbox is not None:await sandbox.kill()
 
 
 def publisher():return AliyunRuntimeTemplatePublisher()
