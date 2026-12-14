@@ -172,6 +172,25 @@ def test_aliyun_provider_release_overlay_is_complete_and_immutable():
             assert len(release["artifact_digest"])==64
 
 
+def test_aliyun_runtime_template_publisher_requires_storage_clients():
+    top=load("provider_release_publisher",
+        ROOT/"runtime/publish_provider_releases.py")
+    assert top.load_publisher("aliyun").provider=="aliyun"
+    top_source=(ROOT/"runtime/publish_provider_releases.py").read_text()
+    assert "install_storage_clients" not in top_source
+    assert "ACR_INSTANCE_ID" not in top_source and "VPC_ID" not in top_source
+    publisher=load("ali_template_publisher",
+        ROOT/"deploy/ali/publish-runtime-templates.py")
+    from alibabacloud_sandbox20260820 import models
+    request=publisher.build_request(models,"primary-full-cpu","codex",
+        "e4ecdaec5df7-r2","e4ecdaec5df7")
+    assert request.body.build_config.install_storage_clients is True
+    assert request.body.runtime_config.sandbox_config.generation==2
+    assert request.body.runtime_config.sandbox_config.registry_type=="acree"
+    assert request.body.runtime_config.sandbox_config.image.endswith(
+        ":primary-full-cpu-codex-e4ecdaec5df7")
+
+
 def test_ali_network_rule_is_disjoint_from_parallel_gateway():
     source=(ROOT/"deploy/ali/network-rule.sh").read_text()
     assert "29882:29883" in source

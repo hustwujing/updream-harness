@@ -270,6 +270,12 @@ After provider templates are ready, pass their complete immutable release
 overlay to `runtime/build_profile_catalog.py --provider-overlay`. The builder
 rejects incomplete profile/harness matrices and signs one catalog containing
 both OCI and provider-template identities.
+Publish Provider templates through the provider-neutral
+`runtime/publish_provider_releases.py` entry point. Provider-specific registry,
+network, build and polling behavior belongs to the adapter registered under
+`deploy/providers/<provider>/publisher.py`. The Ali adapter unconditionally enables
+`buildConfig.installStorageClients`; a real AgenticFS mount/read/write/delete
+canary must pass before selecting its generated overlay.
 Native dependencies, helper executables, Harness clients, system packages,
 Bootstrap or either Bundle verification protocol still require an image build.
 

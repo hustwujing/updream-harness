@@ -63,6 +63,10 @@ verification and the separate environment-restore stage.
 The [Ali storage-client template report](docs/test-evidence/ali-storage-client-template-update-report.md)
 records enabling the default storage clients on all 22 Shanghai Team templates;
 it does not claim that a JuiceFS filesystem or mount is configured.
+New Provider template releases use the provider-neutral
+`runtime/publish_provider_releases.py` entry point; Provider adapters own their
+registry, network and build details, and the Ali adapter always installs the
+managed storage clients before a release can be selected.
 The [live model character progress report](docs/test-evidence/ali-live-model-character-progress-report.md)
 records the Gateway/API/browser progress path and remains supplemental to the
 212-case catalog.
