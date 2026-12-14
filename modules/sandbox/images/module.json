@@ -25,6 +25,7 @@
     "runtime/deepseek.Dockerfile",
     "runtime/drawio_wrapper.sh",
     "runtime/foundation.Dockerfile",
+    "runtime/harness_client_probe.py",
     "runtime/manim_smoke.py",
     "runtime/media_probe.py",
     "runtime/original_compatibility_probe.py",
@@ -57,16 +58,6 @@
     {
       "id": "asr-source-image",
       "source": "SANDBOX_HARNESS_ASR_SOURCE_IMAGE",
-      "identity": "sha256"
-    },
-    {
-      "id": "codex-source-image",
-      "source": "SANDBOX_HARNESS_CODEX_SOURCE_IMAGE",
-      "identity": "sha256"
-    },
-    {
-      "id": "claude-source-image",
-      "source": "SANDBOX_HARNESS_CLAUDE_SOURCE_IMAGE",
       "identity": "sha256"
     },
     {

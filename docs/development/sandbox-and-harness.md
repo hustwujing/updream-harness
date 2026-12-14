@@ -160,11 +160,11 @@ the delivery directory.
 
 ## Native Harness implementations
 
-- Codex uses `codex_runner.py` and app-server control messages. It supports
+- Codex CLI `0.177.4` uses `codex_runner.py` and app-server control messages. It supports
   native steering and interactions.
-- Claude uses CLI stream-json input/output and resumes with its native session
+- Claude Code `2.1.346` uses CLI stream-json input/output and resumes with its native session
   identifier.
-- DeepSeek uses `deepseek_runner.py` and a persistent SDK Session, accepting
+- DeepSeek Harness SDK `0.2.3a3` uses `deepseek_runner.py` and a persistent SDK Session, accepting
   appended input at its controlled boundary. SDK `assistant/message` events are
   normalized as public text while the Run is active; the SDK
   `final_response` is a fallback snapshot for a Run that emitted no public
@@ -258,6 +258,14 @@ foundation contract executable.
 Python/media dependencies are installed from `runtime/requirements-runtime.txt`.
 Runtime Python and CLI changes publish a signed Code Bundle; Skills and
 instructions publish a signed Content Bundle. Neither requires an image build.
+
+Codex and Claude packages are installed from the configured domestic npm
+registry only after their official npm integrity values match the source-pinned
+values. DeepSeek's SDK and native runtime wheels are both SHA-256 checked before
+offline wheel installation. `runtime/harness_client_probe.py` runs as UID 10001
+inside every final Profile × Harness image before registry push. Superseded OCI
+images and Ali templates remain immutable rollback/dependent-project assets and
+are deleted only after explicit operator authorization.
 Native dependencies, helper executables, Harness clients, system packages,
 Bootstrap or either Bundle verification protocol still require an image build.
 

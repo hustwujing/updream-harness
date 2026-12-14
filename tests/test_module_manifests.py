@@ -43,7 +43,7 @@ def test_native_and_untracked_inputs_are_part_of_release_contract():
     controlled = {row["name"] for row in manifests["controlled-worker"]["native_requirements"]}
     assert {"bwrap", "setpriv", "ffprobe", "nvidia-smi"} <= controlled
     external = {row["id"] for row in manifests["sandbox-images"]["external_inputs"]}
-    assert {"asr-source-image", "codex-source-image", "claude-source-image", "drawio-vendor"} <= external
+    assert external=={"asr-source-image","drawio-vendor"}
     assert manifests["sandbox-runtime"]["host_credentials_allowed"] is False
     assert manifests["controlled-runtime"]["host_credentials_allowed"] is False
 

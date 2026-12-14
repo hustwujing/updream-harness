@@ -39,6 +39,12 @@ Playwright and Python downloads use the configured domestic mirrors. New
 downloads must preserve configurable mirror arguments and fail the build on
 checksum/version mismatch where the upstream publishes one.
 
+Native Harness clients are resolved directly from their pinned package
+registries. Do not copy them from a predecessor or currently deployed final
+image: that hides the true version and prevents a complete replacement. npm
+clients must pin and check `dist.integrity`; Python wheels must check the
+published SHA-256 before installation.
+
 `toolchain_probe.py` verifies the older full foundation against
 `toolchain.lock.json`; apply that lock only to the image it describes. Current
 profile probes must check the profile catalog and Skill dependency declarations. An intentional foundation

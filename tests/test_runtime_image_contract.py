@@ -189,12 +189,33 @@ def test_selective_build_keeps_state_under_data2_and_reuses_original_vendor():
     assert 'bootstrap_hash=$(content_hash bootstrap-v1' in source
     assert 'common_hash=$(content_hash "$bootstrap_hash"' in source
     assert 'profile_hash=$(content_hash "$common_hash"' in source
-    assert 'SANDBOX_HARNESS_CODEX_SOURCE_IMAGE' in source
-    assert 'SANDBOX_HARNESS_CLAUDE_SOURCE_IMAGE' in source
-    assert '.runtime_dependency_profiles[]|select(.id=="primary-full-cpu")' in source
+    assert 'SANDBOX_HARNESS_CODEX_SOURCE_IMAGE' not in source
+    assert 'SANDBOX_HARNESS_CLAUDE_SOURCE_IMAGE' not in source
+    assert 'harness_source' not in (ROOT/'runtime/codex.Dockerfile').read_text()
+    assert 'harness_source' not in (ROOT/'runtime/claude.Dockerfile').read_text()
+    assert 'harness_client_probe.py' in source
+    assert '"$docker" run --rm --user 10001:10001 --entrypoint python' in source
+    for value in ('codex_version=0.177.4','claude_version=2.1.346',
+                  'deepseek_version=0.2.3a3'):
+        assert value in source
     for value in ("requirements-runtime.txt","bundle_public_key.pem","bootstrap_entrypoint.sh",
             "runtime_cli_dispatch.sh","proxy_bridge.cjs","playwright_proxy_patch.cjs","apply_patch.py"):
         assert value in source
+
+
+def test_harness_clients_are_latest_integrity_pinned_releases():
+    codex=(ROOT/'runtime/codex.Dockerfile').read_text()
+    claude=(ROOT/'runtime/claude.Dockerfile').read_text()
+    deepseek=(ROOT/'runtime/deepseek.Dockerfile').read_text()
+    assert 'CODEX_VERSION=0.177.4' in codex
+    assert 'sha512-lfogbYX9uDPAxBbIsVx1RbkYqwmi3Ir8EtY5O/yc3C2/lw0wFT91gNxh52Pv3jAymVjG67t5xByWEms3IX7rpw==' in codex
+    assert 'CLAUDE_CODE_VERSION=2.1.346' in claude
+    assert 'sha512-V43QT4ASZlnSE5Jo0gUkg/JDWcjUS2OhQNuNp5d2ULYUj+NuvWg5LRCc4jizUSTnt63Pci6E+4aZOMDSX5whVA==' in claude
+    assert 'DEEPSEEK_HARNESS_VERSION=0.2.3a3' in deepseek
+    assert '34d519c2bfaabdb670b1b7d0a83a052ddcb2d1a22c79f7ef3372fe9e63b7aabb' in deepseek
+    assert 'bc8c96614ea930489024f8fe2a4a7e0119940a5428bfafd00fc1bc7a3b373043' in deepseek
+    assert 'npm view --registry' in codex and 'npm view --registry' in claude
+    assert 'sha256sum -c -' in deepseek
 
 
 def test_profile_catalog_builder_requires_complete_digest_pinned_matrix(tmp_path):

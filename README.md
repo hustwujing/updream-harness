@@ -362,6 +362,12 @@ four focused Superpowers workflows, three data-quality/SQL workflows and the
 complete pinned `anthropics/skills` collection with declared runtime
 dependencies. See [Runtime Skill Bundle](docs/skills.md).
 
+The sandbox-native clients are independently integrity-pinned at Codex CLI
+`0.177.4`, Claude Code `2.1.346` and DeepSeek Harness SDK `0.2.3a3`. Every
+Profile × Harness image runs its native-client contract probe as UID 10001
+before publication; the build no longer copies Codex or Claude from predecessor
+source images.
+
 Authenticated users also own a private Skill registry in Core. They can author
 or import bounded documents and Python scripts, publish immutable versions,
 enable them for future Turns on the same Thread, and delete or restore them.
