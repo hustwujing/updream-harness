@@ -75,7 +75,7 @@ for profile in $profiles; do
     test -f "$drawio_vendor/drawio-amd64-32.6.10.deb"
     mkdir -p "$root/runtime/vendor"
     if [[ ! -f "$root/runtime/vendor/drawio-amd64-32.6.10.deb" ]]; then
-      ln "$drawio_vendor/drawio-amd64-32.6.10.deb" \
+      cp --reflink=auto "$drawio_vendor/drawio-amd64-32.6.10.deb" \
         "$root/runtime/vendor/drawio-amd64-32.6.10.deb"
     fi
     printf '%s  %s\n' fc96faafe68cb4e06c0b7116779891592b20fce2cde7907adec504f23c5af83c \
