@@ -14,7 +14,7 @@ def module():
 def test_aliyun_real_provider_catalog_includes_retention_races():
     value=module()
     assert tuple(value.CASES)==("AP01","AP02","AP03","AP04","AP05","AP06",
-        "AP07","AP08","AP09")
+        "AP07","AP08","AP09","AP10")
     assert value.CASES["AP02"].__name__=="case_lost_create_response"
     assert value.CASES["AP03"].__name__=="case_external_delete"
     assert value.CASES["AP05"].__name__=="case_repeated_delete"

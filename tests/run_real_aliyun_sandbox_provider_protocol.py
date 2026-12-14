@@ -19,6 +19,7 @@ from dotenv import dotenv_values
 from sqlalchemy import update
 
 from sandbox_harness.common.catalog.catalog import HarnessCatalog
+from sandbox_harness.common.catalog.profiles import ProfileCatalogPayload
 from sandbox_harness.common.configuration.config import (load_settings,sandbox_duration)
 from sandbox_harness.common.contracts.domain import (Harness,ThreadCreate,now)
 from sandbox_harness.common.contracts.sandbox_contracts import (SandboxCreateRequest, SandboxNotFound, SandboxScope)
@@ -342,10 +343,56 @@ async def case_expired_cleanup_lease_cannot_rebind(settings,run_id):
             backend.delete=original
 
 
+async def case_template_matrix(settings,run_id):
+    raw=settings.profile_catalog_path.read_text()
+    payload=ProfileCatalogPayload.model_validate_json(raw)
+    backend=build_sandbox_backend(settings);created=[];results=[]
+    primary=primary_provider_releases(settings,"aliyun")
+    resolver=build_profile_resolver(settings,backend,primary)
+    try:
+        for runtime_profile in payload.runtime_dependency_profiles:
+            releases=runtime_profile.provider_releases.get("aliyun",{})
+            if set(releases)!=set(runtime_profile.supported_harnesses):
+                raise AssertionError("aliyun_template_matrix_incomplete:"+runtime_profile.id)
+            for harness_name in runtime_profile.supported_harnesses:
+                harness=Harness(harness_name);release=releases[harness_name]
+                request=SandboxCreateRequest(harness=harness,profile=resolver.resolve(
+                    harness,release.ref,profile_id=runtime_profile.id,
+                    revision=release.revision),environment={},ttl_seconds=min(
+                    600,settings.sandbox_timeout_seconds),allocation_id=(
+                    f"ap10-{runtime_profile.id}-{harness_name}-{run_id}")[:160])
+                sandbox=await backend.create(request);created.append(sandbox)
+                endpoint=await backend.endpoint(sandbox,8080)
+                async with httpx.AsyncClient(base_url=endpoint.url,
+                        headers=dict(endpoint.headers),timeout=30,trust_env=False) as client:
+                    response=await client.get("/health");response.raise_for_status()
+                health=response.json()
+                if (sandbox.profile.provider_ref!=release.ref
+                        or sandbox.handle.revision!=release.revision
+                        or health.get("status") not in {"ok","bootstrap"}):
+                    raise AssertionError("aliyun_template_identity_mismatch:"+json.dumps({
+                        "expected_ref":release.ref,"actual_ref":sandbox.profile.provider_ref,
+                        "expected_revision":release.revision,
+                        "actual_revision":sandbox.handle.revision,
+                        "health":health.get("status")},sort_keys=True))
+                await backend.delete(sandbox);created.remove(sandbox)
+                if not await owned_absent(backend,sandbox.id):
+                    raise AssertionError("aliyun_template_delete_not_converged")
+                results.append({"profile":runtime_profile.id,"harness":harness_name,
+                    "template_id":release.ref,"revision":release.revision,
+                    "runtime_health":health.get("status")})
+        return {"templates":results,"count":len(results),"all_deleted":True}
+    finally:
+        for sandbox in reversed(created):
+            await backend.delete(sandbox)
+        await backend.aclose()
+
+
 CASES={"AP01":case_repeated_allocation,"AP02":case_lost_create_response,
     "AP03":case_external_delete,"AP04":case_endpoint_refresh,"AP05":case_repeated_delete,
     "AP06":case_configured_ttl_renewal,"AP07":case_rebind_wins_cleanup,
-    "AP08":case_cleanup_wins_rebind,"AP09":case_expired_cleanup_lease_cannot_rebind}
+    "AP08":case_cleanup_wins_rebind,"AP09":case_expired_cleanup_lease_cannot_rebind,
+    "AP10":case_template_matrix}
 
 
 async def run(args)->dict:

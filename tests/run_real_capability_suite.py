@@ -39,7 +39,7 @@ Inspect the three PNG files in /workspace/inbox. Write a reusable program at /wo
         "reasoning_level": "standard",
         "attachments": ["tone.wav", "buggy_audio.py"],
         "prompt": """Work directly in the sandbox and complete the task; do not only explain it.
-First execute /workspace/inbox/buggy_audio.py exactly once against /workspace/inbox/tone.wav and save its stderr to /workspace/outputs/initial-error.txt; the supplied program is expected to fail. Diagnose that observed failure. Copy and repair the implementation as /workspace/project/process_audio.py, then run it to create /workspace/outputs/processed.wav using only Python's standard library. The output must remain 48000 Hz mono 16-bit PCM, be between 1.9 and 2.1 seconds, and have approximately half the input peak amplitude. Separately use curl through the sandbox network to fetch https://example.com/ and save the HTTP response body to /workspace/outputs/network.html. Write /workspace/outputs/deepseek-report.json with sample_rate, channels, sample_width, frames, initial_error_detected and network_fetch_ok. Verify all outputs before replying.""",
+First execute /workspace/inbox/buggy_audio.py exactly once against /workspace/inbox/tone.wav and save its stderr to /workspace/outputs/initial-error.txt; the supplied program is expected to fail. Diagnose that observed failure. Copy and repair the implementation as /workspace/project/process_audio.py, then run it to create /workspace/outputs/processed.wav using only Python's standard library. The output must remain 48000 Hz mono 16-bit PCM, be between 1.9 and 2.1 seconds, and have approximately half the input peak amplitude. Separately use curl through the sandbox network to fetch https://www.bilibili.com/robots.txt and save the HTTP response body to /workspace/outputs/network.html. Write /workspace/outputs/deepseek-report.json with sample_rate, channels, sample_width, frames, initial_error_detected and network_fetch_ok. Verify all outputs before replying.""",
         "artifacts": ["initial-error.txt", "processed.wav", "network.html", "deepseek-report.json"],
     },
 }
@@ -168,7 +168,7 @@ def validate_outputs(name: str, outputs: dict[str, Path]) -> None:
         assert audio["sample_rate"] == "48000" and audio["channels"] == 1 and audio["codec_name"] == "pcm_s16le"
         assert 1.9 <= float(value["format"]["duration"]) <= 2.1
         assert outputs["initial-error.txt"].stat().st_size > 0
-        assert b"Example Domain" in outputs["network.html"].read_bytes()
+        assert b"User-agent:" in outputs["network.html"].read_bytes()
 
 
 async def main() -> None:
