@@ -9,6 +9,7 @@ from sandbox_harness.common.contracts.domain import (Event, EventKind, ItemType,
 from sandbox_harness.common.catalog.catalog import (ResolvedProfile)
 from sandbox_harness.common.contracts.job_contracts import (TERMINAL_JOB_STATES)
 from .models import (ArtifactRow, EventRow, InteractionRow, InternalTaskRow, ItemRow, JobRow, MediaBatchRow, OwnerAdmissionRow, ProjectFileRow, ThreadControlRow, ThreadRow, TurnInputRow, TurnOrderRow,TurnUserSkillRow, TurnRow, canonical_json, utc_datetime)
+from .ownership_models import SandboxOwnershipRow
 
 
 _INTERNAL_CONTEXT_FORWARDED = "forwarded:"
@@ -64,6 +65,14 @@ class TurnsTransactions:
                         TurnUserSkillRow.turn_id==existing.id))).all())
                     if frozen!=set(value.user_skill_ids):raise RuntimeError("idempotency_conflict")
                 return self.turn_view(existing), False, thread.active_turn_id == existing.id
+            cleanup_pending=select(SandboxOwnershipRow.id).where(
+                SandboxOwnershipRow.namespace==self.sandbox_namespace,
+                SandboxOwnershipRow.owner_id==owner_id,
+                SandboxOwnershipRow.thread_id==thread_id,
+                SandboxOwnershipRow.operation_id=="",
+                SandboxOwnershipRow.state.in_(["DELETE_PENDING","ABSENT"])).limit(1)
+            if await db.scalar(cleanup_pending):
+                raise RuntimeError("sandbox_cleanup_pending")
             control = await db.get(ThreadControlRow, thread_id)
             if control and control.state != ThreadControlState.RUNNING.value:
                 raise RuntimeError("thread_paused")

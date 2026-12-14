@@ -22,6 +22,39 @@ def choose_priority(candidates, overdue_at):
 
 
 class TurnAdmissionTransactions:
+    async def fail_cleanup_blocked_turns(self, *, limit:int=100)->list[str]:
+        """Terminalize pre-admission Turns that cannot safely replace a retiring Sandbox."""
+        if not 1<=limit<=1000:raise ValueError("turn_cleanup_blocked_limit_invalid")
+        async with self.transaction() as db:
+            await self.ownership.lock_capacity(db)
+            retiring=select(SandboxOwnershipRow.id).where(
+                SandboxOwnershipRow.namespace==self.sandbox_namespace,
+                SandboxOwnershipRow.thread_id==ThreadRow.id,
+                SandboxOwnershipRow.operation_id=="",
+                SandboxOwnershipRow.state.in_(["DELETE_PENDING","ABSENT"])).exists()
+            threads=list((await db.scalars(select(ThreadRow).where(
+                ThreadRow.active_turn_id!="",retiring).order_by(ThreadRow.updated_at)
+                .limit(limit).with_for_update(skip_locked=True))).all())
+            if not threads:return []
+            thread_ids=[row.id for row in threads];timestamp=now()
+            turns=list((await db.scalars(select(TurnRow).where(
+                TurnRow.thread_id.in_(thread_ids),TurnRow.state==TurnState.QUEUED.value,
+                TurnRow.admitted_at.is_(None)).order_by(TurnRow.created_at,TurnRow.id)
+                .limit(limit*10).with_for_update(skip_locked=True))).all())
+            for row in turns:
+                row.state=TurnState.FAILED.value
+                row.error_code="sandbox_cleanup_pending"
+                row.error_detail="sandbox_cleanup_pending"
+                row.updated_at=timestamp
+                await self._finish_turn_records(db,row.id)
+                if row.task_mode:
+                    await self._mark_internal_task_projection(db,row.thread_id,urgency=1)
+            failed={row.id for row in turns}
+            for thread in threads:
+                if thread.active_turn_id in failed:
+                    thread.active_turn_id="";thread.updated_at=timestamp
+            return [row.id for row in turns]
+
     async def get_owner_turn_priority(self, owner_id: str) -> int:
         async with self.connections() as db:
             priority = await db.scalar(select(OwnerAdmissionRow.priority).where(

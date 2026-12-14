@@ -276,6 +276,10 @@ network, build and polling behavior belongs to the adapter registered under
 `deploy/providers/<provider>/publisher.py`. The Ali adapter unconditionally enables
 `buildConfig.installStorageClients`; a real AgenticFS mount/read/write/delete
 canary must pass before selecting its generated overlay.
+While a Thread has `DELETE_PENDING` or `ABSENT` Sandbox ownership, new Turn
+creation fails with `sandbox_cleanup_pending`. Admission maintenance
+terminalizes any pre-existing queued race with the same code; the browser must
+offer a new-conversation path instead of displaying an indefinite queue.
 Native dependencies, helper executables, Harness clients, system packages,
 Bootstrap or either Bundle verification protocol still require an image build.
 

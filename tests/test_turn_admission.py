@@ -135,6 +135,47 @@ async def test_owner_limit_and_sandbox_reservation_filter_candidate_tiers(tmp_pa
         await store.close()
 
 
+async def test_retiring_thread_rejects_new_turn_and_terminalizes_queued_race(tmp_path):
+    store=CoreRepository("sqlite+aiosqlite:///"+str(tmp_path/"cleanup-blocked.db"),
+        namespace="turn-admission-cleanup")
+    backend=FakeSandboxBackend(namespace=store.sandbox_namespace)
+    await store.initialize()
+    settings=dict(owner_limit=1,global_limit=1,priority_levels=3,max_wait_seconds=120,
+        sandbox_limit=2)
+    try:
+        profile=HarnessCatalog().resolve("codex","gpt-5.6","standard")
+        thread=await store.create_thread(ThreadCreate(harness=Harness.CODEX,
+            model=profile.model),profile,"owner")
+        first_value=TurnCreate(message="first",delivery_mode="queue",
+            idempotency_key="cleanup-first")
+        first,_,_=await store.create_turn(thread.id,first_value,profile,"owner")
+        second,_,_=await store.create_turn(thread.id,TurnCreate(message="second",
+            delivery_mode="queue",idempotency_key="cleanup-second"),profile,"owner")
+        claimed=await store.claim_ready_turn("worker",30,**settings)
+        request=SandboxCreateRequest(harness=Harness.CODEX,
+            profile=backend.legacy_profile(Harness.CODEX,"image"),environment={},
+            ttl_seconds=300,allocation_id=first.id)
+        await store.ownership.begin_create("owner",thread.id,request)
+        await store.ownership.abandon_unstarted_binding("owner",thread.id,first.id,
+            "worker",claimed.recovery_generation)
+        await store.set_turn_state(first.id,TurnState.FAILED,
+            error_code="sandbox_allocation_timeout",error_detail="unknown create",
+            lease_owner="worker",recovery_generation=claimed.recovery_generation)
+        assert (await store.claim_next_turn(thread.id,first.id)).id==second.id
+        duplicate,created,_=await store.create_turn(thread.id,first_value,profile,"owner")
+        assert duplicate.id==first.id and created is False
+        with pytest.raises(RuntimeError,match="sandbox_cleanup_pending"):
+            await store.create_turn(thread.id,TurnCreate(message="third",
+                delivery_mode="queue",idempotency_key="cleanup-third"),profile,"owner")
+        assert await store.fail_cleanup_blocked_turns()==[second.id]
+        blocked=await store.get_turn(second.id)
+        assert blocked.state==TurnState.FAILED
+        assert blocked.error_code=="sandbox_cleanup_pending"
+        assert (await store.get_thread(thread.id)).active_turn_id==""
+    finally:
+        await store.close()
+
+
 @pytest.mark.parametrize("postgres", [False, True])
 async def test_admission_migration_preserves_existing_conversations(tmp_path, postgres):
     url = os.environ.get("PARALLEL_TEST_TURN_MIGRATION_POSTGRES_URL") if postgres else (

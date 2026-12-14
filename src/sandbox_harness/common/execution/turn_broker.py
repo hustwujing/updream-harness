@@ -195,6 +195,12 @@ class Broker:
         if not self.execution_enabled or self.closing:
             return
         async with self.admission_lock:
+            blocked=await self.store.fail_cleanup_blocked_turns()
+            for turn_id in blocked:
+                await self.store.append_event(turn_id,EventKind.STATE,
+                    {"state":TurnState.FAILED.value,"error_code":"sandbox_cleanup_pending"})
+                event("turn.admission.cleanup_blocked",level=logging.WARNING,
+                    turn_id=turn_id,error_code="sandbox_cleanup_pending")
             sandbox_limit = (self.pool.max_sandboxes - sum(self.pool.targets.values())
                              if self.pool.ownership else 0)
 

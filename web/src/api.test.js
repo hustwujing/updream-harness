@@ -51,6 +51,14 @@ describe('API boundary',()=>{
    await expect(api('threads/t/sandbox/ports/4173/grant',{method:'POST'})).rejects.toMatchObject({code,message});
   }
  });
+ it('explains a Thread blocked by safe Sandbox cleanup',async()=>{
+  globalThis.document={baseURI:'https://example.test/app/'};
+  globalThis.fetch=vi.fn(async()=>new Response(JSON.stringify({detail:'sandbox_cleanup_pending'}),
+   {status:409}));
+  await expect(api('threads/t/turns',{method:'POST'})).rejects.toMatchObject({
+   code:'sandbox_cleanup_pending',
+   message:'上一执行环境正在安全释放。请新建会话立即继续，或稍后在当前会话重试。'});
+ });
  it('stops a declared service through its dedicated endpoint',async()=>{
   globalThis.document={baseURI:'https://example.test/app/'};
   globalThis.fetch=vi.fn(async()=>new Response(JSON.stringify({id:'job',status:'stopped'}),{status:200}));

@@ -81,6 +81,12 @@ def test_public_turn_failure_explains_workspace_restore_unavailability():
     assert 'private.runtime' not in str(value) and 'ReadError' not in str(value)
 
 
+def test_public_turn_failure_offers_new_thread_for_cleanup_block():
+    value=public_turn_failure(code='sandbox_cleanup_pending',detail='private',turn_id='f'*32)
+    assert value['error_code']=='sandbox_cleanup_pending'
+    assert '新建会话' in value['error_action']
+
+
 def test_public_view_serialization_excludes_internal_error_detail():
     for view in (
         TurnView.model_construct(error_code="failed",error_detail="turn secret",

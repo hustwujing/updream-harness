@@ -48,3 +48,9 @@ def test_checkpoint_rollback_explains_safe_manual_continuation():
     code,message=public_failure('checkpoint_version_rolled_back','private')
     assert code=='checkpoint_version_rolled_back'
     assert '上一' in message and '继续' in message and '重放' in message
+
+
+def test_sandbox_cleanup_pending_explains_safe_thread_block():
+    code,message=public_failure('sandbox_cleanup_pending','private provider detail')
+    assert code=='sandbox_cleanup_pending'
+    assert '安全释放' in message and '尚未开始执行' in message
