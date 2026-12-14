@@ -15,8 +15,13 @@ from sandbox_harness.common.catalog.profiles import (ProfileResolver)
 DEFAULT_CATALOG = {
     "codex": {
         "label": "Codex",
-        "default_model": "gpt-5.6",
-        "models": [{"id": "gpt-5.6", "label": "GPT-5.6", "reasoning": [
+        "default_model": "gpt-6",
+        "models": [{"id": "gpt-6", "label": "GPT 6", "reasoning": [
+            {"id": "quick", "label": "快速", "native": "low"},
+            {"id": "standard", "label": "标准", "native": "medium"},
+            {"id": "deep", "label": "深入", "native": "high"},
+            {"id": "maximum", "label": "最大", "native": "xhigh"},
+        ]}, {"id": "gpt-5.6", "label": "GPT-5.6", "reasoning": [
             {"id": "quick", "label": "快速", "native": "low"},
             {"id": "standard", "label": "标准", "native": "medium"},
             {"id": "deep", "label": "深入", "native": "high"},

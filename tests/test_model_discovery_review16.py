@@ -26,7 +26,7 @@ async def test_inventory_and_probe_count_are_bounded_with_priority(tmp_path):
             "base_url":"https://explicit.test/v1","credential_env":"EXPLICIT_KEY"}}))
     catalog=HarnessCatalog();discovery=ModelDiscovery(settings,catalog,httpx.MockTransport(handle))
     await discovery.refresh();identifiers=model_ids(catalog,"codex")
-    assert len(identifiers)==10 and {"gpt-5.6","gpt-6-explicit"}<=set(identifiers)
+    assert len(identifiers)==10 and {"gpt-6","gpt-6-explicit"}<=set(identifiers)
     assert len(probes)==10
     assert catalog.inventory_status[Harness.CODEX]["truncated"] is True
 
@@ -42,13 +42,13 @@ async def test_successful_disjoint_inventories_replace_old_nonprotected_models(t
         model_routes_json=json.dumps({"codex/gpt-6-explicit":{"base_url":"https://explicit.test/v1",
             "credential_env":"EXPLICIT_KEY"}}))
     catalog=HarnessCatalog();discovery=ModelDiscovery(settings,catalog,httpx.MockTransport(handle))
-    await discovery.refresh();assert {"gpt-5.6","gpt-6-explicit","gpt-6-a"}==set(model_ids(catalog,"codex"))
+    await discovery.refresh();assert {"gpt-6","gpt-6-explicit","gpt-6-a"}==set(model_ids(catalog,"codex"))
     current[:]=["gpt-6-b"];await discovery.refresh()
-    assert {"gpt-5.6","gpt-6-explicit","gpt-6-b"}==set(model_ids(catalog,"codex"))
+    assert {"gpt-6","gpt-6-explicit","gpt-6-b"}==set(model_ids(catalog,"codex"))
     current[:]=["gpt-6-c","gpt-6-d"];await discovery.refresh()
     assert "gpt-6-a" not in model_ids(catalog,"codex") and "gpt-6-b" not in model_ids(catalog,"codex")
     current[:]=["gpt-6-d"];await discovery.refresh()
-    assert {"gpt-5.6","gpt-6-explicit","gpt-6-d"}==set(model_ids(catalog,"codex"))
+    assert {"gpt-6","gpt-6-explicit","gpt-6-d"}==set(model_ids(catalog,"codex"))
 
 
 @pytest.mark.parametrize("invalid_harness",["codex","claude","deepseek"])
