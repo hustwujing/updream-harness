@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_foundation_installs_declared_browser_and_image_tools_from_domestic_mirrors():
     source = (ROOT / "runtime/foundation.Dockerfile").read_text()
-    assert "ARG DEBIAN_MIRROR=http://mirrors.aliyun.com" in source
+    assert "ARG DEBIAN_MIRROR=https://mirrors.ustc.edu.cn" in source
     assert "ARG NPM_REGISTRY=https://registry.npmmirror.com" in source
     assert "ARG PLAYWRIGHT_DOWNLOAD_HOST=https://npmmirror.com/mirrors/playwright" in source
     assert "imagemagick" in source
@@ -94,7 +94,7 @@ def test_parallel_runtime_uses_four_stable_layers_and_domestic_mirrors():
     bootstrap=(ROOT/"runtime/bootstrap.Dockerfile").read_text()
     common=(ROOT/"runtime/common.Dockerfile").read_text()
     assert "docker.m.daocloud.io/library/python" in bootstrap
-    assert "ARG DEBIAN_MIRROR=http://mirrors.aliyun.com" in bootstrap
+    assert "ARG DEBIAN_MIRROR=https://mirrors.ustc.edu.cn" in bootstrap
     assert "USER 10001:10001" in bootstrap and 'ENTRYPOINT ["/usr/bin/tini"' in bootstrap
     assert "HEALTHCHECK" in bootstrap
     assert "runtime/requirements-runtime.txt /opt/bootstrap/requirements-runtime.txt" in bootstrap

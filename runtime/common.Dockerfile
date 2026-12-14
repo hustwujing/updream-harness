@@ -1,7 +1,7 @@
 ARG BOOTSTRAP_IMAGE=sandbox-harness-parallel-ali-bootstrap:build
 FROM ${BOOTSTRAP_IMAGE}
 USER root
-ARG DEBIAN_MIRROR=http://mirrors.aliyun.com
+ARG DEBIAN_MIRROR=https://mirrors.ustc.edu.cn
 ARG NODE_VERSION=22.14.0
 ARG NODE_MIRROR=https://npmmirror.com/mirrors/node
 ARG PYPI_INDEX=http://mirrors.cloud.aliyuncs.com/pypi/simple/

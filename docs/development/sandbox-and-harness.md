@@ -280,6 +280,9 @@ ProjectFS additionally requires the image-owned `fusepy`, `libfuse2` and
 `fusermount3` contract. Every final Profile × Harness image runs the non-root
 import probe, and an executing Provider adapter must return a successful real
 mount/read/unmount receipt before the top-level publisher emits its overlay.
+Native Debian packages use the pinned domestic USTC mirror; Python, Node and
+Playwright continue to use their configured domestic mirrors and project-local
+caches.
 While a Thread has `DELETE_PENDING` or `ABSENT` Sandbox ownership, new Turn
 creation fails with `sandbox_cleanup_pending`. Admission maintenance
 terminalizes any pre-existing queued race with the same code; the browser must

@@ -1,5 +1,5 @@
 FROM docker.m.daocloud.io/library/python:3.13-slim-bookworm@sha256:413041be39649714885528a06586416279db85744b6dcdf290af0ae557d782f6
-ARG DEBIAN_MIRROR=http://mirrors.aliyun.com
+ARG DEBIAN_MIRROR=https://mirrors.ustc.edu.cn
 ARG NODE_VERSION=22.14.0
 ARG NODE_MIRROR=https://npmmirror.com/mirrors/node
 ARG NPM_REGISTRY=https://registry.npmmirror.com
