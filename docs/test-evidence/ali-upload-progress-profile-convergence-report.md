@@ -4,12 +4,12 @@ Date: 2026-12-15 (Asia/Shanghai)
 
 Selected releases:
 
-- API: `7c2cc4f63b42fba4e8ebfbc11744d32aad716f82af4d9616a9661d236f34a85f`
+- API: `fc65018392983ccfe17671ec0ab0ccdc463b8f825b39af3cc29be598b36a55a2`
 - PlatformWorker: `c942e7c4ae82b303c2adc80590c044e49567755392b88ed3ed69872cfdadd3b2`
 - JobWorker: `122bdd2c737a51101089e0689269d4094135c162160d4e50e9981915da5c6273`
-- TaskClient: `c1b543f2f4a2c5d0924276ff8fe807d4fe1c540105e27c39b936f30e78e4729e`
+- TaskClient: `ec369f41d814fa437316ce22022781a8e7e60b1ce7cc5ec1f3bb262eb0e3f796`
 - Runtime Code Bundle: `f8bd8c6148ae3762afd04ef9191ed805edd360fe307f7518a540db40a8800c56`
-- Web distribution: `e69c7acb9f89b44ce507994d76d4572fffac0c595504b63f366e2eb05f314bf2`
+- Web distribution: `c1d011947d214c5fd3edb86d1516f846b12645f383e8068e33ddfadea31b9ba5`
 
 ## User-visible transfer progress
 
@@ -45,6 +45,8 @@ Wide-screen graph layout now caps dependency ranks at four columns and folds
 later ranks into alternating vertical bands. Parallel siblings remain grouped,
 while long multi-Turn chains return to the bounded snake layout instead of
 becoming one horizontal strip.
+Large media batches retain automatic collapse, but now expose the same expand
+control as ordinary JobGroups; users can reveal every Draft and Media Job node.
 
 ## Gates
 

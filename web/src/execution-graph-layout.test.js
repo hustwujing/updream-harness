@@ -76,4 +76,14 @@ describe('execution graph layout',()=>{
   expect(view.nodes.find(value=>value.id==='wide-8').band).toBe(2);
   expect(view.height).toBeGreaterThan(360);
  });
+ it('auto-collapses a large media batch but preserves its child count',()=>{
+  const batch=node('media-batch','media_batch','turn'),drafts=Array.from({length:7},(_,index)=>
+   node(`media-draft-${index}`,'media_draft','turn'));
+  const graph={nodes:[node('primary','primary_harness','turn'),batch,...drafts],edges:[
+   edge('primary','media-batch'),...drafts.map(value=>({...edge('media-batch',value.id),kind:'contains'}))]};
+  const collapsed=defaultCollapsedGroups(graph,'turn');expect(collapsed.has('media-batch')).toBe(true);
+  const view=executionGraphView(graph,{turnId:'turn',collapsedGroups:collapsed,maxWidth:900});
+  expect(view.nodes).toHaveLength(2);
+  expect(view.nodes.find(value=>value.id==='media-batch').collapsedCount).toBe(7);
+ });
 });

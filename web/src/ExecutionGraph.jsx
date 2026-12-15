@@ -930,7 +930,7 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
                           {node.harness_view&&node.model_rounds?.length?` · ${node.model_rounds.length} 轮`:""}
                           {node.harness_view&&tokenUsageTotal(node.token_usage)>0?` · ${formatCompactTokens(tokenUsageTotal(node.token_usage))} tokens${node.token_usage_truncated?' 部分':''}`:""}
                         </small>
-                        {node.type === "job_group" && (
+                        {['job_group','media_batch'].includes(node.type) && (
                           <button
                             type="button"
                             className="execution-group-toggle"
