@@ -1135,7 +1135,8 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             values.append((path,{"object_ref":object_ref,"sha256":digest,
                 "size":len(content),"mime":mime}))
         existing=await store.core.list_user_skills(owner_id)
-        default_enabled=sum(row["default_enabled"] for row in existing)<settings.user_skill_max_turn_count
+        default_enabled=sum(row["default_enabled"] and row["state"]=="ACTIVE"
+            for row in existing)<settings.user_skill_max_turn_count
         try:return await store.core.install_user_skill(owner_id,metadata["name"],metadata["name"],
             metadata["description"],values,max_count=settings.user_skill_max_count,
             max_versions=settings.user_skill_max_versions,
@@ -1158,7 +1159,8 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             value.description,{"object_ref":object_ref,"sha256":digest,"size":len(content),
                 "mime":"text/markdown"})
         except RuntimeError as exc:raise HTTPException(409,str(exc)) from exc
-        if sum(row["default_enabled"] for row in existing)>=settings.user_skill_max_turn_count:
+        if sum(row["default_enabled"] and row["state"]=="ACTIVE"
+                for row in existing)>=settings.user_skill_max_turn_count:
             await store.core.update_user_skill(created["id"],owner_id,default_enabled=False)
             created=await store.core.get_user_skill(created["id"],owner_id)
         return created
@@ -1173,7 +1175,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     async def update_private_skill(skill_id:str,value:UserSkillUpdate,request:Request):
         owner_id=private_skill_owner(request)
         if value.default_enabled:
-            enabled=sum(row["default_enabled"] and row["id"]!=skill_id
+            enabled=sum(row["default_enabled"] and row["state"]=="ACTIVE" and row["id"]!=skill_id
                 for row in await store.core.list_user_skills(owner_id))
             if enabled>=settings.user_skill_max_turn_count:
                 raise HTTPException(409,"user_skill_turn_count_limit")
@@ -1302,6 +1304,27 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         try:await store.core.delete_user_skill(skill_id,private_skill_owner(request))
         except KeyError as exc:raise HTTPException(404,"user_skill_not_found") from exc
         return {"deleted":True,"recoverable":True}
+
+    @app.post("/api/user-skills/{skill_id}/disable")
+    async def disable_private_skill(skill_id:str,request:Request):
+        owner_id=private_skill_owner(request)
+        try:await store.core.set_user_skill_enabled(skill_id,owner_id,False)
+        except KeyError as exc:raise HTTPException(404,"user_skill_not_found") from exc
+        return await store.core.get_user_skill(skill_id,owner_id)
+
+    @app.post("/api/user-skills/{skill_id}/enable")
+    async def enable_private_skill(skill_id:str,request:Request):
+        owner_id=private_skill_owner(request)
+        current=await store.core.get_user_skill(skill_id,owner_id)
+        if not current:raise HTTPException(404,"user_skill_not_found")
+        if current["default_enabled"]:
+            enabled=sum(row["default_enabled"] and row["state"]=="ACTIVE"
+                for row in await store.core.list_user_skills(owner_id) if row["id"]!=skill_id)
+            if enabled>=settings.user_skill_max_turn_count:
+                raise HTTPException(409,"user_skill_turn_count_limit")
+        try:await store.core.set_user_skill_enabled(skill_id,owner_id,True)
+        except KeyError as exc:raise HTTPException(404,"user_skill_not_found") from exc
+        return await store.core.get_user_skill(skill_id,owner_id)
 
     @app.post("/api/user-skills/{skill_id}/restore")
     async def restore_private_skill(skill_id:str,request:Request):

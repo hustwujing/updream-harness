@@ -153,6 +153,9 @@ pending actions and external work still keep the public task nonterminal.
 ## Private user Skills
 
 `user_skills` is the owner-scoped logical identity and active-version pointer.
+Its lifecycle is `ACTIVE`, `DISABLED` or `DELETED`: disabled rows remain
+manageable but cannot bind to new Turns, while deleted rows are hidden and
+retained only for fenced recovery and garbage collection.
 One `user_skill_drafts` row and its draft files are mutable; publication creates
 immutable `user_skill_versions` and `user_skill_files` rows under an exact
 manifest digest. `user_skill_operations` owns durable public-URL import claims,

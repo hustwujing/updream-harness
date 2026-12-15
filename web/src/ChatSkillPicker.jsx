@@ -26,9 +26,9 @@ export default function ChatSkillPicker({skills=[],selectedSkills=[],running,onT
   <div>
    {error&&<p className="composer-skill-error" role="alert">{error}</p>}
    {skills.map(skill=><div className="composer-skill-entry" key={skill.id}>
-    <label><input type="checkbox" disabled={running||Boolean(deleting)||!skill.active_version} checked={selectedSkills.includes(skill.id)}
+    <label><input type="checkbox" disabled={running||Boolean(deleting)||!skill.active_version||skill.state==='DISABLED'} checked={selectedSkills.includes(skill.id)}
      onChange={event=>onToggle(skill.id,event.target.checked)}/>
-     <span><b>{skill.name}</b><small>{skill.active_version?`v${skill.active_version} · ${skill.default_enabled?'默认启用':'按需'}`:'草稿 · 尚未发布'}</small></span>
+     <span><b>{skill.name}</b><small>{skill.state==='DISABLED'?'已禁用':skill.active_version?`v${skill.active_version} · ${skill.default_enabled?'默认启用':'按需'}`:'草稿 · 尚未发布'}</small></span>
     </label>
     <button type="button" disabled={Boolean(deleting)} aria-label={`删除 ${skill.name}`}
      title={`删除 ${skill.name}`} onClick={()=>remove(skill)}><Trash2 size={13}/></button>

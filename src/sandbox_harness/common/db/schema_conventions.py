@@ -184,7 +184,7 @@ CHECK_VALUES={
     ("provider_circuits","state"):("closed","open","half_open"),
     ("account_registrations","state"):("waiting","committed","aborted","completed","refused"),
     ("domain_outbox","state"):("pending","waiting_dependency","acknowledged","failed"),
-    ("user_skills","state"):("ACTIVE","DELETED"),
+    ("user_skills","state"):("ACTIVE","DISABLED","DELETED"),
     ("user_skill_drafts","state"):("DRAFT","VALIDATING","FAILED"),
     ("user_skill_versions","state"):("READY","RETIRED"),
     ("user_skill_operations","kind"):("url_import","delete"),

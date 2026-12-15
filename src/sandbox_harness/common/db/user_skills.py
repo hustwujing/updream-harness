@@ -27,10 +27,20 @@ def valid_user_skill_path(value:str)->bool:
 
 class UserSkillTransactions:
     @staticmethod
-    def _mark_user_skill_deleted(row,timestamp):
-        if row.state=="DELETED":return
-        row.state="DELETED";row.default_enabled=False;row.deleted_at=timestamp
+    def _set_user_skill_state(row,state,timestamp):
+        if row.state==state:return False
+        row.state=state
+        if state in {"DISABLED","DELETED"}:
+            row.default_enabled=False
+        if state=="DELETED":
+            row.deleted_at=timestamp
+        else:row.deleted_at=None
         row.generation+=1;row.updated_at=timestamp
+        return True
+
+    @staticmethod
+    def _mark_user_skill_deleted(row,timestamp):
+        UserSkillTransactions._set_user_skill_state(row,"DELETED",timestamp)
 
     @staticmethod
     def user_skill_view(row,version=None,draft=None):
@@ -45,7 +55,7 @@ class UserSkillTransactions:
     async def list_user_skills(self,owner_id,*,include_deleted=False):
         async with self.connections() as db:
             query=select(UserSkillRow).where(UserSkillRow.owner_id==owner_id)
-            if not include_deleted:query=query.where(UserSkillRow.state=="ACTIVE")
+            if not include_deleted:query=query.where(UserSkillRow.state!="DELETED")
             rows=list((await db.scalars(query.order_by(UserSkillRow.updated_at.desc()))).all())
             versions={row.id:await db.get(UserSkillVersionRow,row.active_version_id)
                 for row in rows if row.active_version_id}
@@ -98,7 +108,7 @@ class UserSkillTransactions:
                     UserSkillFileRow.version_id==existing.active_version_id))).all()) if version else []
                 expected=sorted((path,value["sha256"],value["size"]) for path,value in files)
                 actual=sorted((row.path,row.sha256,row.size) for row in current)
-                if existing.state=="ACTIVE" and expected==actual:
+                if existing.state!="DELETED" and expected==actual:
                     return {**self.user_skill_view(existing,version),"replayed":True}
                 number=(await db.scalar(select(func.max(UserSkillVersionRow.version)).where(
                     UserSkillVersionRow.skill_id==existing.id)) or 0)+1
@@ -112,13 +122,14 @@ class UserSkillTransactions:
                 db.add(version)
                 for path,value in files:db.add(UserSkillFileRow(id=identifier(),
                     version_id=version_id,path=path,**value))
-                existing.name=name;existing.description=description;existing.state="ACTIVE"
+                existing.name=name;existing.description=description
+                if existing.state=="DELETED":existing.state="ACTIVE"
                 existing.deleted_at=None;existing.active_version_id=version_id
                 existing.generation+=1;existing.updated_at=timestamp
                 installed_id=existing.id
             else:
                 count=await db.scalar(select(func.count()).select_from(UserSkillRow).where(
-                    UserSkillRow.owner_id==owner_id,UserSkillRow.state=="ACTIVE"))
+                    UserSkillRow.owner_id==owner_id,UserSkillRow.state!="DELETED"))
                 if count>=max_count:raise RuntimeError("user_skill_count_limit")
                 manifest={"skill_id":skill_id,"slug":slug,"name":name,
                     "description":description,"files":[{"path":path,"sha256":value["sha256"],
@@ -140,7 +151,7 @@ class UserSkillTransactions:
         timestamp=now()
         async with self.transaction() as db:
             skill=await db.get(UserSkillRow,skill_id,with_for_update=True)
-            if not skill or skill.owner_id!=owner_id or skill.state!="ACTIVE":raise KeyError("user_skill_not_found")
+            if not skill or skill.owner_id!=owner_id or skill.state=="DELETED":raise KeyError("user_skill_not_found")
             draft=await db.scalar(select(UserSkillDraftRow).where(
                 UserSkillDraftRow.skill_id==skill_id).with_for_update())
             if draft:return draft.id
@@ -190,7 +201,7 @@ class UserSkillTransactions:
         async with self.transaction() as db:
             skill=await db.get(UserSkillRow,skill_id,with_for_update=True)
             version=await db.get(UserSkillVersionRow,version_id)
-            if (not skill or skill.owner_id!=owner_id or skill.state!="ACTIVE" or not version
+            if (not skill or skill.owner_id!=owner_id or skill.state=="DELETED" or not version
                     or version.skill_id!=skill.id or version.state!="READY"):
                 raise KeyError("user_skill_version_not_found")
             skill.active_version_id=version.id;skill.generation+=1;skill.updated_at=now()
@@ -260,7 +271,7 @@ class UserSkillTransactions:
             draft=await db.scalar(select(UserSkillDraftRow).where(
                 UserSkillDraftRow.skill_id==skill_id,UserSkillDraftRow.owner_id==owner_id)
                 .with_for_update())
-            if not skill or skill.owner_id!=owner_id or skill.state!="ACTIVE" or not draft:
+            if not skill or skill.owner_id!=owner_id or skill.state=="DELETED" or not draft:
                 raise KeyError("user_skill_not_found")
             files=list((await db.scalars(select(UserSkillDraftFileRow).where(
                 UserSkillDraftFileRow.draft_id==draft.id).order_by(UserSkillDraftFileRow.path))).all())
@@ -290,7 +301,7 @@ class UserSkillTransactions:
     async def update_user_skill(self,skill_id,owner_id,*,name=None,description=None,default_enabled=None):
         async with self.transaction() as db:
             row=await db.get(UserSkillRow,skill_id,with_for_update=True)
-            if not row or row.owner_id!=owner_id or row.state!="ACTIVE":raise KeyError("user_skill_not_found")
+            if not row or row.owner_id!=owner_id or row.state=="DELETED":raise KeyError("user_skill_not_found")
             if name is not None:row.name=name
             if description is not None:row.description=description
             if default_enabled is not None:row.default_enabled=default_enabled
@@ -302,11 +313,18 @@ class UserSkillTransactions:
             if not row or row.owner_id!=owner_id:raise KeyError("user_skill_not_found")
             self._mark_user_skill_deleted(row,now())
 
+    async def set_user_skill_enabled(self,skill_id,owner_id,enabled):
+        async with self.transaction() as db:
+            row=await db.get(UserSkillRow,skill_id,with_for_update=True)
+            if not row or row.owner_id!=owner_id or row.state=="DELETED":
+                raise KeyError("user_skill_not_found")
+            self._set_user_skill_state(row,"ACTIVE" if enabled else "DISABLED",now())
+
     async def restore_user_skill(self,skill_id,owner_id):
         async with self.transaction() as db:
             row=await db.get(UserSkillRow,skill_id,with_for_update=True)
             if not row or row.owner_id!=owner_id:raise KeyError("user_skill_not_found")
-            row.state="ACTIVE";row.deleted_at=None;row.generation+=1;row.updated_at=now()
+            self._set_user_skill_state(row,"ACTIVE",now())
 
     async def create_user_skill_url_import(self,skill_id,owner_id,url):
         timestamp=now();identity=identifier()
@@ -314,7 +332,7 @@ class UserSkillTransactions:
             skill=await db.get(UserSkillRow,skill_id)
             draft=await db.scalar(select(UserSkillDraftRow).where(
                 UserSkillDraftRow.skill_id==skill_id,UserSkillDraftRow.owner_id==owner_id))
-            if not skill or skill.owner_id!=owner_id or skill.state!="ACTIVE" or not draft:
+            if not skill or skill.owner_id!=owner_id or skill.state=="DELETED" or not draft:
                 raise KeyError("user_skill_draft_not_found")
             active=await db.scalar(select(UserSkillOperationRow).where(
                 UserSkillOperationRow.skill_id==skill_id,
@@ -352,7 +370,7 @@ class UserSkillTransactions:
                     row.state="FAILED";row.error_code="user_skill_import_retry_exhausted"
                     row.claim_owner="";row.claim_expires_at=None;row.updated_at=timestamp;continue
                 skill=await db.get(UserSkillRow,row.skill_id)
-                if not skill or skill.state!="ACTIVE":
+                if not skill or skill.state=="DELETED":
                     row.state="OBSOLETE";row.updated_at=timestamp;continue
                 row.state="RUNNING";row.claim_owner=owner
                 row.claim_expires_at=timestamp+timedelta(seconds=lease_seconds)
@@ -369,7 +387,7 @@ class UserSkillTransactions:
             skill=await db.get(UserSkillRow,row.skill_id)
             draft=await db.get(UserSkillDraftRow,row.draft_id,with_for_update=True)
             request=json.loads(row.request_json)
-            if not skill or skill.state!="ACTIVE" or not draft:
+            if not skill or skill.state=="DELETED" or not draft:
                 row.state="OBSOLETE";row.claim_owner="";row.claim_expires_at=None
                 row.updated_at=timestamp;return True
             if draft.generation!=request.get("draft_generation"):
@@ -457,10 +475,10 @@ class UserSkillTransactions:
         approvals=list((await db.execute(select(InteractionRow.request_json,
             InteractionRow.response_json).where(InteractionRow.turn_id==turn_id,
             InteractionRow.kind=="approval",InteractionRow.status.in_(["responding","responded"])))).all())
-        deleted={request.get("skill_delete_skill_id") for request,response in (
+        deleted={request.get("skill_id") for request,response in (
             (json.loads(request_json),json.loads(response_json))
             for request_json,response_json in approvals)
-            if response.get("action")=="approve"}
+            if request.get("skill_action")=="delete" and response.get("action")=="approve"}
         return [row.slug for row in required if row.skill_id not in used|deleted]
 
     async def required_user_skills_missing(self,turn_id):

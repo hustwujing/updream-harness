@@ -410,6 +410,10 @@
       "owner": "common/db",
       "target": "src/sandbox_harness/common/db/usage.py"
     },
+    "src/sandbox_harness/common/db/user_skill_state_migration.py": {
+      "owner": "common/db",
+      "target": "src/sandbox_harness/common/db/user_skill_state_migration.py"
+    },
     "src/sandbox_harness/common/db/user_skills.py": {
       "owner": "common/db",
       "target": "src/sandbox_harness/common/db/user_skills.py"

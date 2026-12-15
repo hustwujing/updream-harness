@@ -55,18 +55,20 @@ def test_user_skill_cli_lists_uses_and_runs_frozen_script(monkeypatch,capsys):
     assert '"skills": []' in capsys.readouterr().out
 
 
-def test_user_skill_delete_request_waits_for_owner_approval(monkeypatch,capsys):
+def test_user_skill_state_requests_wait_for_owner_approval(monkeypatch,capsys):
     calls=[]
     def request(path,body=None,*,timeout=30):
         calls.append((path,body,timeout))
         return {"interaction_id":"runtime-delete","action":"approve"}
     monkeypatch.setattr(user_skill_cli,"request",request)
-    assert user_skill_cli.main(["delete-request","research-helper"])==0
-    result=json.loads(capsys.readouterr().out)
-    assert result=={"slug":"research-helper","deleted":True,"status":"deleted"}
-    assert calls==[("/v1/native-interactions",{
-        "kind":"approval","prompt":"删除我的个人 Skill「research-helper」？",
-        "skill_delete_slug":"research-helper"},86400)]
+    for action,label in (("enable","启用"),("disable","禁用"),("delete","删除")):
+        assert user_skill_cli.main([action+"-request","research-helper"])==0
+        result=json.loads(capsys.readouterr().out)
+        assert result=={"slug":"research-helper","action":action,"applied":True,
+            "status":action+"d"}
+        assert calls[-1]==("/v1/native-interactions",{
+            "kind":"approval","prompt":f"{label}我的个人 Skill「research-helper」？",
+            "skill_action":action,"skill_slug":"research-helper"},86400)
 
 
 def test_user_skill_cli_audits_and_packs_conversation_skill(tmp_path,monkeypatch):

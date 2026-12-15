@@ -23,7 +23,9 @@ Turn on the same Thread freezes the user's current active versions. Internal
 Job/Media/task continuations copy their source Turn bindings so a running task
 cannot change workflow halfway through.
 
-Deletion immediately hides the Skill and prevents new bindings. Existing Turns
+Disabling keeps the Skill manageable but excludes it from new Turn bindings;
+re-enabling restores availability without creating a version. Deletion immediately
+hides the Skill and prevents new bindings. Existing Turns
 retain the frozen version. A late URL-import result cannot reactivate or mutate
 a deleted or generation-changed draft. Physical rows and objects are removed
 only after the recovery window and after no Turn binding remains.
@@ -67,20 +69,21 @@ selected immutable version, not the owner's entire library. A running Turn
 cannot change its Skill set through appended input.
 
 The chat composer also lists the owner's published Skills and drafts with a
-delete action. The browser asks for confirmation and calls the existing
+delete action. The browser asks for confirmation and calls the authenticated
 authenticated `DELETE /api/user-skills/{skill_id}` route. API derives the owner
 from the account Session, and Core checks the same owner under the Skill row
 lock before marking it deleted. Foreign Skill IDs return 404; deletion removes
 the Skill from future selections while existing Turns keep their frozen version.
 
-Natural-language deletion uses the signed `sandbox-skill delete-request SLUG`
-Runtime tool. It publishes an approval interaction for the exact slug; the chat
-card renders the target from the structured request instead of the Harness
-prompt. When the authenticated owner approves, Core checks the Thread owner,
-the Skill owner, and the Skill identity/generation frozen when the interaction
-was recorded. The approval and soft deletion commit in one Core transaction.
-Rejecting the card preserves the Skill. A stale generation refuses deletion so
-an updated or restored Skill is not removed by an old approval. Runtime receives
+Natural-language enable, disable and deletion use the signed `sandbox-skill
+enable-request SLUG`, `disable-request SLUG` and `delete-request SLUG` Runtime
+tools. They publish an approval interaction for the exact action and slug; the
+chat card renders both from the structured request instead of the Harness prompt.
+When the authenticated owner approves, Core checks the Thread owner, Skill owner,
+and Skill identity/generation frozen when the interaction was recorded. The
+approval and state transition commit in one Core transaction. Rejecting the card
+preserves the Skill. A stale generation refuses the operation so an updated Skill
+is not changed by an old approval. Runtime receives
 the approved response through the existing idempotent interaction protocol.
 If the deleted Skill was explicitly selected for this Turn, its approved delete
 interaction satisfies the Turn's required-Skill gate without recording a false

@@ -65,6 +65,26 @@ or Harness-owned Skill directory.
 This workflow does not grant a Skill credentials, Provider access, dependency
 installation, or additional filesystem/network authority.
 
+### Manage an installed personal Skill
+
+When the user asks to enable, disable, or delete one of their personal Skills,
+do not edit or remove the read-only sandbox overlay. If the user supplies an
+exact slug, use it directly. `sandbox-skill list` contains only Skills frozen
+into this Turn, not the whole owner registry, so never require a disabled Skill
+to appear there. If the user supplied only a display name, use the frozen list
+when it resolves one unambiguous slug; otherwise ask for the slug. Then use
+exactly one of:
+
+- `sandbox-skill enable-request SLUG`
+- `sandbox-skill disable-request SLUG`
+- `sandbox-skill delete-request SLUG`
+
+Each command waits for the authenticated owner's confirmation card. Treat the
+operation as successful only when its JSON result contains `"applied": true`.
+Disabling keeps the Skill and its versions but excludes it from new Turns;
+deleting removes it from the owner's visible library while already-started
+Turns retain their frozen version.
+
 ## Communicating with the user
 
 The skill creator is liable to be used by people across a wide range of familiarity with coding jargon. If you haven't heard (and how could you, it's only very recently that it started), there's a trend now where the power of Claude is inspiring plumbers to open up their terminals, parents and grandparents to google "how to install npm". On the other hand, the bulk of users are probably fairly computer-literate.

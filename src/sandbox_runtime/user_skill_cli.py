@@ -98,27 +98,32 @@ def main(argv:list[str]|None=None)->int:
     pack=sub.add_parser("pack",help="Package a skill-creator folder as an installable delivery")
     pack.add_argument("--root",required=True);pack.add_argument("--output",required=True)
     use=sub.add_parser("use");use.add_argument("skill_id")
-    delete=sub.add_parser("delete-request",help="Ask the owner to confirm deleting a private Skill")
-    delete.add_argument("slug",help="Exact private Skill slug")
+    for action,label in (("enable","enabling"),("disable","disabling"),("delete","deleting")):
+        operation=sub.add_parser(action+"-request",
+            help=f"Ask the owner to confirm {label} a private Skill")
+        operation.add_argument("slug",help="Exact private Skill slug")
     run=sub.add_parser("run");run.add_argument("skill_id");run.add_argument("--script",required=True)
     run.add_argument("--timeout",type=int,default=300)
     args,extra=parser.parse_known_args(argv)
     if args.command=="run" and not 1<=args.timeout<=3600:
         parser.error("--timeout must be between 1 and 3600 seconds")
-    if args.command=="delete-request" and extra:
-        parser.error("delete-request accepts only the Skill slug")
+    if args.command.endswith("-request") and extra:
+        parser.error(args.command+" accepts only the Skill slug")
     try:
         if args.command=="audit":value=audit_skill(args.root)
         elif args.command=="pack":value=pack_skill(args.root,args.output)
         elif args.command=="list":value=request("/v1/user-skills")
-        elif args.command=="delete-request":
+        elif args.command.endswith("-request"):
             if not re.fullmatch(r"[a-z][a-z0-9-]{0,62}",args.slug):
                 raise ValueError("user_skill_slug_invalid")
+            action=args.command.removesuffix("-request")
+            labels={"enable":"启用","disable":"禁用","delete":"删除"}
             decision=request("/v1/native-interactions",{
-                "kind":"approval", "prompt":f"删除我的个人 Skill「{args.slug}」？",
-                "skill_delete_slug":args.slug},timeout=86400)
-            value={"slug":args.slug,"deleted":decision.get("action")=="approve",
-                "status":"deleted" if decision.get("action")=="approve" else
+                "kind":"approval", "prompt":f"{labels[action]}我的个人 Skill「{args.slug}」？",
+                "skill_action":action,"skill_slug":args.slug},timeout=86400)
+            applied=decision.get("action")=="approve"
+            value={"slug":args.slug,"action":action,"applied":applied,
+                "status":action+"d" if applied else
                     "rejected" if decision.get("action")=="reject" else "unavailable"}
         else:
             value=request(f"/v1/user-skills/{args.skill_id}/use",{

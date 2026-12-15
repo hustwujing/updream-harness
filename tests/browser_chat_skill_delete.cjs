@@ -14,7 +14,7 @@ const assert=require('node:assert/strict');
   const turn={id:'turn',thread_id:'thread',harness:'codex',model:'gpt-5.6',
    reasoning_level:'standard',state:'AWAITING_USER',updated_at:now};
   let interaction={id:'interaction',turn_id:'turn',kind:'approval',status:'pending',
-   request:{prompt:'伪造的其他操作',skill_delete_slug:'research-helper'},response:null};
+   request:{prompt:'伪造的其他操作',skill_action:'delete',skill_slug:'research-helper'},response:null};
   let responses=0,skillAvailable=true,releaseApproval;
   const skill={id:'4'.repeat(32),slug:'research-helper',name:'Research Helper',
    active_version:1,default_enabled:true,state:'ACTIVE'};

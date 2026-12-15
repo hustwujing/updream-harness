@@ -83,17 +83,19 @@ class InteractionsTransactions:
                     if stored_response != response:
                         raise RuntimeError("interaction_response_conflict")
                 request=json.loads(row.request_json)
-                slug=request.get("skill_delete_slug")
-                if slug and response.get("action")=="approve":
-                    if row.kind!="approval":raise RuntimeError("user_skill_delete_interaction_invalid")
-                    target_id=request.get("skill_delete_skill_id")
-                    generation=request.get("skill_delete_generation")
+                action=request.get("skill_action");slug=request.get("skill_slug")
+                if action and response.get("action")=="approve":
+                    if row.kind!="approval" or action not in {"enable","disable","delete"}:
+                        raise RuntimeError("user_skill_action_interaction_invalid")
+                    target_id=request.get("skill_id")
+                    generation=request.get("skill_generation")
                     skill=await db.get(UserSkillRow,target_id,with_for_update=True) if target_id else None
                     if not skill or skill.owner_id!=owner_id or skill.slug!=slug:
                         raise KeyError("user_skill_not_found")
-                    if skill.state=="ACTIVE" and skill.generation==generation:
-                        self._mark_user_skill_deleted(skill,timestamp)
-                    elif skill.state!="DELETED" or skill.generation!=generation+1:
+                    target_state={"enable":"ACTIVE","disable":"DISABLED","delete":"DELETED"}[action]
+                    if skill.generation==generation:
+                        self._set_user_skill_state(skill,target_state,timestamp)
+                    elif skill.state!=target_state or skill.generation!=generation+1:
                         raise RuntimeError("user_skill_state_changed")
                 row.status = "responding"; row.response_key = response_key
                 row.response_json = json.dumps(response, ensure_ascii=False)

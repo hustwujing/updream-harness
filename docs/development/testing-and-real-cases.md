@@ -129,6 +129,13 @@ creates `SKILL.md`, `assets/`, `references/` and `scripts/`, passes
 installs v1; a later Turn freezes that Skill and conversationally updates the
 same slug to v2 without overwriting v1.
 
+`USK04` extends the catalog from 246 to 247 cases. Real Codex resolves one
+owner-private Skill and requests disable, enable and delete through three
+distinct structured confirmation cards. Core generation-fences every action;
+the disabled Skill remains manageable but is absent from new Turn bindings,
+the enabled Skill is available again, and the deleted Skill leaves the visible
+owner library while existing Turns retain frozen versions.
+
 `PV02` extends the catalog from 225 to 226 cases. It deliberately starts a real
 Ali listening process as an ordinary task and requires Runtime to terminate it
 with `background_service_misclassified` in under two minutes. The persisted

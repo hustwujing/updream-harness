@@ -20,7 +20,7 @@ To add another sandbox backend, follow
 The public repository is [hustwujing/updream-harness](https://github.com/hustwujing/updream-harness)
 on branch `sandbox-harness-platform-parallel-ali`.
 
-The current modular Ali catalog contains 242 cases. It includes the prior 235
+The current runnable modular Ali catalog contains 247 cases. It includes the prior 235
 cases plus `P32` for three dialogue-triggered concurrent JobGroup batches and
 `MC02` for Media-continuation Operation identity refresh, plus `EVO19`-`EVO22`
 for bounded dual-instance B-side admission, Redis outage isolation, 100,000-entry
@@ -32,6 +32,11 @@ actual tested revision. See the
 for the four newly added affected-case results and deployed release identities.
 The subsequent [XDB07 exact media receipt report](docs/test-evidence/ali-xdb07-exact-media-receipt.md)
 records the concurrent Draft race correction and real Ali regression case.
+`EVO23` adds structured standalone-task completion, and `USK01`-`USK04` add
+owner-private Skill execution, URL-import recovery, conversational authoring,
+and distinct enable/disable/delete confirmation. See the
+[private Skill lifecycle report](docs/test-evidence/ali-private-user-skill-lifecycle-report.md)
+for the latest affected release and real-case evidence.
 See the
 [235-case parallel ProjectFS report](docs/test-evidence/ali-projectfs-range-235-case-report.md)
 for the current result, defect audit and release identities. The
@@ -376,7 +381,11 @@ source images.
 
 Authenticated users also own a private Skill registry in Core. They can author
 or import bounded documents and Python scripts, publish immutable versions,
-enable them for future Turns on the same Thread, and delete or restore them.
+enable or disable them for future Turns on the same Thread, and delete or restore
+them. Disabled Skills remain manageable but cannot bind to new Turns; deleted
+Skills leave normal owner lists while frozen versions remain valid for existing
+Turns. The same enable, disable and delete actions are available through chat
+with an owner-confirmed, generation-fenced request.
 They can also ask the global `skill-creator` to create or modify a Skill in an
 ordinary conversation. Runtime adapts and audits uploaded Python, publishes a
 `.skill.zip`, and the file card saves it as a new immutable version with one

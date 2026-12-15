@@ -54,6 +54,64 @@ async def wait_turn(client,thread_id,turn_id,timeout):
     raise TimeoutError("private_skill_turn_timeout")
 
 
+async def approve_skill_action(client,thread_id,turn_id,action,timeout):
+    deadline=time.monotonic()+timeout
+    while time.monotonic()<deadline:
+        rows=(await client.get(f"api/threads/{thread_id}/interactions")).json()
+        interaction=next((row for row in rows if row["turn_id"]==turn_id
+            and row["status"]=="pending" and row["request"].get("skill_action")==action),None)
+        if interaction:
+            response=await client.post(f"api/interactions/{interaction['id']}/respond",json={
+                "action":"approve","answers":{},"idempotency_key":uuid.uuid4().hex})
+            response.raise_for_status();return interaction["id"]
+        await asyncio.sleep(.25)
+    raise TimeoutError("private_skill_action_interaction_timeout")
+
+
+async def run_conversation_lifecycle(args):
+    username="skill.lifecycle."+uuid.uuid4().hex[:10];password="conversation lifecycle password"
+    thread_id="";skill_id=""
+    async with httpx.AsyncClient(base_url=args.base_url,timeout=None,trust_env=False) as client:
+        try:
+            registered=await client.post("api/auth/register",json={"username":username,"password":password})
+            registered.raise_for_status()
+            created=await client.post("api/user-skills",json={"slug":"research-helper",
+                "name":"Research Helper","description":"Conversation lifecycle proof"})
+            created.raise_for_status();skill_id=created.json()["id"]
+            published=await client.post(f"api/user-skills/{skill_id}/publish")
+            published.raise_for_status()
+            catalog=(await client.get("api/catalog/harnesses")).json()
+            codex=next(row for row in catalog if row["id"]=="codex")
+            model=next(row["id"] for row in codex["models"] if row.get("available",True))
+            thread=(await client.post("api/threads",json={"harness":"codex","model":model,
+                "reasoning_level":"standard","title":"Conversation Skill lifecycle real case"})).json()
+            thread_id=thread["id"]
+            interactions=[]
+            for action,word,expected in (("disable","禁用","DISABLED"),("enable","启用","ACTIVE"),
+                    ("delete","删除","DELETED")):
+                created_turn=await client.post(f"api/threads/{thread_id}/turns",json={
+                    "message":f"请{word}我的 research-helper Skill。请直接执行，不要只解释。",
+                    "idempotency_key":uuid.uuid4().hex,"delivery_mode":"queue"})
+                created_turn.raise_for_status();turn=created_turn.json()
+                interactions.append(await approve_skill_action(client,thread_id,turn["id"],action,args.timeout))
+                terminal=await wait_turn(client,thread_id,turn["id"],args.timeout)
+                if terminal["state"]!="COMPLETED":raise AssertionError(f"skill_{action}_turn_failed")
+                current=await client.get(f"api/user-skills/{skill_id}")
+                current.raise_for_status()
+                if current.json()["state"]!=expected:raise AssertionError(f"skill_{action}_state_invalid")
+                visible=(await client.get("api/user-skills")).json()["items"]
+                if action=="delete" and visible:raise AssertionError("deleted_skill_still_visible")
+                if action!="delete" and len(visible)!=1:raise AssertionError("managed_skill_not_visible")
+            return {"passed":True,"case":"USK04","thread_id":thread_id,"skill_id":skill_id,
+                "owner_confirmations":len(interactions),"disable_state":"DISABLED",
+                "enable_state":"ACTIVE","deleted_from_library":True}
+        finally:
+            if skill_id:
+                with __import__('contextlib').suppress(Exception):await client.delete(f"api/user-skills/{skill_id}")
+            if thread_id:
+                with __import__('contextlib').suppress(Exception):await client.delete(f"api/threads/{thread_id}")
+
+
 async def run_conversation_skill(args):
     username="skill.chat."+uuid.uuid4().hex[:10];password="conversation skill real password"
     thread_id="";skill_id=""
@@ -152,7 +210,7 @@ async def upload_version(client,skill_id,version,*,zip_import=False):
 async def main():
     parser=argparse.ArgumentParser();parser.add_argument("--base-url",default="http://127.0.0.1:24767/")
     parser.add_argument("--report",required=True);parser.add_argument("--timeout",type=int,default=900)
-    parser.add_argument("--case",choices=("USK01","USK02","USK03"),default="USK01")
+    parser.add_argument("--case",choices=("USK01","USK02","USK03","USK04"),default="USK01")
     parser.add_argument("--platform-worker-unit",default="sandbox-harness-parallel-ali-platform-worker.service")
     args=parser.parse_args();started=time.monotonic();thread_id="";skill_id=""
     if args.case=="USK02":
@@ -167,6 +225,15 @@ async def main():
     if args.case=="USK03":
         try:result=await run_conversation_skill(args)
         except Exception as exc:result={"passed":False,"case":"USK03",
+            "reason":type(exc).__name__+":"+str(exc)[:300]}
+        result["elapsed_seconds"]=round(time.monotonic()-started,3)
+        target=Path(args.report);target.parent.mkdir(parents=True,exist_ok=True);target.write_text(
+            json.dumps(result,ensure_ascii=False,indent=2)+"\n");print(json.dumps(result,ensure_ascii=False))
+        if not result["passed"]:raise SystemExit(2)
+        return
+    if args.case=="USK04":
+        try:result=await run_conversation_lifecycle(args)
+        except Exception as exc:result={"passed":False,"case":"USK04",
             "reason":type(exc).__name__+":"+str(exc)[:300]}
         result["elapsed_seconds"]=round(time.monotonic()-started,3)
         target=Path(args.report);target.parent.mkdir(parents=True,exist_ok=True);target.write_text(

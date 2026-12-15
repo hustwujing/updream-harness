@@ -24,9 +24,12 @@ recorded in the [Task completion evidence](../test-evidence/ali-task-completion-
 The owner-private Skill registry, conversation authoring, Python adaptation,
 responsive account workspace and affected real cases are recorded in the
 [private user Skill release evidence](../test-evidence/ali-private-user-skills-report.md).
+The distinct enable/disable/delete lifecycle, confirmation protocol and `USK04`
+evidence are recorded in the
+[private user Skill lifecycle release evidence](../test-evidence/ali-private-user-skill-lifecycle-report.md).
 
 For the isolated Ali checkout, first verify the directory and branch described
-in [Getting started](getting-started.md). The runnable catalog contains 246
+in [Getting started](getting-started.md). The runnable catalog contains 247
 cases. The latest completed release baseline is the
 [235-case report](../test-evidence/ali-projectfs-range-235-case-report.md);
 the [234-case report](../test-evidence/ali-projectfs-recovery-234-case-report.md)

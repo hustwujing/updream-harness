@@ -621,20 +621,21 @@ async def test_terminal_execution_releases_pending_generic_interaction(tmp_path,
     await completed(app)
 
 
-async def test_private_skill_delete_request_is_an_owner_approval(tmp_path,monkeypatch):
+async def test_private_skill_state_request_is_an_owner_approval(tmp_path,monkeypatch):
     app=runtime(tmp_path,monkeypatch,'import sys,time\nsys.stdin.readline()\ntime.sleep(60)\n')
     await endpoint(app,'/v1/turns')(runtime_app.TurnRequest(message='delete my skill'))
     create=endpoint(app,'/v1/native-interactions')
     with pytest.raises(HTTPException) as invalid:
         await create(runtime_app.NativeInteractionCreate(kind='question',prompt='Delete?',
-            skill_delete_slug='research-helper'))
+            skill_action='delete',skill_slug='research-helper'))
     assert invalid.value.status_code==422
     pending=asyncio.create_task(create(runtime_app.NativeInteractionCreate(
-        kind='approval',prompt='Delete?',skill_delete_slug='research-helper')))
+        kind='approval',prompt='Disable?',skill_action='disable',skill_slug='research-helper')))
     async with asyncio.timeout(3):
         while not app.state.interaction_waiters:await asyncio.sleep(.01)
     event=next(row for row in app.state.execution.events if row.get('kind')=='waiting_user')
-    assert event['payload']['skill_delete_slug']=='research-helper'
+    assert event['payload']['skill_action']=='disable'
+    assert event['payload']['skill_slug']=='research-helper'
     identity=event['payload']['interaction_id']
     class Request:
         async def json(self):return {'action':'approve','answers':{}}

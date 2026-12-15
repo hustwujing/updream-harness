@@ -5,7 +5,9 @@ and the standalone task mode.
 
 Authenticated browser users manage owner-private Skills through
 `/api/user-skills`: create, edit draft files, import files/ZIP/public HTTPS,
-publish immutable versions, activate history, delete and restore. Turn creation
+publish immutable versions, activate history, enable, disable, delete and
+restore. Disabled Skills remain visible and editable but are excluded from new
+Turns; deleted Skills leave normal lists. Turn creation
 accepts optional `user_skill_ids`; omission resolves the user's default-enabled
 set, while an explicit list freezes required bindings. See
 [Private user Skills](development/private-user-skills.md).

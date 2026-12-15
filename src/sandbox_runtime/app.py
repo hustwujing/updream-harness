@@ -324,7 +324,8 @@ class NativeInteractionCreate(BaseModel):
     prompt: str = Field(min_length=1, max_length=4000)
     questions: list[dict] = Field(default_factory=list, max_length=20)
     options: list[str] = Field(default_factory=list, max_length=50)
-    skill_delete_slug: str = Field(default="", pattern=r"^$|^[a-z][a-z0-9-]{0,62}$")
+    skill_action: Literal["","enable","disable","delete"] = ""
+    skill_slug: str = Field(default="", pattern=r"^$|^[a-z][a-z0-9-]{0,62}$")
 
 
 class PublicActivityCreate(BaseModel):
@@ -2163,8 +2164,8 @@ def create_app() -> FastAPI:
 
     @app.post("/v1/native-interactions")
     async def start_native_interaction(value: NativeInteractionCreate):
-        if value.skill_delete_slug and value.kind!="approval":
-            raise HTTPException(422,"user_skill_delete_requires_approval")
+        if bool(value.skill_action)!=bool(value.skill_slug) or value.skill_action and value.kind!="approval":
+            raise HTTPException(422,"user_skill_action_requires_approval")
         execution = app.state.execution
         if execution is None or execution.result is not None or not execution.accepting_inputs:
             raise HTTPException(409, "No active Harness execution")
@@ -2185,7 +2186,8 @@ def create_app() -> FastAPI:
             await publish(execution, {"kind": "waiting_user", "payload": {
                 "interaction_id": identity, "interaction_kind": value.kind,
                 "prompt": value.prompt, "questions": value.questions, "options": value.options,
-                **({"skill_delete_slug":value.skill_delete_slug} if value.skill_delete_slug else {}),
+                **({"skill_action":value.skill_action,"skill_slug":value.skill_slug}
+                    if value.skill_action else {}),
             }})
             response = await waiter
             return {"interaction_id": identity, **response}
