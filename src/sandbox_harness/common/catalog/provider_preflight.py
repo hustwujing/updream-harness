@@ -11,7 +11,7 @@ from sandbox_harness.common.catalog.media_references import (inspect_reference)
 CAPABILITY_SCOPES={
     'image.generate':('image',frozenset({'text_to_image','reference_image'})),
     'video.generate':('video',frozenset({
-        'text_to_video','first_frame','first_last_frame','multimodal_reference'})),
+        'text_to_video','first_frame','last_frame','first_last_frame','multimodal_reference'})),
     'video.edit':('video',frozenset({'edit_video','extend_video'})),
     'audio.generate':('audio',frozenset({'text_to_audio','reference_voice'})),
     'model3d.generate':('model3d',frozenset({

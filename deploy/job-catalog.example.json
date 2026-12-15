@@ -178,7 +178,7 @@
       "digest": "3333333333333333333333333333333333333333333333333333333333333333",
       "timeout_seconds": 7200,
       "operations": ["submit", "status", "cancel", "collect", "reconcile", "cleanup"],
-      "parameter_schema": {"type": "object", "properties": {"kind": {"const": "video"}, "model": {"type": "string", "minLength": 1}, "generation_mode": {"enum": ["text_to_video", "first_frame", "first_last_frame", "multimodal_reference"]}, "parameters": {"type": "object"}, "reference_bindings": {"type": "object"}}, "required": ["kind", "model", "generation_mode", "parameters"], "additionalProperties": false},
+      "parameter_schema": {"type": "object", "properties": {"kind": {"const": "video"}, "model": {"type": "string", "minLength": 1}, "generation_mode": {"enum": ["text_to_video", "first_frame", "last_frame", "first_last_frame", "multimodal_reference"]}, "parameters": {"type": "object"}, "reference_bindings": {"type": "object"}}, "required": ["kind", "model", "generation_mode", "parameters"], "additionalProperties": false},
       "input_roles": ["reference"],
       "output_roles": ["generated_videos"],
       "network_origins": ["video-provider"],

@@ -105,7 +105,7 @@ def test_example_job_catalog_is_parseable_and_digest_verified():
     assert set(CAPABILITY_SCOPES)==capability_ids
     assert capability_by_id['image.generate'].parameter_schema['properties']['kind']=={'const':'image'}
     assert capability_by_id['video.generate'].parameter_schema['properties']['generation_mode']['enum']==[
-        'text_to_video','first_frame','first_last_frame','multimodal_reference']
+        'text_to_video','first_frame','last_frame','first_last_frame','multimodal_reference']
     assert capability_by_id['video.edit'].parameter_schema['properties']['generation_mode']['enum']==[
         'edit_video','extend_video']
     assert capability_by_id['audio.generate'].output_roles==('generated_audio',)
