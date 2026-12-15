@@ -12,6 +12,11 @@ JobGroup rows use their durable public title, while the task headline uses the
 latest lease-fenced Primary `public_activity`; neither is inferred from logs.
 The latest explanatory Agent Message is projected only after its Item is
 completed, so durable stream flushes cannot expose partial sentences.
+An earlier Primary `action_required` receipt does not override newer committed
+facts: after its action is handled, an active Primary continuation, external
+Job or pending continuation projects `RUNNING`. `ACTION_REQUIRED` is retained
+only while a visible action is actually pending, or when no continuing work can
+be proven.
 Queue projection reads only the queued row's priority and timestamp from
 PostgreSQL; exact position comes from Redis ZSET rank. Redis outages back off
 the durable dirty row and open a bounded client-side circuit rather than

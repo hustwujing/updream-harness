@@ -342,6 +342,7 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
     actions, media_drafts, site_drafts, job_drafts, media_batch_map = action_context
     turn = turns[-1] if turns else None
     state = turn.state if turn else TurnState.QUEUED
+    primary_active = state != TurnState.QUEUED and state not in TERMINAL
     child_active = any(job.state not in TERMINAL_JOB_STATES for job in jobs)
     external_active = any(job.status not in {"succeeded", "failed", "cancelled", "unknown"}
                           for job in media) or any(job.status in {
@@ -392,7 +393,10 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
             status=("ACTION_REQUIRED" if actions else "RUNNING" if (
                 child_active or external_active or continuation_pending) else "SUCCEEDED")
         elif task.completion_state=="FAILED":status="FAILED"
-        elif task.completion_state=="ACTION_REQUIRED":status="ACTION_REQUIRED"
+        elif task.completion_state=="ACTION_REQUIRED":
+            status=("ACTION_REQUIRED" if actions else "RUNNING" if (
+                primary_active or child_active or external_active or continuation_pending)
+                else "ACTION_REQUIRED")
         elif task.completion_state in {"PENDING","CONTINUING"} and status=="SUCCEEDED":
             status="RUNNING"
     items, messages = await asyncio.gather(

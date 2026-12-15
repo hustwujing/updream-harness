@@ -27,6 +27,8 @@ responsive account workspace and affected real cases are recorded in the
 The distinct enable/disable/delete lifecycle, confirmation protocol and `USK04`
 evidence are recorded in the
 [private user Skill lifecycle release evidence](../test-evidence/ali-private-user-skill-lifecycle-report.md).
+Task confirmation-to-execution status convergence is recorded in the
+[task confirmation status evidence](../test-evidence/ali-task-confirmation-status-report.md).
 
 For the isolated Ali checkout, first verify the directory and branch described
 in [Getting started](getting-started.md). The runnable catalog contains 247

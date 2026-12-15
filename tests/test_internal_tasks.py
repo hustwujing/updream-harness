@@ -406,6 +406,23 @@ def test_task_public_activity_is_structured_and_does_not_become_transcript(tmp_p
         assert client.portal.call(store.internal_task_items,task_id,["agent_message"],10)==[]
 
 
+def test_active_continuation_overrides_stale_action_required_completion(tmp_path):
+    app=make_app(tmp_path);store=app.state.store
+    with TestClient(app) as client:
+        task_id=client.post("/api/tasks",json={"message":"Continue after confirmation",
+            "idempotency_key":"stale-action-required"}).json()["task_id"]
+        turn=client.portal.call(store.core.list_turns,task_id)[0]
+        async def activate():
+            async with store.core.transaction() as db:
+                task=await db.get(InternalTaskRow,task_id,with_for_update=True)
+                current=await db.get(TurnRow,turn.id,with_for_update=True)
+                task.completion_state="ACTION_REQUIRED"
+                current.state=TurnState.RUNNING.value
+        client.portal.call(activate)
+        value=client.get(f"/api/tasks/{task_id}").json()
+        assert value["pending_actions"]==[] and value["status"]=="RUNNING"
+
+
 def test_task_projection_never_exposes_an_in_progress_agent_sentence(tmp_path):
     app=make_app(tmp_path);store=app.state.store
 
@@ -467,6 +484,13 @@ def test_task_media_confirmation_is_hidden_until_commit_and_confirmed_as_one_bat
                 "cancelled":0,"waiting_confirmation":0,"active":2,
                 "items":{"video":1,"audio":1}}]}
         client.portal.call(store.seal_media_batch,turn.id,task_id,owner)
+        async def finish_primary_at_confirmation_boundary():
+            async with store.core.transaction() as db:
+                task=await db.get(InternalTaskRow,task_id,with_for_update=True)
+                current=await db.get(TurnRow,turn.id,with_for_update=True)
+                task.completion_state="ACTION_REQUIRED"
+                current.state=TurnState.AWAITING_USER.value
+        client.portal.call(finish_primary_at_confirmation_boundary)
         sealed=client.get(f"/api/tasks/{task_id}").json()
         assert sealed["status"]=="ACTION_REQUIRED"
         assert sealed["work_summary"]["waiting_confirmation"]==2
@@ -491,7 +515,9 @@ def test_task_media_confirmation_is_hidden_until_commit_and_confirmed_as_one_bat
         drafts=client.portal.call(store.list_media_drafts_for_turn,turn.id,owner)
         assert {draft.status for draft in drafts}=={"confirmed"}
         assert len(client.portal.call(store.list_media_jobs,task_id,owner))==2
-        confirmed=client.get(f"/api/tasks/{task_id}").json()["work_summary"]
+        confirmed_task=client.get(f"/api/tasks/{task_id}").json()
+        assert confirmed_task["status"]=="RUNNING"
+        confirmed=confirmed_task["work_summary"]
         assert confirmed["active"]==2 and confirmed["groups"][0]["state"]=="queued"
 
 
