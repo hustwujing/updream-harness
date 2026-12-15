@@ -55,3 +55,28 @@ Runtime Code Bundle file list and current 248-case catalog accounting. The 11
 affected Runtime Bundle and catalog tests passed. Focused Provider/catalog,
 Worker, module ownership and reference tests also passed, and the frontend
 production build completed successfully.
+
+## Deployed verification
+
+The host rollout selected independently built API, PlatformWorker, Sandbox
+Gateway, JobWorker and MediaWorker releases. Both API instances exposed only
+`happywan` and `sed2` for video. Two pre-existing `WAITING_USER` Turns retained
+their state, recovery generation and execution identity across the `SIGKILL`
+rollout.
+
+Runtime Code Bundle
+`a8ea5a44185156a5653334f9e379499751c4b86f12a8818bb98cc510f640cf09`
+contains the HappyWan contract and no retired contract. API, PlatformWorker and
+JobWorker froze that digest, and real Runtime telemetry reported the exact same
+`service.version` from a successful Codex/Ali execution.
+
+The first deployed K16 attempt exposed a missing `last_frame` entry in the
+generic `video.generate` authorization scope before any Provider request. The
+shared scope and signed Job Catalog were fixed and republished. The final K16
+run succeeded for all seven modes in one confirmed group, produced seven exact
+Artifacts and cleaned its test Thread.
+
+MediaWorker concurrency is explicitly deployed as 30. The Worker was killed
+while four K16 Provider tasks were active; every persisted Provider task ID was
+resumed without resubmission, the remaining queued modes entered execution, and
+the full K16 group completed successfully.
