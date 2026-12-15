@@ -51,8 +51,10 @@ def test_real_case_catalog_is_reproducible_complete_and_parallel_specific():
     assert k15["expect"]["max_total_pixels"]==4_624_220
     assert k15["coverage"]["providers"][0]["adapter"]=="ark_image"
     k16=next(row for row in catalog["cases"] if row["id"]=="K16")
-    assert {row["adapter"] for row in k16["coverage"]["providers"]}=={
-        "happyhorse_video_edit","wan27_video_edit"}
+    assert {row["adapter"] for row in k16["coverage"]["providers"]}=={"happywan_video"}
+    assert {mode for row in k16["coverage"]["providers"] for mode in row["modes"]}=={
+        "text_to_video","first_frame","last_frame","first_last_frame","multimodal_reference",
+        "edit_video","extend_video"}
     k17=next(row for row in catalog["cases"] if row["id"]=="K17")
     assert k17["expect"]["artifact_roles"]==["compiler_report","rendered_media"]
     compact=next(row for row in catalog["cases"] if row["id"]=="P22")

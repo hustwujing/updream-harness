@@ -232,8 +232,8 @@ Outbox transaction. API and Worker can restart independently.
 Every Media Provider has an exact registered contract under
 `src/sandbox_harness/common/providers/`. The contract owns model capabilities,
 public parameter metadata, reference validation and request normalization;
-`MediaCatalog` only resolves generic descriptors. Ark, MiniMax, Tripo,
-Happyhorse and Wan are isolated contracts. An unregistered Adapter fails
+`MediaCatalog` only resolves generic descriptors. Ark, MiniMax, Tripo and
+HappyWan are isolated contracts. An unregistered Adapter fails
 startup, so adding Kling requires a Kling contract and executor rather than a
 branch in the shared Catalog or Worker state machine.
 

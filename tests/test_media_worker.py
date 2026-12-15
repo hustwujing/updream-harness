@@ -380,44 +380,48 @@ async def test_seedance_first_last_frame_payload_preserves_roles(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("adapter", "model_id"), [
-    ("happyhorse_video_edit", "happyhorse-1.0-video-edit"),
-    ("wan27_video_edit", "wan2.7-videoedit"),
-])
-async def test_dashscope_video_edit_submits_persists_and_returns_output(
-        monkeypatch, adapter, model_id):
+async def test_happywan_payload_preserves_modes_roles_and_parameter_ranges(monkeypatch):
     value = worker()
-    client = Client([Response({"output": {"task_id": "provider-video"}}),
+    client = Client([Response({"output": {"task_id": "happywan-task"}}),
         Response({"output": {"task_status": "SUCCEEDED",
-            "video_url": "https://result.test/video.mp4"}})])
+            "video_url": "https://result.test/video.mov", "output_format": "mov"}})])
     async def client_factory(): return client
     async def no_sleep(_): return None
     monkeypatch.setattr(value, "_client", client_factory)
     monkeypatch.setattr("sandbox_harness.services.media_worker.media_worker.asyncio.sleep", no_sleep)
     references = [
-        {"kind": "video", "role": "reference_video", "usage": "edit_source",
-            "public_url": "https://boss-shjd.biliapi.net/updream/aniforge/video/source.mp4"},
-        {"kind": "image", "role": "reference_image", "usage": "style",
-            "public_url": "https://boss-shjd.biliapi.net/updream/aniforge/image/style.png"},
+        {"kind":"image","role":"reference_image","usage":"subject",
+            "public_url":"https://boss-shjd.biliapi.net/updream/aniforge/image/subject.png"},
+        {"kind":"video","role":"reference_video","usage":"action",
+            "public_url":"https://boss-shjd.biliapi.net/updream/aniforge/video/action.mp4"},
+        {"kind":"audio","role":"reference_audio","usage":"audio",
+            "public_url":"https://boss-shjd.biliapi.net/updream/aniforge/audio/voice.mp3"},
     ]
-    result = await value._dashscope_video_edit({"id": "job", "generation": 1, "adapter": adapter,
-        "provider_job_id": "", "generation_mode": "edit_video", "references": references,
-        "parameters": {"prompt": "sync lips", "resolution": "720p"}})
+    result = await value._happywan_video({"id":"job","generation":1,
+        "adapter":"happywan_video","provider_job_id":"",
+        "generation_mode":"multimodal_reference","references":references,
+        "parameters":{"prompt":"图1中的人物按视频1动作说音频1内容","duration":45,
+            "resolution":"1080p","aspect_ratio":"21:9","generate_audio":False,
+            "output_format":"mov","watermark":True}})
     payload = client.posts[0][1]["json"]
-    assert result.status == "success" and result.provider_job_id == "provider-video"
-    assert payload["model"] == model_id
-    assert payload["input"]["media"] == [
-        {"type": "video", "url": references[0]["public_url"]},
-        {"type": "reference_image", "url": references[1]["public_url"]},
-    ]
-    assert payload["input"]["prompt"].startswith("严格编辑视频1")
-    assert payload["parameters"]["resolution"] == "720P"
-    assert payload["parameters"]["audio_setting"] == "origin"
-    assert value.store.updates[-1][2]["provider_job_id"] == "provider-video"
+    assert result.status == "success" and result.provider_job_id == "happywan-task"
+    assert payload["model"] == "happywan"
+    assert [item["type"] for item in payload["input"]["media"]] == [
+        "reference_image", "reference_video", "reference_audio"]
+    assert payload["parameters"] == {"reference_task_type":"reference",
+        "resolution":"1080P","ratio":"21:9","duration":45,"audio":False,
+        "output_format":"mov","watermark":True}
+
+
+def test_happywan_extend_prompt_preserves_every_direction():
+    value=worker()
+    assert value._video_prompt("extend_video",{"extend_direction":"forward"}).startswith("向前")
+    assert value._video_prompt("extend_video",{"extend_direction":"backward"}).startswith("向后")
+    assert value._video_prompt("extend_video",{"extend_direction":"both"}).startswith("同时向前和向后")
 
 
 @pytest.mark.asyncio
-async def test_dashscope_non_success_receipt_with_task_id_is_persisted(monkeypatch):
+async def test_happywan_non_success_receipt_with_task_id_is_persisted(monkeypatch):
     value = worker()
     client = Client([Response({"output": {"task_id": "accepted-task"}}, 503),
         Response({"output": {"task_status": "RUNNING"}})])
@@ -425,7 +429,7 @@ async def test_dashscope_non_success_receipt_with_task_id_is_persisted(monkeypat
     async def no_sleep(_): return None
     monkeypatch.setattr(value, "_client", client_factory)
     monkeypatch.setattr("sandbox_harness.services.media_worker.media_worker.asyncio.sleep", no_sleep)
-    result = await value._dashscope_video_edit({"id": "job", "generation": 1, "adapter": "wan27_video_edit",
+    result = await value._happywan_video({"id": "job", "generation": 1, "adapter": "happywan_video",
         "provider_job_id": "", "references": [{"kind": "video", "role": "reference_video",
             "usage": "edit_source", "public_url": "https://boss-shjd.biliapi.net/updream/aniforge/video/source.mp4"}],
         "parameters": {"prompt": "edit"}})
@@ -434,7 +438,7 @@ async def test_dashscope_non_success_receipt_with_task_id_is_persisted(monkeypat
 
 
 @pytest.mark.asyncio
-async def test_dashscope_video_edit_recovery_only_polls_persisted_job(monkeypatch):
+async def test_happywan_video_recovery_only_polls_persisted_job(monkeypatch):
     value = worker()
     client = Client([Response({"output": {"task_status": "SUCCEEDED",
         "video_url": "https://result.test/video.mp4"}})])
@@ -442,7 +446,7 @@ async def test_dashscope_video_edit_recovery_only_polls_persisted_job(monkeypatc
     async def no_sleep(_): return None
     monkeypatch.setattr(value, "_client", client_factory)
     monkeypatch.setattr("sandbox_harness.services.media_worker.media_worker.asyncio.sleep", no_sleep)
-    result = await value._dashscope_video_edit({"id": "job", "generation": 1, "adapter": "happyhorse_video_edit",
+    result = await value._happywan_video({"id": "job", "generation": 1, "adapter": "happywan_video",
         "provider_job_id": "persisted-task", "generation_mode": "edit_video",
         "references": [{"kind": "video", "role": "reference_video", "usage": "edit_source",
             "public_url": "https://boss-shjd.biliapi.net/updream/aniforge/video/source.mp4"}],
@@ -451,11 +455,11 @@ async def test_dashscope_video_edit_recovery_only_polls_persisted_job(monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_dashscope_video_edit_submit_transport_failure_is_unknown(monkeypatch):
+async def test_happywan_video_submit_transport_failure_is_unknown(monkeypatch):
     value = worker(); client = Client([httpx.ReadTimeout("unknown submission")])
     async def client_factory(): return client
     monkeypatch.setattr(value, "_client", client_factory)
-    result = await value._dashscope_video_edit({"id": "job", "generation": 1, "adapter": "happyhorse_video_edit",
+    result = await value._happywan_video({"id": "job", "generation": 1, "adapter": "happywan_video",
         "provider_job_id": "", "references": [{"kind": "video", "role": "reference_video", "usage": "edit_source",
             "public_url": "https://boss-shjd.biliapi.net/updream/aniforge/video/source.mp4"}],
         "parameters": {"prompt": "edit"}})
@@ -464,11 +468,11 @@ async def test_dashscope_video_edit_submit_transport_failure_is_unknown(monkeypa
 
 
 @pytest.mark.asyncio
-async def test_dashscope_video_edit_invalid_success_receipt_is_unknown(monkeypatch):
+async def test_happywan_video_invalid_success_receipt_is_unknown(monkeypatch):
     value = worker(); client = Client([Response(ValueError("invalid json"))])
     async def client_factory(): return client
     monkeypatch.setattr(value, "_client", client_factory)
-    result = await value._dashscope_video_edit({"id": "job", "generation": 1, "adapter": "happyhorse_video_edit",
+    result = await value._happywan_video({"id": "job", "generation": 1, "adapter": "happywan_video",
         "provider_job_id": "", "references": [{"kind": "video", "role": "reference_video", "usage": "edit_source",
             "public_url": "https://boss-shjd.biliapi.net/updream/aniforge/video/source.mp4"}],
         "parameters": {"prompt": "edit"}})
@@ -476,13 +480,13 @@ async def test_dashscope_video_edit_invalid_success_receipt_is_unknown(monkeypat
 
 
 @pytest.mark.asyncio
-async def test_dashscope_video_edit_invalid_poll_receipt_retries_same_job(monkeypatch):
+async def test_happywan_video_invalid_poll_receipt_retries_same_job(monkeypatch):
     value = worker(); client = Client([Response(ValueError("invalid json"))])
     async def client_factory(): return client
     async def no_sleep(_): return None
     monkeypatch.setattr(value, "_client", client_factory)
     monkeypatch.setattr("sandbox_harness.services.media_worker.media_worker.asyncio.sleep", no_sleep)
-    result = await value._dashscope_video_edit({"id": "job", "generation": 1, "adapter": "wan27_video_edit",
+    result = await value._happywan_video({"id": "job", "generation": 1, "adapter": "happywan_video",
         "provider_job_id": "persisted", "references": [{"kind": "video", "role": "reference_video",
             "usage": "edit_source", "public_url": "https://boss-shjd.biliapi.net/updream/aniforge/video/source.mp4"}],
         "parameters": {"prompt": "edit"}})
@@ -491,13 +495,13 @@ async def test_dashscope_video_edit_invalid_poll_receipt_retries_same_job(monkey
 
 
 @pytest.mark.asyncio
-async def test_dashscope_video_edit_invalid_poll_past_window_becomes_unknown(monkeypatch):
+async def test_happywan_video_invalid_poll_past_window_becomes_unknown(monkeypatch):
     value = worker(); client = Client([Response(ValueError("invalid json"))])
     async def client_factory(): return client
     async def no_sleep(_): return None
     monkeypatch.setattr(value, "_client", client_factory)
     monkeypatch.setattr("sandbox_harness.services.media_worker.media_worker.asyncio.sleep", no_sleep)
-    result = await value._dashscope_video_edit({"id": "job", "generation": 1, "adapter": "wan27_video_edit",
+    result = await value._happywan_video({"id": "job", "generation": 1, "adapter": "happywan_video",
         "provider_job_id": "persisted", "provider_started_at": datetime.fromtimestamp(0, timezone.utc),
         "references": [{"kind": "video", "role": "reference_video", "usage": "edit_source",
             "public_url": "https://boss-shjd.biliapi.net/updream/aniforge/video/source.mp4"}],
@@ -507,13 +511,13 @@ async def test_dashscope_video_edit_invalid_poll_past_window_becomes_unknown(mon
 
 
 @pytest.mark.asyncio
-async def test_dashscope_video_edit_provider_unknown_requires_reconciliation(monkeypatch):
+async def test_happywan_video_provider_unknown_requires_reconciliation(monkeypatch):
     value = worker(); client = Client([Response({"output": {"task_status": "UNKNOWN"}})])
     async def client_factory(): return client
     async def no_sleep(_): return None
     monkeypatch.setattr(value, "_client", client_factory)
     monkeypatch.setattr("sandbox_harness.services.media_worker.media_worker.asyncio.sleep", no_sleep)
-    result = await value._dashscope_video_edit({"id": "job", "generation": 1, "adapter": "wan27_video_edit",
+    result = await value._happywan_video({"id": "job", "generation": 1, "adapter": "happywan_video",
         "provider_job_id": "persisted", "references": [{"kind": "video", "role": "reference_video",
             "usage": "edit_source", "public_url": "https://boss-shjd.biliapi.net/updream/aniforge/video/source.mp4"}],
         "parameters": {"prompt": "edit"}})
@@ -801,6 +805,8 @@ def test_tripo_output_url_accepts_public_cdn():
 
 def test_provider_filename_uses_validated_content_mime_not_url_suffix():
     assert MediaWorker._filename_for_mime("preview-job.webp", "image/png") == "preview-job.png"
+    assert MediaWorker._filename_for_mime("video-job", "video/mp4") == "video-job.mp4"
+    assert MediaWorker._filename_for_mime("video-job.mp4", "video/quicktime") == "video-job.mov"
     assert MediaWorker._filename_for_mime("model-job.bin", "application/vnd.autodesk.fbx") == "model-job.fbx"
     assert MediaWorker._filename_for_mime("model-job.obj", "model/obj+zip") == "model-job.zip"
 

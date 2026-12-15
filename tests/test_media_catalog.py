@@ -16,8 +16,7 @@ def test_default_catalog_contains_only_real_probe_models():
     assert {(item["kind"], item["model"]) for item in catalog.public()} == {
         ("image", "seedream-5.0"),
         ("video", "sed2"),
-        ("video", "happyhorse-video-edit"),
-        ("video", "wan-2.7-video-edit"),
+        ("video", "happywan"),
         ("audio", "speech-2.8-turbo"),
         ("model3d", "v3.1-20260211"),
     }
@@ -70,9 +69,8 @@ def test_shared_video_edit_fixture_satisfies_every_enabled_edit_provider():
     parameters={'prompt':'subtle color grade','duration':-1,'resolution':'720p',
         'aspect_ratio':'adaptive'}
     catalog=MediaCatalog()
-    for model in ('happyhorse-video-edit','wan-2.7-video-edit'):
-        catalog.validate_parameters('video',model,parameters,
-            generation_mode='edit_video',references=[reference])
+    catalog.validate_parameters('video','happywan',parameters,
+        generation_mode='edit_video',references=[reference])
 
 
 def test_seedance_matrix_fixtures_satisfy_all_reference_modes():
@@ -102,63 +100,68 @@ def test_seedance_matrix_fixtures_satisfy_all_reference_modes():
 def test_video_catalog_exposes_model_selection_guidance_and_real_mode_boundaries():
     catalog = MediaCatalog(ark_assets_configured=False)
     videos = {item["model"]: item for item in catalog.public("video")}
-    assert set(videos) == {"sed2", "happyhorse-video-edit", "wan-2.7-video-edit"}
+    assert set(videos) == {"sed2", "happywan"}
     assert videos["sed2"]["reference_inputs_available"] is False
-    assert videos["happyhorse-video-edit"]["reference_inputs_available"] is True
-    assert set(videos["happyhorse-video-edit"]["parameter_schema"]["generation_modes"]) == {"edit_video"}
-    assert set(videos["wan-2.7-video-edit"]["parameter_schema"]["generation_modes"]) == {"edit_video"}
-    happy = videos["happyhorse-video-edit"]["parameter_schema"]
-    wan = videos["wan-2.7-video-edit"]["parameter_schema"]
-    assert happy["optional"]["resolution"] == ["720p", "1080p"]
+    assert videos["happywan"]["reference_inputs_available"] is True
+    happy = videos["happywan"]["parameter_schema"]
+    assert set(happy["generation_modes"]) == {"text_to_video","first_frame","last_frame",
+        "first_last_frame","multimodal_reference","edit_video","extend_video"}
+    assert happy["optional"]["resolution"] == ["480p", "720p", "1080p"]
     assert happy["defaults"]["resolution"] == "1080p"
-    assert happy["generation_modes"]["edit_video"]["max_images"] == 5
-    assert happy["limits"]["input_video_duration_seconds"] == "3..60"
-    assert wan["generation_modes"]["edit_video"]["max_images"] == 4
-    assert wan["limits"]["input_video_duration_seconds"] == "2..10"
-    assert videos["happyhorse-video-edit"]["reference_schema"]["roles"] == [
-        "reference_image", "reference_video"]
+    assert happy["generation_modes"]["multimodal_reference"]["max_references"] == 70
+    assert happy["limits"]["max_video_bytes"] == 200*1024*1024
+    assert videos["happywan"]["reference_schema"]["roles"] == [
+        "reference_image","reference_video","reference_audio","first_frame","last_frame"]
     assert all(item["guidance"]["strengths"] and item["guidance"]["limitations"]
         and item["guidance"]["selection_rules"] for item in videos.values())
 
 
-@pytest.mark.parametrize(("model", "duration"), [
-    ("happyhorse-video-edit", 60), ("wan-2.7-video-edit", 10)])
-def test_dashscope_video_edit_does_not_require_ark_assets(model, duration):
+def test_happywan_edit_does_not_require_ark_assets():
     catalog = MediaCatalog(ark_assets_configured=False)
     source = {"role": "reference_video", "usage": "edit_source", "size": 2_000_000,
-        "mime": "video/mp4", "duration_seconds": duration, "width": 1280, "height": 720,
+        "mime": "video/mp4", "duration_seconds": 45, "width": 1280, "height": 720,
         "fps": 29, "codec": "h264", "audio_codec": "aac"}
-    catalog.validate_parameters("video", model,
-        {"prompt": "sync lips", "duration": -1, "resolution": "720p", "aspect_ratio": "adaptive"},
+    catalog.validate_parameters("video", "happywan",
+        {"prompt":"sync lips","duration":-1,"resolution":"480p","aspect_ratio":"adaptive","generate_audio":True},
         generation_mode="edit_video", references=[source])
-    with pytest.raises(ValueError, match="does not support generation mode"):
-        catalog.validate_parameters("video", model, {"prompt": "new scene", "duration": 5},
-            generation_mode="text_to_video")
+    catalog.validate_parameters("video","happywan",{"prompt":"new scene","duration":45,
+        "resolution":"1080p","aspect_ratio":"21:9","generate_audio":False},
+        generation_mode="text_to_video")
 
 
-def test_dashscope_video_edit_enforces_each_provider_boundary():
+@pytest.mark.parametrize(("parameters","message"),[
+    ({"prompt":"x","duration":1},"duration"),({"prompt":"x","duration":46},"duration"),
+    ({"prompt":"x","duration":2.5},"duration"),({"prompt":"x","resolution":"4k"},"resolution"),
+    ({"prompt":"x","aspect_ratio":"2:1"},"aspect ratio"),
+    ({"prompt":"x","generate_audio":"yes"},"generate_audio"),
+    ({"prompt":"x","output_format":"avi"},"output_format"),
+    ({"prompt":"x","watermark":"no"},"watermark")])
+def test_happywan_rejects_parameter_boundaries(parameters,message):
+    with pytest.raises(ValueError,match=message):MediaCatalog().validate_parameter_shape(
+        "video","happywan",parameters,generation_mode="text_to_video")
+
+
+def test_happywan_enforces_mode_and_reference_boundaries():
     catalog = MediaCatalog(ark_assets_configured=False)
     source = {"role": "reference_video", "usage": "edit_source", "size": 2_000_000,
         "mime": "video/mp4", "duration_seconds": 12, "width": 1280, "height": 720,
         "fps": 29, "codec": "h264", "audio_codec": "aac"}
     parameters = {"prompt": "edit", "duration": -1, "resolution": "1080p",
         "aspect_ratio": "adaptive"}
-    catalog.validate_parameters("video", "happyhorse-video-edit", parameters,
+    catalog.validate_parameters("video", "happywan", parameters,
         generation_mode="edit_video", references=[source])
-    with pytest.raises(ValueError, match="2..10"):
-        catalog.validate_parameters("video", "wan-2.7-video-edit", parameters,
-            generation_mode="edit_video", references=[source])
-    with pytest.raises(ValueError, match="720p or 1080p"):
-        catalog.validate_parameters("video", "happyhorse-video-edit",
-            {**parameters, "resolution": "480p"}, generation_mode="edit_video",
-            references=[{**source, "duration_seconds": 10}])
-    with pytest.raises(ValueError, match="does not accept: generate_audio"):
-        catalog.validate_parameters("video", "wan-2.7-video-edit",
-            {**parameters, "generate_audio": True}, generation_mode="edit_video",
-            references=[{**source, "duration_seconds": 10}])
+    with pytest.raises(ValueError,match="requires duration=-1"):
+        catalog.validate_parameters("video","happywan",{**parameters,"duration":10},
+            generation_mode="edit_video",references=[source])
+    with pytest.raises(ValueError,match="extend_direction"):
+        catalog.validate_parameters("video","happywan",parameters,generation_mode="extend_video",
+            references=[{**source,"usage":"extend_source"}])
+    with pytest.raises(ValueError,match="exactly one extend_source"):
+        catalog.validate_parameters("video","happywan",{**parameters,"extend_direction":"forward"},generation_mode="extend_video",
+            references=[source])
 
 
-def test_dashscope_video_edit_enforces_reference_image_limits():
+def test_happywan_enforces_reference_counts_formats_and_aggregate_durations():
     catalog = MediaCatalog()
     source = {"role": "reference_video", "usage": "edit_source", "size": 2_000_000,
         "mime": "video/quicktime", "duration_seconds": 10, "width": 720, "height": 1280,
@@ -166,14 +169,57 @@ def test_dashscope_video_edit_enforces_reference_image_limits():
     image = {"role": "reference_image", "usage": "style", "size": 1_000_000,
         "mime": "image/png", "width": 512, "height": 512}
     parameters = {"prompt": "edit", "duration": -1, "aspect_ratio": "adaptive"}
-    catalog.validate_parameters("video", "happyhorse-video-edit", parameters,
-        generation_mode="edit_video", references=[source, *[dict(image) for _ in range(5)]])
-    with pytest.raises(ValueError, match="up to 4"):
-        catalog.validate_parameters("video", "wan-2.7-video-edit", parameters,
-            generation_mode="edit_video", references=[source, *[dict(image) for _ in range(5)]])
-    with pytest.raises(ValueError, match="format, size, dimension"):
-        catalog.validate_parameters("video", "happyhorse-video-edit", parameters,
-            generation_mode="edit_video", references=[source, {**image, "mime": "image/bmp"}])
+    catalog.validate_parameters("video","happywan",parameters,generation_mode="edit_video",
+        references=[source,*[dict(image) for _ in range(50)]])
+    with pytest.raises(ValueError,match="count limit"):
+        catalog.validate_parameters("video","happywan",parameters,generation_mode="edit_video",
+            references=[source,*[dict(image) for _ in range(51)]])
+    with pytest.raises(ValueError,match="aggregate video"):
+        catalog.validate_parameters("video","happywan",{"prompt":"ref"},generation_mode="multimodal_reference",
+            references=[{**source,"usage":"action","duration_seconds":23},{**source,"usage":"camera","duration_seconds":23}])
+    with pytest.raises(ValueError,match="mutually exclusive"):
+        catalog.validate_parameters("video","happywan",{"prompt":"bad"},generation_mode="multimodal_reference",
+            references=[image,{**image,"role":"first_frame"}])
+    with pytest.raises(ValueError,match="outside Provider limits"):
+        catalog.validate_parameters("video","happywan",parameters,generation_mode="edit_video",
+            references=[{**source,"codec":"vp9"}])
+    with pytest.raises(ValueError,match="outside Provider limits"):
+        catalog.validate_parameters("video","happywan",parameters,generation_mode="edit_video",
+            references=[{**source,"audio_codec":"opus"}])
+
+
+def test_happywan_accepts_documented_reference_boundaries():
+    image={"role":"reference_image","usage":"subject","size":30*1024*1024,
+        "mime":"image/heic","width":240,"height":1920}
+    video={"role":"reference_video","usage":"action","size":200*1024*1024,
+        "mime":"video/quicktime","duration_seconds":45,"width":240,"height":1920,
+        "fps":60,"codec":"hevc","audio_codec":"pcm_s24le"}
+    audio={"role":"reference_audio","usage":"audio","size":15*1024*1024,
+        "mime":"audio/mp3","duration_seconds":45,"codec":"mp3"}
+    MediaCatalog().validate_parameters("video","happywan",{"prompt":"图1、视频1、音频1",
+        "duration":2,"resolution":"480p","aspect_ratio":"21:9","generate_audio":True,
+        "output_format":"mov","watermark":True},generation_mode="multimodal_reference",
+        references=[image,video,audio])
+
+
+@pytest.mark.parametrize("reference",[
+    {"role":"reference_image","usage":"subject","size":1,"mime":"image/png","width":239,"height":240},
+    {"role":"reference_image","usage":"subject","size":30*1024*1024+1,"mime":"image/png","width":240,"height":240},
+    {"role":"reference_video","usage":"action","size":1,"mime":"video/mp4","duration_seconds":2,
+        "width":240,"height":240,"fps":23.99,"codec":"h264","audio_codec":"aac"},
+    {"role":"reference_video","usage":"action","size":1,"mime":"video/mp4","duration_seconds":45.01,
+        "width":240,"height":240,"fps":24,"codec":"h264","audio_codec":"aac"},
+    {"role":"reference_video","usage":"action","size":1,"mime":"video/mp4","duration_seconds":2,
+        "width":240,"height":240,"fps":24,"codec":"h264","audio_codec":"pcm_s16le"},
+    {"role":"reference_audio","usage":"audio","size":15*1024*1024+1,"mime":"audio/wav",
+        "duration_seconds":2,"codec":"pcm_s16le"},
+    {"role":"reference_audio","usage":"audio","size":1,"mime":"audio/mp4",
+        "duration_seconds":2,"codec":"aac"},
+])
+def test_happywan_rejects_references_just_outside_documented_boundaries(reference):
+    with pytest.raises(ValueError,match="outside Provider limits"):
+        MediaCatalog().validate_parameters("video","happywan",{"prompt":"reference"},
+            generation_mode="multimodal_reference",references=[reference])
 
 
 def test_tripo_contract_rejects_invalid_reference_and_topology_combinations():
@@ -258,13 +304,13 @@ def test_public_catalog_does_not_expose_credential_environment():
 
 def test_explicit_catalog_inherits_builtin_model_guidance_and_modes():
     catalog = MediaCatalog(json.dumps([{
-        "kind": "video", "model": "happyhorse-video-edit", "provider": "alibaba",
-        "adapter": "happyhorse_video_edit", "route": "/v1/providers/video",
+        "kind": "video", "model": "happywan", "provider": "alibaba",
+        "adapter": "happywan_video", "route": "/v1/providers/video",
         "execution": "async", "cancellation": "unsupported", "progress": "provider",
         "credential_env": "SANDBOX_HARNESS_UPSTREAM_VIDEO_KEY",
     }]))
     item = catalog.public("video")[0]
-    assert set(item["parameter_schema"]["generation_modes"]) == {"edit_video"}
+    assert "edit_video" in item["parameter_schema"]["generation_modes"]
     assert item["guidance"]["selection_rules"]
 
 

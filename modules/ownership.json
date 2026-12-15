@@ -94,9 +94,9 @@
       "owner": "common/providers",
       "target": "src/sandbox_harness/common/providers/contracts.py"
     },
-    "src/sandbox_harness/common/providers/dashscope.py": {
+    "src/sandbox_harness/common/providers/happywan.py": {
       "owner": "common/providers",
-      "target": "src/sandbox_harness/common/providers/dashscope.py"
+      "target": "src/sandbox_harness/common/providers/happywan.py"
     },
     "src/sandbox_harness/common/providers/minimax.py": {
       "owner": "common/providers",

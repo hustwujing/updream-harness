@@ -33,9 +33,8 @@ class MediaProviderContractRegistry:
 def default_media_provider_contracts(*,ark_assets_configured:bool=True,
                                      tripo_configured:bool=True)->MediaProviderContractRegistry:
     from .ark import (ArkImageContract,ArkVideoContract)
-    from .dashscope import (HappyhorseVideoContract,WanVideoContract)
+    from .happywan import (HappyWanVideoContract)
     from .minimax import (MiniMaxAudioContract)
     from .tripo import (TripoContract)
     return MediaProviderContractRegistry((ArkImageContract(),ArkVideoContract(ark_assets_configured),
-        HappyhorseVideoContract(),WanVideoContract(),MiniMaxAudioContract(),
-        TripoContract(tripo_configured)))
+        HappyWanVideoContract(),MiniMaxAudioContract(),TripoContract(tripo_configured)))

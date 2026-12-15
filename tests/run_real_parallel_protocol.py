@@ -766,14 +766,10 @@ async def case_k09(client,args):
         ('model-text','model3d.generate','model3d','v3.1-20260211','text_to_model',
             {'prompt':'simple low-poly blue cup','face_limit':1000,'texture':False},[],
             'tripo_v3'),
-        ('happyhorse-edit','video.edit','video','happyhorse-video-edit','edit_video',
+        ('happywan-edit','video.edit','video','happywan','edit_video',
             {'prompt':'preserve motion and audio, apply a subtle cool color grade','duration':-1,
                 'resolution':'720p','aspect_ratio':'adaptive'},
-            [ref(clip,'reference_video','edit_source')],'happyhorse_video_edit'),
-        ('wan-edit','video.edit','video','wan-2.7-video-edit','edit_video',
-            {'prompt':'preserve motion and audio, apply a subtle clean line-art style','duration':-1,
-                'resolution':'720p','aspect_ratio':'adaptive'},
-            [ref(clip,'reference_video','edit_source')],'wan27_video_edit'),
+            [ref(clip,'reference_video','edit_source')],'happywan_video'),
     ]
     jobs=[];expected={}
     for local,capability,kind,model,mode,parameters,references,adapter in definitions:
@@ -848,22 +844,46 @@ async def case_k15(client,args):
 
 async def case_k16(client,args):
     thread,turn=await origin(client,args,'K16')
+    first=await register_case_asset(thread['id'],turn['id'],
+        ROOT/'tests/real_cases/assets/poster.png')
+    last=await register_case_asset(thread['id'],turn['id'],
+        ROOT/'tests/real_cases/assets/rocket.png')
     clip=await register_case_asset(thread['id'],turn['id'],
         ROOT/'tests/real_cases/assets/video_edit_reference.mp4')
-    reference={'artifact_id':clip.id,'role':'reference_video','usage':'edit_source'}
+    audio=await register_case_asset(thread['id'],turn['id'],
+        ROOT/'tests/real_cases/assets/voice-0.wav')
+    ref=lambda artifact,role,usage:{'artifact_id':artifact.id,'role':role,'usage':usage}
     definitions=[
-        ('happyhorse-prefix','happyhorse-video-edit','happyhorse_video_edit',
-            'preserve motion and audio, apply a subtle cool color grade'),
-        ('wan-prefix','wan-2.7-video-edit','wan27_video_edit',
-            'preserve motion and audio, apply a subtle clean line-art style'),
+        ('happywan-text','text_to_video','video.generate',{'prompt':'a small blue sphere rotates slowly',
+            'duration':2,'resolution':'480p','aspect_ratio':'16:9','generate_audio':False},[]),
+        ('happywan-first','first_frame','video.generate',{'prompt':'图像中的主体轻微转身',
+            'duration':2,'resolution':'480p','aspect_ratio':'adaptive','generate_audio':False},
+            [ref(first,'first_frame','composition')]),
+        ('happywan-last','last_frame','video.generate',{'prompt':'镜头最终到达给定画面',
+            'duration':2,'resolution':'480p','aspect_ratio':'adaptive','generate_audio':False},
+            [ref(last,'last_frame','composition')]),
+        ('happywan-first-last','first_last_frame','video.generate',{'prompt':'从首帧平滑过渡到尾帧',
+            'duration':2,'resolution':'480p','aspect_ratio':'adaptive','generate_audio':False},
+            [ref(first,'first_frame','composition'),ref(last,'last_frame','composition')]),
+        ('happywan-reference','multimodal_reference','video.generate',
+            {'prompt':'图1中的主体参考视频1的动作，声音参考音频1','duration':2,
+                'resolution':'480p','aspect_ratio':'adaptive','generate_audio':True},
+            [ref(first,'reference_image','subject'),ref(clip,'reference_video','action'),
+                ref(audio,'reference_audio','audio')]),
+        ('happywan-edit','edit_video','video.edit',
+            {'prompt':'preserve motion and audio, apply a subtle cool color grade','duration':-1,
+                'resolution':'720p','aspect_ratio':'adaptive','generate_audio':True},
+            [ref(clip,'reference_video','edit_source')]),
+        ('happywan-extend','extend_video','video.edit',{'prompt':'自然延续当前运动','duration':2,
+            'resolution':'480p','aspect_ratio':'adaptive','generate_audio':True,
+            'extend_direction':'forward'},[ref(clip,'reference_video','extend_source')]),
     ]
     jobs=[];expected={}
-    for local,model,adapter,prompt in definitions:
-        jobs.append(semantic_provider_job(local,'video.edit',kind='video',model=model,
-            mode='edit_video',parameters={'prompt':prompt,'duration':-1,
-                'resolution':'720p','aspect_ratio':'adaptive'},references=[reference]))
-        expected[local]={'capability':'video.edit','adapter':adapter,'model':model,
-            'mode':'edit_video'}
+    for local,mode,capability,parameters,references in definitions:
+        jobs.append(semantic_provider_job(local,capability,kind='video',model='happywan',
+            mode=mode,parameters=parameters,references=references))
+        expected[local]={'capability':capability,'adapter':'happywan_video','model':'happywan',
+            'mode':mode}
     prepared=require(await prepare(client,thread,turn,jobs,'K16',
         suppress_continuation=True)).json()
     if prepared.get('mode')!='draft':raise AssertionError('K16 bypassed confirmation')
@@ -874,7 +894,7 @@ async def case_k16(client,args):
     if result['classification']!='success':return {**result,'thread_id':thread['id']}
     return {'classification':'success','thread_id':thread['id'],
         'group_id':committed['group']['id'],'provider_jobs':len(completed),
-        'adapters':sorted(item['adapter'] for item in expected.values()),
+        'adapters':sorted({item['adapter'] for item in expected.values()}),
         'one_group_confirmation':True,'reference_prefix_isolated':True,
         'evidence':result['evidence']}
 
@@ -904,29 +924,55 @@ async def case_k10(client,args):
     speech=await register_case_asset(thread['id'],turn['id'],ROOT/'tests/real_cases/assets/voice-0.wav')
     ref=lambda artifact,role,usage:{'artifact_id':artifact.id,'role':role,'usage':usage}
     definitions=[
-        ('sed-first','video.generate','first_frame',{'prompt':'animate a gentle camera push-in',
+        ('sed-first','sed2','ark_video_v2','video.generate','first_frame',{'prompt':'animate a gentle camera push-in',
             'duration':4,'resolution':'480p','aspect_ratio':'16:9'},
             [ref(poster,'first_frame','composition')]),
-        ('sed-first-last','video.generate','first_last_frame',{'prompt':'smoothly travel between the two frames',
+        ('sed-first-last','sed2','ark_video_v2','video.generate','first_last_frame',{'prompt':'smoothly travel between the two frames',
             'duration':4,'resolution':'480p','aspect_ratio':'16:9'},
             [ref(poster,'first_frame','composition'),ref(rocket,'last_frame','composition')]),
-        ('sed-multimodal','video.generate','multimodal_reference',{
+        ('sed-multimodal','sed2','ark_video_v2','video.generate','multimodal_reference',{
             'prompt':'combine the visual subject, motion rhythm, and audio timing into a short clip',
             'duration':4,'resolution':'480p','aspect_ratio':'16:9'},[
                 ref(poster,'reference_image','subject'),ref(clip,'reference_video','action'),
                 ref(speech,'reference_audio','audio')]),
-        ('sed-edit','video.edit','edit_video',{'prompt':'preserve motion and apply a cool clean grade',
+        ('sed-edit','sed2','ark_video_v2','video.edit','edit_video',{'prompt':'preserve motion and apply a cool clean grade',
             'duration':-1,'resolution':'720p','aspect_ratio':'adaptive'},
             [ref(clip,'reference_video','edit_source')]),
-        ('sed-extend','video.edit','extend_video',{'prompt':'continue the existing motion naturally',
+        ('sed-extend','sed2','ark_video_v2','video.edit','extend_video',{'prompt':'continue the existing motion naturally',
             'duration':-1,'resolution':'720p','aspect_ratio':'adaptive','extend_direction':'forward'},
+            [ref(clip,'reference_video','extend_source')]),
+        ('happywan-text','happywan','happywan_video','video.generate','text_to_video',
+            {'prompt':'a small blue sphere rotates slowly','duration':2,'resolution':'480p',
+                'aspect_ratio':'16:9','generate_audio':False},[]),
+        ('happywan-first','happywan','happywan_video','video.generate','first_frame',
+            {'prompt':'图像中的主体轻微转身','duration':2,'resolution':'480p',
+                'aspect_ratio':'adaptive','generate_audio':False},[ref(poster,'first_frame','composition')]),
+        ('happywan-last','happywan','happywan_video','video.generate','last_frame',
+            {'prompt':'镜头最终到达给定画面','duration':2,'resolution':'480p',
+                'aspect_ratio':'adaptive','generate_audio':False},[ref(rocket,'last_frame','composition')]),
+        ('happywan-first-last','happywan','happywan_video','video.generate','first_last_frame',
+            {'prompt':'从首帧平滑过渡到尾帧','duration':2,'resolution':'480p',
+                'aspect_ratio':'adaptive','generate_audio':False},
+            [ref(poster,'first_frame','composition'),ref(rocket,'last_frame','composition')]),
+        ('happywan-reference','happywan','happywan_video','video.generate','multimodal_reference',
+            {'prompt':'图1中的主体参考视频1的动作，声音参考音频1','duration':2,
+                'resolution':'480p','aspect_ratio':'adaptive','generate_audio':True},
+            [ref(poster,'reference_image','subject'),ref(clip,'reference_video','action'),
+                ref(speech,'reference_audio','audio')]),
+        ('happywan-edit','happywan','happywan_video','video.edit','edit_video',
+            {'prompt':'preserve motion and apply a cool clean grade','duration':-1,
+                'resolution':'720p','aspect_ratio':'adaptive','generate_audio':True},
+            [ref(clip,'reference_video','edit_source')]),
+        ('happywan-extend','happywan','happywan_video','video.edit','extend_video',
+            {'prompt':'continue the existing motion naturally','duration':2,'resolution':'480p',
+                'aspect_ratio':'adaptive','generate_audio':True,'extend_direction':'forward'},
             [ref(clip,'reference_video','extend_source')]),
     ]
     jobs=[];expected={}
-    for local,capability,mode,parameters,references in definitions:
-        jobs.append(semantic_provider_job(local,capability,kind='video',model='sed2',mode=mode,
+    for local,model,adapter,capability,mode,parameters,references in definitions:
+        jobs.append(semantic_provider_job(local,capability,kind='video',model=model,mode=mode,
             parameters=parameters,references=references))
-        expected[local]={'capability':capability,'adapter':'ark_video_v2','model':'sed2','mode':mode}
+        expected[local]={'capability':capability,'adapter':adapter,'model':model,'mode':mode}
     prepared=require(await prepare(client,thread,turn,jobs,'K10',
         suppress_continuation=True)).json()
     if prepared.get('mode')!='draft':raise AssertionError('video mode matrix bypassed confirmation')
@@ -936,7 +982,7 @@ async def case_k10(client,args):
     result=await verify_provider_coverage(thread['id'],completed,expected)
     if result['classification']!='success':return {**result,'thread_id':thread['id']}
     return {'classification':'success','thread_id':thread['id'],'group_id':committed['group']['id'],
-        'provider_jobs':len(completed),'adapter':'ark_video_v2',
+        'provider_jobs':len(completed),'adapters':sorted({row['adapter'] for row in expected.values()}),
         'one_group_confirmation':True,'parallel':await attempts_overlap([row['id'] for row in completed]),
         'evidence':result['evidence']}
 

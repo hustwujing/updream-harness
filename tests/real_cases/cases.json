@@ -7651,8 +7651,8 @@
       ],
       "prompt": "以一次整组确认并行运行所有启用Provider Adapter的代表模式，验证同步、异步、引用素材、授权、对账和成果收集。",
       "expect": {
-        "provider_jobs": 8,
-        "adapters": 6,
+        "provider_jobs": 7,
+        "adapters": 5,
         "one_group_confirmation": true,
         "parallel": true
       },
@@ -7709,16 +7709,8 @@
             ]
           },
           {
-            "adapter": "happyhorse_video_edit",
-            "model": "happyhorse-video-edit",
-            "capability": "video.edit",
-            "modes": [
-              "edit_video"
-            ]
-          },
-          {
-            "adapter": "wan27_video_edit",
-            "model": "wan-2.7-video-edit",
+            "adapter": "happywan_video",
+            "model": "happywan",
             "capability": "video.edit",
             "modes": [
               "edit_video"
@@ -7737,10 +7729,13 @@
         "video_edit_reference.mp4",
         "voice-0.wav"
       ],
-      "prompt": "并行运行Seedance首帧、首尾帧、多模态、编辑和扩展模式，验证每种模式的冻结引用与成果。",
+      "prompt": "并行运行Seedance五种引用模式及HappyWan全部七种模式，验证每种模式的冻结引用与成果。",
       "expect": {
-        "provider_jobs": 5,
-        "adapter": "ark_video_v2",
+        "provider_jobs": 12,
+        "adapters": [
+          "ark_video_v2",
+          "happywan_video"
+        ],
         "one_group_confirmation": true,
         "parallel": true
       },
@@ -7775,6 +7770,27 @@
           {
             "adapter": "ark_video_v2",
             "model": "sed2",
+            "capability": "video.edit",
+            "modes": [
+              "edit_video",
+              "extend_video"
+            ]
+          },
+          {
+            "adapter": "happywan_video",
+            "model": "happywan",
+            "capability": "video.generate",
+            "modes": [
+              "text_to_video",
+              "first_frame",
+              "last_frame",
+              "first_last_frame",
+              "multimodal_reference"
+            ]
+          },
+          {
+            "adapter": "happywan_video",
+            "model": "happywan",
             "capability": "video.edit",
             "modes": [
               "edit_video",
@@ -7994,14 +8010,16 @@
       "title": "视频Provider隔离引用前缀",
       "complexity": "parallel_protocol",
       "assets": [
-        "video_edit_reference.mp4"
+        "poster.png",
+        "rocket.png",
+        "video_edit_reference.mp4",
+        "voice-0.wav"
       ],
-      "prompt": "以一次整组确认并行运行Happyhorse与Wan视频编辑，验证隔离对象前缀的参考视频能真实提交、轮询并收集成果。",
+      "prompt": "以一次整组确认并行运行HappyWan全部七种视频模式，验证参数边界、隔离对象前缀、真实轮询与成果收集。",
       "expect": {
-        "provider_jobs": 2,
+        "provider_jobs": 7,
         "adapters": [
-          "happyhorse_video_edit",
-          "wan27_video_edit"
+          "happywan_video"
         ],
         "one_group_confirmation": true,
         "reference_prefix_isolated": true
@@ -8015,29 +8033,36 @@
       "required_features": [
         "provider_contract",
         "reference_prefix",
+        "video_generation",
         "video_edit",
-        "artifact_collection"
+        "artifact_collection",
+        "expensive"
       ],
       "provenance": "parallel-design",
       "coverage": {
-        "tier": "required",
+        "tier": "expensive",
         "skills": [],
         "operations": [],
         "providers": [
           {
-            "adapter": "happyhorse_video_edit",
-            "model": "happyhorse-video-edit",
-            "capability": "video.edit",
+            "adapter": "happywan_video",
+            "model": "happywan",
+            "capability": "video.generate",
             "modes": [
-              "edit_video"
+              "text_to_video",
+              "first_frame",
+              "last_frame",
+              "first_last_frame",
+              "multimodal_reference"
             ]
           },
           {
-            "adapter": "wan27_video_edit",
-            "model": "wan-2.7-video-edit",
+            "adapter": "happywan_video",
+            "model": "happywan",
             "capability": "video.edit",
             "modes": [
-              "edit_video"
+              "edit_video",
+              "extend_video"
             ]
           }
         ]

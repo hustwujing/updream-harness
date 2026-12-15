@@ -383,8 +383,8 @@ class MediaWorker:
             return await self._ark_image(job)
         if job["adapter"] == "ark_video_v2":
             return await self._ark_video(job)
-        if job["adapter"] in {"happyhorse_video_edit", "wan27_video_edit"}:
-            return await self._dashscope_video_edit(job)
+        if job["adapter"] == "happywan_video":
+            return await self._happywan_video(job)
         if job["adapter"] == "minimax_t2a":
             return await self._minimax_audio(job)
         if job["adapter"] == "tripo_v3":
@@ -436,7 +436,8 @@ class MediaWorker:
         if mode == "edit_video":
             return "严格编辑视频1，未提及的内容保持不变。" + prompt
         if mode == "extend_video":
-            direction = "向前" if parameters.get("extend_direction") == "forward" else "向后"
+            direction = {"forward":"向前","backward":"向后","both":"同时向前和向后"}.get(
+                parameters.get("extend_direction"),"向前")
             return f"{direction}延长视频1。" + prompt
         return prompt
 
@@ -555,33 +556,26 @@ class MediaWorker:
         return ProviderResult("unknown", provider_job_id=task_id, error="video_timeout",
             error_code="provider_result_unresolved")
 
-    async def _dashscope_video_edit(self, job: dict[str, Any]) -> ProviderResult:
-        adapter = job["adapter"]
-        provider, model_id = {
-            "happyhorse_video_edit": ("happyhorse", "happyhorse-1.0-video-edit"),
-            "wan27_video_edit": ("wan", "wan2.7-videoedit"),
-        }[adapter]
+    async def _happywan_video(self, job: dict[str, Any]) -> ProviderResult:
+        provider,model_id="happywan","happywan"
         key = os.environ.get("SANDBOX_HARNESS_UPSTREAM_VIDEO_KEY", "")
         create_url = self.settings.dashscope_video_create_url
         task_url = self.settings.dashscope_video_task_url.rstrip("/")
         references = self._ordered_references(job)
-        source = next((item for item in references if item.get("role") == "reference_video"
-            and item.get("usage") == "edit_source"), None)
-        if not source:
-            return ProviderResult("failed", error="video_edit_source_missing",
-                error_code="provider_input_invalid")
-        media = [{"type": "video", "url": await self._reference_url(source)}]
-        for reference in references:
-            if reference.get("role") == "reference_image":
-                media.append({"type": "reference_image", "url": await self._reference_url(reference)})
-        parameters: dict[str, Any] = {"watermark": False}
-        resolution = job["parameters"].get("resolution")
-        if resolution:
-            parameters["resolution"] = str(resolution).upper()
-        parameters["audio_setting"] = "origin"
-        payload = {"model": model_id,
-            "input": {"media": media, "prompt": self._video_prompt("edit_video", job["parameters"])},
-            "parameters": parameters}
+        mode=job.get("generation_mode") or "edit_video"
+        media=[{"type":reference["role"],"url":await self._reference_url(reference)}
+            for reference in references]
+        task_type={"multimodal_reference":"reference","edit_video":"edit",
+            "extend_video":"extend"}.get(mode,"auto")
+        parameters={"reference_task_type":task_type,
+            "resolution":str(job["parameters"].get("resolution","1080p")).upper(),
+            "ratio":job["parameters"].get("aspect_ratio","adaptive"),
+            "duration":job["parameters"].get("duration",-1),
+            "audio":bool(job["parameters"].get("generate_audio",True)),
+            "output_format":job["parameters"].get("output_format","mp4"),
+            "watermark":bool(job["parameters"].get("watermark",False))}
+        payload={"model":model_id,"input":{"prompt":self._video_prompt(mode,job["parameters"]),
+            **({"media":media} if media else {})},"parameters":parameters}
         headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json",
             "X-DashScope-Async": "enable"}
         task_id = str(job.get("provider_job_id") or "")
@@ -785,6 +779,7 @@ class MediaWorker:
     @staticmethod
     def _filename_for_mime(filename: str, mime: str) -> str:
         extension = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
+            "video/mp4":"mp4","video/quicktime":"mov",
             "model/gltf-binary": "glb", "application/vnd.autodesk.fbx": "fbx",
             "model/obj": "obj", "model/stl": "stl", "model/vnd.usdz+zip": "usdz",
             "model/3mf": "3mf", "model/gltf+zip": "zip", "model/gltf+json": "gltf",

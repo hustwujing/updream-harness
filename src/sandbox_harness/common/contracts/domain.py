@@ -494,12 +494,12 @@ class MediaDraftCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["image", "video", "audio", "model3d"]
     model: str = Field(min_length=1, max_length=160)
-    generation_mode: Literal["text_to_image", "reference_image", "text_to_video", "first_frame",
+    generation_mode: Literal["text_to_image", "reference_image", "text_to_video", "first_frame", "last_frame",
         "first_last_frame", "multimodal_reference", "edit_video", "extend_video", "text_to_audio", "reference_voice",
         "text_to_model", "image_to_model", "multiview_to_model", "texture_model", "decimate_model",
         "convert_model"] | None = None
     parameters: dict[str, Any] = Field(default_factory=dict)
-    references: list["MediaReferenceInput"] = Field(default_factory=list, max_length=15)
+    references: list["MediaReferenceInput"] = Field(default_factory=list, max_length=70)
     idempotency_key: str = Field(min_length=8, max_length=160)
     turn_id: str = Field(default="", pattern=r"^$|^[0-9a-f]{32}$")
     output_role: Literal["candidate", "workspace", "delivery"] = "candidate"
@@ -511,7 +511,7 @@ class MediaDraftCreate(BaseModel):
         if self.generation_mode is None:
             self.generation_mode = defaults[self.kind]
         if not self.generation_mode.startswith({"image": ("text_to_image", "reference_image"),
-                "video": ("text_to_video", "first_frame", "first_last_frame", "multimodal_reference",
+                "video": ("text_to_video", "first_frame", "last_frame", "first_last_frame", "multimodal_reference",
                     "edit_video", "extend_video"),
                 "audio": ("text_to_audio", "reference_voice"),
                 "model3d": ("text_to_model", "image_to_model", "multiview_to_model", "texture_model",
@@ -598,12 +598,12 @@ class MediaReferenceUploadView(BaseModel):
 class MediaDraftUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     model: str | None = Field(default=None, min_length=1, max_length=160)
-    generation_mode: Literal["text_to_image", "reference_image", "text_to_video", "first_frame",
+    generation_mode: Literal["text_to_image", "reference_image", "text_to_video", "first_frame", "last_frame",
         "first_last_frame", "multimodal_reference", "edit_video", "extend_video", "text_to_audio", "reference_voice",
         "text_to_model", "image_to_model", "multiview_to_model", "texture_model", "decimate_model",
         "convert_model"] | None = None
     parameters: dict[str, Any] | None = None
-    references: list[MediaReferenceInput] | None = Field(default=None, max_length=15)
+    references: list[MediaReferenceInput] | None = Field(default=None, max_length=70)
 
 
 class MediaDraftView(BaseModel):

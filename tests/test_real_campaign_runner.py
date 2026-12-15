@@ -29,28 +29,28 @@ def test_campaign_runner_has_bounded_parallel_stop_and_resume_protocol():
 
 def test_real_case_catalog_includes_every_inherited_d_case_with_provenance():
     catalog=__import__('json').loads((ROOT/'tests/real_cases/cases.json').read_text())
-    groups={prefix:[] for prefix in ('S','C','R','D','P','K','XDB','EVO','ER','USK','PF','PV','PI','QW','MC','GPU','AFS')}
+    groups={prefix:[] for prefix in ('S','C','R','D','P','K','XDB','EVO','ER','USK','AT','PF','PV','PI','QW','MC','GPU','AFS')}
     for case in catalog['cases']:
         prefix=('XDB' if case['id'].startswith('XDB') else 'USK'
             if case['id'].startswith('USK') else 'AFS'
             if case['id'].startswith('AFS') else 'GPU'
             if case['id'].startswith('GPU') else 'EVO'
             if case['id'].startswith('EVO') else 'ER' if case['id'].startswith('ER')
-            else 'PF' if case['id'].startswith('PF') else 'QW'
+            else 'AT' if case['id'].startswith('AT') else 'PF' if case['id'].startswith('PF') else 'QW'
             if case['id'].startswith('QW') else 'PI'
             if case['id'].startswith('PI') else 'MC' if case['id'].startswith('MC') else 'PV'
             if case['id'].startswith('PV') else case['id'][0])
         groups[prefix].append(case)
     assert {key:len(value) for key,value in groups.items()}=={
-        'S':31,'C':30,'R':17,'D':51,'P':31,'K':17,'XDB':7,'EVO':23,'ER':1,'USK':3,'PF':9,
+        'S':31,'C':30,'R':17,'D':51,'P':31,'K':17,'XDB':7,'EVO':23,'ER':1,'USK':4,'AT':1,'PF':9,
         'PV':3,'PI':3,'QW':1,'MC':1,'GPU':6,'AFS':12}
-    assert len(catalog['cases'])==246 and catalog['runnable_case_count']==246
+    assert len(catalog['cases'])==248 and catalog['runnable_case_count']==248
     assert not catalog['superseded_cases']
     assert [case['id'] for case in groups['XDB']]==[
         f'XDB{index:02d}' for index in range(1,8)]
     assert all(case['executor']=='cross_database' for case in groups['XDB'])
     assert all(case['executor']=='evolution' for case in groups['EVO'])
-    assert all(case['executor']=='supplemental' for case in [*groups['ER'],*groups['PF'],
+    assert all(case['executor']=='supplemental' for case in [*groups['ER'],*groups['AT'],*groups['PF'],
         *groups['PI'],*groups['QW'],*groups['MC'],*groups['GPU'],*groups['AFS']])
     assert [case['id'] for case in groups['D']]==[f'D{index:02d}' for index in range(1,52)]
     assert all(case['executor']=='inherited_protocol' for case in groups['D'])
