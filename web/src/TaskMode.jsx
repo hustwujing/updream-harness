@@ -21,7 +21,7 @@ const stageLabels={
 const complete=new Set(['SUCCEEDED','FAILED','CANCELLED']);
 const activeTaskStatuses=new Set(['QUEUED','RUNNING','PAUSING','RESUMING','CANCELLING','PROJECTION_PENDING']);
 const makeKey=()=>globalThis.crypto.randomUUID?.()||globalThis.crypto.getRandomValues(new Uint32Array(4)).join('-');
-const fileEntry=file=>({id:makeKey(),file,remote:null,status:'pending',error:''});
+const fileEntry=file=>({id:makeKey(),file,remote:null,status:'pending',error:'',loaded:0,total:file.size,percent:0});
 const fallbackTaskTitle=value=>value.length>72?value.slice(0,72)+'…':value;
 const jitter=(minimum,maximum)=>Math.round(minimum+Math.random()*Math.max(0,maximum-minimum));
 const loadTaskGraph=(taskId,cursor='',history=false,before='')=>api(
@@ -470,8 +470,8 @@ export default function TaskMode(){
   async function worker(){
    while(cursor<pending.length){
     const entry=pending[cursor++];update(entry.id,{status:'uploading',error:''});
-    try{const remote=await upload(entry.file);results.set(entry.id,remote);
-     update(entry.id,{remote,status:'succeeded',error:''});
+    try{const remote=await upload(entry.file,progress=>update(entry.id,progress));results.set(entry.id,remote);
+     update(entry.id,{remote,status:'succeeded',error:'',loaded:entry.file.size,total:entry.file.size,percent:100});
     }catch(error){failures.push(entry.file.name);update(entry.id,{status:'failed',error:error.message||'上传失败'});}
    }
   }
@@ -572,8 +572,10 @@ export default function TaskMode(){
        setFiles([...files,...selected.map(fileEntry)]);setFormError('');request.current=null;event.target.value='';
       }}/></label>
      {files.map((entry,index)=><div className={'task-attachment '+entry.status} key={entry.id}>
-      <span>{entry.file.name}<small title={entry.error}>{
-       {pending:'等待上传',uploading:'上传中',succeeded:'已上传',failed:'上传失败'}[entry.status]}</small></span>
+      <span>{entry.file.name}<small title={entry.error}>{entry.status==='uploading'?
+       `上传中 ${entry.percent||0}% · ${formatBytes(entry.loaded)}/${formatBytes(entry.total)}`:
+       {pending:'等待上传',succeeded:`已上传 · ${formatBytes(entry.total)}`,failed:'上传失败'}[entry.status]}</small>
+       {entry.status==='uploading'&&<i aria-hidden="true"><b style={{width:(entry.percent||0)+'%'}}/></i>}</span>
       <button type="button" disabled={busy} onClick={()=>{
        setFiles(files.filter((_,position)=>position!==index));setFormError('');request.current=null;
       }}>移除</button>

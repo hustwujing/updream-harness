@@ -62,6 +62,10 @@ Reading the new digest from an environment file or Host health endpoint is not
 deployment evidence. A Turn created by an API process that still holds the old
 settings will intentionally continue using the old frozen Bundle.
 
+Runtime image/template changes additionally follow
+[Runtime Image Upgrade And Rollout](runtime-image-rollout.md). Restarting only
+the scheduler or only the Gateway creates a mixed catalog and is forbidden.
+
 ## Database Changes
 
 Follow [Database migration](database-migration.md). The four business-domain

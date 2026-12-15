@@ -232,6 +232,12 @@ claims made by documentation.
 - A Runtime Code/Content Bundle rollout is incomplete until API freezes the new
   digest for new Turns, every Runtime-creating Worker has reloaded it, and real
   Runtime telemetry reports that exact `service.version`.
+- A Runtime image rollout is incomplete until Provider overlay, signed Profile
+  Catalog, every catalog consumer and every live scheduler node inventory agree
+  on the exact `Profile x Harness` ref/digest matrix. Primary, Child, Reviewer
+  and Operation canaries must pass before old templates are cleaned. A
+  pre-accept Job on a retired digest fails deterministically and may be
+  re-delegated; accepted work keeps its frozen identity.
 - A local edit is not a deployment. A previous test report is not evidence for
   the current revision.
 

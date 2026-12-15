@@ -155,8 +155,12 @@ class Scheduler:
                 ResourceReservationRow.state.in_(["reserved","running"])
                 ).with_for_update())).scalars().all())
             candidates=[]
+            stale_profile=False
             for node in nodes:
                 inventory=NodeInventory.model_validate_json(node.inventory_json)
+                stale_profile=stale_profile or any(value.runtime_profile_id==request.runtime_profile_id
+                    and value.harness==request.harness and value.image_digest!=request.image_digest
+                    for value in inventory.profiles)
                 profile=next((value for value in inventory.profiles
                     if value.runtime_profile_id==request.runtime_profile_id
                     and value.harness==request.harness and value.image_digest==request.image_digest),None)
@@ -178,7 +182,9 @@ class Scheduler:
                 score=(0 if node.id==request.affinity_node_id and request.affinity_node_id else 1,
                     0 if profile.warm_slots>0 else 1,-cached,inventory.load,node.id)
                 candidates.append((score,node,inventory,gpu_ids))
-            if not candidates:raise RuntimeError("no_compatible_node_capacity")
+            if not candidates:
+                raise RuntimeError("execution_profile_unavailable" if stale_profile
+                    else "no_compatible_node_capacity")
             _,node,inventory,gpu_ids=min(candidates,key=lambda value:value[0]);timestamp=now()
             selected_profile=next(value for value in inventory.profiles
                 if value.runtime_profile_id==request.runtime_profile_id and value.harness==request.harness)

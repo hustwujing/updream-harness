@@ -31,6 +31,9 @@ Task confirmation-to-execution status convergence is recorded in the
 [task confirmation status evidence](../test-evidence/ali-task-confirmation-status-report.md).
 Large attachment chunking and the real Ali regression are recorded in the
 [large attachment transfer evidence](../test-evidence/ali-large-attachment-transfer-report.md).
+Upload progress, stale Child profile recovery and the strengthened image rollout
+contract are recorded in the
+[upload progress and profile convergence evidence](../test-evidence/ali-upload-progress-profile-convergence-report.md).
 
 For the isolated Ali checkout, first verify the directory and branch described
 in [Getting started](getting-started.md). The runnable catalog contains 248
@@ -80,6 +83,7 @@ retains the original split-database evidence.
 | Change execution catalog readiness, Provider preflight, collection retry or Reviewer terminalization | [External execution error contract](external-error-contracts.md), [State and data contracts](state-and-data-contracts.md), [Testing and real cases](testing-and-real-cases.md) |
 | Add a Runtime CLI or image dependency | [Sandbox and Harness](sandbox-and-harness.md), [Adding a Runtime tool](add-runtime-tool.md) |
 | Add an OS, Python, Node or media dependency to Runtime images | [Adding an image dependency](add-image-dependency.md), [Skill and image lifecycle](skill-and-image-lifecycle.md) |
+| Build, upgrade, select, roll back or retire Runtime images/templates | [Runtime image upgrade and rollout](runtime-image-rollout.md), [Skill and image lifecycle](skill-and-image-lifecycle.md), [Deployment and collaboration](deployment-and-collaboration.md) |
 | Add, upgrade or retire an Agent Skill; change Skill runtime requirements | [Adding an Agent Skill](add-agent-skill.md), [Skill and image lifecycle](skill-and-image-lifecycle.md), [Sandbox and Harness](sandbox-and-harness.md) |
 | User-authored private Skill, import, version, Runtime overlay, deletion or personal-center UI | [Private user Skills](private-user-skills.md), [API and frontend](api-and-frontend.md), [Database migrations](database-migration.md), [Sandbox and Harness](sandbox-and-harness.md) |
 | Add a non-model Gateway capability | [Adding a Gateway capability](add-gateway-capability.md), [Gateway, security and Providers](gateway-security-providers.md) |

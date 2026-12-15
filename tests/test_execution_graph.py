@@ -102,6 +102,9 @@ async def test_execution_graph_contains_only_factual_boundaries_and_truthful_loc
             expires_at=now()+timedelta(minutes=5),requires_confirmation=True))
         group,jobs=await store.confirm_job_group_draft(draft.id,'owner')
         attempt=await store.claim_job(jobs[1].id,'worker','node',30)
+        await store.mark_job_submission_started(jobs[1].id,'worker',attempt.generation)
+        await store.mark_infrastructure_wait(jobs[1].id,'worker',attempt.generation,
+            error_detail='no_compatible_node_capacity')
         await store.append_job_activity(jobs[1].id,1,'tool_started',{'name':'读取候选图片'})
         for index,(status,phase,usage) in enumerate((
                 ('completed','completed',{'ordinary_input_tokens':100,'cache_read_input_tokens':200,
@@ -128,9 +131,12 @@ async def test_execution_graph_contains_only_factual_boundaries_and_truthful_loc
         child_node=next(node for node in graph['nodes'] if node.get('job_id')==jobs[1].id)
         group_node=next(node for node in graph['nodes'] if node['type']=='job_group')
         assert provider_node['location']=='external_provider'
+        assert child_node['state']=='WAITING_CAPACITY' and child_node['capacity_waiting']
+        waits=await ExecutionGraphProjector(store).waits(thread.id,'owner')
+        assert waits[0]['progress']['capacity_waiting']==1
         assert child_node['role']=='子 Harness' and group_node['role']=='并行任务组'
         assert child_node['location']=='sandbox' and child_node['activity_count']==1
-        assert child_node['retries']==0 and child_node['state']=='RUNNING'
+        assert child_node['retries']==0 and child_node['state']=='WAITING_CAPACITY'
         assert child_node['location_label']=='Cloud Sandbox · general-cpu'
         assert child_node['resources']['runtime_profile_id']=='general-cpu'
         assert child_node['resources']['child_profile_id']=='child-general'

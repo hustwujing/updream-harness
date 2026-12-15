@@ -90,6 +90,7 @@ const stateLabels = {
   CONFIRMED: "已确认",
   COMPLETED: "已完成",
   WAITING_USER: "等待用户",
+  WAITING_CAPACITY: "等待可用执行环境",
   PENDING: "等待审查",
   PUBLISHED: "审查通过并发布",
   REVIEW_BLOCKED: "审查要求修订",
@@ -210,8 +211,10 @@ class DetailBoundary extends React.Component {
   }
 }
 
+const loadDefaultActivities=(jobId,after)=>listJobActivities(jobId,after);
+
 export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGraph,
-  loadActivities=listJobActivities,artifactHref=(id)=>apiUrl(`artifacts/${id}`),lazy=false,
+  loadActivities=loadDefaultActivities,artifactHref=(id)=>apiUrl(`artifacts/${id}`),lazy=false,
   pollMinMs=3000,pollMaxMs=6000,maxOpenSeconds=0,openByDefault=false}) {
   const [graph, setGraph] = useState({
     nodes: [],

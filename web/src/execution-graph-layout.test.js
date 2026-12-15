@@ -67,4 +67,13 @@ describe('execution graph layout',()=>{
   expect(view.nodes.filter(value=>value.band===0)).toHaveLength(4);
   expect(view.nodes.find(value=>value.id==='desktop-4').band).toBe(1);
  });
+ it('keeps at most four ranks per row on an ultrawide canvas',()=>{
+  const nodes=Array.from({length:9},(_,index)=>node(`wide-${index}`,index===0?'primary_harness':'job','turn'));
+  const graph={nodes,edges:nodes.slice(1).map((value,index)=>edge(`wide-${index}`,value.id))};
+  const view=executionGraphView(graph,{turnId:'turn',maxWidth:2400});
+  expect(view.nodes.filter(value=>value.band===0)).toHaveLength(4);
+  expect(view.nodes.find(value=>value.id==='wide-4').band).toBe(1);
+  expect(view.nodes.find(value=>value.id==='wide-8').band).toBe(2);
+  expect(view.height).toBeGreaterThan(360);
+ });
 });

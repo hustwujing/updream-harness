@@ -983,14 +983,31 @@ class Broker:
             await buffer.flush();raise
 
     @observed("input.materialize")
-    async def _materialize_attachments(self, sandbox, attachments) -> None:
-        for attachment in attachments:
+    async def _materialize_attachments(self,sandbox,attachments,turn_id="")->None:
+        total_count=len(attachments);total_bytes=sum(value.size for value in attachments)
+        completed_bytes=0;reported_bytes=0;report_step=max(4*1024*1024,
+            (total_bytes+19)//20 if total_bytes else 0)
+        if turn_id:await self._environment_phase(turn_id,"materializing_input",
+            total=total_count,bytes_total=total_bytes)
+        for index,attachment in enumerate(attachments):
             data = await asyncio.to_thread(self.objects.get, attachment.object_ref, maximum=self.settings.max_attachment_bytes)
             if len(data) != attachment.size:
                 raise ValueError("Attachment size does not match its immutable record")
-            try:await self.runtime.put_attachment(sandbox,attachment.name,data,attachment.mime)
+            async def progress(transferred):
+                nonlocal reported_bytes
+                current=completed_bytes+min(max(0,transferred),attachment.size)
+                if current<total_bytes and current-reported_bytes<report_step:return
+                reported_bytes=current
+                await self._environment_phase(turn_id,"materializing_input",current=index,
+                    total=total_count,bytes_current=current,bytes_total=total_bytes)
+            try:await self.runtime.put_attachment(sandbox,attachment.name,data,attachment.mime,
+                progress=progress if turn_id else None)
             except httpx.HTTPError as exc:
                 raise RuntimeTransferError("attachment_transfer_failed") from exc
+            completed_bytes+=attachment.size
+            if turn_id:await self._environment_phase(turn_id,"materializing_input",
+                current=index+1,total=total_count,bytes_current=completed_bytes,
+                bytes_total=total_bytes)
 
     async def _configure_user_skills(self,sandbox,turn)->dict:
         skills=await self.store.turn_user_skills(turn.id)
@@ -1680,11 +1697,7 @@ class Broker:
                         lease_owner=self.instance_id, recovery_generation=generation)
                     project_file_preparation=await self._prepare_turn_project_files(
                         sandbox,project_files,turn_id=turn.id,generation=generation)
-                    await self._environment_phase(turn.id,"materializing_input",
-                        total=len(turn.attachments))
-                    await self._materialize_attachments(sandbox, turn.attachments)
-                    await self._environment_phase(turn.id,"materializing_input",
-                        current=len(turn.attachments),total=len(turn.attachments))
+                    await self._materialize_attachments(sandbox,turn.attachments,turn.id)
                     await self._environment_phase(turn.id,"starting_harness")
                     await self._state(turn.id, TurnState.RUNNING, sandbox_id=sandbox.id,
                         sandbox_handle_json=self._handle_json(sandbox))

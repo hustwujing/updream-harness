@@ -46,7 +46,8 @@ function ModelRounds({node,now}){
 }
 
 export default function HarnessRunDetails({node,activities=[],progress=null,now=Date.now(),activityError=''}){
- const timeline=buildHarnessTimeline(activities,node,now),current=currentHarnessStage(timeline,node);
+ const timeline=buildHarnessTimeline(activities,node,now),waitingCapacity=node.state==='WAITING_CAPACITY',
+  current=waitingCapacity?{status:'pending',title:'等待可用执行环境'}:currentHarnessStage(timeline,node);
  const active=activeStates.has(node.state),elapsed=totalElapsed(node,now);
  return <div className="harness-run-details">
   <section className={`harness-run-overview ${current.status}`}>
@@ -71,7 +72,7 @@ export default function HarnessRunDetails({node,activities=[],progress=null,now=
   {node.error_summary&&<p className="execution-node-error" role="alert"><b>{node.error_summary}</b>{node.error_reason&&<span>{node.error_reason}</span>}{node.error_guidance&&<small>{node.error_guidance}</small>}</p>}
   {activityError&&<p className="interaction-error" role="alert">{activityError}</p>}
   <section className="harness-run-timeline"><h3>执行过程</h3>
-   {timeline.length?timeline.map(stage=>stage.kind==='activity_group'?<details className="harness-timeline-group" key={stage.id}>
+   {waitingCapacity?<p>子沙箱资源暂不可用，任务尚未调用模型。</p>:timeline.length?timeline.map(stage=>stage.kind==='activity_group'?<details className="harness-timeline-group" key={stage.id}>
     <summary><StageIcon status={stage.status} active={active}/><div><b>{stage.title}</b><small>{stage.detail}</small></div><time>{formatDuration(stage.duration_ms)}</time></summary>
     <div className="harness-timeline-children">{stage.activities.map(activity=><div key={activity.id||activity.sequence}>
      <b>{executionActivityCategoryLabel(executionActivityCategory(activity))}</b><ActivityDetail activity={activity}/>

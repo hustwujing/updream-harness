@@ -36,7 +36,10 @@ export function environmentStageLabel(turn){
   return `${label} ${current}/${total}${size}`;
  }
  if(turn.environment_phase==='restoring_checkpoint'&&byteTotal>0)return `${label} · ${bytes(byteTotal)}`;
- if(turn.environment_phase==='materializing_input'&&total>0)return `${label} 0/${total}`;
+ if(turn.environment_phase==='materializing_input'&&total>0){
+  const size=byteTotal>0?` · ${bytes(byteCurrent)}/${bytes(byteTotal)}`:'';
+  return `${label} ${current}/${total}${size}`;
+ }
  return label;
 }
 

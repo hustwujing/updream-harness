@@ -11,6 +11,12 @@ inline previews and document conversion. The source entries are
 
 - File picker and clipboard paste both call the owner-scoped `/api/uploads`
   API. A Turn references only the returned immutable Attachment record.
+- Browser uploads expose per-file sent/total bytes and percentage through the
+  upload transport. After Turn creation, Host-to-Runtime attachment transfer
+  uses the durable `materializing_input` phase with bounded aggregate byte
+  updates, so the UI distinguishes browser upload from sandbox preparation.
+  Progress reporting is capped per Turn and does not add polling or one
+  PostgreSQL write per network chunk.
 - Preview detection uses both MIME and filename extension. Download remains
   available for every format and is the fallback after a preview error.
 - Image, video, PDF, PPT/PPTX, DOCX and XLS/XLSX artifacts use the thumbnail

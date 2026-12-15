@@ -201,9 +201,18 @@ class ExecutionGraphProjector:
                 JobRow.group_id.in_(identities or {''})).group_by(JobRow.group_id,JobRow.state))).all()
             active=list((await db.execute(select(JobRow).where(JobRow.group_id.in_(identities or {''}),
                 JobRow.state.in_(RUNNING_JOB_STATES)).order_by(JobRow.created_at))).scalars().all())
+            attempts=list((await db.scalars(select(JobAttemptRow).where(
+                JobAttemptRow.job_id.in_({row.id for row in active} or {''})).order_by(
+                JobAttemptRow.updated_at,JobAttemptRow.id))).all())
         progress=group_progress(groups,state_rows)
+        latest_attempt={row.job_id:row for row in attempts}
         by_group={identity:[] for identity in identities}
         for row in active:by_group[row.group_id].append(row)
+        for group_id,rows in by_group.items():
+            capacity_waiting=sum(
+                latest_attempt.get(row.id) is not None
+                and latest_attempt[row.id].outcome=='INFRASTRUCTURE_WAIT' for row in rows)
+            if capacity_waiting:progress[group_id]['capacity_waiting']=capacity_waiting
         return [wait_barrier(group,progress[group.id],remaining_jobs(by_group[group.id])) for group in groups]
 
     async def snapshot(self,thread_id:str,owner_id:str,*,cursor:str='',include_history:bool=False,
@@ -308,6 +317,9 @@ class ExecutionGraphProjector:
             attempt_rows=(await db.execute(select(JobAttemptRow.job_id,func.count(),
                 func.count(func.distinct(func.nullif(JobAttemptRow.external_execution_id,'')))).where(
                     JobAttemptRow.job_id.in_(job_ids or {''})).group_by(JobAttemptRow.job_id))).all()
+            attempt_details=list((await db.scalars(select(JobAttemptRow).where(
+                JobAttemptRow.job_id.in_(job_ids or {''})).order_by(
+                JobAttemptRow.updated_at,JobAttemptRow.id))).all())
             artifacts=list((await db.execute(select(JobArtifactRow).where(
                 JobArtifactRow.job_id.in_(job_ids or {''})).order_by(
                 JobArtifactRow.job_id,JobArtifactRow.artifact_role,JobArtifactRow.position)
@@ -358,6 +370,7 @@ class ExecutionGraphProjector:
         retry_count={identity:int(count or 0) for identity,count in retry_rows}
         attempt_counts={identity:(int(count or 0),int(external or 0))
             for identity,count,external in attempt_rows}
+        latest_attempt={row.job_id:row for row in attempt_details}
         artifacts_by_job={identity:[] for identity in job_ids}
         for row in artifacts:artifacts_by_job[row.job_id].append({'artifact_id':row.artifact_id,
             'artifact_role':row.artifact_role,'filename':row.filename,'mime':row.mime,
@@ -371,6 +384,11 @@ class ExecutionGraphProjector:
         media_continuation_by_origin={row.idempotency_key.removeprefix('media-continuation-'):row.id
             for row in turns if row.idempotency_key.startswith('media-continuation-')}
         progress_by_group=group_progress(groups,job_state_rows)
+        for group_id,rows in remaining_by_group.items():
+            capacity_waiting=sum(
+                latest_attempt.get(row.id) is not None
+                and latest_attempt[row.id].outcome=='INFRASTRUCTURE_WAIT' for row in rows)
+            if capacity_waiting:progress_by_group[group_id]['capacity_waiting']=capacity_waiting
         for turn in turns:
             user_id=f'turn:{turn.id}:input';primary_id=f'turn:{turn.id}:primary'
             activity=model_activity.get((turn.id,''),{
@@ -447,8 +465,13 @@ class ExecutionGraphProjector:
             contract=JOB_ERROR_CONTRACTS.get(error_code)
             activity=model_activity.get((job.origin_turn_id,job.id),{
                 'token_usage':{field:0 for field in TOKEN_USAGE_FIELDS},'model_rounds':[]})
+            capacity_waiting=(job.state in RUNNING_JOB_STATES and latest_attempt.get(job.id) is not None
+                and latest_attempt[job.id].outcome=='INFRASTRUCTURE_WAIT')
+            display_state=('WAITING_CAPACITY' if capacity_waiting else 'RUNNING'
+                if job.kind=='harness' and job.state=='WAITING_EXTERNAL' else job.state)
             nodes.append({'id':'job:'+job.id,'type':'job','role':role,
-                'title':f'{job.local_job_id} · {job.descriptor_id}','state':job.state,
+                'title':f'{job.local_job_id} · {job.descriptor_id}',
+                'state':display_state,
                 'visual_role':visual_role,
                 'harness_view':job.kind=='harness',
                 'objective':str(parameters.get('objective') or job.local_job_id),
@@ -465,6 +488,7 @@ class ExecutionGraphProjector:
                 'attempt_count':attempt_counts.get(job.id,(0,0))[0],
                 'external_execution_count':attempt_counts.get(job.id,(0,0))[1],
                 'activity_count':activity_count.get(job.id,0),'job_id':job.id,'turn_id':job.origin_turn_id,
+                'capacity_waiting':capacity_waiting,
                 'error_code':error_code,
                 'error_summary':str(result.get('error_message') or public_error_summary(error_code)),
                 'error_reason':public_error_reason(result.get('error_detail')),

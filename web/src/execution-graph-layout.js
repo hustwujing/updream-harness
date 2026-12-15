@@ -38,7 +38,8 @@ function hiddenByCollapsedGroups(graph,component,collapsedGroups){
 
 function wrapRanks(nodes,maxWidth){
  if(!Number.isFinite(maxWidth))return null;
- const gap=52,margin=24,columns=Math.max(1,Math.floor((maxWidth-margin*2+gap)/(GRAPH_NODE_WIDTH+gap)));
+ const gap=52,margin=24,columns=Math.max(1,Math.min(4,
+  Math.floor((maxWidth-margin*2+gap)/(GRAPH_NODE_WIDTH+gap))));
  const ranks=[...new Set(nodes.map(node=>node.x))].sort((a,b)=>a-b);
  if(ranks.length<=columns)return null;
  const byRank=new Map(ranks.map(value=>[value,nodes.filter(node=>node.x===value)]));

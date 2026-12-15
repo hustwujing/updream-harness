@@ -137,6 +137,8 @@ JOB_ERROR_CONTRACTS={
     'infrastructure_capacity_wait':_contract('当前没有满足要求的执行节点容量',
         '平台会等待兼容节点，无需用户重复提交。','capacity',retryable=True,
         retry_class='capacity_wait'),
+    'execution_profile_unavailable':_contract('任务冻结的执行环境版本已不可用',
+        '本任务尚未启动模型或外部执行；请由主任务按当前执行目录重新委派。','submission'),
     'pre_accept_failure':_contract('任务在外部提交前失败',
         '平台会按 Descriptor 的有界重试策略处理，不会重复已接受的外部任务。','submission',
         retryable=True,retry_class='bounded_pre_accept'),

@@ -1,10 +1,10 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
 
-import {api,apiUrl,deleteThread,registerAccount,setThreadArchived,stopBackgroundService,terminalSocketUrl} from './api';
+import {api,apiUrl,deleteThread,registerAccount,setThreadArchived,stopBackgroundService,terminalSocketUrl,upload} from './api';
 import {activityTiming,formatDuration,timestamp} from './activity-time';
 
 
-afterEach(()=>{vi.restoreAllMocks();delete globalThis.document;delete globalThis.fetch});
+afterEach(()=>{vi.restoreAllMocks();delete globalThis.document;delete globalThis.fetch;delete globalThis.XMLHttpRequest;delete globalThis.__TASK_CLIENT_MODE__;delete globalThis.__TASK_CLIENT_DEFAULT_EXTERN_USER_ID__});
 
 describe('API boundary',()=>{
  it('finishes foreground deletion as soon as the server commits the decision',async()=>{
@@ -27,6 +27,25 @@ describe('API boundary',()=>{
   expect(apiUrl('threads')).toBe('https://example.test/sandbox-harness-platform-parallel/api/threads');
   expect(terminalSocketUrl('thread','ticket',4)).toBe(
    'wss://example.test/sandbox-harness-platform-parallel/api/threads/thread/sandbox/terminal?ticket=ticket&since=4');
+ });
+ it('reports browser upload bytes and preserves task-client identity',async()=>{
+  globalThis.document={baseURI:'https://example.test/task-client/'};
+  globalThis.__TASK_CLIENT_MODE__=true;globalThis.__TASK_CLIENT_DEFAULT_EXTERN_USER_ID__='browser-owner';
+  let current;
+  class XHR{
+   constructor(){this.upload={};this.headers={};current=this}
+   open(method,url){this.method=method;this.url=url}
+   setRequestHeader(name,value){this.headers[name]=value}
+   getResponseHeader(){return null}
+   send(file){this.file=file;this.upload.onprogress({lengthComputable:true,loaded:5,total:10});this.status=200;this.responseText=JSON.stringify({name:file.name,size:file.size});this.onload()}
+  }
+  globalThis.XMLHttpRequest=XHR;
+  const file=new Blob(['0123456789'],{type:'application/octet-stream'});
+  Object.defineProperty(file,'name',{value:'large.bin'});const progress=[];
+  await expect(upload(file,value=>progress.push(value))).resolves.toMatchObject({name:'large.bin',size:10});
+  expect(current.method).toBe('POST');expect(current.url).toContain('/api/uploads?');
+  expect(current.headers['X-Extern-User-Id']).toBe('browser-owner');
+  expect(progress).toEqual([{loaded:5,total:10,percent:50},{loaded:10,total:10,percent:100}]);
  });
  it('maps a stable public error and preserves the troubleshooting id',async()=>{
   globalThis.document={baseURI:'https://example.test/sandbox-harness-platform-parallel/'};

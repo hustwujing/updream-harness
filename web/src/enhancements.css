@@ -138,6 +138,7 @@
 .attachments > span small {
   color: #898a84;
 }
+.attachments>span{min-width:190px;max-width:280px}.attachments>span>i{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;font-style:normal}.attachments>span>i>small{display:block;overflow:hidden;text-overflow:ellipsis}.attachments>span>i>em{display:block;height:2px;margin-top:4px;border-radius:2px;background:#e4e5e0;overflow:hidden}.attachments>span>i>em>b{display:block;height:100%;border-radius:2px;background:#5f806b;transition:width .15s linear}
 
 .inspector section > a.project-file {
   align-items: flex-start;

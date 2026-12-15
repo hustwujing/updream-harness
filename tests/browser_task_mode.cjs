@@ -122,7 +122,7 @@ const assert=require('node:assert/strict');
   await page.locator('.task-attachment',{hasText:'orders.csv'}).waitFor();
   assert.equal(submits,0);
   await page.getByRole('button',{name:'提交任务'}).click();
-  await page.getByText('上传中',{exact:true}).waitFor();
+  await page.getByText(/上传中 \d+%/).waitFor();
   await page.getByText('服务暂时不可用，正在恢复。',{exact:true}).waitFor();
   await page.getByText('同级队列第 3 位',{exact:true}).first().waitFor();
   assert.equal(await page.getByText('服务暂时不可用，正在恢复。',{exact:true}).count(),0);

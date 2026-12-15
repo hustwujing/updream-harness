@@ -47,6 +47,9 @@ async def reserve_job_resources(context:JobExecutionContext,scheduler,resources)
     except RuntimeError as exc:
         if str(exc)=='no_compatible_node_capacity':
             raise PreAcceptFailure(str(exc),infrastructure=True,retry_after_seconds=1) from exc
+        if str(exc)=='execution_profile_unavailable':
+            raise PreAcceptFailure(str(exc),error_code='execution_profile_unavailable',
+                failed_phase='submission',retryable=False) from exc
         raise
 
 

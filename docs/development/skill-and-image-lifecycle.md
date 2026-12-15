@@ -145,6 +145,12 @@ build without a real artifact is not sufficient evidence.
 
 ## Release And Rollback
 
+Every image release must follow the cross-service convergence and canary gates
+in [Runtime Image Upgrade And Rollout](runtime-image-rollout.md). A ready
+Provider template is not a selected release until the signed Profile Catalog,
+Gateway, Runtime creators and live node inventories agree on every exact
+Profile/Harness digest.
+
 Record the Content Bundle digest, Code Bundle digest, Runtime image digest and
 Skill manifest version together. A Turn freezes these digests and does not
 hot-update an active execution.

@@ -39,7 +39,8 @@ class Runtime:
         "configured":True,"skill_count":len(skills)}
     async def restore(self, sandbox, archive, *, size):
         self.restored=b''.join([chunk async for chunk in archive])
-    async def put_attachment(self, sandbox, name, data, mime): pass
+    async def put_attachment(self,sandbox,name,data,mime,progress=None):
+        if progress:await progress(len(data))
     async def put_project_file(self, sandbox, path, data, mime): self.project_files.append((path,data,mime))
     async def put_project_file_stream(self,sandbox,path,content,*,size,mime):
         data=b''.join([part async for part in content])
@@ -91,6 +92,29 @@ async def test_attachment_transport_failure_is_stable_and_pre_execution(tmp_path
         await broker._materialize_attachments(SimpleNamespace(),[attachment])
     assert getattr(caught.value,'error_code','')=='attachment_transfer_failed'
     assert 'private' not in str(caught.value)
+
+
+async def test_attachment_materialization_projects_bounded_byte_progress(tmp_path):
+    objects=ObjectStore(tmp_path/'objects');data=b'x'*(10*1024*1024);reference,digest=objects.put(data)
+    phases=[]
+    class ProgressRuntime:
+        async def put_attachment(self,sandbox,name,body,mime,progress=None):
+            for current in (4*1024*1024,8*1024*1024,len(body)):await progress(current)
+    class Store:
+        async def set_turn_environment_phase(self,turn_id,phase,**kwargs):
+            phases.append((phase,kwargs))
+    broker=object.__new__(Broker);broker.objects=objects;broker.runtime=ProgressRuntime()
+    broker.store=Store();broker.instance_id='worker';broker.leases={'turn':3}
+    broker.settings=SimpleNamespace(max_attachment_bytes=20*1024*1024)
+    attachment=SimpleNamespace(object_ref=reference,size=len(data),name='input.mov',
+        mime='video/quicktime',sha256=digest)
+    await broker._materialize_attachments(SimpleNamespace(),[attachment],'turn')
+    assert phases[0]==('materializing_input',{'current':0,'total':1,
+        'bytes_current':0,'bytes_total':len(data),'lease_owner':'worker',
+        'recovery_generation':3})
+    assert phases[-1][1]['current']==phases[-1][1]['total']==1
+    assert phases[-1][1]['bytes_current']==phases[-1][1]['bytes_total']==len(data)
+    assert len(phases)<=5
 
 
 async def test_background_control_resolves_owner_scoped_active_sandbox_across_processes():

@@ -32,7 +32,7 @@ async def test_scheduler_hard_filters_profile_image_and_capacity_then_scores_war
         await scheduler.register_node(node('warm',load=.8,warm=1))
         selected=await scheduler.reserve('1'*32,1,request())
         assert selected.node_id=='warm'
-        with pytest.raises(RuntimeError,match='no_compatible'):
+        with pytest.raises(RuntimeError,match='execution_profile_unavailable'):
             await scheduler.reserve('2'*32,1,request(image_digest='c'*64))
         with pytest.raises(RuntimeError,match='no_compatible'):
             await scheduler.reserve('3'*32,1,request(cpu=20))

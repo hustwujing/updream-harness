@@ -147,4 +147,25 @@ export const createTerminalTicket=id=>api(`threads/${id}/sandbox/terminal-ticket
 export const createPortGrant=(id,port,requireHtml=false)=>api(`threads/${id}/sandbox/ports/${port}/grant?require_html=${requireHtml}`,{method:'POST'});
 export const revokePortGrant=id=>api(`sandbox-preview/${id}`,{method:'DELETE'});
 export function terminalSocketUrl(id,ticket,since=0){const url=new URL(apiUrl(`threads/${id}/sandbox/terminal`));url.protocol=url.protocol==='https:'?'wss:':'ws:';url.searchParams.set('ticket',ticket);url.searchParams.set('since',String(since));return url.toString()}
-export async function upload(file){return api(`uploads?name=${encodeURIComponent(file.name)}&mime=${encodeURIComponent(file.type||'application/octet-stream')}`,{method:'POST',body:file,headers:{'Content-Type':file.type||'application/octet-stream'}});}
+export function upload(file,onProgress=()=>{}){
+ return new Promise((resolve,reject)=>{
+  const xhr=new XMLHttpRequest(),total=Number(file.size)||0;
+  xhr.open('POST',apiUrl(`uploads?name=${encodeURIComponent(file.name)}&mime=${encodeURIComponent(file.type||'application/octet-stream')}`));
+  xhr.setRequestHeader('Content-Type',file.type||'application/octet-stream');
+  if(globalThis.__TASK_CLIENT_MODE__)xhr.setRequestHeader('X-Extern-User-Id',
+   globalThis.__TASK_CLIENT_DEFAULT_EXTERN_USER_ID__||'internal-task-demo');
+  xhr.upload.onprogress=event=>{const size=event.lengthComputable?event.total:total,loaded=Math.min(event.loaded,size||event.loaded);onProgress({loaded,total:size,percent:size?Math.min(100,Math.round(loaded/size*100)):0})};
+  xhr.onerror=()=>{const error=new Error('服务连接暂时中断，正在重试。');error.code='service_connection_failed';reject(error)};
+  xhr.onabort=()=>reject(new DOMException('aborted','AbortError'));
+  xhr.onload=async()=>{
+   if(xhr.status<200||xhr.status>=300){
+    const headers={'content-type':xhr.getResponseHeader('content-type')||'',
+     'x-request-id':xhr.getResponseHeader('x-request-id')||''};
+    reject(await responseError(new Response(xhr.responseText,{status:xhr.status,headers})));return;
+   }
+   try{onProgress({loaded:total,total,percent:100});resolve(JSON.parse(xhr.responseText))}
+   catch{reject(new Error('上传响应无法解析，请重试。'))}
+  };
+  xhr.send(file);
+ });
+}

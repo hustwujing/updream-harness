@@ -455,12 +455,13 @@ class RuntimeClient:
                 try:await client.delete(upload_path,timeout=5)
                 except httpx.HTTPError:pass
 
-    async def put_attachment(self, sandbox: Sandbox, name: str, data: bytes, mime: str) -> None:
+    async def put_attachment(self,sandbox:Sandbox,name:str,data:bytes,mime:str,progress=None)->None:
         if len(data)>PROJECT_UPLOAD_CHUNK_BYTES:
             async def chunks():
                 for offset in range(0,len(data),PROJECT_UPLOAD_CHUNK_BYTES):
                     yield data[offset:offset+PROJECT_UPLOAD_CHUNK_BYTES]
-            await self._put_attachment_chunks(sandbox,name,chunks(),size=len(data),mime=mime)
+            await self._put_attachment_chunks(sandbox,name,chunks(),size=len(data),mime=mime,
+                progress=progress)
             return
         await self._resolve_endpoint(sandbox)
         async with observed_async_client('sandbox-runtime',base_url=sandbox.runtime_url, headers={**sandbox.runtime_headers,**carrier()}, timeout=300, trust_env=False,transport=self.transport) as client:
@@ -468,8 +469,10 @@ class RuntimeClient:
                 params={"name": name}, content=data,
                 headers={"Content-Type": mime})
             self._raise_for_status(sandbox,response)
+            if progress:await progress(len(data))
 
-    async def _put_attachment_chunks(self,sandbox:Sandbox,name:str,content,*,size:int,mime:str)->dict:
+    async def _put_attachment_chunks(self,sandbox:Sandbox,name:str,content,*,size:int,mime:str,
+                                     progress=None)->dict:
         await self._resolve_endpoint(sandbox)
         upload_path="/v1/attachments/uploads/"+uuid.uuid4().hex
         issued_at=int(time.time());digest=hashlib.sha256();offset=0;pending=bytearray()
@@ -485,6 +488,7 @@ class RuntimeClient:
                 if response.json()!={"bytes":len(body),"offset":offset}:
                     raise RuntimeTransferError("runtime_attachment_chunk_receipt_mismatch")
                 digest.update(body);offset+=len(body)
+                if progress:await progress(offset)
             try:
                 response=await self._request_with_startup_retry(client,"GET",
                     "/v1/attachments/uploads")
