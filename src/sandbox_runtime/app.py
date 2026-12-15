@@ -1685,21 +1685,67 @@ def create_app() -> FastAPI:
         finally:
             staged.unlink(missing_ok=True)
 
-    @app.put("/v1/attachments/file")
-    async def put_attachment(request: Request, name: str):
+    def attachment_target(name:str)->Path:
         if (not name or name in {".", ".."} or Path(name).name != name or len(name) > 255
                 or any(character in name for character in '/\\"\r\n\0')
                 or any(ord(character) < 32 or ord(character) == 127 for character in name)):
-            raise HTTPException(400, "Invalid attachment name")
+            raise ValueError("Invalid attachment name")
+        return WORKSPACE / "inbox" / name
+
+    attachment_uploads=ProjectUploads(WORKSPACE/"tmp"/"attachment-uploads",attachment_target,
+        max_bytes=512*1024*1024,receipt_root="/workspace/inbox")
+    app.state.attachment_uploads=attachment_uploads
+    attachment_chunk_slots=asyncio.Semaphore(4)
+
+    @app.put("/v1/attachments/file")
+    async def put_attachment(request: Request, name: str):
+        try:target=attachment_target(name)
+        except ValueError:raise HTTPException(400,"Invalid attachment name")
         data = await request.body()
         if len(data) > 512 * 1024 * 1024:
             raise HTTPException(413, "Attachment too large")
-        target = WORKSPACE / "inbox" / name
+        single_identity="single-attachment"
+        attachment_uploads.fence(name,single_identity)
         temporary = target.with_name("." + target.name + ".tmp")
-        temporary.write_bytes(data)
-        os.chmod(temporary, 0o600)
-        temporary.replace(target)
+        try:
+            temporary.write_bytes(data)
+            os.chmod(temporary, 0o600)
+            temporary.replace(target)
+        finally:
+            attachment_uploads.finish_write(name,single_identity)
         return {"path": "/workspace/inbox/" + name, "bytes": len(data)}
+
+    @app.get("/v1/attachments/uploads")
+    async def attachment_upload_protocol():
+        return {"epoch":attachment_uploads.epoch,"chunk_bytes":CHUNK_BYTES}
+
+    @app.put("/v1/attachments/uploads/{upload_id}")
+    async def begin_attachment_upload(upload_id:str,name:str,size:int,issued_at:int,epoch:str):
+        return attachment_uploads.begin(upload_id,name,size,issued_at,epoch)
+
+    @app.put("/v1/attachments/uploads/{upload_id}/chunks/{offset}")
+    async def attachment_upload_chunk(upload_id:str,offset:int,request:Request):
+        async with attachment_chunk_slots:
+            if "content-length" in request.headers:
+                try:declared=int(request.headers["content-length"])
+                except ValueError:raise HTTPException(400,"attachment_upload_length_invalid")
+                if declared<0 or declared>CHUNK_BYTES:
+                    raise HTTPException(413,"attachment_upload_chunk_too_large")
+            data=bytearray()
+            async for part in request.stream():
+                if len(data)+len(part)>CHUNK_BYTES:
+                    raise HTTPException(413,"attachment_upload_chunk_too_large")
+                data.extend(part)
+            return attachment_uploads.chunk(upload_id,offset,bytes(data))
+
+    @app.post("/v1/attachments/uploads/{upload_id}/commit")
+    async def commit_attachment_upload(upload_id:str,sha256:str):
+        return attachment_uploads.commit(upload_id,sha256)
+
+    @app.delete("/v1/attachments/uploads/{upload_id}")
+    async def abort_attachment_upload(upload_id:str):
+        attachment_uploads.abort(upload_id)
+        return {"aborted":True}
 
     @app.put("/v1/project-files/file")
     async def put_project_file(request: Request, path: str, size: int):

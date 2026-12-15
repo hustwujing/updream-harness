@@ -29,9 +29,11 @@ evidence are recorded in the
 [private user Skill lifecycle release evidence](../test-evidence/ali-private-user-skill-lifecycle-report.md).
 Task confirmation-to-execution status convergence is recorded in the
 [task confirmation status evidence](../test-evidence/ali-task-confirmation-status-report.md).
+Large attachment chunking and the real Ali regression are recorded in the
+[large attachment transfer evidence](../test-evidence/ali-large-attachment-transfer-report.md).
 
 For the isolated Ali checkout, first verify the directory and branch described
-in [Getting started](getting-started.md). The runnable catalog contains 247
+in [Getting started](getting-started.md). The runnable catalog contains 248
 cases. The latest completed release baseline is the
 [235-case report](../test-evidence/ali-projectfs-range-235-case-report.md);
 the [234-case report](../test-evidence/ali-projectfs-recovery-234-case-report.md)

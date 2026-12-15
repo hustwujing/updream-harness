@@ -19,6 +19,12 @@ gap-free coverage, total length and SHA-256 before one extraction. Runtime
 startup removes abandoned staging, and sandboxes receive no object-store
 credential.
 
+Large user attachments use a separate idempotent 4 MiB chunk protocol into the
+ephemeral inbox. Runtime fences writers by filename, bounds active staging,
+verifies exact size and SHA-256 before atomic visibility, and retains a bounded
+commit receipt so a lost chunk or commit response can be replayed. Small
+attachments may still use the single-request path.
+
 Checkpoint publication freezes an immutable Runtime snapshot before downloading.
 The Host fetches bounded 1 MiB ranges with the snapshot SHA-256 and exact
 Content-Range on every response, then verifies the assembled digest before

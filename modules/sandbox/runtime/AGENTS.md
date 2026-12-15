@@ -44,6 +44,9 @@
   must receive the compact signed security policy again after resume and on
   later inputs because its current SDK has no system/developer prompt field.
 - Files leave only through declared outputs, checkpoints or validated transfers.
+- Large attachments enter the ephemeral inbox through bounded idempotent chunks
+  with exact size/SHA-256 commit. Never send the configured attachment maximum
+  as one Provider-ingress request.
 - A mounted persistent workspace may mirror only an exact CAS checkpoint
   size/SHA-256. Treat a miss as CAS fallback, reject identity conflicts, and
   prune only superseded verified mirrors under bounded quota retry.

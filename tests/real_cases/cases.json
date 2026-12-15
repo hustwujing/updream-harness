@@ -14,13 +14,13 @@
     "evidence_root": ".data/evidence/real-campaign",
     "forbid_case_specific_product_fixes": true
   },
-  "runnable_case_count": 246,
+  "runnable_case_count": 248,
   "business_case_count": 78,
   "inherited_protocol_case_count": 51,
   "parallel_case_count": 48,
   "cross_database_case_count": 7,
   "evolution_case_count": 23,
-  "supplemental_case_count": 39,
+  "supplemental_case_count": 41,
   "cases": [
     {
       "id": "S01",
@@ -8941,6 +8941,58 @@
         "conversation_install",
         "python_adaptation",
         "version_update",
+        "real_sandbox"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "USK04",
+      "title": "通过对话区分禁用、启用与删除用户私有Skill",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：通过对话区分禁用、启用与删除用户私有Skill",
+      "expect": {
+        "owner_confirmations": 3,
+        "disable_state": "DISABLED",
+        "enable_state": "ACTIVE",
+        "deleted_from_library": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "private_skill",
+        "conversation_lifecycle",
+        "owner_confirmation",
+        "state_fencing",
+        "real_sandbox"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "AT01",
+      "title": "Ali沙箱大附件幂等分块传输",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：Ali沙箱大附件幂等分块传输",
+      "expect": {
+        "exact_digest_verified": true,
+        "minimum_bytes": 41943040,
+        "single_ingress_body_maximum": 4194304
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "deployed_api_and_real_aliyun",
+      "executor": "supplemental",
+      "required_features": [
+        "large_attachment",
+        "chunked_transfer",
+        "runtime_code_bundle",
         "real_sandbox"
       ],
       "provenance": "supplemental-gates-2026-11-30"

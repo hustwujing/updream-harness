@@ -136,6 +136,11 @@ the disabled Skill remains manageable but is absent from new Turn bindings,
 the enabled Skill is available again, and the deleted Skill leaves the visible
 owner library while existing Turns retain frozen versions.
 
+`AT01` extends the catalog from 247 to 248 cases. A real Ali Primary receives a
+deterministic attachment larger than 40 MiB through the signed Runtime Code
+Bundle, verifies its exact byte count and SHA-256, and proves no individual
+Host-to-Runtime ingress body exceeds the 4 MiB chunk limit.
+
 `PV02` extends the catalog from 225 to 226 cases. It deliberately starts a real
 Ali listening process as an ordinary task and requires Runtime to terminate it
 with `background_service_misclassified` in under two minutes. The persisted

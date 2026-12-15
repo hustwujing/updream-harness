@@ -988,7 +988,9 @@ class Broker:
             data = await asyncio.to_thread(self.objects.get, attachment.object_ref, maximum=self.settings.max_attachment_bytes)
             if len(data) != attachment.size:
                 raise ValueError("Attachment size does not match its immutable record")
-            await self.runtime.put_attachment(sandbox, attachment.name, data, attachment.mime)
+            try:await self.runtime.put_attachment(sandbox,attachment.name,data,attachment.mime)
+            except httpx.HTTPError as exc:
+                raise RuntimeTransferError("attachment_transfer_failed") from exc
 
     async def _configure_user_skills(self,sandbox,turn)->dict:
         skills=await self.store.turn_user_skills(turn.id)

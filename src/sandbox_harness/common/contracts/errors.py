@@ -175,6 +175,7 @@ def public_failure(code: str, detail: str) -> tuple[str, str]:
         'artifact_too_large': '本轮成果超过保存上限，系统已停止接收且不会发布不完整成果。',
         'artifact_count_limit_exceeded': '本轮输出文件数量超过 50000 个，系统未发布不完整清单。请合并或压缩文件后重试。',
         'runtime_artifact_identity_mismatch': '沙箱输出在清单生成后发生变化，系统拒绝发布不一致的成果。',
+        'attachment_transfer_failed': '附件传入执行环境时连接中断，本轮尚未启动 Agent。原始附件已保存，可以安全重试。',
     }
     if code == 'RuntimeError' and 'stream ended without a result' in text:
         code = 'RuntimeStreamInterrupted'

@@ -21,12 +21,14 @@ IDLE_SECONDS = 600
 
 class ProjectUploads:
     def __init__(self, root: Path, target, *, max_bytes:int|None=None,
-                 chunk_bytes:int=CHUNK_BYTES,allow_out_of_order:bool=False):
+                 chunk_bytes:int=CHUNK_BYTES,allow_out_of_order:bool=False,
+                 receipt_root:str="/workspace/project"):
         self.root = root
         self.target = target
         self.max_bytes=max_bytes
         self.chunk_bytes=chunk_bytes
         self.allow_out_of_order=allow_out_of_order
+        self.receipt_root=receipt_root.rstrip("/")
         if self.chunk_bytes<=0:
             raise ValueError('project_upload_limits_invalid')
         self.epoch = uuid.uuid4().hex
@@ -211,7 +213,7 @@ class ProjectUploads:
             raise HTTPException(400, 'project_upload_path_invalid')
         self.require_current(value['path'], identity)
         value['temporary'].replace(target)
-        receipt = {'path': '/workspace/project/' + value['path'],
+        receipt = {'path': self.receipt_root + '/' + value['path'],
                    'bytes': value['size'], 'sha256': actual}
         value.update(status='complete', receipt=receipt, touched=time.monotonic())
         self.finish_write(value['path'], identity)

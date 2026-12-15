@@ -20,7 +20,7 @@ To add another sandbox backend, follow
 The public repository is [hustwujing/updream-harness](https://github.com/hustwujing/updream-harness)
 on branch `sandbox-harness-platform-parallel-ali`.
 
-The current runnable modular Ali catalog contains 247 cases. It includes the prior 235
+The current runnable modular Ali catalog contains 248 cases. It includes the prior 235
 cases plus `P32` for three dialogue-triggered concurrent JobGroup batches and
 `MC02` for Media-continuation Operation identity refresh, plus `EVO19`-`EVO22`
 for bounded dual-instance B-side admission, Redis outage isolation, 100,000-entry
@@ -37,6 +37,9 @@ owner-private Skill execution, URL-import recovery, conversational authoring,
 and distinct enable/disable/delete confirmation. See the
 [private Skill lifecycle report](docs/test-evidence/ali-private-user-skill-lifecycle-report.md)
 for the latest affected release and real-case evidence.
+`AT01` adds exact, chunked transfer of attachments larger than 40 MiB through a
+real Ali Runtime. See the
+[large attachment transfer report](docs/test-evidence/ali-large-attachment-transfer-report.md).
 See the
 [235-case parallel ProjectFS report](docs/test-evidence/ali-projectfs-range-235-case-report.md)
 for the current result, defect audit and release identities. The

@@ -81,6 +81,13 @@ def test_public_turn_failure_explains_workspace_restore_unavailability():
     assert 'private.runtime' not in str(value) and 'ReadError' not in str(value)
 
 
+def test_public_turn_failure_explains_pre_execution_attachment_retry():
+    value=public_turn_failure(code='attachment_transfer_failed',detail='private',turn_id='d'*32)
+    assert value['error_code']=='attachment_transfer_failed'
+    assert '尚未启动 Agent' in value['error_message']
+    assert '重新发送' in value['error_action'] and '不会重复 Provider' in value['error_action']
+
+
 def test_public_turn_failure_offers_new_thread_for_cleanup_block():
     value=public_turn_failure(code='sandbox_cleanup_pending',detail='private',turn_id='f'*32)
     assert value['error_code']=='sandbox_cleanup_pending'

@@ -81,6 +81,7 @@ def public_turn_failure(*, code: str, detail: str, turn_id: str) -> dict:
         "sandbox_cleanup_pending": "你可以新建会话立即继续，或等待环境释放后在当前会话重试。",
         "checkpoint_restore_failed": "请提供查询编号联系管理员，不要删除已有工作区数据。",
         "checkpoint_version_rolled_back": "系统已回退到上一验证版本，请发送“继续”重试。",
+        "attachment_transfer_failed": "请在当前会话重新发送消息并附上原文件；本轮未启动 Agent，不会重复 Provider 操作。",
     }.get(public_code) or "请按提示处理；若问题持续，请提供查询编号联系管理员。")
     return {
         "error_code": public_code,

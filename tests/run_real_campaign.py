@@ -664,6 +664,7 @@ SUPPLEMENTAL_RUNNERS={
     "USK02":"run_real_user_skills.py",
     "USK03":"run_real_user_skills.py",
     "USK04":"run_real_user_skills.py",
+    "AT01":"run_real_large_attachment.py",
 }
 
 GPU_RUNNER="run_real_gpu_scheduler.py"

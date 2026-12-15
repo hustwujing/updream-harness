@@ -17,7 +17,8 @@ from sandbox_harness.common.contracts.projectfs import (ProjectFSConfiguration,
     ProjectFSErrorCode,ProjectFSFailure)
 from sandbox_harness.common.storage.objects import (ObjectStore)
 from sandbox_harness.common.sandbox.pool import (SandboxPool)
-from sandbox_harness.common.sandbox.runtime import (RuntimeStreamInterrupted, StagedRuntimeObject)
+from sandbox_harness.common.sandbox.runtime import (RuntimeStreamInterrupted,RuntimeTransferError,
+    StagedRuntimeObject)
 from sandbox_harness.common.sandbox.sandbox import (FakeSandboxBackend)
 from sandbox_harness.common.contracts.sandbox_contracts import (SandboxCapabilities,
     SandboxCreateOutcomeUnknown, SandboxCreateRequest, SandboxHandle, SandboxProviderUnavailable)
@@ -75,6 +76,21 @@ def test_checkpoint_restore_error_classifies_transient_transport_without_private
     assert transient.error_code=='sandbox_workspace_restore_unavailable'
     assert rejected.error_code=='checkpoint_restore_failed'
     assert 'private' not in str(transient) and 'private' not in str(rejected)
+
+
+async def test_attachment_transport_failure_is_stable_and_pre_execution(tmp_path):
+    objects=ObjectStore(tmp_path/'objects');data=b'large-input';reference,digest=objects.put(data)
+    class FailedRuntime:
+        async def put_attachment(self,*args,**kwargs):
+            raise httpx.ReadError('private endpoint reset',request=httpx.Request('PUT','https://private'))
+    broker=object.__new__(Broker);broker.objects=objects;broker.runtime=FailedRuntime()
+    broker.settings=SimpleNamespace(max_attachment_bytes=1024)
+    attachment=SimpleNamespace(object_ref=reference,size=len(data),name='input.mov',
+        mime='video/quicktime',sha256=digest)
+    with pytest.raises(RuntimeTransferError) as caught:
+        await broker._materialize_attachments(SimpleNamespace(),[attachment])
+    assert getattr(caught.value,'error_code','')=='attachment_transfer_failed'
+    assert 'private' not in str(caught.value)
 
 
 async def test_background_control_resolves_owner_scoped_active_sandbox_across_processes():

@@ -99,6 +99,29 @@ async def test_large_managed_file_crosses_bounded_ingress_and_lost_replies(tmp_p
     assert not list((tmp_path/'workspace/tmp/project-uploads').glob('*.part'))
 
 
+async def test_large_attachment_crosses_bounded_ingress_with_exact_commit(tmp_path,monkeypatch):
+    app=runtime(tmp_path,monkeypatch,'');upstream=httpx.ASGITransport(app=app)
+    bodies=[];dropped=set()
+    class Ingress(httpx.AsyncBaseTransport):
+        async def handle_async_request(self,request):
+            body=await request.aread();bodies.append((request.url.path,len(body)))
+            if len(body)>CHUNK:return httpx.Response(413)
+            response=await upstream.handle_async_request(request)
+            key=('chunk' if '/chunks/' in request.url.path else
+                'commit' if request.url.path.endswith('/commit') else '')
+            if key and key not in dropped and response.is_success:
+                dropped.add(key);await response.aread()
+                raise httpx.ReadError('reply lost',request=request)
+            return response
+    payload=b'a'*(CHUNK*2+123)
+    client=RuntimeClient(transport=Ingress());sandbox=make_sandbox()
+    await client.put_attachment(sandbox,'large.mov',payload,'video/quicktime')
+    assert (tmp_path/'workspace/inbox/large.mov').read_bytes()==payload
+    assert max(size for _,size in bodies)<=CHUNK
+    assert dropped=={'chunk','commit'}
+    assert not list((tmp_path/'workspace/tmp/attachment-uploads').glob('*.part'))
+
+
 def make_sandbox():
     return Sandbox(id='sandbox',harness=Harness.CODEX,image='image',runtime_url='http://runtime',metadata={})
 

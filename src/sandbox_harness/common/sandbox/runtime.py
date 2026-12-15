@@ -456,12 +456,67 @@ class RuntimeClient:
                 except httpx.HTTPError:pass
 
     async def put_attachment(self, sandbox: Sandbox, name: str, data: bytes, mime: str) -> None:
+        if len(data)>PROJECT_UPLOAD_CHUNK_BYTES:
+            async def chunks():
+                for offset in range(0,len(data),PROJECT_UPLOAD_CHUNK_BYTES):
+                    yield data[offset:offset+PROJECT_UPLOAD_CHUNK_BYTES]
+            await self._put_attachment_chunks(sandbox,name,chunks(),size=len(data),mime=mime)
+            return
         await self._resolve_endpoint(sandbox)
         async with observed_async_client('sandbox-runtime',base_url=sandbox.runtime_url, headers={**sandbox.runtime_headers,**carrier()}, timeout=300, trust_env=False,transport=self.transport) as client:
             response = await self._request_with_startup_retry(client,"PUT","/v1/attachments/file",
                 params={"name": name}, content=data,
                 headers={"Content-Type": mime})
             self._raise_for_status(sandbox,response)
+
+    async def _put_attachment_chunks(self,sandbox:Sandbox,name:str,content,*,size:int,mime:str)->dict:
+        await self._resolve_endpoint(sandbox)
+        upload_path="/v1/attachments/uploads/"+uuid.uuid4().hex
+        issued_at=int(time.time());digest=hashlib.sha256();offset=0;pending=bytearray()
+        async with observed_async_client('sandbox-runtime',base_url=sandbox.runtime_url,
+                headers={**sandbox.runtime_headers,**carrier()},timeout=300,
+                trust_env=False,transport=self.transport) as client:
+            async def send_chunk(body):
+                nonlocal offset
+                response=await self._request_with_startup_retry(client,"PUT",
+                    upload_path+"/chunks/"+str(offset),content=body,
+                    headers={"Content-Type":mime})
+                self._raise_for_status(sandbox,response)
+                if response.json()!={"bytes":len(body),"offset":offset}:
+                    raise RuntimeTransferError("runtime_attachment_chunk_receipt_mismatch")
+                digest.update(body);offset+=len(body)
+            try:
+                response=await self._request_with_startup_retry(client,"GET",
+                    "/v1/attachments/uploads")
+                self._raise_for_status(sandbox,response);epoch=response.json().get("epoch")
+                if not isinstance(epoch,str) or len(epoch)!=32:
+                    raise RuntimeTransferError("runtime_attachment_epoch_invalid")
+                response=await self._request_with_startup_retry(client,"PUT",upload_path,
+                    params={"name":name,"size":size,"issued_at":issued_at,"epoch":epoch})
+                self._raise_for_status(sandbox,response);chunk_size=response.json().get("chunk_bytes")
+                if not isinstance(chunk_size,int) or not 0<chunk_size<=PROJECT_UPLOAD_CHUNK_BYTES:
+                    raise RuntimeTransferError("runtime_attachment_chunk_limit_invalid")
+                async for part in content:
+                    if offset+len(pending)+len(part)>size:
+                        raise RuntimeTransferError("runtime_transfer_size_mismatch")
+                    view=memoryview(part)
+                    while view:
+                        length=min(chunk_size-len(pending),len(view))
+                        pending.extend(view[:length]);view=view[length:]
+                        if len(pending)==chunk_size:
+                            await send_chunk(bytes(pending));pending.clear()
+                if pending:await send_chunk(bytes(pending))
+                if offset!=size:raise RuntimeTransferError("runtime_transfer_size_mismatch")
+                response=await self._request_with_startup_retry(client,"POST",
+                    upload_path+"/commit",params={"sha256":digest.hexdigest()})
+                self._raise_for_status(sandbox,response);result=response.json()
+                if (result.get("path")!="/workspace/inbox/"+name
+                        or result.get("bytes")!=size or result.get("sha256")!=digest.hexdigest()):
+                    raise RuntimeTransferError("runtime_attachment_receipt_mismatch")
+                return result
+            finally:
+                try:await client.delete(upload_path,timeout=5)
+                except httpx.HTTPError:pass
 
     async def put_project_file(self, sandbox: Sandbox, path: str, data: bytes, mime: str) -> None:
         if len(data) > PROJECT_UPLOAD_CHUNK_BYTES:
