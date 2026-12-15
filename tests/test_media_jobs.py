@@ -103,6 +103,9 @@ async def test_media_batch_confirm_is_atomic_and_idempotent(tmp_path):
                 model="seedream-5.0",turn_id=turn.id,idempotency_key=f"batch-draft-{index}"),
                 expires_at=now()+timedelta(minutes=10),provider_spec=spec)
             drafts.append(draft)
+        with pytest.raises(RuntimeError,match="media_confirmation_not_ready"):
+            await store.confirm_media_batch(turn.id,owner,
+                provider_specs={draft.id:spec for draft in drafts})
         await store.seal_media_batch(turn.id,thread.id,owner)
         specs={draft.id:spec for draft in drafts}
         first=await store.confirm_media_batch(turn.id,owner,provider_specs=specs)

@@ -681,13 +681,24 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     async def get_media_draft(draft_id: str, request: Request):
         value = await store.get_media_draft(draft_id, request.state.owner_id)
         if not value: raise HTTPException(404, "Media draft not found")
+        if value.turn_id:
+            batch=await store.media_batch_status(value.turn_id,request.state.owner_id)
+            value=value.model_copy(update={"confirmable":bool(batch and
+                batch["status"] in {"sealed","delivering","continued"})})
         return value
 
     @app.get("/api/threads/{thread_id}/media/drafts")
     async def list_media_drafts(thread_id: str, request: Request):
         if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
-        return await store.list_media_drafts(thread_id, request.state.owner_id)
+        values=await store.list_media_drafts(thread_id, request.state.owner_id)
+        statuses={}
+        for turn_id in {value.turn_id for value in values if value.turn_id}:
+            batch=await store.media_batch_status(turn_id,request.state.owner_id)
+            statuses[turn_id]=batch["status"] if batch else ""
+        return [value.model_copy(update={"confirmable":not value.turn_id or
+            statuses.get(value.turn_id) in {"sealed","delivering","continued"}})
+            for value in values]
 
     @app.patch("/api/media/drafts/{draft_id}")
     async def update_media_draft(draft_id: str, value: MediaDraftUpdate, request: Request):
@@ -739,6 +750,10 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
                 media_catalog.validate_parameters(draft.kind,draft.model,draft.parameters,
                     generation_mode=draft.generation_mode,references=snapshot["references"])
                 specs[draft.id]=spec
+            for _ in range(20):
+                batch=await store.media_batch_status(turn_id,request.state.owner_id)
+                if not batch or batch["status"]!="open":break
+                await asyncio.sleep(.25)
             return await store.confirm_media_batch(turn_id,request.state.owner_id,
                 provider_specs=specs)
         except (KeyError,ValueError) as exc:

@@ -69,7 +69,8 @@ describe('API boundary',()=>{
  });
  it('classifies expired and changed media confirmations clearly',async()=>{
   globalThis.document={baseURI:'https://example.test/app/'};
-  const replies=['media_confirmation_expired','media_confirmation_state_changed'];
+  const replies=['media_confirmation_expired','media_confirmation_state_changed',
+   'media_confirmation_not_ready'];
   globalThis.fetch=vi.fn(async()=>new Response(JSON.stringify({detail:replies.shift()}),{status:409}));
   await expect(api('media/drafts/expired/confirm',{method:'POST'})).rejects.toMatchObject({
    code:'media_confirmation_expired',
@@ -77,6 +78,9 @@ describe('API boundary',()=>{
   await expect(api('media/drafts/cancelled/confirm',{method:'POST'})).rejects.toMatchObject({
    code:'media_confirmation_state_changed',
    message:'确认状态已变化，未重复提交生成任务。请刷新后查看当前状态。'});
+  await expect(api('media/drafts/preparing/confirm',{method:'POST'})).rejects.toMatchObject({
+   code:'media_confirmation_not_ready',
+   message:'确认单正在准备中，请稍候；系统不会提交生成任务。'});
  });
  it('never exposes an HTML proxy error body',async()=>{
   globalThis.document={baseURI:'https://example.test/sandbox-harness-platform-parallel/'};

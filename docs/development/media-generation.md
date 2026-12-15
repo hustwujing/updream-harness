@@ -193,6 +193,9 @@ recovery fallback when the model omits `commit`.
 Open batches are never projected as user-confirmable actions. `sandbox-media
 prepare` derives its default idempotency key from the canonical request, so an
 identical retry converges on the same Draft after an ambiguous handoff result;
+the Draft view exposes authoritative `confirmable=false` until the batch is
+sealed. A stale direct request during that short window returns
+`media_confirmation_not_ready` and performs no Provider submission.
 an intentionally identical second output requires an explicit distinct key.
 
 ## Job and recovery

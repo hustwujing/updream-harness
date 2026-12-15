@@ -153,6 +153,8 @@ class MediaJobsTransactions:
             batch=await db.get(MediaBatchRow,turn_id,with_for_update=True)
             if not batch or batch.owner_id!=owner_id:
                 raise KeyError("media_batch_not_found")
+            if batch.status=="open":
+                raise RuntimeError("media_confirmation_not_ready")
             if batch.status not in {"sealed","delivering","continued"}:
                 raise RuntimeError("media_confirmation_state_changed")
             drafts=list((await db.execute(select(MediaDraftRow).where(

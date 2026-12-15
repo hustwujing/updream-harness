@@ -619,6 +619,7 @@ class MediaDraftView(BaseModel):
     expires_at: datetime
     job_id: str = ""
     output_role: Literal["candidate", "workspace", "delivery"] = "candidate"
+    confirmable: bool = True
 
 
 class MediaJobOutputView(BaseModel):

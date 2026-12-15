@@ -219,7 +219,9 @@ must not depend on Redis.
   pending confirmation does not animate the execution graph as active work.
   Expired confirmation returns `media_confirmation_expired`; a cancelled,
   already-handled or otherwise changed confirmation returns
-  `media_confirmation_state_changed`. Neither code permits a Provider submit.
+  `media_confirmation_state_changed`. An open batch returns
+  `media_confirmation_not_ready` and remains hidden from confirmation UI until
+  `confirmable=true`. None of these codes permits a Provider submit.
   Natural-language continuation may prepare a new Draft but never authorizes it.
 - Markdown renders no raw HTML. Sandbox paths become links only after resolving
   to owner-checked artifact/project-file APIs.
