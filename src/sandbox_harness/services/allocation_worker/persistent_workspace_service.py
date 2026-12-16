@@ -113,9 +113,16 @@ class PersistentWorkspaceService:
                 for result in await asyncio.gather(*completed,return_exceptions=True):
                     if isinstance(result,Exception):
                         event('persistent_workspace.dispatch_failed',level=40,exc=result)
-                for operation in await self.store.claim_persistent_workspace_operations(
-                        self.owner,limit=concurrency-len(tasks),lease_seconds=self.lease_seconds):
-                    tasks.add(asyncio.create_task(self._execute(operation)))
+                available=concurrency-len(tasks)
+                if available>0:
+                    try:
+                        operations=await self.store.claim_persistent_workspace_operations(
+                            self.owner,limit=available,lease_seconds=self.lease_seconds)
+                    except Exception as exc:
+                        event('persistent_workspace.dispatch_failed',level=40,exc=exc)
+                    else:
+                        for operation in operations:
+                            tasks.add(asyncio.create_task(self._execute(operation)))
                 try:await asyncio.wait_for(stop.wait(),timeout=.5)
                 except TimeoutError:pass
         finally:

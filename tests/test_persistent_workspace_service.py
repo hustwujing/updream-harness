@@ -35,6 +35,31 @@ class Provider:
     async def aclose(self):pass
 
 
+async def test_dispatcher_survives_claim_failure_and_full_concurrency(tmp_path,monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    value=policy(tmp_path);concurrency=value.provisioning.concurrency
+    stop=asyncio.Event();entered=asyncio.Event();limits=[];calls=0
+    async def claim(owner,*,limit,lease_seconds):
+        nonlocal calls;calls+=1;limits.append(limit)
+        assert limit>0
+        if calls==1:raise ConnectionError('temporary')
+        return [{'id':str(i)} for i in range(concurrency)]
+    service=PersistentWorkspaceService(SimpleNamespace(claim_persistent_workspace_operations=claim),
+        Provider(),value)
+    async def execute(operation):
+        entered.set();await stop.wait()
+    monkeypatch.setattr(service,'_execute',execute)
+    runner=asyncio.create_task(service.run(stop))
+    try:
+        await asyncio.wait_for(entered.wait(),2)
+        await asyncio.sleep(.65)
+        assert not runner.done() and calls==2
+        assert limits==[concurrency,concurrency]
+    finally:
+        stop.set();await asyncio.wait_for(runner,2)
+
+
 class PollingProvider(Provider):
     def __init__(self):super().__init__();self.polls=0
     async def advance(self,policy,binding,operation,checkpoint):
