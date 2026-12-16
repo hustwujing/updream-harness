@@ -54,3 +54,9 @@ def test_sandbox_cleanup_pending_explains_safe_thread_block():
     code,message=public_failure('sandbox_cleanup_pending','private provider detail')
     assert code=='sandbox_cleanup_pending'
     assert '安全释放' in message and '尚未开始执行' in message
+
+
+def test_sandbox_reconciliation_timeout_explains_new_thread_option():
+    code,message=public_failure('sandbox_allocation_reconciliation_timeout','private provider detail')
+    assert code=='sandbox_allocation_reconciliation_timeout'
+    assert '新建会话' in message and '当前会话需等待' in message

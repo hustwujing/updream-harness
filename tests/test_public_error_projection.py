@@ -81,6 +81,15 @@ def test_public_turn_failure_explains_workspace_restore_unavailability():
     assert 'private.runtime' not in str(value) and 'ReadError' not in str(value)
 
 
+def test_public_turn_failure_distinguishes_unknown_sandbox_create():
+    value=public_turn_failure(code='sandbox_allocation_reconciliation_timeout',
+        detail='private provider response',turn_id='a'*32)
+    assert value['error_code']=='sandbox_allocation_reconciliation_timeout'
+    assert '新建会话' in value['error_message']
+    assert '当前会话需等待' in value['error_action']
+    assert 'private provider response' not in str(value)
+
+
 def test_public_turn_failure_explains_pre_execution_attachment_retry():
     value=public_turn_failure(code='attachment_transfer_failed',detail='private',turn_id='d'*32)
     assert value['error_code']=='attachment_transfer_failed'

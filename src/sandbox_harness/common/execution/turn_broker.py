@@ -52,6 +52,10 @@ class SandboxAllocationTimeout(RuntimeError):
     error_code = "sandbox_allocation_timeout"
 
 
+class SandboxAllocationReconciliationTimeout(SandboxAllocationTimeout):
+    error_code = "sandbox_allocation_reconciliation_timeout"
+
+
 @dataclass(frozen=True)
 class RuntimeDiagnosticState:
     instance_id:str
@@ -108,6 +112,7 @@ class Broker:
         self.workspace_policy=(selected_policy if selected_policy
             and settings.backend in selected_policy.sandbox_providers else None)
         self.tasks: dict[str, asyncio.Task] = {}
+        self._pending_sandbox_acquisitions: dict[str, asyncio.Future[None]] = {}
         self.reconciliation_tasks: dict[str, asyncio.Task] = {}
         self.locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self.lock_users: dict[str, int] = defaultdict(int)
@@ -300,9 +305,7 @@ class Broker:
             "X-Updream-Turn-ID":turn.id,"X-Updream-Thread-ID":turn.thread_id,
             "X-Updream-Sandbox-ID":sandbox_id or turn.sandbox_id}
 
-    async def close(self) -> set[tuple[str,str]]:
-        preserve_sandbox_keys={self.pool.sandbox_key(sandbox)
-            for sandbox in self.active_sandboxes.values()}
+    async def close(self, *, sandbox_acquire_grace_seconds: float = 0) -> set[tuple[str,str]]:
         self.closing = True
         if self.recovery_task:
             self.recovery_task.cancel()
@@ -310,6 +313,16 @@ class Broker:
             self.ready_task.cancel()
         if self.reaper_task:
             self.reaper_task.cancel()
+        pending = [future for future in self._pending_sandbox_acquisitions.values()
+            if not future.done()]
+        if pending and sandbox_acquire_grace_seconds > 0:
+            event("sandbox.acquire.shutdown_drain", count=len(pending))
+            _, unfinished = await asyncio.wait(pending, timeout=sandbox_acquire_grace_seconds)
+            if unfinished:
+                event("sandbox.acquire.shutdown_drain_timeout", level=logging.WARNING,
+                    count=len(unfinished))
+        preserve_sandbox_keys={self.pool.sandbox_key(sandbox)
+            for sandbox in self.active_sandboxes.values()}
         for turn_id,task in list(self.tasks.items()):
             # A pause is already represented by task cancellation. Cancelling it a
             # second time interrupts the checkpoint transaction during shutdown.
@@ -769,36 +782,53 @@ class Broker:
             lease_owner=self.instance_id,recovery_generation=generation)
 
     async def _acquire_for_turn(self, thread, turn, workspace):
+        if self.closing:
+            raise asyncio.CancelledError()
         started_at, phase = await self.store.turn_sandbox_allocation_window(turn.id)
         if started_at is None:
             started = await self._environment_phase(turn.id, "allocating_sandbox")
             started_at, phase = utc_datetime(started.created_at), "allocating_sandbox"
+        acquisition = {"reconciling": phase == "reconciling_sandbox"}
         remaining = self.settings.primary_sandbox_allocation_timeout_seconds - (now() - started_at).total_seconds()
         if remaining <= 0:
-            raise SandboxAllocationTimeout("sandbox_allocation_timeout")
+            error = (SandboxAllocationReconciliationTimeout if acquisition["reconciling"]
+                else SandboxAllocationTimeout)
+            raise error(error.error_code)
         deadline = asyncio.timeout(remaining)
         try:
             async with deadline:
-                return await self._acquire_with_reconciliation(thread, turn, workspace, phase)
+                return await self._acquire_with_reconciliation(
+                    thread, turn, workspace, phase, acquisition)
         except TimeoutError as exc:
             if not deadline.expired():
                 raise
-            raise SandboxAllocationTimeout("sandbox_allocation_timeout") from exc
+            error = (SandboxAllocationReconciliationTimeout if acquisition["reconciling"]
+                else SandboxAllocationTimeout)
+            raise error(error.error_code) from exc
 
-    async def _acquire_with_reconciliation(self, thread, turn, workspace, phase):
+    async def _acquire_with_reconciliation(self, thread, turn, workspace, phase, acquisition):
         while True:
+            if self.closing:
+                raise asyncio.CancelledError()
             try:
-                sandbox = await self.pool.acquire(
-                    thread_id=thread.id,turn_id=turn.id,harness=turn.harness,
-                    environment={},image=turn.runtime_image_digest or
-                    self.settings.image_for(turn.harness.value),
-                    ownership_owner_id=thread.owner_id,workspace=workspace)
+                settled = asyncio.get_running_loop().create_future()
+                self._pending_sandbox_acquisitions[turn.id] = settled
+                try:
+                    sandbox = await self.pool.acquire(
+                        thread_id=thread.id,turn_id=turn.id,harness=turn.harness,
+                        environment={},image=turn.runtime_image_digest or
+                        self.settings.image_for(turn.harness.value),
+                        ownership_owner_id=thread.owner_id,workspace=workspace)
+                finally:
+                    self._pending_sandbox_acquisitions.pop(turn.id, None)
+                    if not settled.done():settled.set_result(None)
                 if phase == "retiring_sandbox":
                     await self._environment_phase(turn.id, "allocating_sandbox")
                 return sandbox
             except (SandboxCreateOutcomeUnknown, SandboxProviderUnavailable) as exc:
                 if isinstance(exc, SandboxProviderUnavailable) and phase != "reconciling_sandbox":
                     raise
+                acquisition["reconciling"] = True
                 if phase != "reconciling_sandbox":
                     await self._environment_phase(turn.id, "reconciling_sandbox")
                     phase = "reconciling_sandbox"

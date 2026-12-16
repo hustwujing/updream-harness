@@ -78,6 +78,8 @@ def public_turn_failure(*, code: str, detail: str, turn_id: str) -> dict:
         "sandbox_workspace_restore_unavailable": (
             "请稍后重新发送本轮消息；系统会从上一个已保存的工作区继续。"),
         "sandbox_allocation_timeout": "系统会在后台处理待确认的沙箱资源。",
+        "sandbox_allocation_reconciliation_timeout": (
+            "系统仍在核对原沙箱创建结果。请新建会话继续，当前会话需等待资源核对完成后再重试。"),
         "sandbox_cleanup_pending": "你可以新建会话立即继续，或等待环境释放后在当前会话重试。",
         "checkpoint_restore_failed": "请提供查询编号联系管理员，不要删除已有工作区数据。",
         "checkpoint_version_rolled_back": "系统已回退到上一验证版本，请发送“继续”重试。",

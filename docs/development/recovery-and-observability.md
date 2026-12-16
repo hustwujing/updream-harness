@@ -7,8 +7,20 @@ The Primary Turn's first persisted allocation phase starts
 The budget covers capacity waits, create and reconciliation across Worker
 takeover. Queue time before allocation is excluded. An uncertain create emits
 `reconciling_sandbox` and subsequent observations reuse the original allocation.
-At the deadline the Turn surfaces `sandbox_allocation_timeout` through the
-normal terminal state and transcript error. Any potentially accepted create
+On graceful PlatformWorker shutdown, Broker stops admitting new Turns and
+allows an in-flight Primary acquisition up to 20 seconds to settle before
+cancelling its Turn. This fits the service unit's 30-second stop deadline and
+lets a normal provider response persist its ownership handle. SIGKILL or a
+request that outlasts the grace still uses the unknown-outcome recovery path.
+The shutdown/recovery regression checks that the next Broker completes the
+same Turn using the recorded sandbox with exactly one Provider create. It
+also checks that an unfinished request is cancelled when the grace expires,
+leaving the original durable ownership for conservative reconciliation.
+At the allocation deadline, a Turn that entered `reconciling_sandbox` surfaces
+`sandbox_allocation_reconciliation_timeout`, with guidance to use a new Thread
+while the original resource is checked. Other capacity/create waits surface
+`sandbox_allocation_timeout`. Both are terminal before Runtime execution; the
+failed input is never automatically replayed. Any potentially accepted create
 remains charged and moves to durable cleanup. A matching instance is deleted.
 Without a handle, an empty scoped inventory can prove absence only after the
 terminal Turn timestamp plus the frozen sandbox lifetime and the provider's

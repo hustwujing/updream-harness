@@ -638,6 +638,73 @@ async def test_broker_close_preserves_sandbox_that_was_active_before_task_cancel
         await store.close()
 
 
+@pytest.mark.parametrize("finish_during_grace", [True, False])
+async def test_graceful_broker_close_waits_for_primary_sandbox_create_receipt(
+        tmp_path, finish_during_grace):
+    from sandbox_harness.common.db.core import CoreRepository
+
+    class Backend(FakeSandboxBackend):
+        def __init__(self):
+            super().__init__()
+            self.create_started = asyncio.Event()
+            self.allow_create = asyncio.Event()
+            self.create_cancelled = False
+            self.creates = 0
+
+        async def create(self, request):
+            self.create_started.set()
+            try:
+                await self.allow_create.wait()
+            except asyncio.CancelledError:
+                self.create_cancelled = True
+                raise
+            self.creates += 1
+            return await super().create(request)
+
+    settings = Settings(data_root=tmp_path, backend="fake", gateway_signing_key="k" * 32)
+    backend = Backend()
+    store = CoreRepository("sqlite+aiosqlite:///" + str(tmp_path / "drain.db"),
+        namespace=backend.namespace)
+    await store.initialize()
+    catalog = HarnessCatalog()
+    pool = SandboxPool(backend, {h: "" for h in Harness}, {h: 0 for h in Harness},
+        ownership=store.ownership)
+    broker = Broker(settings, store, ObjectStore(tmp_path / "objects"), pool, Runtime(), catalog)
+    try:
+        profile = catalog.resolve("codex", "gpt-5.6", "standard")
+        thread = await store.create_thread(ThreadCreate(harness=Harness.CODEX, model=profile.model),
+            profile, "owner")
+        turn = await broker.submit(thread.id, TurnCreate(message="start", idempotency_key="drain-create"))
+        await asyncio.wait_for(backend.create_started.wait(), 3)
+        closing = asyncio.create_task(broker.close(
+            sandbox_acquire_grace_seconds=2 if finish_during_grace else .05))
+        await asyncio.sleep(.05)
+        if finish_during_grace:
+            assert not closing.done() and not backend.create_cancelled
+            backend.allow_create.set()
+        await asyncio.wait_for(closing, 3)
+        identity = store.ownership.identity(backend.provider, turn.id)
+        owned = await store.ownership.get(identity)
+        assert owned is not None
+        if not finish_during_grace:
+            assert backend.create_cancelled and not owned["handle"] and backend.creates == 0
+            return
+        assert not backend.create_cancelled and owned["handle"]
+        recovered = Broker(settings, store, ObjectStore(tmp_path / "objects"), pool,
+            Runtime(), catalog)
+        await recovered.reconcile()
+        if turn.id in recovered.tasks:
+            await asyncio.wait_for(recovered.tasks[turn.id], 3)
+        assert (await store.get_turn(turn.id)).state == TurnState.COMPLETED
+        assert backend.creates == 1
+        await recovered.close()
+    finally:
+        backend.allow_create.set()
+        await broker.close()
+        await pool.close()
+        await store.close()
+
+
 class InterruptedRuntime(Runtime):
     async def run(self, sandbox, **kwargs):
         yield RuntimeEvent(kind=EventKind.TEXT_DELTA, payload={"text": "partial"})
@@ -1023,6 +1090,8 @@ async def test_turn_waits_for_retained_sandbox_deletion_before_reacquiring():
         return now(), "allocating_sandbox"
     broker=object.__new__(Broker)
     broker.settings=Settings(backend="fake")
+    broker.closing=False
+    broker._pending_sandbox_acquisitions={}
     broker.pool=SimpleNamespace(ownership=SimpleNamespace(thread_cleanup_pending=pending),
         acquire=acquire)
     broker.store=SimpleNamespace(get_turn=current,turn_sandbox_allocation_window=window)
@@ -1718,11 +1787,13 @@ async def test_primary_allocation_deadline_stops_before_runtime_and_preserves_ow
         await asyncio.wait_for(broker.tasks[turn.id], 4)
         current = await core.get_turn(turn.id)
         assert current.state == TurnState.FAILED
-        assert current.error_code == "sandbox_allocation_timeout"
+        assert current.error_code == ("sandbox_allocation_reconciliation_timeout"
+            if lost_response else "sandbox_allocation_timeout")
         assert not current.runtime_execution_id and backend.creates == 1
         assert not (await core.get_thread(thread.id)).active_turn_id
         errors = [item for item in await core.items_after(thread.id) if item.type.value == "error"]
-        assert len(errors) == 1 and "等待沙箱超时，本轮未开始执行" in errors[0].summary
+        assert len(errors) == 1
+        assert ("沙箱创建结果仍在核对" if lost_response else "等待沙箱超时") in errors[0].summary
 
         identity = core.ownership.identity(backend.provider, turn.id)
         assert (await core.ownership.get(identity))["state"] == "DELETE_PENDING"

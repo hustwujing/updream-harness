@@ -470,7 +470,10 @@ class PlatformWorker:
             self.stop_event.set();continuation.stop_event.set()
             for task in self.tasks:task.cancel()
             await asyncio.gather(*self.tasks,return_exceptions=True)
-            preserved=await self.broker.close()
+            # The unit has a 30-second stop deadline. Let in-flight provider
+            # creation settle before cancelling the Turn, so a normal restart
+            # does not turn a known response into an hour-long unknown outcome.
+            preserved=await self.broker.close(sandbox_acquire_grace_seconds=20)
             await self.pool.close(preserve_sandbox_keys=(preserved
                 | await self.store.active_sandbox_keys()))
             await self.pool.backend.aclose()
