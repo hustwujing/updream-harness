@@ -9,7 +9,8 @@ export function parametersFor(model, draft) {
     const values = {duration: source.duration === -1 ? 5 : source.duration ?? 5,
       resolution: source.resolution === '2K' ? '2k' : source.resolution ?? '720p',
       ...(source.prompt !== undefined ? {prompt: source.prompt} : {}),
-      ...(source.generate_audio !== undefined ? {generate_audio: source.generate_audio} : {})};
+      ...(source.generate_audio !== undefined ? {generate_audio: source.generate_audio} : {}),
+      ...(source.watermark !== undefined ? {watermark: source.watermark} : {})};
     if (draft.generation_mode !== 'first_frame')
       values.aspect_ratio = ['adaptive', 'auto'].includes(source.aspect_ratio) ? '16:9' : source.aspect_ratio ?? '16:9';
     return values;
