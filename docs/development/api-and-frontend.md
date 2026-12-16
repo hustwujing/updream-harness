@@ -37,6 +37,12 @@ must not depend on Redis.
 
 - `api.js` is the API/error mapping layer; do not scatter raw fetch contracts
   through components.
+- Background process list/cancel/stop share the API's `background_api` error
+  boundary. Retryable SandboxBackend failures return 503 with a stable provider
+  code and `Retry-After: 1`; Runtime HTTP failures return 502. Preserve owner
+  checks, do not convert failed observations into an empty list, and never
+  expose SDK messages. Cover transport recovery and foreign owners with
+  `tests/test_background_api_errors.py`; `PV01` exercises the real success path.
 - The Thread ID lives in the query string and browser history.
 - Thread navigation commits the selection and URL only after the target's
   primary workspace payload loads. Failure preserves the previous Thread and

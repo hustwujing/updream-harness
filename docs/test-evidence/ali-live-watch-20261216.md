@@ -134,6 +134,28 @@ successful user execution. Moving Primary creation outside the PlatformWorker
 lifecycle remains a recorded architecture consideration; this watch did not
 change that contract or replay the failed Turn.
 
+## Background API provider failure boundary
+
+At 15:39:44 a browser `GET /api/turns/{turn_id}/background-jobs` encountered
+`SandboxProviderUnavailable` in the provider lookup. The exception escaped the
+API handler, producing a generic failure and Uvicorn diagnostic. The user
+execution continued normally: Child Job `6da12b7e916a4b65bfa58c82bd0e1e15`
+succeeded at 15:39:08, its group continued in under one second, and continuation
+Turn `74e2412351ed48e9a17e67559644eb6a` completed without tool failures.
+
+List/cancel/stop now share a bounded error boundary. Retryable provider errors
+return 503, their stable code and `Retry-After: 1`; Runtime HTTP failures return
+502 with `background_runtime_unavailable`. Nonretryable provider errors retain
+their stable code. No SDK text is exposed and a failed read never becomes an
+authoritative empty list. The existing browser recovery retains the previous
+data and retries. Owner checks still precede any provider access.
+
+Pre-release validation: 111 API/Broker/public-error tests and 67 frontend tests
+passed, and the current production frontend build passed. Fault tests use fake
+provider/Runtime errors; real `PV01` is planned after the source commit is
+pushed and deployed. The monitor also now checks Child tool failures using the
+existing activity records, without writing product state.
+
 ## Provider policy refusal detail
 
 Commit `3244d2a` preserves HappyWan's terminal HTTP-200 task refusal
