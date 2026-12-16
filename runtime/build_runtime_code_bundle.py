@@ -17,7 +17,7 @@ SHARED_MODULES = ("common/contracts/domain.py", "common/contracts/job_contracts.
     "common/observability/diagnostics.py", "common/observability/schema.py",
     "common/sites/site_bundle.py","common/providers/contracts.py",
     "common/providers/ark.py","common/providers/happywan.py",
-    "common/providers/minimax.py","common/providers/tripo.py")
+    "common/providers/minimax.py","common/providers/tripo.py","common/providers/pixverse.py")
 
 
 def add_file(archive: tarfile.TarFile, path: str, data: bytes) -> None:

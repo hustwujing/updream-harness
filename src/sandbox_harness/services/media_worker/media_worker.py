@@ -26,6 +26,7 @@ from sandbox_harness.common.artifacts.artifact_gateway import (MimeRegistry)
 from sandbox_harness.common.contracts.media_provider import (DownloadedMedia, ProviderResult, MediaCancellationRequested)
 from sandbox_harness.common.contracts.public_errors import (external_error_detail)
 from sandbox_harness.services.media_worker.image_decompose_provider import (ImageDecomposeProvider)
+from sandbox_harness.services.media_worker.pixverse_video import (PixVerseV7Provider)
 from sandbox_harness.services.media_worker.media_errors import (classify_provider_error,provider_error_detail)
 from sandbox_harness.services.media_worker.media_reference_publisher import (MediaReferencePreparationError, MediaReferencePublisher)
 from sandbox_harness.services.media_worker.minimax_voice import (MiniMaxVoiceCloneError, MiniMaxVoiceClonePending, MiniMaxVoiceClones)
@@ -50,6 +51,9 @@ class MediaWorker:
             {"image_layered_http":ImageDecomposeProvider(settings,objects)})
         self.owner = "media-worker-" + uuid.uuid4().hex
         self.reference_publisher = MediaReferencePublisher(settings, store, objects, self.owner)
+        if external_providers is None:
+            self.external_providers["pixverse_v7_video"] = PixVerseV7Provider(
+                settings, self.catalog, self.reference_publisher, self._reference_url, self._download)
         self.voice_clones = MiniMaxVoiceClones(settings, store, objects, self.owner)
         self.stop_event = asyncio.Event()
         self.concurrency = getattr(settings, "media_worker_concurrency", 6)

@@ -102,6 +102,10 @@
       "owner": "common/providers",
       "target": "src/sandbox_harness/common/providers/minimax.py"
     },
+    "src/sandbox_harness/common/providers/pixverse.py": {
+      "owner": "common/providers",
+      "target": "src/sandbox_harness/common/providers/pixverse.py"
+    },
     "src/sandbox_harness/common/providers/tripo.py": {
       "owner": "common/providers",
       "target": "src/sandbox_harness/common/providers/tripo.py"
@@ -813,6 +817,10 @@
     "src/sandbox_harness/services/media_worker/minimax_voice.py": {
       "owner": "MediaWorker",
       "target": "src/sandbox_harness/services/media_worker/minimax_voice.py"
+    },
+    "src/sandbox_harness/services/media_worker/pixverse_video.py": {
+      "owner": "MediaWorker",
+      "target": "src/sandbox_harness/services/media_worker/pixverse_video.py"
     },
     "src/sandbox_harness/services/platform_worker/__init__.py": {
       "owner": "namespace initializer",

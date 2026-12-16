@@ -6,6 +6,7 @@
   "sources": [
     "src/sandbox_harness/services/media_worker/media_service.py",
     "src/sandbox_harness/services/media_worker/media_worker.py",
+    "src/sandbox_harness/services/media_worker/pixverse_video.py",
     "src/sandbox_harness/services/media_worker/image_decompose_provider.py",
     "src/sandbox_harness/services/media_worker/media_reference_publisher.py",
     "src/sandbox_harness/services/media_worker/ark_assets.py",

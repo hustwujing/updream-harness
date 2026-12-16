@@ -39,9 +39,11 @@ Large attachment chunking and the real Ali regression are recorded in the
 Upload progress, stale Child profile recovery and the strengthened image rollout
 contract are recorded in the
 [upload progress and profile convergence evidence](../test-evidence/ali-upload-progress-profile-convergence-report.md).
-The HappyWan-only Alibaba video contract, parameter boundaries and real output
+The current HappyWan Alibaba video contract, parameter boundaries and real output
 probes are recorded in the
 [HappyWan migration evidence](../test-evidence/ali-happywan-migration-report.md).
+The staged PixVerse V7 contract and activation gate are in
+[Media generation](media-generation.md#pixverse-v7-through-alibaba-model-studio).
 
 For the isolated Ali checkout, first verify the directory and branch described
 in [Getting started](getting-started.md). The runnable catalog contains 248

@@ -568,3 +568,6 @@ body[data-network-access="restricted"] .topbar>div:nth-child(2)>span::after{cont
 @media(max-width:700px){.job-wait-steps{margin-left:0}}
 @media(min-width:701px){.execution-graph-canvas .execution-node{grid-template-rows:16px 20px 16px;padding:15px 8px 6px}.execution-graph-canvas .execution-node .execution-location{top:4px;right:6px}}
 @media(max-width:700px){.execution-graph-canvas .execution-node{min-height:92px}}
+.media-model-choice{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:11px;color:#666}
+.media-model-choice select{max-width:180px;border:1px solid #d6d8d2;border-radius:5px;background:#fff;color:#253029;padding:5px 8px;font:inherit}
+.media-model-choice select:disabled{opacity:.6}

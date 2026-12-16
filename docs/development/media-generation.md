@@ -35,6 +35,43 @@ Worker use the same registered contract. Validation is side-effect free. A
 real minimal Provider request remains the release proof because local
 validation cannot execute proprietary Provider source code.
 
+### PixVerse V7 through Alibaba Model Studio
+
+The `pixverse-v7` model uses the existing DashScope-compatible endpoint and
+`SANDBOX_HARNESS_UPSTREAM_VIDEO_KEY`. Its contract is
+`common/providers/pixverse.py`; its Media Worker Adapter is
+`services/media_worker/pixverse_video.py`. The supported modes map to separate
+model IDs: `text_to_video` to `pixverse/pixverse-v7-t2v`, `first_frame` to
+`pixverse/pixverse-v7-it2v`, and `multimodal_reference` to
+`pixverse/pixverse-v7-r2v`. The first and last frame, edit, and extend modes
+are unavailable for V7. The browser can switch an awaiting Draft between
+HappyWan and PixVerse V7 only where the mode is supported; the API validates
+the final model, parameters and references again before confirmation.
+
+The authoritative Alibaba references are [text](https://help.aliyun.com/zh/model-studio/pixverse-text-to-video-api-reference),
+[single-image](https://help.aliyun.com/zh/model-studio/pixverse-image-to-video-api-reference)
+and [reference](https://help.aliyun.com/zh/model-studio/pixverse-reference-to-video-api-reference).
+All three modes use integer duration 3–60 seconds, resolution `480P`, `720P`,
+`1080P` or `2K`, optional boolean `audio`/`watermark`, optional seed
+0–2147483647 and prompt at most 20,000 characters. The public contract uses
+lowercase resolution values and normalizes them to uppercase on submission.
+Text generation takes a fixed aspect ratio. Single-image generation uses
+exactly one image and sends no aspect ratio. Reference generation accepts at
+most 30 images, five videos and five audio clips; each V7 reference image is
+at most 10 MB, each video at most 50 MB and 1920 pixels on a side, and each
+audio file at most 15 MB. Video and audio clips each last 3–30 seconds, with
+each media type totaling at most 30 seconds. `auto` aspect ratio is accepted
+only when the sole reference is one video. Inputs are published through the
+content-addressed BOSS path and sent as `input.media` URLs.
+
+The catalog entry stays disabled until the workspace activates PixVerse and
+a real minimal request reaches a downloadable result. On 2026-12-16, the
+existing key listed all three V7 IDs and accepted a minimal 3-second 480P
+text task, but the task ended `FAILED` with `InvalidParameter: The product is
+not activated`. After activation, verify a real output for each enabled mode,
+the output host allowlist and the browser model selector before enabling the
+catalog entry in the frozen deployment configuration.
+
 Limits apply to one Provider Job, not to the final production. Seedance 2.0
 clips are 4-15 seconds. Longer videos are storyboarded into clips and assembled
 locally. MiniMax text must be shorter than 10,000 characters; this product also

@@ -35,6 +35,7 @@ def default_media_provider_contracts(*,ark_assets_configured:bool=True,
     from .ark import (ArkImageContract,ArkVideoContract)
     from .happywan import (HappyWanVideoContract)
     from .minimax import (MiniMaxAudioContract)
+    from .pixverse import (PixVerseV7Contract)
     from .tripo import (TripoContract)
     return MediaProviderContractRegistry((ArkImageContract(),ArkVideoContract(ark_assets_configured),
-        HappyWanVideoContract(),MiniMaxAudioContract(),TripoContract(tripo_configured)))
+        HappyWanVideoContract(),PixVerseV7Contract(),MiniMaxAudioContract(),TripoContract(tripo_configured)))
