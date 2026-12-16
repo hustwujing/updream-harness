@@ -13,16 +13,16 @@ from every service process except MediaWorker. The published catalog exposes
 rejects the unsupported V7 modes and invalid parameters before confirmation.
 The configuration freezes the selected model and adapter on Job creation.
 
-The selected release digests are:
+The selected release digests after the concurrent API and Worker rollout are:
 
 | Component | Digest |
 | --- | --- |
-| API, including web distribution | `d970975148f1bf6e46b1fba78e255670515c7dfc7c2c8ad77bb819041609ea69` |
+| API, including web distribution | `fba98ef14f83f1a6bcd22fea4f0ae8854a0ee5e368a6c742294fba5bd8bcbef0` |
 | MediaWorker | `d2a7d1a7c81a929f3635684cded0fe6310538c715f4364957d65d534469678ae` |
-| PlatformWorker | `97f1bbb4e9752beb76fe35ce771d7790e6285c2f1d8f40b73a867db639b60f8b` |
-| JobWorker | `f9c2317b74989fe8098d6c90d560b464ed1dafa0d36d6e78431ceac0190ec6bd` |
+| PlatformWorker | `badbc5b996680260787eebb73abf49142e89541c77d0b547a6fa2b24bf875125` |
+| JobWorker | `8f5dcc54c065ea401e841931a22a29c9e31d0a3bf1f7259ab1689d36ace18e3a` |
 | Runtime Code Bundle | `723e22b03e611c1caa69059dc682020cda4e4b41b80ec3b3c5d9a96999a504da` |
-| Web distribution | `f0b9f08cd68d776009e933a62638d6416159eaf4746e9d87da9d9f8d9cc01852` |
+| Web distribution | `9565a744a6a82174dff8bbd69bc055ab40b07d73f1e18a4f388db0ac027adc65` |
 
 ## Verification
 
@@ -33,7 +33,8 @@ The selected release digests are:
 - Browser: 67 frontend tests and the immutable web build passed. In a real
   browser against the released API, the pending HappyWan video Draft showed
   both `HappyWan` and `PixVerse V7`; choosing PixVerse persisted the model and
-  normalized parameters. The test Draft was cancelled. Screenshot:
+  normalized parameters. The selector was retested after the concurrent API
+  rollout. The test Draft and Thread were deleted. Screenshot:
   `.data/evidence/pixverse-model-choice.png`.
 - Real Provider: the China key passed a read-only account usage query.
   Minimum 3-second 480p text, image and image-reference jobs completed with
@@ -43,7 +44,8 @@ The selected release digests are:
   The shared secure download path verified MP4 MIME, size and SHA-256.
 - Durable platform Job: a fresh owner-scoped PixVerse text Draft was confirmed
   through the public API. MediaWorker completed the Job with one output; the
-  test Thread was deleted after completion.
+  test Thread was deleted after completion. This case was rerun against the
+  later selected API release and succeeded again with one output.
 - Runtime/host: API replicas report the selected release and web digest.
   MediaWorker, PlatformWorker and JobWorker loaded the selected release and
   Code Bundle digest; only MediaWorker has the PixVerse key. A fresh real
