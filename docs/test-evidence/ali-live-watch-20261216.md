@@ -202,6 +202,19 @@ desktop/phone browser tests then passed against the published static assets
 (API responses still fixtures). No generation was issued by these tests;
 the seven already accepted real media tasks remained in provider polling.
 
+The user's four HappyWan edit tasks subsequently all succeeded without new
+submission. Their output sizes were 99,266,544; 91,686,644; 115,970,605; and
+115,023,136 bytes. The last result committed at 17:43:47 CST and immediately
+created continuation Turn `2eff85bf1f434284a5754a93db8b05a9`. It completed at
+17:48:59 with all sixteen tools completed. Final Artifact
+`f9722937a542410eb0cd5eb41518fe1c` was read completely from object storage:
+143,576,017 bytes and SHA-256 matched Core. Unprivileged ffprobe read H.264
+1920x978 video lasting 125.8 seconds and AAC audio lasting 125.802667 seconds;
+the temporary verification copy was removed. This verifies file integrity and
+structure, not creative correctness. Its sandbox ownership was released after
+completion. The other observed three-item batch still had two upstream tasks
+running at 17:51, so this does not claim the entire watch workload completed.
+
 ## Provider policy refusal detail
 
 Commit `3244d2a` preserves HappyWan's terminal HTTP-200 task refusal
