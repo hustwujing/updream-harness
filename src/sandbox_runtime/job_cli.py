@@ -81,6 +81,28 @@ class DelegationGroupSpec(BaseModel):
     suppress_continuation:bool=False
 
 
+PREPARE_EXAMPLE = {
+    "thread_id": "0" * 32,
+    "origin_turn_id": "0" * 32,
+    "idempotency_key": "replace-with-group-key",
+    "public_title": "Segment an image",
+    "jobs": [{
+        "local_job_id": "segment",
+        "kind": "operation",
+        "descriptor_id": "image.segment",
+        "descriptor_version": "1",
+        "descriptor_digest": "0" * 64,
+        "idempotency_key": "replace-with-job-key",
+        "parameters": {"prompt": "foreground object"},
+        "input_artifacts": [{"artifact_id": "0" * 32, "artifact_role": "source"}],
+        "expected_outputs": [
+            {"artifact_role": role, "output_disposition": "workspace", "min_items": 1}
+            for role in ("foreground", "mask", "segmentation_report")
+        ],
+    }],
+}
+
+
 DELEGATION_EXAMPLE={"tasks":[
     {"id":"task-a","objective":"Complete one independent result","inputs":[],
         "skill_ids":[],"result_mode":"text"},
@@ -168,8 +190,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="sandbox-job")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("catalog", help="Show registered Operations, Capabilities, Skills and Child Profiles")
-    prepare = sub.add_parser("prepare", help="Validate and submit one complete parallel JobGroup")
-    prepare.add_argument("--request", required=True, help="JSON object or path to a JSON file")
+    prepare = sub.add_parser("prepare", help="Validate and submit one complete parallel JobGroup",
+        epilog="Replace example IDs, keys and descriptor metadata using the current sandbox-job catalog.")
+    mode = prepare.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--request", help="JSON object or path to a JSON file")
+    mode.add_argument("--example", action="store_true", help="Print a local template with placeholder IDs and digest")
+    mode.add_argument("--schema", action="store_true", help="Print the JobGroupCreate JSON Schema locally")
     prepare.add_argument("--public-title",default="",help="Short user-visible name for this JobGroup")
     delegate = sub.add_parser("delegate", help="Compile compact independent Child Harness tasks",
         epilog=('Artifact outputs require output_disposition=candidate|workspace|delivery. '
@@ -193,10 +219,15 @@ def main(argv: list[str] | None = None) -> int:
     cancel_job = sub.add_parser("cancel-job"); cancel_job.add_argument("--job-id", required=True)
     cancel_group = sub.add_parser("cancel-group"); cancel_group.add_argument("--group-id", required=True)
     args = parser.parse_args(argv)
-    if args.command=="delegate" and args.example:
-        print(json.dumps(DELEGATION_EXAMPLE,ensure_ascii=False,indent=2));return 0
-    if args.command=="delegate" and args.schema:
-        print(json.dumps(DelegationGroupSpec.model_json_schema(),ensure_ascii=False));return 0
+    if args.command in {"prepare", "delegate"}:
+        if args.example:
+            example = PREPARE_EXAMPLE if args.command == "prepare" else DELEGATION_EXAMPLE
+            print(json.dumps(example, ensure_ascii=False, indent=2))
+            return 0
+        if args.schema:
+            spec = JobGroupCreate if args.command == "prepare" else DelegationGroupSpec
+            print(json.dumps(spec.model_json_schema(), ensure_ascii=False))
+            return 0
     if args.command=="inspect" and os.environ.get("HARNESS_CHILD_MODE")!="1":
         print(json.dumps({"error":"sandbox-job inspect is Job-only; use sandbox-artifact fetch "
             "to retrieve a reviewed Child Artifact"}))

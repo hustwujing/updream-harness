@@ -23,6 +23,11 @@ Existing patterns:
 - `sandbox-job delegate`: compact metadata-independent Child Harness tasks
   compiled through the frozen execution catalog into the existing durable
   `JobGroupCreate`; `sandbox-job prepare` remains the exact low-level interface.
+- Both `prepare` and `delegate` accept `--example` or `--schema` for local
+  inspection without a capability or network request. Only `--request` submits
+  work. The prepare example uses placeholder identities. Use the current
+  `sandbox-job catalog` descriptor and artifact IDs and choose fresh idempotency
+  keys for a new operation. Keep the original keys on a retry.
 - `sandbox-file`: deterministic temporary/editable/delivery path allocation and
   deferred work-source cleanup after durable Artifact receipt.
 

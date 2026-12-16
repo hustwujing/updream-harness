@@ -1,6 +1,28 @@
+import json
+
 import pytest
 
+from sandbox_harness.common.contracts.job_contracts import JobGroupCreate
+from sandbox_runtime import job_cli
+
 from sandbox_runtime.job_cli import DELEGATION_EXAMPLE,compile_delegation,main
+
+
+@pytest.mark.parametrize("command,spec", [("prepare", JobGroupCreate), ("delegate", job_cli.DelegationGroupSpec)])
+def test_job_help_is_local_and_matches_submission_contract(command, spec, monkeypatch, capsys):
+    def unexpected(*args, **kwargs):
+        pytest.fail("local help must not read capabilities or contact the gateway")
+    monkeypatch.setattr(job_cli, "capability_token_file", unexpected)
+    monkeypatch.setattr(job_cli.httpx, "get", unexpected)
+    monkeypatch.setattr(job_cli.httpx, "post", unexpected)
+    assert main([command, "--example"]) == 0
+    spec.model_validate_json(capsys.readouterr().out)
+    assert main([command, "--schema"]) == 0
+    assert json.loads(capsys.readouterr().out) == spec.model_json_schema()
+    for args in ([], ["--request", "{}", "--example"], ["--schema", "--request", "{}"], ["--example", "--schema"]):
+        with pytest.raises(SystemExit) as failure:
+            main([command, *args])
+        assert failure.value.code == 2
 
 
 def catalog():
