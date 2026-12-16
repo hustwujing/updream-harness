@@ -55,6 +55,37 @@ Detailed ongoing observations and per-change records remain under
 `.data/monitoring/20261216/ledger.md` and `snapshots.jsonl`. This report records
 the verified repairs above; it does not claim the continuous watch has stopped.
 
+## Credential rotation and browser recovery
+
+Model health snapshots now bind each model to a private route/credential
+context. A changed key or endpoint invalidates inherited authorization failures
+and probe backoff, becomes unknown and waits for native observations. Public
+catalog responses contain neither the context tag nor credentials. The
+`origin/claude-opus-5-5` choice is hidden from the public catalog, including after
+rediscovery; ordinary Claude choices and already accepted execution identities
+are preserved.
+
+Connection and model-directory warnings require 30 seconds of continuous
+failure. Visibility-aware automatic retries use one request at a time with
+jittered 2–30 second exponential backoff. Success clears the warning immediately,
+including for an idle Thread whose durable revision has not changed. Existing
+data, confirmation cards, uploads and model selection remain intact. Failed
+workspace polling hands recovery to the same bounded retry loop.
+
+Pre-release evidence: 31 catalog/model-health tests, 67 frontend unit tests,
+production frontend build, model-health browser case, full frontend-recovery
+browser case and the new automatic-clear browser case at 1280/390 CSS pixels
+passed. Browser API responses are fixtures; they are not real Provider or PG
+execution evidence. The broader Python suite is still running at the time of
+this source commit. Deployment follows only after checks pass and this source
+has been committed and pushed.
+
+Operational verification at 14:40 CST confirmed all five GPT consumers loaded
+the user-selected key and endpoint, comparing only booleans. At 14:44 both live
+API catalogs reported GPT 6 available without an authorization blocking reason.
+This config reload preceded these source changes; it does not prove the new
+browser behavior is deployed.
+
 ## Provider policy refusal detail
 
 Commit `3244d2a` preserves HappyWan's terminal HTTP-200 task refusal

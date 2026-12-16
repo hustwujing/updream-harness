@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import hashlib
+import hmac
 import os
 import re
 from urllib.parse import urlsplit
@@ -73,3 +75,9 @@ class ModelRoutes:
     def configured_models(self, harness: Harness | str) -> list[str]:
         harness = Harness(harness)
         return sorted(model for (candidate, model) in self.overrides if candidate == harness)
+
+    def health_context(self,harness:Harness|str,model:str)->str:
+        route=self.resolve(harness,model)
+        payload=json.dumps(['model-health-v1',Harness(harness).value,model,
+            route.base_url,route.credential_env],separators=(',',':')).encode()
+        return hmac.new(route.credential.encode(),payload,hashlib.sha256).hexdigest()

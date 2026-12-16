@@ -39,7 +39,7 @@ DEFAULT_CATALOG = {
             {"id": "quick", "label": "快速", "native": "low"},
             {"id": "standard", "label": "标准", "native": "medium"},
             {"id": "deep", "label": "深入", "native": "high"},
-        ]}, {"id": "origin/claude-opus-5-5", "label": "原厂claude-opus-5-5", "reasoning": [
+        ]}, {"id": "origin/claude-opus-5-5", "label": "原厂claude-opus-5-5", "hidden": True,"reasoning": [
             {"id": "quick", "label": "快速", "native": "low"},
             {"id": "standard", "label": "标准", "native": "medium"},
             {"id": "deep", "label": "深入", "native": "high"},
@@ -67,6 +67,7 @@ class ModelOption(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str = Field(min_length=1, max_length=160)
     label: str = Field(min_length=1, max_length=100)
+    hidden: bool = False
     reasoning: list[ReasoningOption] = Field(min_length=1, max_length=8)
 
     @model_validator(mode="after")
@@ -206,14 +207,14 @@ class HarnessCatalog:
     def public(self) -> list[dict]:
         result = []
         for harness, option in self.options.items():
-            available = any(self.is_available(harness, model.id) for model in option.models)
+            available = any(self.is_available(harness, model.id) for model in option.models if not model.hidden)
             result.append({"id": harness.value, "label": option.label, "default_model": option.default_model,
                 "available": available,
                 "inventory":self.inventory_status.get(harness,{"status":"unknown","stale":True}),
                 "models": [{"id": model.id, "label": model.label,
                             **self.availability.get((harness, model.id), {"status": "unknown", "available": True}),
                             "reasoning": [{"id": level.id, "label": level.label} for level in model.reasoning]}
-                           for model in option.models]})
+                           for model in option.models if not model.hidden]})
         return result
 
     def resolve(self, harness: Harness | str, model: str | None, reasoning_level: str | None) -> ResolvedProfile:

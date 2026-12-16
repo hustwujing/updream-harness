@@ -40,11 +40,10 @@ def test_provider_catalog_is_filtered_by_native_harness_protocol():
     assert parse_model_ids({"data": [{"id": "one"}, {"name": "two"}, {"invalid": True}]}) == ["one", "two"]
 
 
-def test_origin_claude_model_has_product_label_and_reasoning_mapping():
+def test_origin_claude_model_is_hidden_but_keeps_frozen_reasoning_mapping():
     catalog=HarnessCatalog()
     option=next(item for item in catalog.public() if item["id"]=="claude")
-    model=next(item for item in option["models"] if item["id"]=="origin/claude-opus-5-5")
-    assert model["label"]=="原厂claude-opus-5-5"
+    assert all(item["id"]!="origin/claude-opus-5-5" for item in option["models"])
     assert catalog.resolve("claude","origin/claude-opus-5-5","deep").reasoning_effort=="high"
 
 

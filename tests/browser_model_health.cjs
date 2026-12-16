@@ -3,7 +3,7 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  const browser=await chromium.launch({headless:true,args:['--no-sandbox'],ignoreDefaultArgs:['--disable-dev-shm-usage']});
  try{
   const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.addInitScript(()=>{const original=setInterval;window.catalogTicks=[];window.setInterval=(fn,ms,...args)=>{if(ms===60000)window.catalogTicks.push(fn);return original(fn,ms,...args)};window.EventSource=class{addEventListener(){}close(){}}});
+  await page.addInitScript(()=>{window.EventSource=class{addEventListener(){}close(){}}});
   const catalogSuccessAt='2026-11-17T08:00:00Z';let phase='available',thread=null,turnState='COMPLETED',submitted=null,appends=0,cancelling=false,pauseState='RUNNING',catalogFailure=false,inventoryStale=false;
   const levels=[{id:'quick',label:'快速'},{id:'standard',label:'标准'},{id:'maximum',label:'最大'}];
   await page.route('**/api/**',async route=>{
@@ -21,14 +21,14 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
    }else if(path.endsWith('/cancel')){cancelling=true;body={accepted:true}}else if(path.endsWith('/inputs')){appends++;body={id:'input',status:'delivered'}}
    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)});
   });
-  const refreshCatalog=()=>page.evaluate(()=>catalogTicks.forEach(fn=>fn()));
+  const refreshCatalog=()=>page.evaluate(()=>window.dispatchEvent(new Event('online')));
   await page.goto(process.env.TEST_BASE_URL||'http://127.0.0.1:22892/');await page.getByLabel('模型',{exact:true}).selectOption('gpt-6-astra');await page.getByLabel('推理强度').selectOption('maximum');
   phase='busy';await refreshCatalog();await page.waitForSelector('.model-health-note');
   assert.equal(await page.getByLabel('模型',{exact:true}).inputValue(),'gpt-6-astra');
   assert.equal(await page.getByLabel('推理强度').inputValue(),'maximum');
   assert.match(await page.locator('.model-health-note').innerText(),/可尝试/);
-  catalogFailure=true;await refreshCatalog();await page.waitForSelector('.catalog-stale');assert.match(await page.locator('.catalog-stale').textContent(),/服务暂时不可用，正在恢复/);assert.equal(await page.getByLabel('模型',{exact:true}).inputValue(),'gpt-6-astra');catalogFailure=false;inventoryStale=true;await page.locator('.catalog-stale button').click();await page.waitForFunction(()=>document.querySelector('.catalog-stale')?.textContent.includes('Codex'));inventoryStale=false;await page.locator('.catalog-stale button').click();await page.locator('.catalog-stale').waitFor({state:'detached'});assert.equal(await page.getByLabel('模型',{exact:true}).inputValue(),'gpt-6-astra');
-  inventoryStale=true;await page.reload();await page.waitForSelector('.catalog-stale');assert.match(await page.locator('.catalog-stale').textContent(),/上次成功/);assert.equal(await page.getByLabel('模型',{exact:true}).inputValue(),'gpt-6-astra');inventoryStale=false;await page.locator('.catalog-stale button').click();await page.locator('.catalog-stale').waitFor({state:'detached'});
+  catalogFailure=true;await refreshCatalog();await page.waitForSelector('.catalog-stale',{timeout:45000});assert.match(await page.locator('.catalog-stale').textContent(),/服务暂时不可用，正在恢复/);assert.equal(await page.getByLabel('模型',{exact:true}).inputValue(),'gpt-6-astra');catalogFailure=false;inventoryStale=true;await page.locator('.catalog-stale button').click();await page.waitForFunction(()=>document.querySelector('.catalog-stale')?.textContent.includes('Codex'));inventoryStale=false;await page.locator('.catalog-stale').waitFor({state:'detached',timeout:35000});assert.equal(await page.getByLabel('模型',{exact:true}).inputValue(),'gpt-6-astra');
+  inventoryStale=true;await page.reload();await page.waitForSelector('.catalog-stale',{timeout:45000});assert.match(await page.locator('.catalog-stale').textContent(),/上次成功/);assert.equal(await page.getByLabel('模型',{exact:true}).inputValue(),'gpt-6-astra');inventoryStale=false;await page.locator('.catalog-stale').waitFor({state:'detached',timeout:35000});
   await page.reload();await page.waitForSelector('.model-health-note');assert.equal(await page.getByLabel('模型',{exact:true}).inputValue(),'gpt-6-astra');
   await page.locator('textarea').fill('hello');await page.getByRole('button',{name:'发送',exact:true}).click();
   await page.waitForURL('**/?thread=health-thread');await page.waitForTimeout(200);

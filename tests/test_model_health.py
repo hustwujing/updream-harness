@@ -11,6 +11,54 @@ def observation(status, error=None, index=0):
     return {'status':status,'available':status!='unavailable','error_code':error,'latency_ms':12,'checked_at':f'check-{index}'}
 
 
+async def test_credential_rotation_invalidates_denial_and_immediately_reprobes(tmp_path,monkeypatch):
+    import json
+    monkeypatch.setenv('SANDBOX_HARNESS_UPSTREAM_CODEX_KEY','old-test-credential')
+    posts=[];status=401
+    def handle(request):
+        if request.method=='GET':return httpx.Response(200,json={'data':[{'id':'gpt-6'}]})
+        posts.append(request.headers.get('authorization'))
+        return httpx.Response(status,json={'error':{'message':'denied'}})
+    settings=Settings(data_root=tmp_path,upstream_codex='https://upstream.test/v1',
+        upstream_claude='',upstream_deepseek='')
+    first=ModelDiscovery(settings,HarnessCatalog(),httpx.MockTransport(handle))
+    await first.refresh()
+    assert not first.catalog.is_available('codex','gpt-6')
+    monkeypatch.setenv('SANDBOX_HARNESS_UPSTREAM_CODEX_KEY','new-test-credential');status=503
+    second=ModelDiscovery(settings,HarnessCatalog(),httpx.MockTransport(handle))
+    assert second.load_snapshot()
+    state=second.catalog.availability[(Harness.CODEX,'gpt-6')]
+    assert state['status']=='unknown' and state['blocking_reason'] is None
+    before=len(posts);await second.refresh()
+    assert len(posts)>before and posts[-1]=='Bearer new-test-credential'
+    state=second.catalog.availability[(Harness.CODEX,'gpt-6')]
+    assert state['available'] and state['blocking_reason'] is None
+    assert state['error_code']=='http_503'
+    public=json.dumps(second.catalog.public())
+    assert 'route_contexts' not in public and 'new-test-credential' not in public
+    assert second.routes.health_context('codex','gpt-6') not in public
+    assert 'new-test-credential' not in second.snapshot.read_text()
+
+
+async def test_base_url_change_invalidates_health_but_same_context_keeps_backoff(tmp_path,monkeypatch):
+    monkeypatch.setenv('SANDBOX_HARNESS_UPSTREAM_CODEX_KEY','route-test-credential')
+    posts=[]
+    def handle(request):
+        if request.method=='GET':return httpx.Response(200,json={'data':[{'id':'gpt-6'}]})
+        posts.append(request.url.path)
+        return httpx.Response(401,json={'error':{'message':'denied'}})
+    settings=Settings(data_root=tmp_path,upstream_codex='https://upstream.test',upstream_claude='',upstream_deepseek='')
+    first=ModelDiscovery(settings,HarnessCatalog(),httpx.MockTransport(handle));await first.refresh()
+    same=ModelDiscovery(settings,HarnessCatalog(),httpx.MockTransport(handle));assert same.load_snapshot()
+    assert not same.catalog.is_available('codex','gpt-6')
+    before=len(posts);await same.refresh();assert len(posts)==before
+    changed=ModelDiscovery(settings.model_copy(update={'upstream_codex':'https://upstream.test/v1'}),
+        HarnessCatalog(),httpx.MockTransport(handle))
+    assert changed.load_snapshot()
+    assert changed.catalog.availability[(Harness.CODEX,'gpt-6')]['status']=='unknown'
+    await changed.refresh();assert posts[-1]=='/v1/responses'
+
+
 def test_transient_failures_and_recovery_require_consecutive_observations():
     state=reduce_health({},observation('available'))
     for i in range(2):
@@ -25,6 +73,15 @@ def test_transient_failures_and_recovery_require_consecutive_observations():
     assert state['status']=='busy'
     state=reduce_health(state,observation('available',index=7))
     assert state['status']=='available'
+
+
+def test_origin_claude_choice_stays_hidden_after_discovery_without_removing_ordinary_model():
+    catalog=HarnessCatalog()
+    catalog.replace_models({Harness.CLAUDE:['claude-4.6-sonnet','origin/claude-opus-5-5','claude-opus-5-5']})
+    option=next(row for row in catalog.public() if row['id']=='claude')
+    assert 'origin/claude-opus-5-5' not in {row['id'] for row in option['models']}
+    assert 'claude-opus-5-5' in {row['id'] for row in option['models']}
+    assert catalog.resolve('claude','origin/claude-opus-5-5','standard').model=='origin/claude-opus-5-5'
 
 
 def test_hard_rejection_is_not_cleared_by_timeout_or_single_success():

@@ -67,6 +67,7 @@ class ModelDiscovery:
         self.transport = transport
         self.snapshot = settings.model_catalog_snapshot_path or settings.data_root / "model-catalog.json"
         self.routes = ModelRoutes(settings)
+        self.health_contexts={}
         self.last_refresh_at: str | None = None
         self.last_attempt_at: str | None = None
         self.last_discovered = 0
@@ -79,7 +80,7 @@ class ModelDiscovery:
         previous=(copy.deepcopy(self.catalog.options),copy.deepcopy(self.catalog.known_models),
             copy.deepcopy(self.catalog.availability),copy.deepcopy(self.catalog.inventory_status),
             self.last_refresh_at,self.last_attempt_at,self.last_discovered,self.last_available,
-            copy.deepcopy(self.inventory_status))
+            copy.deepcopy(self.inventory_status),dict(self.health_contexts))
         try:
             value = json.loads(self.snapshot.read_text())
             if value.get("version") not in (1, 2, 3, 4) or not isinstance(value.get("models"), dict):
@@ -99,7 +100,8 @@ class ModelDiscovery:
                 if not models:raise ValueError("Snapshot has no compatible models")
                 discovered[harness]=models
             self.catalog.replace_models(discovered)
-            availability = {}
+            availability = {};contexts={}
+            saved_contexts=value.get('route_contexts',{})
             if value.get("version") in (2, 3, 4):
                 for harness_name, models in value.get("availability", {}).items():
                     if harness_name not in {item.value for item in Harness} or not isinstance(models, dict):
@@ -109,8 +111,16 @@ class ModelDiscovery:
                             if value.get("version") == 2 and state.get("status") == "unavailable":
                                 # Legacy snapshots lack the reason body / streak evidence.
                                 state = {**state, "status": "unknown", "available": True}
-                            availability[(Harness(harness_name), model)] = state
+                            key=(Harness(harness_name),model)
+                            context=self.routes.health_context(*key)
+                            saved=saved_contexts.get(harness_name,{}) if isinstance(saved_contexts,dict) else {}
+                            if not isinstance(saved,dict) or saved.get(model)!=context:
+                                state={'status':'unknown','available':True,'checked_at':None,
+                                    'latency_ms':0,'error_code':None,'blocking_reason':None,
+                                    'success_streak':0,'failure_streak':0,'last_probe_status':'unknown'}
+                            availability[key]=state;contexts[key]=context
                 self.catalog.replace_availability(availability)
+                self.health_contexts=contexts
             metadata=value.get("metadata",{}) if value.get("version")==4 else {}
             inventory=metadata.get("inventory",{}) if isinstance(metadata,dict) else {}
             restored={}
@@ -145,7 +155,7 @@ class ModelDiscovery:
         except Exception:
             (self.catalog.options,self.catalog.known_models,self.catalog.availability,
                 self.catalog.inventory_status,self.last_refresh_at,self.last_attempt_at,
-                self.last_discovered,self.last_available,self.inventory_status)=previous
+                self.last_discovered,self.last_available,self.inventory_status,self.health_contexts)=previous
             logger.exception("Ignoring invalid model catalog snapshot")
             return False
 
@@ -153,7 +163,7 @@ class ModelDiscovery:
         previous=(copy.deepcopy(self.catalog.options),copy.deepcopy(self.catalog.known_models),
             copy.deepcopy(self.catalog.availability),copy.deepcopy(self.catalog.inventory_status),
             self.last_refresh_at,self.last_attempt_at,self.last_discovered,self.last_available,
-            copy.deepcopy(self.inventory_status))
+            copy.deepcopy(self.inventory_status),dict(self.health_contexts))
         attempted_at=datetime.now(timezone.utc).isoformat()
         async with observed_async_client('model-provider',
             timeout=self.settings.model_catalog_timeout_seconds,
@@ -194,6 +204,8 @@ class ModelDiscovery:
                     for harness,models in discovered.items():
                         for model in models:
                             key=(harness,model);previous_state=self.catalog.availability.get(key)
+                            if self.health_contexts.get(key)!=self.routes.health_context(*key):
+                                previous_state=None
                             if key in observations:
                                 availability[key]=reduce_health(previous_state or {},observations[key],
                                     failures=self.settings.model_probe_failure_threshold,
@@ -202,6 +214,8 @@ class ModelDiscovery:
                                 availability[key]=copy.deepcopy(previous_state)
                 self.catalog.replace_models(discovered)
                 if availability:self.catalog.replace_availability(availability)
+                self.health_contexts={(harness,model):self.routes.health_context(harness,model)
+                    for harness,models in discovered.items() for model in models}
                 self.inventory_status=inventory;self.catalog.inventory_status=copy.deepcopy(inventory)
                 self.last_available=(sum(state["status"]=="available" for state in availability.values())
                     if self.settings.model_probe_enabled else sum(map(len,discovered.values())))
@@ -213,7 +227,7 @@ class ModelDiscovery:
             except Exception:
                 (self.catalog.options,self.catalog.known_models,self.catalog.availability,
                     self.catalog.inventory_status,self.last_refresh_at,self.last_attempt_at,
-                    self.last_discovered,self.last_available,self.inventory_status)=previous
+                    self.last_discovered,self.last_available,self.inventory_status,self.health_contexts)=previous
                 raise
         return discovered
 
@@ -254,7 +268,8 @@ class ModelDiscovery:
         for harness,models in discovered.items():
             for model in models:
                 state=self.catalog.availability.get((harness,model),{})
-                if state.get('status')=='unavailable':
+                if (state.get('status')=='unavailable' and self.health_contexts.get((harness,model))
+                        ==self.routes.health_context(harness,model)):
                     try:
                         checked=datetime.fromisoformat(str(state.get('checked_at','')).replace('Z','+00:00'))
                         if checked.tzinfo is None:checked=checked.replace(tzinfo=timezone.utc)
@@ -302,6 +317,8 @@ class ModelDiscovery:
     def _save_snapshot(self) -> None:
         value = {
             "version": 4,
+            'route_contexts':{harness.value:{model.id:self.health_contexts.get((harness,model.id),'')
+                for model in option.models} for harness,option in self.catalog.options.items()},
             "updated_at": datetime.now(timezone.utc).isoformat(),
             "models": {
                 harness.value: [model.id for model in option.models]

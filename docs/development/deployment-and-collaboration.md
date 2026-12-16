@@ -26,16 +26,22 @@ it readable by the `sandbox-harness` account.
 ## Releases
 
 1. Inspect the working tree and preserve concurrent edits.
-2. Run focused tests for the changed contract.
-3. Build an immutable service release with `tools/service_release.py`, or an
+2. Run focused tests and the broader checks required by the changed contract.
+3. Commit and push the tested source; verify the remote revision before
+   publishing. Never publish uncommitted source or include concurrent edits.
+4. Build an immutable service release from that committed revision with
+   `tools/service_release.py`, or an
    external image-inference release with `tools/image_inference_release.py`.
-4. Atomically select the manifest under `.data/service-current/`.
-5. Check active Turns, leases and reconciliations.
-6. SIGKILL the affected service and start it through `deploy/ali/start.sh` so
+5. Atomically select the manifest under `.data/service-current/`.
+6. Check active Turns, leases and reconciliations.
+7. SIGKILL the affected service and start it through `deploy/ali/start.sh` so
    recovery is exercised rather than assumed.
-7. Verify service health and rerun the failed or affected real cases.
-8. Run the full Python gate, frontend tests/build and the 235-case catalog gate
-   before publication.
+8. Verify service health and rerun the failed or affected real cases. Record
+   actual revision and evidence separately for unit, browser and real execution.
+
+Credential reloads follow the same short restart path. Network probes run while
+dispatch remains available; do not hold PlatformWorker stopped awaiting an
+upstream response.
 
 For an API release with new web assets, compute `SANDBOX_HARNESS_WEB_DIST_DIGEST`
 from the selected release's bundled distribution using

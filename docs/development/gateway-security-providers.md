@@ -96,6 +96,14 @@ upstream 429/413. Tests: `test_gateway_model_ingress.py`,
 - Health probes use the same resolved route and protocol shape as execution.
   Busy/transient states remain selectable; explicit unsupported/auth failures
   become unavailable through the health reducer.
+- Persisted health is scoped to the resolved endpoint and host credential.
+  `ModelRoutes.health_context` produces a private keyed context tag; snapshots
+  never contain the credential. A context change invalidates old health and
+  unavailable-probe backoff, starts at unknown, and requires fresh native
+  observations. Never copy the tag into API responses or telemetry. Cover
+  credential rotation, endpoint changes and unchanged-context backoff in
+  `tests/test_model_health.py`. Operational key changes reload every consumer
+  without stopping task dispatch for network probes.
 - A Provider `model_protocol_not_supported` response is a stable route
   mismatch, not busy capacity. Confirmed unavailable routes are re-probed only
   after `model_probe_unavailable_retry_seconds` (one hour by default);

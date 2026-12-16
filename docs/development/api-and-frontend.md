@@ -50,6 +50,15 @@ must not depend on Redis.
   empty list. Primary message/interaction/file/pause failures gate dependent
   controls until retry converges. Background polling and SSE schedule the same
   refresh path and clear the stale banner only after success.
+- A connection/catalog warning appears only after 30 seconds of continuous
+  failure, and disappears as soon as a successful automatic retry clears that
+  failure. Preserve the last good state and model selection throughout.
+  `web/src/recovery-refresh.js` owns visibility-aware, single-flight recovery
+  with jittered 2–30 second exponential retry; normal catalog refresh is 60
+  seconds. Idle Threads need recovery even when their summary revision is
+  unchanged. Verify desktop/mobile with
+  `tests/browser_recovery_autoclear.cjs` and the existing model-health and
+  frontend-recovery browser cases; browser routes in these cases are fixtures.
 - Sidebar convergence uses one self-scheduled request at a time: two seconds
   while any summary is nonterminal and five seconds while idle. Hidden pages do
   not issue the request and refresh immediately when visible. An unchanged
