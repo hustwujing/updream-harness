@@ -13,6 +13,15 @@ from sandbox_harness.common.contracts.job_contracts import (JobState, JobRequest
 from .models import (ArtifactRow, ItemRow, JobAttemptRow, JobLeaseRow, JobRow, MediaBatchRow, MediaDraftRow, MediaExecutionRow, MediaJobOutputRow, MediaJobRow, MediaOutboxRow, ProjectFileRow, ThreadRow, TurnRow, canonical_digest, canonical_json, utc_datetime)
 
 
+def media_job_claim_predicate(reconciliation_interval_seconds=3600):
+    due=MediaJobRow.phase=='reconciliation_requested'
+    if reconciliation_interval_seconds>0:
+        due=or_(due,MediaJobRow.updated_at<now()-timedelta(seconds=reconciliation_interval_seconds))
+    return or_(MediaJobRow.status.in_(['created','submitted','running','cancel_requested']),
+        and_(MediaJobRow.status=='unknown',MediaJobRow.provider_job_id!='',
+            MediaJobRow.error_code=='provider_result_unresolved',due))
+
+
 def media_batch_ready_predicates(timestamp):
     terminal_job = select(MediaJobRow.id).where(
         MediaJobRow.draft_id == MediaDraftRow.id,
@@ -445,8 +454,8 @@ class MediaJobsTransactions:
                     row.status=="failed" and row.error_detail=="audio_timeout")))
             if recoverable and (not row.lease_owner or not row.lease_expires_at
                     or utc_datetime(row.lease_expires_at)<=now()):
-                row.status = "running"; row.phase = "provider_polling"; row.progress = None
-                row.error_code = ""; row.error_detail = ""; row.finished_at = None
+                row.status = "unknown"; row.phase = "reconciliation_requested"; row.progress = None
+                row.error_code = "provider_result_unresolved"
                 row.lease_owner = ""; row.lease_expires_at = None; row.updated_at = now()
             elif row.status in {"created", "submitted", "running", "cancel_requested"}:
                 if not row.lease_owner or not row.lease_expires_at or utc_datetime(row.lease_expires_at) <= now():
@@ -458,10 +467,11 @@ class MediaJobsTransactions:
                                exclude_adapter: str | None = None,
                                exclude_adapters: set[str] | None = None,
                                has_provider_job: bool | None = None,
-                               lease_seconds: int = 60) -> list[dict]:
+                               lease_seconds: int = 60,
+                               reconciliation_interval_seconds: int = 3600) -> list[dict]:
         async with self.connections.begin() as db:
             query = select(MediaJobRow).where(
-                MediaJobRow.status.in_(["created", "submitted", "running", "cancel_requested"]),
+                media_job_claim_predicate(reconciliation_interval_seconds),
                 or_(MediaJobRow.lease_expires_at.is_(None), MediaJobRow.lease_expires_at < now())
             )
             if adapter is not None:

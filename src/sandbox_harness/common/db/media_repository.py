@@ -13,7 +13,7 @@ from sandbox_harness.common.contracts.media_provider import MediaCancellationReq
 from .domain_database import DomainDatabase
 from .lifecycle import LifecycleParticipant
 from .media_drafts import MediaDraftsTransactions
-from .media_jobs import MediaJobsTransactions, media_batch_ready_predicates
+from .media_jobs import MediaJobsTransactions, media_batch_ready_predicates,media_job_claim_predicate
 from .media_models import MediaSourcePermitRow
 from .media_references import MediaReferencesTransactions
 from .models import (MediaBatchRow, MediaDraftRow, MediaExecutionRow, MediaJobOutputRow,
@@ -429,13 +429,8 @@ class MediaRepository(DomainDatabase, MediaReferencesTransactions,
             permitted = select(MediaSourcePermitRow.dispatch_id).where(
                 MediaSourcePermitRow.media_job_id == MediaJobRow.id,
                 MediaSourcePermitRow.state.in_(["AUTHORIZED", "CONSUMED", "CANCELLED"])).exists()
-            eligible=MediaJobRow.status.in_(["created", "submitted", "running", "cancel_requested"])
-            if reconciliation_interval_seconds>0:
-                eligible=or_(eligible,and_(MediaJobRow.status=="unknown",
-                    MediaJobRow.provider_job_id!="",MediaJobRow.error_code=="provider_result_unresolved",
-                    MediaJobRow.updated_at<now()-timedelta(seconds=reconciliation_interval_seconds)))
             query = select(MediaJobRow).where(
-                eligible,
+                media_job_claim_predicate(reconciliation_interval_seconds),
                 or_(MediaJobRow.lease_expires_at.is_(None), MediaJobRow.lease_expires_at < now()),
                 or_(MediaJobRow.source_job_id.is_(None), permitted))
             if adapter is not None: query = query.where(MediaJobRow.adapter == adapter)

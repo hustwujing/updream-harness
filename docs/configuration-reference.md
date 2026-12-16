@@ -16,6 +16,9 @@ status observation and output collection do not. Full admission leaves the
 task queued with a persisted retry time and never blocks polling, cancellation,
 collection or cleanup. Lowering the limit does not cancel already accepted work.
 `MEDIA_WORKER_CONCURRENCY` separately bounds process-local claim handling.
+An owner-requested refresh of an accepted UNKNOWN task schedules a single query
+while retaining UNKNOWN; it does not reacquire a generation slot. This explicit
+action remains available when automatic reconciliation is disabled.
 
 All concurrency values below are cluster totals. `SERVICE_INSTANCE_COUNT` and
 the stable zero-based `SERVICE_INSTANCE_INDEX` divide each total exactly; the

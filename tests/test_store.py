@@ -1015,7 +1015,7 @@ async def test_media_refresh_revives_known_audio_without_stealing_active_lease(t
         with pytest.raises(KeyError):
             await store.request_media_refresh("1" * 32, "b" * 64)
         refreshed = await store.request_media_refresh("1" * 32, owner)
-        assert refreshed.status == "running" and refreshed.phase == "provider_polling"
+        assert refreshed.status == "unknown" and refreshed.phase == "reconciliation_requested"
         claimed = await store.claim_media_jobs("worker-one", adapter="minimax_t2a",
             has_provider_job=True)
         assert [job["provider_job_id"] for job in claimed] == ["provider-audio"]

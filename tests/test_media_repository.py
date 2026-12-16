@@ -158,6 +158,24 @@ async def test_saturated_worker_queues_new_generation_but_still_polls_accepted_w
     finally:await store.close()
 
 
+async def test_manual_unknown_refresh_does_not_consume_generation_slot_even_with_auto_disabled(tmp_path):
+    from sandbox_harness.common.db.media_repository import MediaRepository
+    store=MediaRepository('sqlite+aiosqlite:///'+str(tmp_path/'manual-capacity.db'),provider_inflight_limit=1)
+    try:
+        await store.initialize();jobs=await capacity_jobs(store,2)
+        await store.update_media_job(jobs[0]['id'],'admission',jobs[0]['generation'],status='unknown',
+            provider_job_id='accepted-task',error_code='provider_result_unresolved')
+        refreshed=await store.request_media_refresh(jobs[0]['id'],'owner')
+        assert refreshed.status=='unknown'
+        # The only generation slot remains available to a different new task.
+        await store.update_media_job(jobs[1]['id'],'admission',jobs[1]['generation'],
+            status='running',phase='requesting')
+        observed=(await store.claim_media_jobs('manual-observer',reconciliation_interval_seconds=0))[0]
+        assert observed['id']==jobs[0]['id'] and observed['provider_job_id']=='accepted-task'
+        assert observed['status']=='unknown'
+    finally:await store.close()
+
+
 async def test_postgres_provider_admission_is_global_across_repository_instances(tmp_path):
     import asyncio,os
     from sandbox_harness.common.db.media_repository import MediaRepository
