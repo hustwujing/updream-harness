@@ -72,19 +72,41 @@ including for an idle Thread whose durable revision has not changed. Existing
 data, confirmation cards, uploads and model selection remain intact. Failed
 workspace polling hands recovery to the same bounded retry loop.
 
-Pre-release evidence: 31 catalog/model-health tests, 67 frontend unit tests,
+Source revision `1683d744c03ef67a5b6df7342ee071040d0fccef` was committed and
+pushed before publication. Pre-release evidence: 31 catalog/model-health tests, 67 frontend unit tests,
 production frontend build, model-health browser case, full frontend-recovery
 browser case and the new automatic-clear browser case at 1280/390 CSS pixels
 passed. Browser API responses are fixtures; they are not real Provider or PG
-execution evidence. The broader Python suite is still running at the time of
-this source commit. Deployment follows only after checks pass and this source
-has been committed and pushed.
+execution evidence. The broader Python run finished with 1995 passed, 30
+skipped and 9 path-boundary failures because its invocation used `/data3`
+instead of the prescribed `/data` checkout path. Rerunning the entire affected
+boundary file from `/data` passed all 14 checks, including all 9 failures;
+no product code was changed to bypass those assertions.
 
 Operational verification at 14:40 CST confirmed all five GPT consumers loaded
 the user-selected key and endpoint, comparing only booleans. At 14:44 both live
 API catalogs reported GPT 6 available without an authorization blocking reason.
 This config reload preceded these source changes; it does not prove the new
 browser behavior is deployed.
+
+At 14:50:58 CST API 0/1, PlatformWorker, JobWorker and Gateway were SIGKILLed
+after selecting their immutable releases. All five recovered automatically.
+Selected releases: API `fba98ef14f83`, PlatformWorker `badbc5b99668`,
+JobWorker `8f5dcc54c065`, Gateway `6f057d3addcc`. Both API health checks returned
+OK and web digest
+`9565a744a6a82174dff8bbd69bc055ab40b07d73f1e18a4f388db0ac027adc65`.
+Both catalogs hid the original Claude choice; GPT initially became unknown
+without inheriting an authorization error, then native observation restored
+available. There were no active user Turns at this restart, so it is service
+restart evidence rather than an accepted-execution takeover test.
+
+The same 1280/390 automatic-clear browser cases passed against the actual
+published static distribution (API responses still fixtures). Separately, a
+real GPT 6/Ali Sandbox artifact smoke passed in 49.777 seconds: Thread
+`5a43350b40b2416fb48864a4fcf0a6c4`, Turn
+`e18514da853a4807b9b33f1c083a7ed6`, two completed tools, completed Turn and
+downloaded `model-smoke.json` matching the requested JSON exactly. This is
+real model, sandbox and artifact evidence for the deployed source revision.
 
 ## Provider policy refusal detail
 
