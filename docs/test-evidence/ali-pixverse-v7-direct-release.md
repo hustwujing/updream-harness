@@ -34,7 +34,9 @@ The selected release digests after the concurrent API and Worker rollout are:
   browser against the released API, the pending HappyWan video Draft showed
   both `HappyWan` and `PixVerse V7`; choosing PixVerse persisted the model and
   normalized parameters. The selector was retested after the concurrent API
-  rollout. The test Draft and Thread were deleted. Screenshot:
+  rollout. The test Draft and Thread were deleted. The public Nginx location,
+  reached locally with the production Host header, returned HTTP 200 for the
+  page and exposed both video models through the catalog route. Screenshot:
   `.data/evidence/pixverse-model-choice.png`.
 - Real Provider: the China key passed a read-only account usage query.
   Minimum 3-second 480p text, image and image-reference jobs completed with
