@@ -242,6 +242,17 @@ an intentionally identical second output requires an explicit distinct key.
 
 ### Accepted execution exceeds the normal polling window
 
+External generation admission uses
+`SANDBOX_HARNESS_MEDIA_PROVIDER_GLOBAL_INFLIGHT_LIMIT` (default 30) across Media
+Worker replicas. Before a new Provider submit, Media atomically counts existing
+admitted executions and freezes the requesting intent under its transaction
+admission lock. Never call a Provider from a new adapter before that shared
+boundary. UNKNOWN executions release their generation slots and remain UNKNOWN
+while observed, even when the worker is actively querying the accepted handle.
+Success collection, status queries and cleanup bypass new-generation admission.
+Saturation queues unsubmitted tasks without converting them into running
+generation; a retry or process replacement must recheck the same database gate.
+
 An HTTP 200 task lookup can contain a terminal `FAILED`. Preserve the wire
 error code and extract its bounded reason (including a JSON-wrapped message)
 through `external_error_detail`; do not replace it with a generic processing

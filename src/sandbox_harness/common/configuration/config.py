@@ -395,6 +395,8 @@ class Settings(BaseSettings):
         "*.tripo3d.ai","*.tripo3d.com","media.pixverseai.cn"])
     media_draft_ttl_seconds: int = Field(default=24 * 3600, ge=600, le=7 * 86400)
     media_worker_concurrency: int = Field(default=6, ge=1, le=32)
+    media_provider_global_inflight_limit: int = Field(default=30,ge=1,le=100000,
+        description="Cluster-wide maximum admitted external media generation tasks in the Media database, including durable submission intents. UNKNOWN tasks, status queries and output collection do not consume these slots. Defaults to 30; lowering the limit retains accepted work and blocks new submissions until enough slots are released.")
     media_reconciliation_interval_seconds: int = Field(default=3600,ge=0,le=86400,
         description="Seconds between reconciliation queries for accepted media executions past their normal polling window; 0 disables automatic late reconciliation. Queries reuse the original Provider task ID and never resubmit generation.")
     audio_worker_concurrency: int = Field(default=6, ge=1, le=16)

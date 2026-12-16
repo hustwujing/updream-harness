@@ -8,6 +8,15 @@ prevents an undocumented field from disappearing from the inventory.
 
 ## B-side capacity baseline
 
+`SANDBOX_HARNESS_MEDIA_PROVIDER_GLOBAL_INFLIGHT_LIMIT` defaults to 30 and limits
+external media generation tasks across all MediaWorker processes sharing the
+Media authority. A transaction serializes admission before a durable submission
+intent. Accepted tasks and in-flight submission intents consume slots; UNKNOWN,
+status observation and output collection do not. Full admission leaves the
+task queued with a persisted retry time and never blocks polling, cancellation,
+collection or cleanup. Lowering the limit does not cancel already accepted work.
+`MEDIA_WORKER_CONCURRENCY` separately bounds process-local claim handling.
+
 All concurrency values below are cluster totals. `SERVICE_INSTANCE_COUNT` and
 the stable zero-based `SERVICE_INSTANCE_INDEX` divide each total exactly; the
 sum of process shares is never greater than the configured total.

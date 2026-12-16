@@ -33,6 +33,10 @@ class MediaCancellationRequested(RuntimeError):
     pass
 
 
+class MediaProviderCapacityWait(RuntimeError):
+    """No external submission occurred; release the Worker lease and wait."""
+
+
 class ExternalMediaProvider(Protocol):
     async def prepare(self, job: dict) -> ProviderResult | None: ...
     async def submit(self, job: dict) -> ProviderResult: ...

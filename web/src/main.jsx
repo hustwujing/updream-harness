@@ -229,6 +229,7 @@ function BackgroundJobs({jobs,onCancel,threadId=urlThread()}){const [busy,setBus
 const mediaLabels={image:'图片',video:'视频',audio:'音频',model3d:'3D 模型'};
 const mediaStatuses={created:'等待执行',running:'生成中',submitted:'排队中',succeeded:'已完成',failed:'失败',unknown:'结果待确认',cancel_requested:'正在取消',cancelled:'已取消'};
 const mediaPhases={prepared:'已确认',preparing_voice_clone:'准备参考音色',waiting_voice_clone:'等待共享音色克隆',uploading_voice_reference:'上传参考音频',cloning_voice:'正在克隆音色',requesting:'正在提交',provider_polling:'生成服务处理中',provider_rate_limited:'生成服务限流，正在退避',provider_output_retry:'成果下载暂时不可用，正在重试',downloading:'正在下载',committed:'成果已保存',terminal:'已结束',recovery_required:'等待恢复'};
+Object.assign(mediaPhases,{provider_capacity_wait:'排队等待生成名额',reconciling_provider:'正在核对生成结果'});
 const activeMediaStatuses=new Set(['submitted','running','cancel_requested']);
 const terminalMediaStatuses=new Set(['succeeded','failed','unknown','cancelled']);
 function ProviderPollState({job}){if(!job.provider_job_short_id)return null;const checked=job.provider_last_checked_at?new Date(job.provider_last_checked_at).toLocaleTimeString():'';return <small>{job.provider_recovered?'已接管原任务 · ':''}Provider {job.provider_job_short_id}{activeMediaStatuses.has(job.status)&&checked?` · 上次查询 ${checked}`:''}</small>}

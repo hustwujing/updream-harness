@@ -23,7 +23,8 @@ import av
 
 from sandbox_harness.common.catalog.media_catalog import (MediaCatalog)
 from sandbox_harness.common.artifacts.artifact_gateway import (MimeRegistry)
-from sandbox_harness.common.contracts.media_provider import (DownloadedMedia, ProviderResult, MediaCancellationRequested)
+from sandbox_harness.common.contracts.media_provider import (DownloadedMedia, ProviderResult,
+    MediaCancellationRequested,MediaProviderCapacityWait)
 from sandbox_harness.common.contracts.public_errors import (external_error_detail)
 from sandbox_harness.services.media_worker.image_decompose_provider import (ImageDecomposeProvider)
 from sandbox_harness.services.media_worker.pixverse_video import (PixVerseV7Provider)
@@ -190,8 +191,9 @@ class MediaWorker:
                     error_detail="Provider request may have been submitted; automatic resubmission is disabled")
                 return
             stage = "provider_request" if not job.get("provider_job_id") else "provider_poll"
-            await self.store.update_media_job(job["id"], self.owner, job["generation"], status="running",
-                phase="provider_polling" if job.get("provider_job_id") else (
+            if job['status']!='unknown':
+                await self.store.update_media_job(job["id"], self.owner, job["generation"], status="running",
+                    phase="provider_polling" if job.get("provider_job_id") else (
                     "preparing_voice_clone" if job.get("references") and job.get("adapter") == "minimax_t2a"
                     else "preparing_references" if job.get("references") else "requesting"))
             provider_started=time.monotonic()
@@ -218,20 +220,21 @@ class MediaWorker:
             if result.status == "unknown":
                 error_code = result.error_code or ("provider_result_unresolved" if result.provider_job_id
                     else "provider_submission_outcome_unknown")
-                if (self.reconciliation_interval>0 and result.provider_job_id
-                        and error_code=="provider_result_unresolved"):
-                    await self.store.release_media_job_lease(job["id"],self.owner,job["generation"],
-                        phase="reconciling_provider",error_code=error_code,
-                        error_detail=result.error[:2000],retry_after_seconds=self.reconciliation_interval)
-                    return
                 await self.store.update_media_job(job["id"], self.owner, job["generation"], status="unknown",
                     phase="recovery_required", provider_job_id=result.provider_job_id,
-                    error_code=error_code, error_detail=result.error[:2000])
+                    error_code=error_code, error_detail=result.error[:2000],
+                    retry_after_seconds=self.reconciliation_interval if result.provider_job_id
+                        and error_code=='provider_result_unresolved' else 0)
                 return
             if result.status == "pending":
+                if not result.provider_job_id and not job.get('provider_job_id'):
+                    await self.store.record_media_submission_rejection(job['id'],self.owner,job['generation'])
                 await self.store.release_media_job_lease(job["id"], self.owner, job["generation"],
-                    phase="provider_polling", error_code=result.error_code or "provider_poll_deferred",
-                    error_detail=result.error[:2000], retry_after_seconds=15)
+                    phase="reconciling_provider" if job['status']=='unknown' else "provider_polling",
+                    error_code='provider_result_unresolved' if job['status']=='unknown'
+                        else result.error_code or "provider_poll_deferred",
+                    error_detail=result.error[:2000],retry_after_seconds=(
+                        self.reconciliation_interval if job['status']=='unknown' else 15))
                 return
             if result.status != "success":
                 await self.store.update_media_job(job["id"], self.owner, job["generation"], status="failed", phase="terminal",
@@ -286,6 +289,10 @@ class MediaWorker:
             total_bytes = sum(output["size"] for output in completed)
             event("media.job.succeeded", job_id=job["id"], provider=job["provider"], model=job["model"],
                 bytes=total_bytes)
+        except MediaProviderCapacityWait:
+            await self.store.release_media_job_lease(job['id'],self.owner,job['generation'],
+                phase='provider_capacity_wait',error_code='infrastructure_capacity_wait',
+                retry_after_seconds=15)
         except MediaCancellationRequested:
             await self._cancel_external(job)
         except MediaReferencePreparationError as exc:
@@ -399,6 +406,12 @@ class MediaWorker:
         if job.get("references") and job["adapter"] not in {"tripo_v3", "minimax_t2a"}:
             job = {**job, "references": await self.reference_publisher.prepare(job,
                 require_ark=job["adapter"] == "ark_video_v2")}
+        if not job.get('provider_job_id'):
+            if await self.store.media_cancel_requested(job['id'],self.owner,job['generation'],
+                    begin_submission=True):
+                raise MediaCancellationRequested('media_cancellation_requested')
+            job['phase']='requesting'
+            job['provider_started_at']=datetime.now(timezone.utc)
         if job["adapter"] == "ark_image":
             return await self._ark_image(job)
         if job["adapter"] == "ark_video_v2":
@@ -716,6 +729,9 @@ class MediaWorker:
         if task_id:
             event("media.provider.resumed", job_id=job["id"], provider="minimax", provider_job_id=task_id)
         if not task_id:
+            if not await self.store.update_media_job(job['id'],self.owner,job['generation'],
+                    status='running',phase='requesting'):
+                return ProviderResult('failed',error='media_job_lease_lost')
             async with await self._client() as client:
                 response = await client.post(urljoin(base + "/", "t2a_async_v2"), headers=headers, json=payload)
             raw = response.json(); task_id = str(raw.get("task_id") or "")

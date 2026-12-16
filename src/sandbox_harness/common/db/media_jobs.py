@@ -608,7 +608,9 @@ class MediaJobsTransactions:
                 MediaJobRow.lease_owner==owner,MediaJobRow.generation==generation)
             row=(await db.execute(query.with_for_update())).scalar_one_or_none()
             if not row:raise RuntimeError("stale_media_job_lease")
-            if row.status!="cancel_requested":row.status="running"
+            if row.status not in {"cancel_requested","unknown"}:
+                row.status=('created' if phase=='provider_capacity_wait' and not row.provider_job_id
+                    else 'running')
             row.phase = phase; row.error_code = error_code
             row.error_detail = error_detail[:2000]; row.lease_owner = ""
             row.lease_expires_at = (now() + timedelta(seconds=retry_after_seconds)
@@ -641,7 +643,8 @@ class MediaJobsTransactions:
                                status: str, phase: str = "",
                                progress: int | None = None, provider_job_id: str = "",
                                output_object_ref: str = "", output_mime: str = "", output_size: int = 0,
-                               error_code: str = "", error_detail: str = "") -> bool:
+                               error_code: str = "", error_detail: str = "",
+                               retry_after_seconds: int = 0) -> bool:
         async with self.connections.begin() as db:
             query=select(MediaJobRow).where(MediaJobRow.id==job_id,
                 MediaJobRow.lease_owner==owner,MediaJobRow.generation==generation)
@@ -659,6 +662,8 @@ class MediaJobsTransactions:
             if status in {"succeeded", "failed", "cancelled", "unknown"}:
                 if row.finished_at is None: row.finished_at = row.updated_at
                 row.lease_owner = ""; row.lease_expires_at = None
+                if status=='unknown' and retry_after_seconds>0:
+                    row.lease_expires_at=now()+timedelta(seconds=retry_after_seconds)
                 if row.turn_id:
                     await db.execute(update(MediaBatchRow).where(MediaBatchRow.turn_id == row.turn_id,
                         MediaBatchRow.status == "sealed").values(lease_expires_at=None, updated_at=now()))

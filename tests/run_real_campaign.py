@@ -660,6 +660,7 @@ SUPPLEMENTAL_RUNNERS={
     "PI03":"run_real_prompt_injection.py",
     "QW01":"run_real_turn_ready_wakeup.py",
     "MC02":"run_real_media_continuation_operations.py",
+    "MC03":"run_real_media_inflight_reconciliation.py",
     "USK01":"run_real_user_skills.py",
     "USK02":"run_real_user_skills.py",
     "USK03":"run_real_user_skills.py",

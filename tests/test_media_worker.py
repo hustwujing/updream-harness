@@ -66,6 +66,8 @@ class Store:
         self.releases.append((job_id, owner, values))
         return True
     async def renew_media_job_lease(self,*args,**kwargs):return True
+    async def media_cancel_requested(self,*args,**kwargs):return False
+    async def record_media_submission_rejection(self,*args,**kwargs):pass
     async def persist_media_provider_result(self,job_id,owner,generation,value):return value
     async def persist_media_staged_output(self,job_id,owner,generation,value):return [value]
     async def complete_media_job(self,*args,**kwargs):return True
@@ -107,13 +109,9 @@ async def test_accepted_unknown_keeps_same_identity_and_configured_poll_delay(mo
     await value.process({'id':'job','generation':1,'kind':'video','model':'happywan',
         'provider':'alibaba','adapter':'happywan_video','status':'running','phase':'provider_polling',
         'provider_job_id':'accepted-task'})
-    if interval:
-        assert value.store.releases[-1][2]['retry_after_seconds']==interval
-        assert value.store.releases[-1][2]['phase']=='reconciling_provider'
-        assert not any(row[2].get('status')=='unknown' for row in value.store.updates)
-    else:
-        assert value.store.updates[-1][2]['status']=='unknown'
-        assert not value.store.releases
+    assert value.store.updates[-1][2]['status']=='unknown'
+    assert value.store.updates[-1][2]['retry_after_seconds']==interval
+    assert not value.store.releases
 
 
 @pytest.mark.asyncio

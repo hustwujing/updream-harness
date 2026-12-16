@@ -9,7 +9,7 @@ from pathlib import PurePosixPath
 from sqlalchemy import and_, delete, func, or_, select, update
 
 from sandbox_harness.common.contracts.domain import identifier, now
-from sandbox_harness.common.contracts.media_provider import MediaCancellationRequested
+from sandbox_harness.common.contracts.media_provider import MediaCancellationRequested,MediaProviderCapacityWait
 from .domain_database import DomainDatabase
 from .lifecycle import LifecycleParticipant
 from .media_drafts import MediaDraftsTransactions
@@ -24,8 +24,10 @@ from .models import (MediaBatchRow, MediaDraftRow, MediaExecutionRow, MediaJobOu
 class MediaRepository(DomainDatabase, MediaReferencesTransactions,
                       MediaDraftsTransactions, MediaJobsTransactions):
     def __init__(self, database_url: str, *, handoff_max_attempts: int = 8,
-                 handoff_max_age_seconds: int = 900):
+                 handoff_max_age_seconds: int = 900,provider_inflight_limit: int = 30):
         super().__init__("media", database_url)
+        if not 1<=provider_inflight_limit<=100000:raise ValueError('media_provider_inflight_limit_invalid')
+        self.provider_inflight_limit=provider_inflight_limit
         self.lifecycle = LifecycleParticipant(self, self._check_lifecycle, self._apply_lifecycle,
             handoff_max_attempts=handoff_max_attempts,
             handoff_max_age_seconds=handoff_max_age_seconds)
@@ -487,12 +489,29 @@ class MediaRepository(DomainDatabase, MediaReferencesTransactions,
             cancelled = row.status == "cancel_requested" or bool(permit and permit.state == "CANCELLED")
             if cancelled: row.status = "cancel_requested"
             if begin_submission and not cancelled:
+                await self._admit_provider_submission(db,row)
                 if permit and permit.state == "CONSUMED" and row.provider_started_at and not row.provider_job_id:
                     raise RuntimeError("media_submission_outcome_unknown")
                 if permit: permit.state = "CONSUMED"; permit.updated_at = now()
                 row.status = "running"; row.phase = "requesting"; row.updated_at = now()
                 row.provider_started_at = row.provider_started_at or now()
             return cancelled
+
+    async def _admit_provider_submission(self,db,row):
+        if row.provider_job_id:raise RuntimeError('media_provider_already_accepted')
+        if row.status=='running' and row.phase=='requesting':return
+        if self.engine.dialect.name=='postgresql':
+            # Transaction-scoped, same Media authority across every Worker.
+            await db.execute(select(func.pg_advisory_xact_lock(0x4D45444941434150)))
+        occupied=await db.scalars(select(MediaJobRow.id).where(
+            MediaJobRow.id!=row.id,
+            MediaJobRow.status.in_(['submitted','running','cancel_requested']),
+            or_(MediaJobRow.phase=='requesting',and_(MediaJobRow.provider_job_id!='',
+                MediaJobRow.phase.not_in(['response_received','object_staged',
+                    'provider_output_retry','reconciling_provider','recovery_required']))))
+            .limit(self.provider_inflight_limit))
+        if len(occupied.all())>=self.provider_inflight_limit:
+            raise MediaProviderCapacityWait('media_provider_capacity_wait')
 
     async def record_media_submission_rejection(self, job_id: str, owner: str, generation: int):
         async with self.transaction() as db:
@@ -505,11 +524,18 @@ class MediaRepository(DomainDatabase, MediaReferencesTransactions,
     async def update_media_job(self, job_id: str, owner: str, generation: int, *, status: str,
                                phase: str = "", progress: int | None = None, provider_job_id: str = "",
                                output_object_ref: str = "", output_mime: str = "", output_size: int = 0,
-                               error_code: str = "", error_detail: str = "") -> bool:
+                               error_code: str = "", error_detail: str = "",
+                               retry_after_seconds: int = 0) -> bool:
         async with self.transaction() as db:
             row = await db.scalar(select(MediaJobRow).where(MediaJobRow.id == job_id,
                 MediaJobRow.lease_owner == owner, MediaJobRow.generation == generation).with_for_update())
             if not row: raise RuntimeError("stale_media_job_lease")
+            if phase=='requesting' and status=='running':
+                await self._admit_provider_submission(db,row)
+            observing_unknown=row.status=='unknown' and bool(row.provider_job_id) and status=='running'
+            if observing_unknown:
+                status='unknown'
+                error_code,error_detail=row.error_code,row.error_detail
             if row.status == "cancel_requested":
                 status = "cancelled" if status in {"succeeded", "failed"} else (
                     status if status in {"cancelled", "unknown"} else "cancel_requested")
@@ -519,9 +545,11 @@ class MediaRepository(DomainDatabase, MediaReferencesTransactions,
             if output_object_ref:
                 row.output_object_ref, row.output_mime, row.output_size = output_object_ref, output_mime, output_size
             row.error_code, row.error_detail, row.updated_at = error_code, error_detail[:2000], now()
-            if status in {"succeeded", "failed", "cancelled", "unknown"}:
+            if status in {"succeeded", "failed", "cancelled", "unknown"} and not observing_unknown:
                 row.finished_at = row.finished_at or row.updated_at
                 row.lease_owner, row.lease_expires_at = "", None
+                if status=='unknown' and retry_after_seconds>0:
+                    row.lease_expires_at=now()+timedelta(seconds=retry_after_seconds)
                 await self._terminal_outbox(db, row)
             else:
                 row.lease_expires_at = now() + timedelta(seconds=60)

@@ -14,13 +14,13 @@
     "evidence_root": ".data/evidence/real-campaign",
     "forbid_case_specific_product_fixes": true
   },
-  "runnable_case_count": 248,
+  "runnable_case_count": 249,
   "business_case_count": 78,
   "inherited_protocol_case_count": 51,
   "parallel_case_count": 48,
   "cross_database_case_count": 7,
   "evolution_case_count": 23,
-  "supplemental_case_count": 41,
+  "supplemental_case_count": 42,
   "cases": [
     {
       "id": "S01",
@@ -9466,6 +9466,35 @@
         "signed_task_api"
       ],
       "provenance": "supplemental-gates-2026-12-05"
+    },
+    {
+      "id": "MC03",
+      "title": "媒体全局在途限制与UNKNOWN恢复",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "在独立Media库以1个生成名额验证两条真实HappyWan请求：第二条先排队，第一条注入本地超时时钟后UNKNOWN释放名额，替换Worker并只查询原task_id，最终两条成果都落库。",
+      "expect": {
+        "queue_observed": true,
+        "unknown_observed": true,
+        "replacement_worker_observed": true,
+        "generation_submissions": 2,
+        "production_default_limit": 30,
+        "database_removed": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "isolated_media_postgresql_and_real_provider",
+      "executor": "supplemental",
+      "required_features": [
+        "media_admission",
+        "postgresql",
+        "real_provider",
+        "reconciliation",
+        "worker_replacement"
+      ],
+      "provenance": "supplemental-gates-2026-11-30"
     },
     {
       "id": "GPU01",

@@ -46,7 +46,7 @@ The staged PixVerse V7 contract and activation gate are in
 [Media generation](media-generation.md#pixverse-v7-through-alibaba-model-studio).
 
 For the isolated Ali checkout, first verify the directory and branch described
-in [Getting started](getting-started.md). The runnable catalog contains 248
+in [Getting started](getting-started.md). The runnable catalog contains 249
 cases. The latest completed release baseline is the
 [235-case report](../test-evidence/ali-projectfs-range-235-case-report.md);
 the [234-case report](../test-evidence/ali-projectfs-recovery-234-case-report.md)

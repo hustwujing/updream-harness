@@ -44,6 +44,14 @@ is not evidence that a newly changed boundary passed on current code.
 
 ## Iteration and release
 
+`MC03` uses an isolated Media PostgreSQL authority and two real HappyWan
+executions to verify global generation admission, queued work, UNKNOWN slot
+exemption, persisted Provider identity across Worker replacement and final output
+collection. It uses source-permit fixtures rather than an end-user Sandbox,
+and a test-only accepted-task clock fault; report these layers explicitly.
+Completed test databases are removed; unresolved external executions retain
+their test database and report so they can be reconciled without resubmission.
+
 In this repository, “全量真机测试” names the persistent campaign workflow: run
 the complete current catalog; on a program failure or a clearly actionable
 non-program failure, diagnose and deploy immediately without waiting for other

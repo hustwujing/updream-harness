@@ -547,6 +547,12 @@ SUPPLEMENTAL_CASES=[
             "audio.process origin等于第一续接Turn","audio.transcribe origin等于第二续接Turn",
             "无capability scope错误","最终播客音频、字幕和竖屏视频交付"],
         "provenance":"supplemental-gates-2026-12-05"},
+    {**supplemental("MC03","媒体全局在途限制与UNKNOWN恢复",
+        {"queue_observed":True,"unknown_observed":True,"replacement_worker_observed":True,
+            "generation_submissions":2,"production_default_limit":30,"database_removed":True},
+        features=("media_admission","postgresql","real_provider","reconciliation","worker_replacement")),
+        "entry_mode":"isolated_media_postgresql_and_real_provider",
+        "prompt":"在独立Media库以1个生成名额验证两条真实HappyWan请求：第二条先排队，第一条注入本地超时时钟后UNKNOWN释放名额，替换Worker并只查询原task_id，最终两条成果都落库。"},
 ]
 
 GPU_CASES=[supplemental(f"GPU{index:02d}",title,expect,

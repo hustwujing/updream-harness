@@ -67,6 +67,121 @@ async def test_late_unknown_claim_is_due_bounded_disabled_and_fenced(tmp_path):
     finally:await repository.close()
 
 
+async def capacity_jobs(repository,count,prefix='capacity'):
+    from uuid import uuid4
+    for index in range(count):
+        identity=prefix+uuid4().hex[:12]+str(index)
+        await repository.accept_source_job({**source_payload(),'dispatch_id':identity,
+            'media_job_id':identity,'source_job_id':identity})
+    return await repository.claim_media_jobs('admission',limit=count)
+
+
+async def test_provider_slots_include_intents_but_exclude_unknown_and_collection(tmp_path):
+    from sandbox_harness.common.db.media_repository import MediaRepository
+    from sandbox_harness.common.contracts.media_provider import MediaProviderCapacityWait
+    store=MediaRepository('sqlite+aiosqlite:///'+str(tmp_path/'capacity.db'),provider_inflight_limit=2)
+    try:
+        await store.initialize();jobs=await capacity_jobs(store,3)
+        async def requesting(job):
+            return await store.update_media_job(job['id'],'admission',job['generation'],
+                status='running',phase='requesting')
+        await requesting(jobs[0]);await requesting(jobs[1])
+        with pytest.raises(MediaProviderCapacityWait):await requesting(jobs[2])
+        await store.update_media_job(jobs[0]['id'],'admission',jobs[0]['generation'],status='unknown',
+            provider_job_id='original',error_code='provider_result_unresolved')
+        await requesting(jobs[2])
+        await store.persist_media_provider_result(jobs[1]['id'],'admission',jobs[1]['generation'],
+            {'status':'success','provider_job_id':'finished'})
+        # Collection is not an upstream running task and must free its slot.
+        fourth=(await capacity_jobs(store,1,'extra'))[0]
+        await requesting(fourth)
+    finally:await store.close()
+
+
+async def test_unknown_observation_never_consumes_a_provider_slot_or_loses_lease(tmp_path):
+    from datetime import timedelta
+    from sqlalchemy import update
+    from sandbox_harness.common.contracts.domain import now
+    from sandbox_harness.common.db.media_repository import MediaRepository
+    store=MediaRepository('sqlite+aiosqlite:///'+str(tmp_path/'unknown-capacity.db'),provider_inflight_limit=1)
+    try:
+        await store.initialize();jobs=await capacity_jobs(store,2)
+        await store.update_media_job(jobs[0]['id'],'admission',jobs[0]['generation'],
+            status='unknown',provider_job_id='accepted-task',error_code='provider_result_unresolved')
+        async with store.transaction() as db:
+            await db.execute(update(MediaJobRow).where(MediaJobRow.id==jobs[0]['id']).values(
+                updated_at=now()-timedelta(seconds=3601)))
+        await store.update_media_job(jobs[1]['id'],'admission',jobs[1]['generation'],
+            status='running',phase='requesting')
+        observed=(await store.claim_media_jobs('observer'))[0]
+        await store.update_media_job(observed['id'],'observer',observed['generation'],
+            status='running',phase='provider_polling',provider_job_id='accepted-task')
+        async with store.connections() as db:
+            row=await db.get(MediaJobRow,observed['id'])
+            assert row.status=='unknown' and row.lease_owner=='observer'
+            assert row.error_code=='provider_result_unresolved'
+        await store.release_media_job_lease(observed['id'],'observer',observed['generation'],
+            phase='reconciling_provider',error_code='provider_result_unresolved',retry_after_seconds=3600)
+        assert (await store.get_media_job(observed['id'],'owner')).status=='unknown'
+    finally:await store.close()
+
+
+async def test_saturated_worker_queues_new_generation_but_still_polls_accepted_work(tmp_path):
+    from sandbox_harness.common.configuration.config import Settings
+    from sandbox_harness.common.contracts.media_provider import ProviderResult
+    from sandbox_harness.common.db.media_repository import MediaRepository
+    from sandbox_harness.common.storage.objects import ObjectStore
+    from sandbox_harness.services.media_worker.media_worker import MediaWorker
+    class Provider:
+        submits=0;polls=0
+        async def prepare(self,job):return None
+        async def submit(self,job):
+            self.submits+=1;raise AssertionError('saturated generation must not submit')
+        async def poll(self,job):
+            self.polls+=1;return ProviderResult('pending',provider_job_id='accepted-task')
+    store=MediaRepository('sqlite+aiosqlite:///'+str(tmp_path/'worker-capacity.db'),provider_inflight_limit=1)
+    provider=Provider()
+    worker=MediaWorker(Settings(backend='fake',data_root=tmp_path),store,ObjectStore(tmp_path/'objects'),
+        None,external_providers={'image_api':provider})
+    worker.owner='admission'
+    try:
+        await store.initialize();jobs=await capacity_jobs(store,2)
+        await store.update_media_job(jobs[0]['id'],'admission',jobs[0]['generation'],
+            status='running',phase='provider_polling',provider_job_id='accepted-task')
+        await worker.process(jobs[1])
+        queued=await store.get_media_job(jobs[1]['id'],'owner')
+        assert queued.status=='created' and queued.phase=='provider_capacity_wait'
+        assert provider.submits==0
+        await worker.process({**jobs[0],'status':'running','phase':'provider_polling',
+            'provider_job_id':'accepted-task'})
+        assert provider.polls==1 and provider.submits==0
+    finally:await store.close()
+
+
+async def test_postgres_provider_admission_is_global_across_repository_instances(tmp_path):
+    import asyncio,os
+    from sandbox_harness.common.db.media_repository import MediaRepository
+    from sandbox_harness.common.contracts.media_provider import MediaProviderCapacityWait
+    url=os.environ.get('MEDIA_INFLIGHT_TEST_POSTGRES_URL')
+    if not url:pytest.skip('requires disposable Media PostgreSQL authority')
+    first=MediaRepository(url,provider_inflight_limit=2)
+    second=MediaRepository(url,provider_inflight_limit=2)
+    try:
+        await first.initialize();jobs=await capacity_jobs(first,8)
+        async def admit(index,job):
+            try:
+                await (first if index%2 else second).update_media_job(job['id'],'admission',
+                    job['generation'],status='running',phase='requesting')
+                return True
+            except MediaProviderCapacityWait:return False
+        admitted=await asyncio.gather(*(admit(index,job) for index,job in enumerate(jobs)))
+        assert sum(admitted)==2
+        async with second.connections() as db:
+            assert await db.scalar(select(func.count()).select_from(MediaJobRow).where(
+                MediaJobRow.phase=='requesting'))==2
+    finally:await first.close();await second.close()
+
+
 async def test_late_success_reopens_batch_once_and_preserves_revision_on_retry(tmp_path):
     from datetime import timedelta
     from sandbox_harness.common.contracts.domain import now
