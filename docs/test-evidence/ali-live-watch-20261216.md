@@ -152,9 +152,20 @@ data and retries. Owner checks still precede any provider access.
 
 Pre-release validation: 111 API/Broker/public-error tests and 67 frontend tests
 passed, and the current production frontend build passed. Fault tests use fake
-provider/Runtime errors; real `PV01` is planned after the source commit is
-pushed and deployed. The monitor also now checks Child tool failures using the
-existing activity records, without writing product state.
+provider/Runtime errors. Source commit `5748b50` was pushed and remote-verified
+before the 15:46:53 dual-API SIGKILL/restart. Both processes report API release
+`f525c6a89718` and health OK, web digest
+`a3187b3618001eef5c7176697ad0374de53bec3ba7a546f67db2fff529613764`.
+Real catalog case `PV01` then passed in 59.325 seconds: service startup,
+owner-scoped list, port grant, preview HTTP 200, user confirmation, exactly one
+stopped receipt, completed Turn and cleanup. Thread
+`574277013ac74c29add60319d7d6c095`, Turn
+`cebc912bc6f44d8bad529c47f478256b`. Its Runtime Code Bundle receipt remained
+`723e22b03e611c1caa69059dc682020cda4e4b41b80ec3b3c5d9a96999a504da`.
+This is a real Ali/native-model success-path test; provider failures were
+covered by fault tests, not injected into a user's live execution. The monitor
+also now checks Child tool failures using the existing activity records,
+without writing product state.
 
 ## Provider policy refusal detail
 
