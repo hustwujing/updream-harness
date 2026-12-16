@@ -44,6 +44,9 @@ probes are recorded in the
 [HappyWan migration evidence](../test-evidence/ali-happywan-migration-report.md).
 The PixVerse V7 China API contract and rollout gate are in
 [Media generation](media-generation.md#pixverse-v7-through-the-china-openapi).
+Primary sandbox creation shutdown draining and the allocation reconciliation
+timeout contract are recorded in the
+[sandbox creation shutdown evidence](../test-evidence/ali-primary-sandbox-create-shutdown-drain.md).
 
 For the isolated Ali checkout, first verify the directory and branch described
 in [Getting started](getting-started.md). The runnable catalog contains 249
