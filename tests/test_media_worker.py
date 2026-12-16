@@ -459,6 +459,23 @@ async def test_happywan_non_success_receipt_with_task_id_is_persisted(monkeypatc
 
 
 @pytest.mark.asyncio
+async def test_happywan_preserves_policy_code_and_safe_reason(monkeypatch):
+    import json
+    value=worker();client=Client([Response({'output':{'task_status':'FAILED',
+        'code':'IPInfringementSuspect','message':json.dumps({
+            'message':'Input data is suspected of being involved in IP infringement'})}})])
+    async def factory():return client
+    async def no_sleep(_):pass
+    monkeypatch.setattr(value,'_client',factory)
+    monkeypatch.setattr('sandbox_harness.services.media_worker.media_worker.asyncio.sleep',no_sleep)
+    result=await value._happywan_video({'id':'job','generation':1,'adapter':'happywan_video',
+        'provider_job_id':'accepted-task','parameters':{},'references':[]})
+    assert result.status=='failed' and result.error_code=='provider_content_policy_rejected'
+    assert 'IP infringement' in public_error_reason(result.error)
+    assert not client.posts
+
+
+@pytest.mark.asyncio
 async def test_happywan_video_recovery_only_polls_persisted_job(monkeypatch):
     value = worker()
     client = Client([Response({"output": {"task_status": "SUCCEEDED",

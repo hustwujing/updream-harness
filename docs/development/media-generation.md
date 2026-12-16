@@ -205,6 +205,14 @@ an intentionally identical second output requires an explicit distinct key.
 
 ### Accepted execution exceeds the normal polling window
 
+An HTTP 200 task lookup can contain a terminal `FAILED`. Preserve the wire
+error code and extract its bounded reason (including a JSON-wrapped message)
+through `external_error_detail`; do not replace it with a generic processing
+failure. Cover actual policy refusals such as `IPInfringementSuspect` in the
+classifier and same-ID polling tests, and verify API, graph and continuation
+expose the same sanitized reason. A deterministic refusal must not cause an
+automatic unchanged resubmission or a different-model fallback.
+
 Local timeout is not an authoritative Provider failure. An accepted task with
 `provider_result_unresolved` retains its exact Provider ID and uses the durable
 lease due time for slow reconciliation. Configure

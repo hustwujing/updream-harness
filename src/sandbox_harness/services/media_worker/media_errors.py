@@ -1,12 +1,25 @@
 from __future__ import annotations
 
+import json
+
 from sandbox_harness.common.contracts.media_errors import (MEDIA_ERROR_CODES, MEDIA_ERROR_GUIDANCE, media_error_guidance)
+from sandbox_harness.common.contracts.public_errors import external_error_detail
+
+
+def provider_error_detail(code,reason):
+    if isinstance(reason,str) and len(reason)<=4000:
+        try:wrapped=json.loads(reason)
+        except (ValueError,TypeError):wrapped=None
+        if isinstance(wrapped,dict) and isinstance(wrapped.get('message'),str):
+            reason=wrapped['message']
+    return external_error_detail(code,reason)
 
 
 def classify_provider_error(http_status: int, provider_code: object,
                             default: str = "provider_processing_failed") -> str:
     value = str(provider_code or "").strip()
     lowered = value.lower()
+    if value=="IPInfringementSuspect":return "provider_content_policy_rejected"
     if any(marker in lowered for marker in (
             "sensitive", "policyviolation", "policy_violation", "content_filter",
             "moderation", "safety", "risk_control")):

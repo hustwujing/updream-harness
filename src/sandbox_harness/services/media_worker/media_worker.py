@@ -26,7 +26,7 @@ from sandbox_harness.common.artifacts.artifact_gateway import (MimeRegistry)
 from sandbox_harness.common.contracts.media_provider import (DownloadedMedia, ProviderResult, MediaCancellationRequested)
 from sandbox_harness.common.contracts.public_errors import (external_error_detail)
 from sandbox_harness.services.media_worker.image_decompose_provider import (ImageDecomposeProvider)
-from sandbox_harness.services.media_worker.media_errors import (classify_provider_error)
+from sandbox_harness.services.media_worker.media_errors import (classify_provider_error,provider_error_detail)
 from sandbox_harness.services.media_worker.media_reference_publisher import (MediaReferencePreparationError, MediaReferencePublisher)
 from sandbox_harness.services.media_worker.minimax_voice import (MiniMaxVoiceCloneError, MiniMaxVoiceClonePending, MiniMaxVoiceClones)
 from sandbox_harness.common.observability.observability import (add_link, business_metric, event, operation)
@@ -671,7 +671,7 @@ class MediaWorker:
                 error_code="provider_result_invalid" if not url else "")
         if status in {"FAILED", "CANCELED", "CANCELLED"}:
             return ProviderResult("failed", provider_job_id=task_id,
-                error="dashscope_video_provider_failed",
+                error=provider_error_detail(provider_code,output.get("message")),
                 error_code=classify_provider_error(response.status_code, provider_code))
         if status == "UNKNOWN":
             return ProviderResult("unknown", provider_job_id=task_id,
