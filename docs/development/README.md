@@ -42,8 +42,8 @@ contract are recorded in the
 The current HappyWan Alibaba video contract, parameter boundaries and real output
 probes are recorded in the
 [HappyWan migration evidence](../test-evidence/ali-happywan-migration-report.md).
-The staged PixVerse V7 contract and activation gate are in
-[Media generation](media-generation.md#pixverse-v7-through-alibaba-model-studio).
+The PixVerse V7 China API contract and rollout gate are in
+[Media generation](media-generation.md#pixverse-v7-through-the-china-openapi).
 
 For the isolated Ali checkout, first verify the directory and branch described
 in [Getting started](getting-started.md). The runnable catalog contains 249

@@ -6,7 +6,7 @@ describe('video model switch', () => {
     expect(parametersFor('pixverse-v7', {generation_mode: 'first_frame', parameters: {
       prompt: 'animate', duration: -1, resolution: '1080p', aspect_ratio: 'adaptive',
       output_format: 'mp4', watermark: false}})).toEqual({
-      prompt: 'animate', duration: 5, resolution: '1080p', watermark: false});
+      prompt: 'animate', duration: 5, resolution: '1080p'});
     expect(parametersFor('pixverse-v7', {generation_mode: 'text_to_video', parameters: {
       prompt: 'animate', duration: -1, resolution: '720p', aspect_ratio: 'adaptive'}})).toEqual({
       prompt: 'animate', duration: 5, resolution: '720p', aspect_ratio: '16:9'});

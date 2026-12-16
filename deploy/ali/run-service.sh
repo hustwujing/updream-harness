@@ -45,6 +45,9 @@ restrict_database_credentials() {
     unset SANDBOX_HARNESS_TASK_CLIENT_APPID SANDBOX_HARNESS_TASK_CLIENT_APPKEY
     unset SANDBOX_HARNESS_TASK_CLIENT_ALI_BASE_URL SANDBOX_HARNESS_TASK_CLIENT_DEFAULT_EXTERN_USER_ID
   fi
+  if [[ "$service_component" != media-worker ]]; then
+    unset SANDBOX_HARNESS_PIXVERSE_API_KEY
+  fi
   case "$service_component" in
     api|platform-worker) ;;
     task-projector)

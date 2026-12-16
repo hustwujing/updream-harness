@@ -19,22 +19,17 @@ def catalog():
     return MediaCatalog(json.dumps(models))
 
 
-def test_pixverse_v7_parameter_boundaries_and_modes(catalog):
+def test_pixverse_v7_contract_rejects_invalid_combinations(catalog):
     assert all(item["model"] != "pixverse-v7" for item in MediaCatalog().public("video"))
     assert any(item["model"] == "pixverse-v7" for item in catalog.public("video"))
-    spec = catalog.resolve("video", "pixverse-v7")
-    assert spec.supported_generation_modes == ("text_to_video", "first_frame", "multimodal_reference")
     for duration in (3, 60):
-        catalog.validate_parameters("video", "pixverse-v7",
-            {"prompt": "a scene", "duration": duration, "resolution": "2k", "aspect_ratio": "21:9"},
-            generation_mode="text_to_video")
-    for parameters in ({"prompt": "a scene", "duration": 2},
-                       {"prompt": "a scene", "duration": 61},
-                       {"prompt": "a scene", "duration": -1},
-                       {"prompt": "a scene", "resolution": "2K"},
-                       {"prompt": "a scene", "aspect_ratio": "adaptive"},
-                       {"prompt": "a scene", "watermark": "false"},
-                       {"prompt": "a scene", "seed": 2147483648}):
+        catalog.validate_parameters("video", "pixverse-v7", {"prompt": "scene", "duration": duration,
+            "resolution": "2k", "aspect_ratio": "21:9"}, generation_mode="text_to_video")
+    for parameters in ({"prompt": "scene", "duration": 2}, {"prompt": "scene", "duration": 61},
+                       {"prompt": "scene", "duration": -1}, {"prompt": "scene", "resolution": "2K"},
+                       {"prompt": "scene", "aspect_ratio": "auto"},
+                       {"prompt": "scene", "watermark": False},
+                       {"prompt": "scene", "seed": 2147483648}):
         with pytest.raises(ValueError):
             catalog.validate_parameters("video", "pixverse-v7", parameters,
                 generation_mode="text_to_video")
@@ -42,126 +37,124 @@ def test_pixverse_v7_parameter_boundaries_and_modes(catalog):
         with pytest.raises(ValueError):
             catalog.validate_parameters("video", "pixverse-v7", {"prompt": "scene"},
                 generation_mode=mode)
-    assert catalog.provider_parameters("video", "pixverse-v7",
-        {"duration": 5, "resolution": "720p"}, generation_mode="first_frame") == {
-            "duration": 5, "resolution": "720P"}
+    assert catalog.provider_parameters("video", "pixverse-v7", {"duration": 5,
+        "resolution": "720p"}, generation_mode="first_frame") == {
+            "model": "v7", "duration": 5, "quality": "720p"}
 
 
-def test_pixverse_v7_reference_rules(catalog):
+def test_pixverse_v7_reference_limits(catalog):
     image = {"role": "reference_image", "kind": "image", "mime": "image/png",
              "size": 100, "width": 256, "height": 256}
     video = {"role": "reference_video", "kind": "video", "mime": "video/mp4",
              "duration_seconds": 20, "size": 1000, "width": 1280, "height": 720}
     audio = {"role": "reference_audio", "kind": "audio", "mime": "audio/mpeg",
              "duration_seconds": 10, "size": 1000}
-    catalog.validate_parameters("video", "pixverse-v7",
-        {"prompt": "Use the references", "aspect_ratio": "16:9"},
-        generation_mode="multimodal_reference", references=[image, video, audio])
-    catalog.validate_parameters("video", "pixverse-v7", {"prompt": "Use the video", "aspect_ratio": "auto"},
-        generation_mode="multimodal_reference", references=[video])
-    catalog.validate_parameters("video", "pixverse-v7", {"prompt": "Use the audio"},
+    catalog.validate_parameters("video", "pixverse-v7", {"prompt": "Use the references",
+        "aspect_ratio": "auto"}, generation_mode="multimodal_reference",
+        references=[image, video, audio])
+    catalog.validate_parameters("video", "pixverse-v7", {"aspect_ratio": "16:9"},
         generation_mode="multimodal_reference", references=[audio])
-    for references in ([image, video, audio], [image, {**video, "duration_seconds": 31}],
-                       [image, {**video, "duration_seconds": 20}, {**video, "duration_seconds": 20}],
-                       [{**image, "size": 20 * 1024 * 1024}]):
+    for references, parameters in (([image, {**video, "duration_seconds": 31}], {"prompt": "scene"}),
+                                   ([image, video, video], {"prompt": "scene"}),
+                                   ([{**image, "size": 20 * 1024 * 1024 + 1}], {"prompt": "scene"}),
+                                   ([audio], {"aspect_ratio": "auto"}),
+                                   ([image], {"prompt": ""})):
         with pytest.raises(ValueError):
-            catalog.validate_parameters("video", "pixverse-v7",
-                {"prompt": "Use the references", "aspect_ratio": "auto"},
+            catalog.validate_parameters("video", "pixverse-v7", parameters,
                 generation_mode="multimodal_reference", references=references)
-    with pytest.raises(ValueError):
-        catalog.validate_parameters("video", "pixverse-v7",
-            {"prompt": "scene", "aspect_ratio": "16:9"}, generation_mode="first_frame",
-            references=[{**image, "role": "first_frame"}])
+
+
+def test_pixverse_v7_rejects_untrusted_api_base_url(catalog):
+    for base in ("http://app-api.pixverseai.cn", "https://evil.example",
+                 "https://app-api.pixverseai.cn.evil.example", "https://app-api.pixverseai.cn/extra"):
+        with pytest.raises(ValueError, match="pixverse_base_url_invalid"):
+            PixVerseV7Provider(SimpleNamespace(pixverse_base_url=base), catalog,
+                SimpleNamespace(), AsyncMock(), AsyncMock())
 
 
 @pytest.mark.asyncio
-async def test_pixverse_v7_submit_poll_and_business_error(catalog, monkeypatch):
+async def test_pixverse_v7_text_submission_poll_and_error(catalog, monkeypatch):
     requests = []
 
     def respond(request):
         requests.append(request)
         if request.method == "POST":
-            assert json.loads(request.content) == {"model": "pixverse/pixverse-v7-t2v",
-                "input": {"prompt": "a scene"}, "parameters": {"duration": 5,
-                    "resolution": "720P", "aspect_ratio": "16:9"}}
-            assert request.headers["x-dashscope-async"] == "enable"
-            return httpx.Response(200, json={"output": {"task_id": "task-12345678"}})
-        return httpx.Response(200, json={"output": {"task_status": "SUCCEEDED",
-            "video_url": "https://media.pixverseai.cn/video.mp4"}})
+            assert request.url.path == "/openapi/v2/video/text/generate"
+            assert json.loads(request.content) == {"model": "v7", "prompt": "scene",
+                "duration": 5, "quality": "720p", "aspect_ratio": "16:9"}
+            return httpx.Response(200, json={"ErrCode": 0, "Resp": {"video_id": 123456789}})
+        return httpx.Response(200, json={"ErrCode": 0, "Resp": {"status": 1,
+            "url": "https://media.pixverseai.cn/video.mp4"}})
 
     async def client():
         return httpx.AsyncClient(transport=httpx.MockTransport(respond),
-            base_url="https://app-api.pixverse.ai")
+            base_url="https://app-api.pixverseai.cn")
 
-    settings = SimpleNamespace(dashscope_video_create_url="https://bashscope.bilibili.co/api/v1/services/aigc/video-generation/video-synthesis",
-        dashscope_video_task_url="https://bashscope.bilibili.co/api/v1/tasks")
+    settings = SimpleNamespace(pixverse_base_url="https://app-api.pixverseai.cn")
     provider = PixVerseV7Provider(settings, catalog, SimpleNamespace(), AsyncMock(), AsyncMock())
     monkeypatch.setattr(provider, "_client", client)
-    monkeypatch.setenv("SANDBOX_HARNESS_UPSTREAM_VIDEO_KEY", "test-key")
+    monkeypatch.setenv("SANDBOX_HARNESS_PIXVERSE_API_KEY", "test-key")
     job = {"model": "pixverse-v7", "generation_mode": "text_to_video",
-           "parameters": {"prompt": "a scene", "duration": 5, "resolution": "720p",
+           "parameters": {"prompt": "scene", "duration": 5, "resolution": "720p",
                           "aspect_ratio": "16:9"}, "references": []}
     assert await provider.prepare(job) is None
     accepted = await provider.submit(job)
-    assert accepted.status == "accepted" and accepted.provider_job_id == "task-12345678"
+    assert accepted.status == "accepted" and accepted.provider_job_id == "123456789"
     result = await provider.poll({**job, "provider_job_id": accepted.provider_job_id})
     assert result.status == "success" and result.url.endswith("video.mp4")
-    assert all(request.headers.get("authorization") == "Bearer test-key" for request in requests)
+    assert all(request.headers.get("api-key") == "test-key" for request in requests)
+    assert requests[0].headers["ai-trace-id"] != requests[1].headers["ai-trace-id"]
 
     async def rejected():
-        return httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(400,
-            json={"code": "InvalidParameter", "message": "invalid duration"})),
-            base_url="https://bashscope.bilibili.co")
+        return httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(200,
+            json={"ErrCode": 400017, "ErrMsg": "invalid duration"})),
+            base_url="https://app-api.pixverseai.cn")
     monkeypatch.setattr(provider, "_client", rejected)
     failed = await provider.submit(job)
     assert failed.status == "failed" and failed.error_code == "provider_input_invalid"
 
-    async def inactive():
-        return httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(200,
-            json={"output": {"task_status": "FAILED", "code": "InvalidParameter",
-                "message": "The product is not activated"}})),
-            base_url="https://bashscope.bilibili.co")
-    monkeypatch.setattr(provider, "_client", inactive)
-    unavailable = await provider.poll({**job, "provider_job_id": accepted.provider_job_id})
-    assert unavailable.status == "failed" and unavailable.error_code == "provider_permission_denied"
-
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("mode, references, expected_model, expected_media", [
+@pytest.mark.parametrize("mode, references, ids, expected_path, expected_fields", [
     ("first_frame", [{"kind": "image", "role": "first_frame", "public_url": "https://boss.example/frame.png"}],
-     "pixverse/pixverse-v7-it2v", [{"type": "image_url", "url": "https://boss.example/frame.png"}]),
+     [111], "/openapi/v2/video/img/generate", {"img_id": 111}),
     ("multimodal_reference", [
         {"kind": "image", "role": "reference_image", "public_url": "https://boss.example/subject.png"},
         {"kind": "video", "role": "reference_video", "public_url": "https://boss.example/motion.mp4"},
         {"kind": "audio", "role": "reference_audio", "public_url": "https://boss.example/audio.mp3"}],
-     "pixverse/pixverse-v7-r2v", [
-         {"type": "image_url", "url": "https://boss.example/subject.png"},
-         {"type": "video_url", "url": "https://boss.example/motion.mp4"},
-         {"type": "audio_url", "url": "https://boss.example/audio.mp3"}]),
+     [111, 222, 333], "/openapi/v2/video/fusion/generate", {
+         "image_references": [{"img_id": 111}], "video_references": [{"video_media_id": 222}],
+         "audio_references": [{"audio_media_id": 333}]}),
 ])
-async def test_pixverse_v7_reference_payloads(catalog, monkeypatch, mode, references,
-                                              expected_model, expected_media):
-    captured = []
+async def test_pixverse_v7_reference_upload_and_payload(catalog, monkeypatch, mode, references,
+                                                       ids, expected_path, expected_fields):
+    requests = []
+    uploaded = iter(ids)
 
     def respond(request):
-        captured.append(json.loads(request.content))
-        return httpx.Response(200, json={"output": {"task_id": "task-12345678"}})
+        requests.append(request)
+        if request.url.path.endswith("/upload"):
+            field = "img_id" if request.url.path == "/openapi/v2/image/upload" else "media_id"
+            return httpx.Response(200, json={"ErrCode": 0, "Resp": {field: next(uploaded)}})
+        assert request.url.path == expected_path
+        return httpx.Response(200, json={"ErrCode": 0, "Resp": {"video_id": 987654321}})
 
     async def client():
-        return httpx.AsyncClient(transport=httpx.MockTransport(respond))
+        return httpx.AsyncClient(transport=httpx.MockTransport(respond),
+            base_url="https://app-api.pixverseai.cn")
 
-    settings = SimpleNamespace(dashscope_video_create_url="https://bashscope.bilibili.co/api/v1/services/aigc/video-generation/video-synthesis")
     publisher = SimpleNamespace(prepare=AsyncMock(return_value=references))
-    provider = PixVerseV7Provider(settings, catalog, publisher,
-        AsyncMock(side_effect=lambda item: item["public_url"]), AsyncMock())
+    provider = PixVerseV7Provider(SimpleNamespace(pixverse_base_url="https://app-api.pixverseai.cn"),
+        catalog, publisher, AsyncMock(side_effect=lambda item: item["public_url"]), AsyncMock())
     monkeypatch.setattr(provider, "_client", client)
-    monkeypatch.setenv("SANDBOX_HARNESS_UPSTREAM_VIDEO_KEY", "test-key")
+    monkeypatch.setenv("SANDBOX_HARNESS_PIXVERSE_API_KEY", "test-key")
     job = {"model": "pixverse-v7", "generation_mode": mode,
-           "parameters": {"prompt": "A scene", "duration": 5, "resolution": "720p"},
+           "parameters": {"prompt": "scene", "duration": 5, "resolution": "720p"},
            "references": references}
     assert await provider.prepare(job) is None
     assert (await provider.submit(job)).status == "accepted"
-    assert captured[0]["model"] == expected_model
-    assert captured[0]["input"]["media"] == expected_media
-    assert captured[0]["parameters"] == {"duration": 5, "resolution": "720P",
-        **({"aspect_ratio": "16:9"} if mode != "first_frame" else {})}
+    assert len(requests) == len(references) + 1
+    assert json.loads(requests[-1].content) == {"model": "v7", "prompt": "scene",
+        "duration": 5, "quality": "720p", **({"aspect_ratio": "16:9"} if mode != "first_frame" else {}),
+        **expected_fields}
+    assert len({request.headers["ai-trace-id"] for request in requests}) == len(requests)

@@ -388,6 +388,7 @@ class Settings(BaseSettings):
     tripo_task_timeout_seconds: int = Field(default=1800, ge=60, le=7200)
     tripo_max_output_bytes: int = Field(default=512 * 1024 * 1024, ge=1024 * 1024)
     media_catalog_json: str = ""
+    pixverse_base_url: str = "https://app-api.pixverseai.cn"
     media_job_lease_seconds: int = Field(default=60, ge=10, le=600)
     provider_output_allowlist: list[str] = Field(default_factory=lambda:[
         "*.biliapi.net","*.volces.com","*.volccdn.com","*.aliyuncs.com",
