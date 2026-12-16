@@ -54,3 +54,19 @@ citing the existing final delivery rather than regenerating it.
 Detailed ongoing observations and per-change records remain under
 `.data/monitoring/20261216/ledger.md` and `snapshots.jsonl`. This report records
 the verified repairs above; it does not claim the continuous watch has stopped.
+
+## Provider policy refusal detail
+
+Commit `3244d2a` preserves HappyWan's terminal HTTP-200 task refusal
+`IPInfringementSuspect` as `provider_content_policy_rejected`. The Provider's
+JSON-wrapped reason is extracted and passed through the existing bounded public
+error envelope, so API, graph and Agent do not receive an unexplained generic
+processing failure. Deterministic refusal never triggers automatic generation.
+Focused Provider/Worker/graph tests: 115 passed; public-error projection: 9 passed.
+
+MediaWorker release `09319a4c` recovered after SIGKILL with the original two
+in-flight Provider IDs. Four already failed Jobs in Thread
+`a142c4249e9e4228b04060d38caffe9e` were checked against their exact Provider
+IDs. A state/generation/Provider-ID-checked transaction corrected only their
+error category and sanitized reason. Their FAILED status and conversation
+history were preserved; no generation request or continuation was replayed.
