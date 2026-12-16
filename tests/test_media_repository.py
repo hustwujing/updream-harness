@@ -223,13 +223,16 @@ async def test_late_success_reopens_batch_once_and_preserves_revision_on_retry(t
                 'object_ref':'sha256:'+'a'*64,'mime':'image/png','size':10}])
         batches=await repository.claim_media_batches('relay')
         assert len(batches)==1 and batches[0]['late_results'] is True
-        await repository.finish_media_batch('turn','relay',delivered=False,error='temporary')
+        await repository.finish_media_batch('turn','relay',delivered=False,error='temporary',retry_after_seconds=120)
         async with repository.connections() as db:
             batch=await db.get(MediaBatchRow,'turn')
             assert batch.continued_at is not None
+            from sandbox_harness.common.db.models import utc_datetime
+            assert 119<=(utc_datetime(batch.lease_expires_at)-now()).total_seconds()<=120
             assert await db.scalar(select(func.count()).select_from(MediaJobOutputRow))==1
             assert await db.scalar(select(func.count()).select_from(MediaOutboxRow))==1
         assert await repository.claim_media_jobs('no-duplicate')==[]
+        assert await repository.claim_media_batches('not-due')==[]
     finally:await repository.close()
 
 

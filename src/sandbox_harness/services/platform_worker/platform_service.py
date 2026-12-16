@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from sandbox_harness.common.configuration.config import Settings, load_settings, sandbox_duration, validate_service_settings
 from sandbox_harness.common.contracts.domain import (ThreadControlState,TurnCreate,now)
 from sandbox_harness.common.db.models import canonical_digest
+from sandbox_harness.common.catalog.catalog import ModelUnavailableError
 from sandbox_harness.common.execution.platform_components import (
     PlatformComponents, build_platform_components,
 )
@@ -369,6 +370,11 @@ class PlatformWorker:
                 "copy, transform, or deliver it again unless the user explicitly requested a "
                 "transformation. Results: "+
                 json.dumps(results,ensure_ascii=False,sort_keys=True))
+        get_thread=getattr(self.store,'get_thread',None)
+        catalog=getattr(getattr(self,'components',None),'catalog',None)
+        if get_thread and catalog:
+            thread=await get_thread(batch['thread_id'])
+            if thread:catalog.resolve(thread.harness,thread.model,thread.reasoning_level)
         origin=await self.store.get_turn(turn_id)
         continuation_key=f"media-continuation-{turn_id}"
         if batch.get("late_results"):
@@ -417,6 +423,13 @@ class PlatformWorker:
                         event("media.continuation.deferred",thread_id=batch["thread_id"],
                             turn_id=batch["turn_id"],state_after="WAITING_THREAD_RESUME",
                             error_code="thread_paused",outcome="deferred")
+                    except ModelUnavailableError:
+                        await self.store.finish_media_batch(batch['turn_id'],owner,
+                            delivered=False,error='model_unavailable',retry_after_seconds=min(300,
+                                max(15,self.settings.model_catalog_refresh_seconds)))
+                        event('media.continuation.deferred',thread_id=batch['thread_id'],
+                            turn_id=batch['turn_id'],state_after='WAITING_MODEL',
+                            error_code='model_unavailable',outcome='deferred')
                     except Exception as exc:
                         permanent=isinstance(exc,RuntimeError) and str(exc)=="thread_archived"
                         await self.store.finish_media_batch(batch["turn_id"],owner,

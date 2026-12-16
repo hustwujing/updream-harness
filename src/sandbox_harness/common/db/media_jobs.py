@@ -397,7 +397,9 @@ class MediaJobsTransactions:
 
     async def finish_media_batch(self, turn_id: str, owner: str, *, delivered: bool,
                                  error: str = "", permanent: bool = False,
-                                 waiting_thread_resume: bool = False) -> None:
+                                 waiting_thread_resume: bool = False,
+                                 retry_after_seconds: int = 15) -> None:
+        if not 1<=retry_after_seconds<=3600:raise ValueError('media_batch_retry_invalid')
         async with self.connections.begin() as db:
             row = (await db.execute(select(MediaBatchRow).where(MediaBatchRow.turn_id == turn_id,
                 MediaBatchRow.lease_owner == owner).with_for_update())).scalar_one_or_none()
@@ -408,7 +410,7 @@ class MediaJobsTransactions:
             row.continued_at = now() if delivered else row.continued_at
             row.last_error = error[:2000]; row.lease_owner = ""
             row.lease_expires_at = (None if delivered or permanent or waiting_thread_resume
-                else now() + timedelta(seconds=15))
+                else now() + timedelta(seconds=retry_after_seconds))
             row.updated_at = now()
             if delivered:
                 job_ids = select(MediaJobRow.id).where(MediaJobRow.turn_id == turn_id)

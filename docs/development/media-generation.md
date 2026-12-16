@@ -242,6 +242,13 @@ an intentionally identical second output requires an explicit distinct key.
 
 ### Accepted execution exceeds the normal polling window
 
+Completed media does not authorize changing the parent model. If its selected
+model route is unavailable, persist `model_unavailable` on the pending batch
+and defer continuation at the existing model-refresh cadence (bounded 15-300
+seconds). Do not create another generation or replay an old continuation.
+Recheck the same model and use the original continuation identity once healthy;
+an upstream outage is an expected wait, not a permanent batch failure.
+
 External generation admission uses
 `SANDBOX_HARNESS_MEDIA_PROVIDER_GLOBAL_INFLIGHT_LIMIT` (default 30) across Media
 Worker replicas. Before a new Provider submit, Media atomically counts existing

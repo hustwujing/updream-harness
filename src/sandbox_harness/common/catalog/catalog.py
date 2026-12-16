@@ -12,6 +12,10 @@ from sandbox_harness.common.contracts.job_contracts import (CHILD_HARNESS_DESCRI
 from sandbox_harness.common.catalog.profiles import (ProfileResolver)
 
 
+class ModelUnavailableError(ValueError):
+    """The configured model exists but its current route is unavailable."""
+
+
 DEFAULT_CATALOG = {
     "codex": {
         "label": "Codex",
@@ -220,7 +224,7 @@ class HarnessCatalog:
         if not selected:
             raise ValueError("Model is not configured for the selected Harness")
         if not self.is_available(harness, selected.id):
-            raise ValueError("Model is not supported or authorized on the configured route; select another model")
+            raise ModelUnavailableError("Model is not supported or authorized on the configured route; select another model")
         level_id = reasoning_level or selected.reasoning[min(1, len(selected.reasoning) - 1)].id
         level = next((item for item in selected.reasoning if item.id == level_id), None)
         if not level:

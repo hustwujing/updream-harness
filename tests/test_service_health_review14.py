@@ -285,6 +285,40 @@ async def test_paused_media_continuation_waits_for_resume_without_timer_retry(tm
         "waiting_thread_resume":True}]
 
 
+async def test_unavailable_model_defers_media_without_submitting_or_switching_model(tmp_path):
+    from sandbox_harness.common.catalog.catalog import HarnessCatalog
+    from sandbox_harness.common.contracts.domain import Harness
+    catalog=HarnessCatalog();catalog.replace_availability({(Harness.CODEX,'gpt-6'):{'status':'unavailable'}})
+    store=SimpleNamespace();finishes=[];submitted=[]
+    batch={'turn_id':'a'*32,'thread_id':'b'*32}
+    async def claim(*args,**kwargs):return [] if finishes else [batch]
+    async def thread(_):return SimpleNamespace(harness=Harness.CODEX,model='gpt-6',reasoning_level='standard')
+    async def group(_):return True,[{'id':'c'*32,'job_id':'c'*32,'draft_id':'d'*32,
+        'status':'succeeded','output_role':'workspace','kind':'video','model':'happywan',
+        'project_path':'artifacts/result.mp4','error_code':''}]
+    async def origin(_):return SimpleNamespace(network_access='public',last_traceparent='',submit_traceparent='')
+    async def finish(*args,**kwargs):finishes.append(kwargs)
+    async def submit(thread_id,value,**kwargs):submitted.append(value)
+    store.claim_media_batches=claim;store.get_thread=thread;store.media_continuation_group=group
+    store.get_turn=origin;store.finish_media_batch=finish
+    worker=platform_worker(settings(tmp_path,'waiting-model'),store,SimpleNamespace(submit=submit))
+    worker.components=SimpleNamespace(catalog=catalog)
+    runner=asyncio.create_task(worker._media_outbox())
+    try:
+        for _ in range(100):
+            if finishes:break
+            await asyncio.sleep(.01)
+        assert not submitted
+        assert finishes==[{'delivered':False,'error':'model_unavailable','retry_after_seconds':300}]
+        assert worker.media_outbox_failures==0
+        catalog.replace_availability({(Harness.CODEX,'gpt-6'):{'status':'available'}})
+        await worker._continue_media(batch)
+        assert len(submitted)==1 and submitted[0].model is None
+        assert submitted[0].idempotency_key=='media-continuation-'+batch['turn_id']
+    finally:
+        worker.stop_event.set();runner.cancel();await asyncio.gather(runner,return_exceptions=True)
+
+
 def test_telemetry_fallback_expires_windows_and_enforces_capacity():
     state=OrderedDict();capacity=64
     for index in range(200):
