@@ -70,3 +70,24 @@ in-flight Provider IDs. Four already failed Jobs in Thread
 IDs. A state/generation/Provider-ID-checked transaction corrected only their
 error category and sanitized reason. Their FAILED status and conversation
 history were preserved; no generation request or continuation was replayed.
+
+## Completed media waiting for its original model
+
+At 13:19 all three Jobs in Thread `e59bfc0f880e4d65805cc2b687034bf2`
+succeeded and received Core ProjectFile identities. The selected `gpt-6` route
+was unavailable, so automatic continuation could not be submitted. A same-route
+minimal diagnostic returned 429 (group RPM limit), then 503 (server overloaded).
+Configured and running-process credentials matched; no credential, model or
+health-policy override was performed.
+
+Commit `ab39338` introduces a typed unavailable-model refusal and prechecks the
+same Thread model before continuation submission. The durable batch remains
+pending with `model_unavailable` and a 15-300 second retry based on the existing
+model-refresh cadence. It retains the original continuation identity and never
+regenerates the completed media. Focused tests: 75 passed; durable retry timing
+passed; full Python gate: 2000 passed, 30 skipped; frontend build passed.
+
+PlatformWorker release `d1158e45` recovered after SIGKILL at 13:42. The real
+batch was retained as sealed with `model_unavailable` and a next due time exactly
+300 seconds later. Upstream recovery remains an external dependency; this repair
+does not claim the user's final assembly has completed.
