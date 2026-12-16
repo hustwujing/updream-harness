@@ -37,6 +37,11 @@ must not depend on Redis.
 
 - `api.js` is the API/error mapping layer; do not scatter raw fetch contracts
   through components.
+- After a background process list read fails, transcript events must not
+  repeat the failed read during backoff. Keep the last good list and retry it
+  independently of workspace refresh, scoped to the selected Turn and view.
+  Exercise a 503 followed by a burst of SSE updates and automatic recovery in
+  `tests/browser_recovery_autoclear.cjs`.
 - Background process list/cancel/stop share the API's `background_api` error
   boundary. Retryable SandboxBackend failures return 503 with a stable provider
   code and `Retry-After: 1`; Runtime HTTP failures return 502. Preserve owner

@@ -422,7 +422,7 @@ function App(){
  const [catalogRefresh,setCatalogRefresh]=useState({stale:false,error:'',lastSuccess:null});
  const [sidebarRefresh,setSidebarRefresh]=useState({stale:false,error:''}),catalogRequest=useRef(null);
  const [backgroundSnapshot,setBackgroundSnapshot]=useState(null);
- const backgroundRequest=useRef(null);
+ const backgroundRequest=useRef(null),backgroundRetry=useRef(null);
  const activeTurn=turns.find(turn=>!terminalStates.has(turn.state));
  const currentBackground=activeTurn&&backgroundSnapshot?.turnId===activeTurn.id?backgroundSnapshot:null;
  const backgroundJobs=currentBackground?.jobs||[];
@@ -452,8 +452,12 @@ function App(){
   stream.onopen=update;
  };
  // Background jobs query the sandbox Runtime and can outlive the transcript refresh.
- const refreshBackgroundJobs=async(turn,selected,epoch)=>{
-  if(!turn){backgroundRequest.current=null;return}
+ const refreshBackgroundJobs=async(turn,selected,epoch,retry=false)=>{
+  if(epoch!==viewEpoch.current||selectedThread.current!==selected.id)return false;
+  if(!turn){backgroundRequest.current=null;backgroundRetry.current=null;return true}
+  // Only the recovery timer or an explicit retry may repeat a failed read.
+  const failed=backgroundRetry.current;
+  if(failed?.turnId===turn.id&&failed.epoch===epoch&&!retry)return false;
   const previous=backgroundRequest.current;
   if(previous?.turnId===turn.id&&previous.epoch===epoch)return;
   const request={turnId:turn.id,epoch};
@@ -462,10 +466,17 @@ function App(){
   try{
    const jobs=await listBackgroundJobs(turn.id);
    if(!Array.isArray(jobs))throw new Error('后台任务响应无效');
-   if(isCurrent())setBackgroundSnapshot({...request,jobs,stale:false});
+   if(!isCurrent())return false;
+   backgroundRetry.current=null;
+   setBackgroundSnapshot({...request,jobs,stale:false});
+   return true;
   }catch{
-   if(isCurrent())setBackgroundSnapshot(current=>({...request,
-    jobs:current?.turnId===turn.id?current.jobs:[],stale:true}));
+   if(isCurrent()){
+    backgroundRetry.current=request;
+    setBackgroundSnapshot(current=>({...request,
+     jobs:current?.turnId===turn.id?current.jobs:[],stale:true}));
+   }
+   return false;
   }finally{
    if(backgroundRequest.current===request)backgroundRequest.current=null;
   }
@@ -494,12 +505,16 @@ function App(){
    if(refreshPending.current===epoch){refreshPending.current=false;if(epoch===viewEpoch.current&&selectedThread.current===selected.id)setTimeout(()=>refresh(selected,epoch).catch(()=>{}),0)}
   }
  },[]);
- useAutomaticRecovery({enabled:startup.state==='ready'&&!session?.authentication_required&&Boolean(thread)&&(refreshState.stale||backgroundStale),retrying:true,request:async()=>{
-  if(!thread)return true;
-  if(refreshState.stale)return await refresh(thread,viewEpoch.current,true);
-  if(backgroundStale)await refreshBackgroundJobs(activeTurn,thread,viewEpoch.current);
-  return !backgroundStale;
- }});
+ const canRecover=startup.state==='ready'&&!session?.authentication_required&&Boolean(thread);
+ useAutomaticRecovery({enabled:canRecover&&refreshState.stale,retrying:true,
+  request:()=>refresh(thread,viewEpoch.current,true)});
+ const retryBackground=()=>refreshBackgroundJobs(activeTurn,thread,viewEpoch.current,true);
+ useAutomaticRecovery({enabled:canRecover&&backgroundStale,retrying:true,request:retryBackground});
+ const retryWorkspace=()=>{
+  if(!thread)return;
+  if(backgroundStale)void retryBackground();
+  if(!backgroundStale||refreshState.stale)void refresh(thread).catch(()=>{});
+ };
  useEffect(()=>{
   const latest=turns.at(-1),selectedId=thread?.id,summary=threads.find(row=>row.id===selectedId);
   const mark=async()=>{
@@ -568,7 +583,7 @@ function App(){
  if(session.authentication_required)return <AccountPanel session={session} required onSession={setSession}/>;
  const controlLabel={PAUSING:'正在暂停',PAUSED:'已暂停',RESUMING:'正在恢复'}[threadControl?.state];
  const waitingForJobs=jobWaits.some(wait=>wait.state==='RUNNING'),waitingForCapacity=jobWaits.some(wait=>{const progress=wait.progress||{},remaining=Math.max(0,(progress.total||0)-(progress.terminal||0)-(progress.paused||0));return remaining>0&&(progress.capacity_waiting||0)>=remaining}),pendingMediaCount=mediaDrafts.filter(value=>value.status==='awaiting_confirmation').length,workRunning=Boolean(activeTurn||waitingForJobs),workLabel=controlLabel||(pendingMediaCount?`等待确认 ${pendingMediaCount} 项媒体生成`:waitingForJobs&&!activeTurn?(waitingForCapacity?'等待子任务执行环境':'等待子任务返回'):environmentStageLabel(latest)||queuedStageLabel(latest,activeTurn)||stageLabels[latest?.execution_stage]||statusLabels[latest?.state]||latest?.state),failureItem=latest?.state==='FAILED'?[...items].reverse().find(item=>item.turn_id===latest.id&&item.type==='error'):null,failureMessage=latest?.error_message||failureItem?.summary||'本轮未能完成。你可以继续重试，或打开运行图查看执行阶段。',failureAction=latest?.error_action||'',failureReference=latest?.troubleshooting_id||'',showFailureTip=latest?.state==='FAILED'&&dismissedFailureTurn!==latest.id;
- return <div className={`app ${inspector?'with-inspector':''}`}><Sidebar threads={threads} busy={sidebarAction.busy} error={sidebarAction.error} readTurns={readTurns.current} current={thread} onSelect={select} onNew={beginNew} onDelete={removeThread} onArchive={changeArchive} archived={archiveMode} onToggleArchive={toggleArchive} open={sidebar} onClose={()=>setSidebar(false)}/><main><header className="topbar"><button className="icon-button mobile-only" onClick={()=>{setInspector(false);setSidebar(true)}}><Menu size={18}/></button><div><h1>{thread?.title||(archiveMode?'已归档':'新对话')}</h1><span>{sandboxControlled?'用户正在接管沙箱':latest?`${harnessLabels[latest?.harness||thread?.harness]} · ${latest?.model||thread?.model} · ${workLabel}`:archiveMode?'选择一个归档会话查看':'在下方选择 Harness、模型与推理强度'}</span></div><div className="top-actions"><a className="task-mode-link" href="task-client/">任务模式</a><ExecutionGraph thread={thread} items={items} active={workRunning}/>{thread&&<button className="icon-button" disabled={controlAction.busy||refreshState.blocking||threadControl?.state==='PAUSING'||threadControl?.state==='RESUMING'} onClick={togglePause} title={threadControl?.state==='PAUSED'?'继续任务':'暂停任务'}>{threadControl?.state==='PAUSED'?<Play size={15}/>:<Pause size={15}/>}</button>}<button className="icon-button account-button" onClick={()=>setAuthOpen(true)} title={session.authenticated?session.user.username:'登录'}><UserRound size={17}/></button><button className="icon-button" onClick={()=>{setSidebar(false);setInspector(!inspector)}} title="Workspace 与 Sandbox"><PanelRight size={18}/></button></div></header>{controlAction.error&&<div className="workspace-stale" role="alert"><span>{controlAction.error}</span></div>}{showWorkspaceWarning&&<div className="workspace-stale" role="alert"><span><b>数据连接不稳定</b><small>{workspaceRefreshError}{refreshState.lastSuccess?` · 上次更新 ${new Date(refreshState.lastSuccess).toLocaleTimeString()}`:''}</small></span><button onClick={()=>thread&&refresh(thread).catch(()=>{})}><RotateCcw size={13}/>重试</button></div>}{showCatalogWarning&&<div className="workspace-stale catalog-stale" role="status"><span><b>模型目录使用缓存</b><small>{catalogRefresh.error}{catalogRefresh.lastSuccess?` · 上次成功 ${new Date(catalogRefresh.lastSuccess).toLocaleTimeString()}`:''}</small></span><button onClick={()=>void refreshCatalogNow()}><RotateCcw size={13}/>重试</button></div>}{showFailureTip&&<div className="turn-failure-tip" role="alert"><CircleAlert size={16}/><span><b>本轮执行失败</b><small>{failureMessage}{failureAction?` ${failureAction}`:''}{failureReference?`（排查编号：${failureReference}）`:''}</small></span><button type="button" aria-label="关闭失败提示" onClick={()=>{try{localStorage.setItem(turnFailureTipKey(latest.id),'1')}catch{}setDismissedFailureTurn(latest.id)}}><X size={15}/></button></div>}<Transcript items={items} turns={turns} interactions={interactions} projectFiles={projectFiles} jobWaits={jobWaits} onInteraction={answerInteraction} onArtifact={setPreview} follow={follow} setFollow={setFollow}/><div className="conversation-controls"><JobGroupConfirmations drafts={jobGroupDrafts} onRefresh={()=>refresh(thread)}/><MediaConfirmations drafts={mediaDrafts} onRefresh={()=>refresh(thread)}/><SiteConfirmations drafts={siteDrafts} onRefresh={()=>refresh(thread)}/><MediaProgress jobs={mediaJobs} turnId={latest?.id}/><SiteProgress jobs={siteJobs} onRefresh={()=>refresh(thread)}/>{backgroundJobs.length>0&&<BackgroundJobs jobs={backgroundJobs} onCancel={cancelJob} threadId={thread?.id}/>}<Composer stopping={threadControl?.state==='PAUSING'} disabled={refreshState.blocking||archiveMode||sandboxControlled||!catalog.length||threadControl?.state==='PAUSING'||threadControl?.state==='RESUMING'} running={workRunning} harnessLocked={Boolean(thread)} settings={settings} setSettings={setSettings} catalog={catalog} onSend={send} onStop={stop}/></div></main><Inspector open={inspector} onClose={()=>setInspector(false)} thread={thread} turn={latest} projectFiles={projectFiles} jobs={backgroundJobs} mediaJobs={mediaJobs} siteProjects={siteProjects} onCancelJob={cancelJob} onRefresh={()=>refresh(thread)} onMediaRefresh={async()=>{if(thread)setMediaJobs(await listMediaJobs(thread.id))}} onPreview={setPreview} onSandboxControl={setSandboxControlled}/>{sidebar&&<button className="scrim mobile-only" onClick={()=>setSidebar(false)}/>}<MediaPreview value={preview} onClose={()=>setPreview(null)}/>{authOpen&&<AccountPanel session={session} onClose={()=>setAuthOpen(false)} onSession={setSession}/>}</div>;
+ return <div className={`app ${inspector?'with-inspector':''}`}><Sidebar threads={threads} busy={sidebarAction.busy} error={sidebarAction.error} readTurns={readTurns.current} current={thread} onSelect={select} onNew={beginNew} onDelete={removeThread} onArchive={changeArchive} archived={archiveMode} onToggleArchive={toggleArchive} open={sidebar} onClose={()=>setSidebar(false)}/><main><header className="topbar"><button className="icon-button mobile-only" onClick={()=>{setInspector(false);setSidebar(true)}}><Menu size={18}/></button><div><h1>{thread?.title||(archiveMode?'已归档':'新对话')}</h1><span>{sandboxControlled?'用户正在接管沙箱':latest?`${harnessLabels[latest?.harness||thread?.harness]} · ${latest?.model||thread?.model} · ${workLabel}`:archiveMode?'选择一个归档会话查看':'在下方选择 Harness、模型与推理强度'}</span></div><div className="top-actions"><a className="task-mode-link" href="task-client/">任务模式</a><ExecutionGraph thread={thread} items={items} active={workRunning}/>{thread&&<button className="icon-button" disabled={controlAction.busy||refreshState.blocking||threadControl?.state==='PAUSING'||threadControl?.state==='RESUMING'} onClick={togglePause} title={threadControl?.state==='PAUSED'?'继续任务':'暂停任务'}>{threadControl?.state==='PAUSED'?<Play size={15}/>:<Pause size={15}/>}</button>}<button className="icon-button account-button" onClick={()=>setAuthOpen(true)} title={session.authenticated?session.user.username:'登录'}><UserRound size={17}/></button><button className="icon-button" onClick={()=>{setSidebar(false);setInspector(!inspector)}} title="Workspace 与 Sandbox"><PanelRight size={18}/></button></div></header>{controlAction.error&&<div className="workspace-stale" role="alert"><span>{controlAction.error}</span></div>}{showWorkspaceWarning&&<div className="workspace-stale" role="alert"><span><b>数据连接不稳定</b><small>{workspaceRefreshError}{refreshState.lastSuccess?` · 上次更新 ${new Date(refreshState.lastSuccess).toLocaleTimeString()}`:''}</small></span><button onClick={retryWorkspace}><RotateCcw size={13}/>重试</button></div>}{showCatalogWarning&&<div className="workspace-stale catalog-stale" role="status"><span><b>模型目录使用缓存</b><small>{catalogRefresh.error}{catalogRefresh.lastSuccess?` · 上次成功 ${new Date(catalogRefresh.lastSuccess).toLocaleTimeString()}`:''}</small></span><button onClick={()=>void refreshCatalogNow()}><RotateCcw size={13}/>重试</button></div>}{showFailureTip&&<div className="turn-failure-tip" role="alert"><CircleAlert size={16}/><span><b>本轮执行失败</b><small>{failureMessage}{failureAction?` ${failureAction}`:''}{failureReference?`（排查编号：${failureReference}）`:''}</small></span><button type="button" aria-label="关闭失败提示" onClick={()=>{try{localStorage.setItem(turnFailureTipKey(latest.id),'1')}catch{}setDismissedFailureTurn(latest.id)}}><X size={15}/></button></div>}<Transcript items={items} turns={turns} interactions={interactions} projectFiles={projectFiles} jobWaits={jobWaits} onInteraction={answerInteraction} onArtifact={setPreview} follow={follow} setFollow={setFollow}/><div className="conversation-controls"><JobGroupConfirmations drafts={jobGroupDrafts} onRefresh={()=>refresh(thread)}/><MediaConfirmations drafts={mediaDrafts} onRefresh={()=>refresh(thread)}/><SiteConfirmations drafts={siteDrafts} onRefresh={()=>refresh(thread)}/><MediaProgress jobs={mediaJobs} turnId={latest?.id}/><SiteProgress jobs={siteJobs} onRefresh={()=>refresh(thread)}/>{backgroundJobs.length>0&&<BackgroundJobs jobs={backgroundJobs} onCancel={cancelJob} threadId={thread?.id}/>}<Composer stopping={threadControl?.state==='PAUSING'} disabled={refreshState.blocking||archiveMode||sandboxControlled||!catalog.length||threadControl?.state==='PAUSING'||threadControl?.state==='RESUMING'} running={workRunning} harnessLocked={Boolean(thread)} settings={settings} setSettings={setSettings} catalog={catalog} onSend={send} onStop={stop}/></div></main><Inspector open={inspector} onClose={()=>setInspector(false)} thread={thread} turn={latest} projectFiles={projectFiles} jobs={backgroundJobs} mediaJobs={mediaJobs} siteProjects={siteProjects} onCancelJob={cancelJob} onRefresh={()=>refresh(thread)} onMediaRefresh={async()=>{if(thread)setMediaJobs(await listMediaJobs(thread.id))}} onPreview={setPreview} onSandboxControl={setSandboxControlled}/>{sidebar&&<button className="scrim mobile-only" onClick={()=>setSidebar(false)}/>}<MediaPreview value={preview} onClose={()=>setPreview(null)}/>{authOpen&&<AccountPanel session={session} onClose={()=>setAuthOpen(false)} onSession={setSession}/>}</div>;
 }
 
 createRoot(document.getElementById('root')).render(<React.Suspense fallback={<div className="auth-loading"><img src={brandMark} alt=""/></div>}>{globalThis.__TASK_CLIENT_MODE__?<TaskMode/>:<App/>}</React.Suspense>);

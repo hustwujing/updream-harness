@@ -7,11 +7,12 @@ const assert=require('node:assert/strict');
   for(const width of [1280,390]){
    const page=await browser.newPage({viewport:{width,height:850}}),errors=[];
    page.on('pageerror',error=>errors.push(error.message));
-   await page.addInitScript(()=>{window.EventSource=class{addEventListener(){}close(){}}});
+   await page.addInitScript(()=>{window.EventSource=class extends EventTarget{constructor(){super();window.stream=this}close(){}}});
    await page.clock.install();
    const now=new Date().toISOString();
    const thread={id:'idle-recovery',title:'自动恢复测试',harness:'codex',model:'gpt-6',reasoning_level:'standard',updated_at:now,latest_turn_id:'idle-turn',latest_turn_state:'COMPLETED'};
    let catalogFailure=false,workspaceFailure=false,catalogCalls=0,workspaceCalls=0;
+   let running=false,backgroundFailure=false,backgroundCalls=0;
    const reply=(route,body,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)});
    await page.route('**/api/**',route=>{
     const path=new URL(route.request().url()).pathname;
@@ -23,7 +24,12 @@ const assert=require('node:assert/strict');
     if(path.endsWith('/threads'))return reply(route,[thread]);
     if(path.endsWith('/turns')){
      workspaceCalls++;
-     return workspaceFailure?reply(route,{detail:'unavailable'},503):reply(route,[{id:'idle-turn',thread_id:thread.id,harness:'codex',model:'gpt-6',state:'COMPLETED',updated_at:now}]);
+     return workspaceFailure?reply(route,{detail:'unavailable'},503):reply(route,[{id:thread.latest_turn_id,thread_id:thread.id,harness:'codex',model:'gpt-6',state:running?'RUNNING':'COMPLETED',updated_at:now}]);
+    }
+    if(path.endsWith('/background-jobs')){
+     backgroundCalls++;
+     return backgroundFailure?route.fulfill({status:503,headers:{'Retry-After':'1'},json:{detail:'sandbox_provider_unavailable'}})
+      :reply(route,[{id:'job',name:'render',status:backgroundCalls===1?'running':'completed',pid:123,log_tail:''}]);
     }
     if(path.endsWith('/pause'))return reply(route,{state:'RUNNING',generation:0});
     return reply(route,[]);
@@ -59,6 +65,27 @@ const assert=require('node:assert/strict');
    const beforeWorkspace=workspaceCalls;workspaceFailure=false;thread.latest_turn_state='COMPLETED';await tick(35);
    assert.equal(await page.locator('.workspace-stale').count(),0,'idle workspace recovers with unchanged durable Turn');
    assert(workspaceCalls>beforeWorkspace&&workspaceCalls<25,'workspace retries stay bounded');
+   running=true;thread.latest_turn_id='new-turn';thread.latest_turn_state='RUNNING';await tick(9);
+   const jobs=page.locator('.conversation-controls>.background-jobs');
+   assert.match(await jobs.innerText(),/运行中/);
+   const pulse=async()=>{
+    await page.evaluate(()=>window.stream.dispatchEvent(new Event('item.updated')));
+    await page.clock.runFor(230);
+    await page.waitForTimeout(50);
+   };
+   backgroundFailure=true;
+   const baseline=backgroundCalls;
+   await pulse();
+   assert.equal(backgroundCalls,baseline+1);
+   const beforeEvents=workspaceCalls;
+   for(let i=0;i<4;i++)await pulse();
+   assert(workspaceCalls>beforeEvents,'transcript still refreshes during a background outage');
+   assert.equal(backgroundCalls,baseline+1,'SSE events must respect background retry delay');
+   assert.match(await jobs.innerText(),/运行中/);
+   backgroundFailure=false;await tick(4);
+   assert.equal(backgroundCalls,baseline+2,'background read autonomously recovers');
+   assert.match(await jobs.innerText(),/已完成/);
+   assert.equal(await page.locator('.workspace-stale').count(),0);
    assert.equal(await page.locator('.composer textarea').isDisabled(),false);
    assert.deepEqual(errors,[]);
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
