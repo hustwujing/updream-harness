@@ -1675,32 +1675,36 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             raise HTTPException(404, "Turn not found")
         return await store.list_turn_inputs(turn_id)
 
-    async def background_api(call, *, missing: str):
+    async def background_api(request: Request, call, *, missing: str):
         try:
             return await call
         except KeyError:
             raise HTTPException(404, missing)
         except SandboxProviderError as exc:
+            request.state.log_context.update(error_code=exc.error_code,
+                exception_type=type(exc.__cause__ or exc).__name__)
             raise HTTPException(503 if exc.retryable else 409, exc.error_code,
                 headers={"Retry-After":"1"} if exc.retryable else None) from exc
         except httpx.HTTPError as exc:
+            request.state.log_context.update(error_code="background_runtime_unavailable",
+                exception_type=type(exc).__name__)
             raise HTTPException(502, "background_runtime_unavailable") from exc
         except RuntimeError as exc:
             raise HTTPException(409, public_exception_code(exc,"request_conflict")) from exc
 
     @app.get("/api/turns/{turn_id}/background-jobs")
     async def list_background_jobs(turn_id: str, request: Request):
-        return await background_api(broker.background_jobs(turn_id,request.state.owner_id),
+        return await background_api(request,broker.background_jobs(turn_id,request.state.owner_id),
             missing="Turn not found")
 
     @app.post("/api/turns/{turn_id}/background-jobs/{job_id}/cancel")
     async def cancel_background_job(turn_id: str, job_id: str, request: Request):
-        return await background_api(broker.cancel_background_job(turn_id,job_id,request.state.owner_id),
+        return await background_api(request,broker.cancel_background_job(turn_id,job_id,request.state.owner_id),
             missing="Turn or background job not found")
 
     @app.post("/api/turns/{turn_id}/background-jobs/{job_id}/stop")
     async def stop_background_service(turn_id: str, job_id: str, request: Request):
-        return await background_api(broker.stop_background_service(turn_id,job_id,request.state.owner_id),
+        return await background_api(request,broker.stop_background_service(turn_id,job_id,request.state.owner_id),
             missing="Turn or background job not found")
 
     @app.get("/api/turns/{turn_id}/events")

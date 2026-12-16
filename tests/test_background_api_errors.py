@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -17,7 +18,8 @@ from sandbox_harness.services.api.app import create_app
     (SandboxAuthenticationFailed('private SDK credential detail'),409,'sandbox_authentication_failed'),
     (httpx.ReadTimeout('private Runtime credential detail'),502,'background_runtime_unavailable'),
 ])
-def test_background_endpoints_bound_external_failure_and_recover(tmp_path,monkeypatch,error,status,code):
+def test_background_endpoints_bound_external_failure_and_recover(tmp_path,monkeypatch,caplog,error,status,code):
+    caplog.set_level(logging.WARNING,logger='updream.events')
     root=Path(__file__).resolve().parents[1]
     app=create_app(Settings(data_root=tmp_path,
         database_url='sqlite+aiosqlite:///'+str(tmp_path/'api.db'),redis_url='',
@@ -34,7 +36,7 @@ def test_background_endpoints_bound_external_failure_and_recover(tmp_path,monkey
         failure=True;calls=[]
         async def sandbox(value):
             calls.append(value.id)
-            if failure:raise error
+            if failure:raise error from ConnectionError('private cause detail')
             return object()
         monkeypatch.setattr(broker,'_background_sandbox',sandbox)
         async def listing(_):return [{'id':'background','execution_id':'execution'}]
@@ -49,6 +51,11 @@ def test_background_endpoints_bound_external_failure_and_recover(tmp_path,monkey
             assert response.json()['detail']==code
             assert 'private' not in response.text and 'credential' not in response.text
             assert response.headers.get('Retry-After')==('1' if status==503 else None)
+            attrs=next(r.event_attributes for r in reversed(caplog.records)
+                if getattr(r,'event_name',None)=='http.request.completed')
+            assert attrs['updream.error_code']==code
+            assert attrs['exception.type']==('ReadTimeout' if status==502 else 'ConnectionError')
+            assert 'private' not in str(attrs) and 'credential' not in str(attrs)
         failure=False
         assert client.get(url).status_code==200
         assert client.post(url+'/background/cancel').json()['status']=='stopped'

@@ -857,6 +857,8 @@ def test_related_log_query_keeps_target_across_large_archive(tmp_path,target_ind
 
 async def test_reused_runtime_configuration_logs_the_new_turn_not_the_previous_one(telemetry,tmp_path,monkeypatch):
     import sandbox_runtime.app as runtime
+    # In-process /configure rewrites the Runtime environment, including Turn identity.
+    monkeypatch.setattr(os, 'environ', os.environ.copy())
     monkeypatch.setattr(runtime,'WORKSPACE',tmp_path/'workspace');monkeypatch.setattr(runtime,'RUN',tmp_path/'run')
     monkeypatch.setattr(runtime,'OUTPUTS',tmp_path/'workspace/outputs')
     remotes=[]
