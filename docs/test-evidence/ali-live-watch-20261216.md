@@ -215,6 +215,18 @@ structure, not creative correctness. Its sandbox ownership was released after
 completion. The other observed three-item batch still had two upstream tasks
 running at 17:51, so this does not claim the entire watch workload completed.
 
+Those last two tasks committed successfully at 17:58:46, producing
+212,330,232-byte and 237,425,277-byte videos. The three-item batch immediately
+created continuation `9a89d55c8b9c4d9e8520025f3f1ffef3` on Thread
+`e59bfc0f880e4d65805cc2b687034bf2`, which completed at 18:02:52 with seven
+successful tools. Artifact `1014babfbb794321a65e3f2175a35262` was read completely
+from storage: 223,913,197 bytes and SHA-256 matched PostgreSQL; ffprobe read
+1920x978 H.264 video lasting 125.8 seconds and AAC audio lasting 125.802667
+seconds. Its temporary verification copy was removed. All seven observed real
+generations thus succeeded, both batches continued and produced structurally
+valid final videos. This does not end the continuous watch or assert a visual
+creative review.
+
 ## Provider policy refusal detail
 
 Commit `3244d2a` preserves HappyWan's terminal HTTP-200 task refusal
