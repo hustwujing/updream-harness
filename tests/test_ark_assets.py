@@ -57,6 +57,19 @@ async def test_ark_asset_error_exposes_only_sanitized_code():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("status,expected", [(429,"ark_asset_http_429"), (400,"ark_asset_AccountFlowLimitExceeded")])
+async def test_ark_asset_throttling_code_survives_non_json_response(status,expected):
+    def handler(request):
+        if status==429:
+            return httpx.Response(429,text="busy")
+        return httpx.Response(400,json={"ResponseMetadata":{"Error":{"Code":"AccountFlowLimitExceeded"}}})
+    value=ArkAssets(settings(),transport=httpx.MockTransport(handler))
+    with pytest.raises(ArkAssetError) as error:
+        await value.find("1"*64)
+    assert error.value.code==expected
+
+
+@pytest.mark.asyncio
 async def test_ark_transport_error_is_sanitized():
     def handler(request):
         raise httpx.ConnectError("internal endpoint details",request=request)

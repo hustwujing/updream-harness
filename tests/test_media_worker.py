@@ -687,6 +687,38 @@ async def test_reference_preparation_phase_is_safe_to_resume(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_reference_rate_limit_defers_before_generation_and_preserves_identity(monkeypatch):
+    store=Store()
+    value=worker(store)
+    async def limited(job, *, require_ark):
+        raise MediaReferencePreparationError("ark_asset_AccountFlowLimitExceeded")
+    monkeypatch.setattr(value.reference_publisher, "prepare", limited)
+    job={"id":"job","generation":1,"kind":"video","model":"sed2","provider":"ark",
+         "adapter":"ark_video_v2","status":"running","phase":"preparing_references",
+         "provider_job_id":"","references":[{"sha256":"1"*64}],"parameters":{},
+         "created_at":datetime.now(timezone.utc)}
+    await value.process(job)
+    assert len(store.releases)==1
+    key,owner,retry=store.releases[0]
+    assert key=="job" and owner==value.owner and retry["generation"]==1
+    assert retry["error_code"]=="provider_rate_limited"
+    assert retry["phase"]=="waiting_reference_asset" and 15<=retry["retry_after_seconds"]<=60
+    assert all(u[2]["status"]!="failed" for u in store.updates)
+    async def poll(j):
+        assert j["provider_job_id"]=="accepted"
+        return ProviderResult("pending",provider_job_id="accepted")
+    monkeypatch.setattr(value,"_ark_video",poll)
+    await value.process({**job,"generation":2,"provider_job_id":"accepted","phase":"provider_polling"})
+    assert store.releases[-1][2]["phase"]=="provider_polling"
+    assert store.releases[-1][2]["generation"]==2
+    value.reference_publisher.max_wait_seconds=5
+    await value.process({**job,"generation":3})
+    assert len(store.releases)==2
+    assert store.updates[-1][2]["status"]=="failed"
+    assert store.updates[-1][2]["error_code"]=="provider_rate_limited"
+
+
+@pytest.mark.asyncio
 async def test_reference_policy_rejection_is_a_deterministic_failure_category(monkeypatch):
     store=Store();value=worker(store)
     async def rejected(_):

@@ -5,6 +5,7 @@ import hashlib
 import io
 import ipaddress
 import os
+import random
 import re
 import socket
 import shutil
@@ -297,7 +298,16 @@ class MediaWorker:
             await self._cancel_external(job)
         except MediaReferencePreparationError as exc:
             detail = str(exc)[:200]
-            error_code = ("media_reference_policy_rejected"
+            if exc.rate_limited and not job.get("provider_job_id") and not job.get("provider_started_at"):
+                age = (datetime.now(timezone.utc) - job["created_at"]).total_seconds()
+                delay = random.randint(15, 30)
+                if age + delay <= self.reference_publisher.max_wait_seconds:
+                    await self.store.release_media_job_lease(job["id"], self.owner, job["generation"],
+                        phase="waiting_reference_asset", error_code="provider_rate_limited",
+                        error_detail=detail, retry_after_seconds=delay)
+                    event("media.reference.retry_scheduled", job_id=job["id"], error_code="provider_rate_limited")
+                    return
+            error_code = ("provider_rate_limited" if exc.rate_limited else "media_reference_policy_rejected"
                 if "SensitiveContentDetected" in detail or "PolicyViolation" in detail
                 else "media_reference_unavailable")
             await self.store.update_media_job(job["id"], self.owner, job["generation"], status="failed", phase="terminal",
@@ -403,7 +413,7 @@ class MediaWorker:
                     status="running",phase="provider_polling",provider_job_id=accepted.provider_job_id)
                 job["phase"]="provider_polling"
             return await provider.poll(job)
-        if job.get("references") and job["adapter"] not in {"tripo_v3", "minimax_t2a"}:
+        if not job.get("provider_job_id") and job.get("references") and job["adapter"] not in {"tripo_v3", "minimax_t2a"}:
             job = {**job, "references": await self.reference_publisher.prepare(job,
                 require_ark=job["adapter"] == "ark_video_v2")}
         if not job.get('provider_job_id'):

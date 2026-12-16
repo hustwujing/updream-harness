@@ -12,7 +12,10 @@ from sandbox_harness.common.observability.http import (observed_async_client)
 
 
 class MediaReferencePreparationError(RuntimeError):
-    pass
+    @property
+    def rate_limited(self) -> bool:
+        return str(self) in {"ark_asset_AccountFlowLimitExceeded", "ark_asset_http_429",
+                             "boss_reference_upload_http_429"}
 
 
 class MediaReferencePublisher:

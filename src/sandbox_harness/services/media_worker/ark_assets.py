@@ -75,6 +75,8 @@ class ArkAssets:
                 response = await client.post(self.endpoint + "/?" + query, content=body, headers=headers)
         except httpx.HTTPError as exc:
             raise ArkAssetError("ark_asset_transport_error") from exc
+        if response.status_code == 429:
+            raise ArkAssetError("ark_asset_http_429")
         try:
             value = response.json()
         except ValueError as exc:

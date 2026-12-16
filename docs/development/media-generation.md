@@ -177,6 +177,16 @@ to Asset ID mapping. A deterministic Asset name derived from SHA-256 lets a
 replacement Worker reconcile a lost CreateAsset response with `ListAssets`
 instead of creating a duplicate.
 
+When Ark returns `AccountFlowLimitExceeded` or HTTP 429 during reference
+preparation, release the asset claim and defer the same Media Job by 15–30
+seconds with jitter. A BOSS reference PUT returning 429 uses the same path.
+Persist the retry deadline on the job lease and bound retries by
+`SANDBOX_HARNESS_ARK_ASSET_MAX_WAIT_SECONDS` from job creation. Stop with
+`provider_rate_limited` when the next retry would exceed that window.
+Only defer before generation submission. An accepted video resumes polling
+by its durable ID without repeating reference preparation. Cover this with
+the Worker replacement test in `tests/test_media_reference_publisher.py`.
+
 The Harness never performs this publication and never supplies a URL. Ark
 content-policy rejection during Asset activation is classified as
 `media_reference_policy_rejected`, distinct from transport or storage failure.

@@ -77,6 +77,47 @@ async def job(store, owner="worker"):
 
 
 @pytest.mark.asyncio
+async def test_rate_limited_asset_poll_survives_worker_replacement(tmp_path,monkeypatch):
+    from sandbox_harness.services.media_worker.ark_assets import ArkAssetError
+    from sandbox_harness.services.media_worker.media_worker import MediaWorker
+    from sandbox_harness.common.db.models import MediaJobRow
+
+    class LimitedArk(Ark):
+        async def get(self,asset_id):
+            self.gets+=1
+            if self.gets==1:
+                raise ArkAssetError("ark_asset_AccountFlowLimitExceeded")
+            return {"Status":"Active"}
+
+    store=Store("sqlite+aiosqlite:///"+str(tmp_path/"limited.db"))
+    await store.initialize()
+    try:
+        objects=Objects()
+        ark=LimitedArk()
+        monkeypatch.setattr("sandbox_harness.services.media_worker.media_reference_publisher.httpx.AsyncClient",
+            lambda **_:HttpClient())
+        first=MediaWorker(settings(),store,objects,None,external_providers={})
+        first.reference_publisher.ark=ark
+        original=await job(store,first.owner)
+        await first.process(original)
+        assert not await store.claim_media_jobs("early")
+        async with store.connections.begin() as db:
+            row=await db.get(MediaJobRow,original["id"])
+            assert row.error_code=="provider_rate_limited" and not row.lease_owner
+            assert not row.provider_started_at and not row.provider_job_id and not row.finished_at
+            row.lease_expires_at=now()-timedelta(seconds=1)
+        replacement=MediaReferencePublisher(settings(),store,objects,"next")
+        replacement.ark=ark
+        recovered,=await store.claim_media_jobs("next")
+        assert recovered["id"]==original["id"] and recovered["generation"]==original["generation"]+1
+        ready=await replacement.prepare(recovered,require_ark=True)
+        assert ready[0]["asset_uri"]=="asset://asset-test"
+        assert objects.uploads==1 and ark.creates==1 and ark.gets==2
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
 async def test_reference_publisher_uploads_activates_and_reuses_cached_asset(tmp_path,monkeypatch):
     store=Store("sqlite+aiosqlite:///"+str(tmp_path/"publisher.db"));await store.initialize()
     try:
