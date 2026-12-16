@@ -78,6 +78,7 @@ def public_turn_failure(*, code: str, detail: str, turn_id: str) -> dict:
         "sandbox_workspace_restore_unavailable": (
             "请稍后重新发送本轮消息；系统会从上一个已保存的工作区继续。"),
         "sandbox_allocation_timeout": "系统会在后台处理待确认的沙箱资源。",
+        "interaction_unanswered": "请在当前会话中直接回复你的选择，或请助手重新提问。",
         "sandbox_allocation_reconciliation_timeout": (
             "系统仍在核对原沙箱创建结果。请新建会话继续，当前会话需等待资源核对完成后再重试。"),
         "sandbox_cleanup_pending": "你可以新建会话立即继续，或等待环境释放后在当前会话重试。",

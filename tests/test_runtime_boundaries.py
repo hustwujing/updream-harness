@@ -607,6 +607,42 @@ time.sleep(60)
     await endpoint(app,'/v1/cancel')();await completed(app)
 
 
+@pytest.mark.parametrize("kind,answered", [("question",False), ("approval",False), ("question",True)])
+async def test_success_requires_a_delivered_interaction_response(tmp_path, monkeypatch, kind, answered):
+    signal = tmp_path / "finish"
+    app = runtime(tmp_path, monkeypatch, f"""
+import json, sys, time, pathlib
+msg = json.loads(sys.stdin.readline())
+while not pathlib.Path({str(signal)!r}).exists():
+    time.sleep(.01)
+print(json.dumps(dict(type='harness.input.completed', input_ids=[msg['id']], thread_id='native')), flush=True)
+""")
+    await endpoint(app, "/v1/turns")(runtime_app.TurnRequest(message="ask",input_id="one"))
+    pending = asyncio.create_task(endpoint(app, "/v1/native-interactions")(
+        runtime_app.NativeInteractionCreate(kind=kind,prompt="Pick?")))
+    async with asyncio.timeout(3):
+        while not app.state.execution.interaction_ids:
+            await asyncio.sleep(.01)
+    if answered:
+        class Answer:
+            async def json(self):
+                return {"action":"answer", "answers":{"choice":"blue"}}
+        identity = next(iter(app.state.execution.interaction_ids))
+        await endpoint(app, "/v1/interactions/{interaction_id}")(identity, Answer())
+        assert (await pending)["action"] == "answer"
+    signal.touch()
+    result = await completed(app)
+    if answered:
+        assert result["status"] == "completed"
+    else:
+        with pytest.raises(HTTPException) as error:
+            await pending
+        assert error.value.status_code == 409
+        assert result["status"] == "failed"
+        assert result["error_code"] == "interaction_unanswered"
+    assert not app.state.interaction_waiters
+
+
 async def test_terminal_execution_releases_pending_generic_interaction(tmp_path, monkeypatch):
     app=runtime(tmp_path,monkeypatch,'import sys,time\nsys.stdin.readline()\ntime.sleep(60)\n')
     await endpoint(app,'/v1/turns')(runtime_app.TurnRequest(message='hold'))

@@ -930,6 +930,14 @@ def create_app() -> FastAPI:
             execution.accepting_inputs = False
             if execution.cancel_requested:
                 result = {**result, "status": "cancelled", "error_code": "cancelled"}
+            elif result.get("status") == "completed" and any(
+                execution.interaction_responses.get(identity, {}).get("state") != "delivered"
+                for identity in execution.interaction_ids
+            ):
+                # A shell can yield while sandbox-interact is still waiting. The
+                # exited Harness cannot consume a reply, even if its exit was clean.
+                result = {**result, "status": "failed", "error_code": "interaction_unanswered",
+                          "error_detail": "Harness ended before interaction delivery"}
             if execution.task_decision:
                 result={**result,"task_decision":execution.task_decision["decision"],
                     "task_decision_payload":execution.task_decision}

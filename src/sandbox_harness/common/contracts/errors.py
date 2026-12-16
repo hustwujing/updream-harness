@@ -168,6 +168,7 @@ def public_failure(code: str, detail: str) -> tuple[str, str]:
         'native_session_unavailable': '保存的 Codex 原生会话状态不可用，无法在原会话中继续。已保存的文件仍可查看；请新建会话继续，系统不会自动重放旧消息。',
         'harness_protocol_error': '执行进程返回了无法处理的消息，本轮已停止，请检查已保存的文件后重试。',
         'input_delivery_failed': '消息未能确认送达执行进程，本轮已停止，请重新发送。',
+        'interaction_unanswered': '本轮在收到你的答复前已结束，原问题已失效。',
         'harness_exit': '执行进程异常退出，请检查已保存的文件后继续。',
         'model_response_timeout': '模型服务在规定时间内没有回复，请稍后重试或切换模型。',
         'harness_idle_timeout': '执行长时间没有新进展，本轮已停止。',

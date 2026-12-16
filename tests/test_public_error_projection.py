@@ -71,6 +71,14 @@ def test_public_turn_failure_does_not_depend_on_raw_detail():
     assert "secret-one" not in str(first)
 
 
+def test_unanswered_interaction_explains_how_to_continue():
+    value = public_turn_failure(code="interaction_unanswered", detail="private", turn_id="b"*32)
+    assert value["error_code"] == "interaction_unanswered"
+    assert "答复" in value["error_message"]
+    assert "重新提问" in value["error_action"]
+    assert "private" not in str(value)
+
+
 def test_public_turn_failure_explains_workspace_restore_unavailability():
     value=public_turn_failure(code='sandbox_workspace_restore_unavailable',
         detail='ReadError: https://private.runtime',turn_id='e'*32)

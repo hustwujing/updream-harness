@@ -17,6 +17,13 @@ Existing patterns:
 - `sandbox-background`: explicit argv, constrained cwd, process-group ownership,
   bounded log and durable Turn hold-open behavior.
 - `sandbox-interact`: execution-bound approval/question request and response.
+  A shell that yields a session ID is still running. Keep waiting on that
+  session until the user response arrives. An unanswered question or approval
+  prevents successful Runtime completion, including when the Harness exits
+  cleanly. Preserve cancellation and existing failures. Test a delayed answer,
+  an unanswered clean exit and a cancelled execution in
+  `tests/test_runtime_boundaries.py`. Verify delayed delivery on a real
+  sandbox before publishing a success report.
 - `sandbox-browser-screenshot`: authenticated public proxy bridge and bounded
   browser arguments.
 - browser render/media probes: deterministic image contract validation.
