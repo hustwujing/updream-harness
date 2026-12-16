@@ -10,6 +10,7 @@ AUDIO_ROLES={"reference_audio"}
 MIN_IMAGE_PIXELS=2560*1440
 MAX_IMAGE_PIXELS=4_624_220
 DEPLOYED_IMAGE_SIZES=("2048x2048","2560x1440","2304x1728")
+VIDEO_REFERENCE_MAX_SECONDS=15
 
 
 def _prompt(parameters:dict[str,Any])->None:
@@ -113,7 +114,9 @@ class ArkVideoContract:
             "recommended_usage":{"first_frame":"composition","last_frame":"composition","reference_image":"subject","reference_video":"action","reference_audio":"audio"}},
             {"required":["prompt"],"optional":{"duration":"integer 4..15 or -1","resolution":["480p","720p","1080p","4k"],
                 "aspect_ratio":["adaptive","21:9","16:9","9:16","1:1","4:3","3:4"],"generate_audio":"boolean","extend_direction":["forward","backward"]},
-             "generation_modes":{mode:modes[mode] for mode in spec.supported_generation_modes}})
+             "generation_modes":{mode:modes[mode] for mode in spec.supported_generation_modes},
+             "limits":{"max_reference_video_duration_seconds":VIDEO_REFERENCE_MAX_SECONDS,
+                "max_total_reference_video_duration_seconds":VIDEO_REFERENCE_MAX_SECONDS}})
     def public_metadata(self,spec):return ({"reference_inputs_available":True} if self.assets_configured
         else {"reference_inputs_available":False,"reference_inputs_error":"ark_asset_configuration_missing"})
     def availability(self,spec):return True,""
@@ -163,12 +166,12 @@ class ArkVideoContract:
         if sum(item["size"] for item in images+audios)>45*1024*1024:raise ValueError("Seedance inline image/audio references may total at most 45 MB")
         for item in videos:
             duration,width,height,fps,size=(item.get("duration_seconds"),item.get("width"),item.get("height"),item.get("fps"),item.get("size",0))
-            if not duration or not 2<=duration<=15 or size<=0 or size>200*1024*1024:raise ValueError("Seedance reference video must be 2..15 seconds and at most 200 MB")
+            if not duration or not 2<=duration<=VIDEO_REFERENCE_MAX_SECONDS or size<=0 or size>200*1024*1024:raise ValueError("Seedance reference video must be 2..15 seconds and at most 200 MB")
             if not width or not height or not 300<=width<=6000 or not 300<=height<=6000 or not .4<=width/height<=2.5 or not 407_696<=width*height<=8_295_044:raise ValueError("Seedance reference video dimensions are outside Provider limits")
             if fps is None or not 24<=fps<=60:raise ValueError("Seedance reference video frame rate must be 24..60 FPS")
             if item.get("codec") not in {"h264","hevc"}:raise ValueError("Seedance reference video codec must be H.264 or H.265")
             if item.get("audio_codec") and item.get("audio_codec") not in {"aac","mp3"}:raise ValueError("Seedance reference video audio codec must be AAC or MP3")
-        if sum(float(item["duration_seconds"]) for item in videos)>15:raise ValueError("Seedance reference videos may total at most 15 seconds")
+        if sum(float(item["duration_seconds"]) for item in videos)>VIDEO_REFERENCE_MAX_SECONDS:raise ValueError("Seedance reference videos may total at most 15 seconds")
         for item in audios:
             duration,size=item.get("duration_seconds"),item.get("size",0)
             if not duration or not 2<=duration<=15 or size<=0 or size>15*1024*1024:raise ValueError("Seedance reference audio must be 2..15 seconds and at most 15 MB")

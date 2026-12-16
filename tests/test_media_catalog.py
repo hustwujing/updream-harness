@@ -129,6 +129,22 @@ def test_happywan_edit_does_not_require_ark_assets():
         generation_mode="text_to_video")
 
 
+def test_seedance_public_reference_duration_limit_matches_validation():
+    catalog=MediaCatalog()
+    spec=next(item for item in catalog.public('video') if item['model']=='sed2')
+    limit=spec['parameter_schema']['limits']['max_reference_video_duration_seconds']
+    assert limit==15
+    source={'role':'reference_video','usage':'edit_source','size':1_000_000,
+        'mime':'video/mp4','duration_seconds':limit,'width':1280,'height':720,
+        'fps':25,'codec':'h264','audio_codec':'aac'}
+    parameters={'prompt':'edit fixture','duration':-1,'aspect_ratio':'adaptive'}
+    catalog.validate_parameters('video','sed2',parameters,
+        generation_mode='edit_video',references=[source])
+    with pytest.raises(ValueError,match='reference video must'):
+        catalog.validate_parameters('video','sed2',parameters,
+            generation_mode='edit_video',references=[{**source,'duration_seconds':limit+.04}])
+
+
 @pytest.mark.parametrize(("parameters","message"),[
     ({"prompt":"x","duration":1},"duration"),({"prompt":"x","duration":46},"duration"),
     ({"prompt":"x","duration":2.5},"duration"),({"prompt":"x","resolution":"4k"},"resolution"),

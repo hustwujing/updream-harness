@@ -167,6 +167,33 @@ covered by fault tests, not injected into a user's live execution. The monitor
 also now checks Child tool failures using the existing activity records,
 without writing product state.
 
+## Video model selection for an editing batch
+
+Thread `e12740ebab2f4240a055926c2995883b` exposed a hidden model selector.
+Its four pending video-edit drafts referenced clips of 30.36–33.32 seconds.
+The browser considered only HappyWan/PixVerse, removed PixVerse because it
+lacks `edit_video`, then hid the entire control when fewer than two choices
+remained. Seedance was omitted by that frontend allowlist; its reference limit
+is 15 seconds, so it also cannot accept these particular clips unchanged.
+
+The control now shows all catalog models and explains incompatible modes and
+reference duration limits. Seedance's numeric per-video/total limit is
+published from its existing validator constant. The browser requests the shared
+catalog once for the four cards; it adds no background database polling.
+Compatible choices use the catalog parameter schema, retain the original
+references and save before confirmation becomes available. A failed save keeps
+the previous committed model, and selecting a model never starts generation.
+
+Pre-release evidence: 170 media/Provider/API tests, 79 affected consumer/module
+tests, 69 frontend tests and the production build passed. Browser fixtures
+matching the current four-card editing shape passed at 1280 and 390 CSS pixels,
+including visible explanations, a compatible short-video switch, confirmation
+blocking, failed-save retention, one catalog request and zero generation
+submissions. Screenshots were inspected for phone layout; these browser tests
+use fake APIs and do not claim new real Provider generation. The user's four
+drafts were independently confirmed at 16:29 and were already accepted before
+this UI rollout; their frozen execution continues unchanged.
+
 ## Provider policy refusal detail
 
 Commit `3244d2a` preserves HappyWan's terminal HTTP-200 task refusal

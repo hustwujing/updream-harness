@@ -48,6 +48,19 @@ last frame, edit and extend modes are unavailable for V7. The browser offers
 model switching only for supported modes, and API preflight validates the
 frozen model, parameters and references before confirmation.
 
+Video model choices come from the public catalog, never a frontend model-ID
+allowlist. Keep the control visible when only one model is compatible and show
+why the other choices are disabled. `MediaModelChoice.jsx` uses the advertised
+generation modes and numeric reference limits. Ark publishes
+`parameter_schema.limits.max_reference_video_duration_seconds` and
+`max_total_reference_video_duration_seconds` from the same constant used by
+validation. Browser hints are advisory; the registered API contract still
+validates every saved choice. A model change preserves the reference snapshot,
+saves only accepted parameter fields, and blocks confirmation until its save
+finishes. Cards share one in-flight catalog request. Cover the long-edit case,
+short compatible edit, failed save and confirmation race at desktop/mobile
+widths with `tests/browser_media_model_choices.cjs`.
+
 The authoritative China API references are [text](https://docs.platform.pai.video/510867418e0),
 [single image](https://docs.platform.pai.video/510867419e0),
 [references](https://docs.platform.pai.video/510867421e0),

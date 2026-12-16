@@ -15,14 +15,21 @@ provider failure never falls back to a host Agent.
 To add another sandbox backend, follow
 [Adding a Sandbox Provider](docs/development/add-sandbox-provider.md).
 
+Video confirmation cards show the configured models and explain incompatible
+generation modes or reference duration limits. Compatible models may be changed
+before confirmation; saving a choice blocks confirmation until it completes.
+See the [ongoing production watch](docs/test-evidence/ali-live-watch-20261216.md)
+for affected browser, Provider-contract and deployed-version evidence.
+
 ## Verified Ali baseline
 
 The public repository is [hustwujing/updream-harness](https://github.com/hustwujing/updream-harness)
 on branch `sandbox-harness-platform-parallel-ali`.
 
-The current runnable modular Ali catalog contains 248 cases. It includes the prior 235
+The current runnable modular Ali catalog contains 249 cases. It includes the prior 235
 cases plus `P32` for three dialogue-triggered concurrent JobGroup batches and
-`MC02` for Media-continuation Operation identity refresh, plus `EVO19`-`EVO22`
+`MC02` for Media-continuation Operation identity refresh, `MC03` for global
+Provider admission and unknown-result reconciliation, plus `EVO19`-`EVO22`
 for bounded dual-instance B-side admission, Redis outage isolation, 100,000-entry
 queue rank and durable retention cleanup. The latest published
 `composite_verified` baseline is 235 successes, zero
