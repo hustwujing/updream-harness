@@ -38,4 +38,15 @@ slot release and replacement-Worker same-ID recovery, then collected both
 outputs. Exactly two generation submissions were accepted, and the test database
 was removed only after both tasks succeeded. MC03 is in the runnable catalog.
 
-Deployment verification will be appended after activation and live recovery.
+The merged implementation is committed as `24fb803`; `fdcc40b` adds a
+single-observation manual refresh without changing UNKNOWN into RUNNING.
+Merged verification passed 264 Python tests (one PG-only skip), 67 frontend
+tests, the production build, and 156 Store/Media/Worker regressions (one PG-only
+skip). The explicit PostgreSQL race test ran separately and passed.
+
+API release `6f9b8b1e`, MediaWorker `2374ac71`, and frontend digest
+`1ab82f661db12501a02d8e2f47388e70030ae349262185a3845c11e2de40e269`
+were activated on 2026-12-16 at 12:57 Asia/Shanghai. Both API instances and
+MediaWorker loaded global limit 30 and reconciliation interval 3600. They were
+restarted with SIGKILL while two HappyWan tasks remained accepted. The same
+Provider IDs survived and generation-fenced polling continued normally.
