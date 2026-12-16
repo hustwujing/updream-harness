@@ -1,0 +1,56 @@
+# Ali live watch, 2026-12-16
+
+The user authorized continuous production observation, immediate repairs,
+tests, Git publication and deployment while accepted executions remain active.
+Uncertain or architectural changes are recorded instead of guessed.
+
+## Workspace dispatcher saturation
+
+Commit `06507cf` prevents a full persistent-workspace dispatcher from claiming
+with `limit=0`, and isolates transient claim errors from the independent
+sandbox allocation TaskGroup. A regression covers a failed first claim followed
+by sustained full concurrency. Workspace/store/allocation tests: 26 passed.
+
+AllocationWorker release `843d8f89` was selected and SIGKILLed into recovery.
+Real Ali QW01 completed after leaving the queue in 41ms; its Thread was cleaned.
+No further dispatcher crashes were observed during the subsequent rollout.
+The production Turn that timed out during the original incident separately
+reported an unknown Provider create outcome; this does not prove the dispatcher
+crash caused that Provider outcome. Its unresolved ownership remains retained.
+
+## Accepted media late-result reconciliation
+
+Commit `d7d26a4` fixes accepted media executions that became permanently stale
+after the normal poll window. Persisted leases schedule same-ID observation at
+`MEDIA_RECONCILIATION_INTERVAL_SECONDS` (default 3600; 0 disables automatic late
+reconciliation). Unknown submissions without an ID are never resubmitted.
+Late success uses the ordinary download, validation and immutable output commit.
+An already continued direct batch uses a result-revision continuation identity,
+and execution-graph relationships recognize these late continuations.
+
+The same release registers the missing `updream.domain_receipt.rows` metric.
+Previously its validation failure interrupted the four-authority receipt-retention
+loop after Accounts. Real post-release telemetry confirms the loop completes.
+
+Verification: full Python gate 1986 passed, 29 skipped; focused media/config
+gate 147 passed; supplemental late-output/graph gate 118 passed; frontend
+production build passed. The final full gate used an isolated temporary root
+and removed production settings from its environment. Earlier diagnostic runs
+with shared temporary directories or inherited production settings were rejected
+as release evidence and their failures were separately reproduced or eliminated.
+
+API release `f75fd76a`, PlatformWorker `285d3779`, and MediaWorker `8b43a118`
+were selected and restarted with SIGKILL while media executions were active.
+Both API instances and workers loaded interval 3600. Existing active Provider
+IDs survived, with Worker claim generations increasing normally.
+
+Two historical UNKNOWN Jobs automatically reached SUCCEEDED without a new
+Provider submission: `d965708800bd4f168eb6ce31ffb8be93` collected 88,852,473
+bytes and `e5ecba8da8c3424bb1bd0a919322d5e3` collected 119,826,011 bytes.
+Both outputs have Core ProjectFile bindings. Their two result-revision
+continuations completed and the Agent treated the old results as backup media,
+citing the existing final delivery rather than regenerating it.
+
+Detailed ongoing observations and per-change records remain under
+`.data/monitoring/20261216/ledger.md` and `snapshots.jsonl`. This report records
+the verified repairs above; it does not claim the continuous watch has stopped.

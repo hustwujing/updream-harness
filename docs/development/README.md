@@ -1,5 +1,10 @@
 # Development Guide Index
 
+The ongoing [2026-12-16 production watch](../test-evidence/ali-live-watch-20261216.md)
+records workspace saturation recovery, cross-domain retention metrics and
+accepted media timeout/late-result reconciliation. New asynchronous media
+Providers must pass the late-result gates in [Media generation](media-generation.md#accepted-execution-exceeds-the-normal-polling-window).
+
 Use this index before editing. Read only the shared guidance and the rows that
 match the task, then inspect the referenced source. Documentation is a map; the
 current implementation and tests are the authority.
