@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import re
+from math import fsum, isfinite
 from typing import Any
+
+from sandbox_harness.common.providers.contracts import ReferenceVideoTooLong
 
 
 IMAGE_ROLES={"reference_image","first_frame","last_frame"}
@@ -166,12 +169,17 @@ class ArkVideoContract:
         if sum(item["size"] for item in images+audios)>45*1024*1024:raise ValueError("Seedance inline image/audio references may total at most 45 MB")
         for item in videos:
             duration,width,height,fps,size=(item.get("duration_seconds"),item.get("width"),item.get("height"),item.get("fps"),item.get("size",0))
-            if not duration or not 2<=duration<=VIDEO_REFERENCE_MAX_SECONDS or size<=0 or size>200*1024*1024:raise ValueError("Seedance reference video must be 2..15 seconds and at most 200 MB")
+            if not isinstance(duration, (int, float)) or not isfinite(duration) or duration<2 or not 0<size<=200*1024*1024:
+                raise ValueError("Seedance reference video must be at least 2 seconds and at most 200 MB")
+            if duration>VIDEO_REFERENCE_MAX_SECONDS:
+                raise ReferenceVideoTooLong(duration, VIDEO_REFERENCE_MAX_SECONDS)
             if not width or not height or not 300<=width<=6000 or not 300<=height<=6000 or not .4<=width/height<=2.5 or not 407_696<=width*height<=8_295_044:raise ValueError("Seedance reference video dimensions are outside Provider limits")
             if fps is None or not 24<=fps<=60:raise ValueError("Seedance reference video frame rate must be 24..60 FPS")
             if item.get("codec") not in {"h264","hevc"}:raise ValueError("Seedance reference video codec must be H.264 or H.265")
             if item.get("audio_codec") and item.get("audio_codec") not in {"aac","mp3"}:raise ValueError("Seedance reference video audio codec must be AAC or MP3")
-        if sum(float(item["duration_seconds"]) for item in videos)>VIDEO_REFERENCE_MAX_SECONDS:raise ValueError("Seedance reference videos may total at most 15 seconds")
+        total=fsum(item["duration_seconds"] for item in videos)
+        if total>VIDEO_REFERENCE_MAX_SECONDS:
+            raise ReferenceVideoTooLong(total, VIDEO_REFERENCE_MAX_SECONDS, aggregate=True)
         for item in audios:
             duration,size=item.get("duration_seconds"),item.get("size",0)
             if not duration or not 2<=duration<=15 or size<=0 or size>15*1024*1024:raise ValueError("Seedance reference audio must be 2..15 seconds and at most 15 MB")

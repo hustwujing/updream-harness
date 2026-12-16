@@ -1,6 +1,19 @@
 from __future__ import annotations
 
+from math import isfinite
 from typing import Any,Protocol
+
+
+class ReferenceVideoTooLong(ValueError):
+    """Expose only measured limits to the sandbox, never the reference or request."""
+    def __init__(self, seconds: float, maximum: int, *, aggregate: bool = False):
+        if not isfinite(seconds) or not seconds > maximum > 0:
+            raise ValueError("invalid_reference_duration")
+        super().__init__(f"Reference videos may total at most {maximum} seconds" if aggregate
+                         else f"Each reference video must be at most {maximum} seconds")
+        self.detail = {"code": "media_reference_video_duration_exceeded",
+                       "scope": "total" if aggregate else "single",
+                       "actual_seconds": round(seconds, 3), "max_seconds": maximum}
 
 
 class MediaProviderContract(Protocol):

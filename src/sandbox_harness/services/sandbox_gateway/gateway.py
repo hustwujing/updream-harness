@@ -49,6 +49,7 @@ from sandbox_harness.common.models.model_routes import (ModelRoutes)
 from sandbox_harness.common.models.model_activity import (ModelActivity)
 from sandbox_harness.common.catalog.media_catalog import (MediaCatalog)
 from sandbox_harness.common.catalog.media_references import (resolve_media_references)
+from sandbox_harness.common.providers.contracts import ReferenceVideoTooLong
 from sandbox_harness.common.catalog.provider_preflight import (ProviderPreflight)
 from sandbox_harness.common.storage.objects import (object_store)
 from sandbox_harness.common.sites.site_bundle import (MAX_SITE_ARCHIVE_BYTES, normalize_site_slug, stage_site_archive)
@@ -841,6 +842,8 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                 owner_id, value.references)
             media_catalog.validate_parameters(value.kind, value.model, value.parameters,
                 generation_mode=value.generation_mode, references=references)
+        except ReferenceVideoTooLong as exc:
+            raise HTTPException(422, exc.detail) from exc
         except ValueError as exc:
             raise HTTPException(422, public_exception_code(exc,"request_invalid"))
         try:

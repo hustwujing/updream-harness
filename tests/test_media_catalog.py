@@ -140,9 +140,18 @@ def test_seedance_public_reference_duration_limit_matches_validation():
     parameters={'prompt':'edit fixture','duration':-1,'aspect_ratio':'adaptive'}
     catalog.validate_parameters('video','sed2',parameters,
         generation_mode='edit_video',references=[source])
-    with pytest.raises(ValueError,match='reference video must'):
+    from sandbox_harness.common.providers.contracts import ReferenceVideoTooLong
+    with pytest.raises(ReferenceVideoTooLong,match='reference video must') as error:
         catalog.validate_parameters('video','sed2',parameters,
-            generation_mode='edit_video',references=[{**source,'duration_seconds':limit+.04}])
+            generation_mode='edit_video',references=[{**source,'duration_seconds':limit+.042}])
+    assert error.value.detail == dict(code='media_reference_video_duration_exceeded',
+        scope='single', actual_seconds=15.042, max_seconds=limit)
+    with pytest.raises(ReferenceVideoTooLong) as error:
+        catalog.validate_parameters('video','sed2',parameters, generation_mode='edit_video',
+            references=[{**source,'duration_seconds':8},
+                        {**source,'usage':'action','duration_seconds':7.042}])
+    assert error.value.detail == dict(code='media_reference_video_duration_exceeded',
+        scope='total', actual_seconds=15.042, max_seconds=limit)
 
 
 @pytest.mark.parametrize(("parameters","message"),[

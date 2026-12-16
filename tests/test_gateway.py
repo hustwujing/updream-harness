@@ -582,6 +582,45 @@ async def test_gateway_media_prepare_creates_turn_bound_draft(tmp_path, monkeypa
     assert calls[-1] == ("commit", "owner-1", "thread-1", turn_id)
 
 
+async def test_gateway_reports_measured_reference_duration_before_draft_creation(tmp_path, monkeypatch):
+    import httpx
+    import sandbox_harness.services.sandbox_gateway.gateway as gateway
+    from sandbox_harness.common.configuration.config import Settings
+    from sandbox_harness.common.contracts.domain import Harness
+    from sandbox_harness.common.security.capability import CapabilityCodec
+
+    class Store(CapabilityStoreStub):
+        async def owner_id_for_thread(self, thread_id):
+            return "owner-1"
+
+    async def resolve(*args):
+        return [dict(role="reference_video", usage="edit_source", size=14467453,
+            duration_seconds=15.042, width=1920, height=1080, fps=24,
+            codec="h264", path="private.mp4", object_ref="private-object")]
+
+    monkeypatch.setattr(gateway, "gateway_repositories", lambda *a, **kw: Store())
+    monkeypatch.setattr(gateway, "resolve_media_references", resolve)
+    settings = Settings(backend="fake", data_root=tmp_path,
+        database_url="sqlite+aiosqlite:///" + str(tmp_path / "gateway.db"),
+        ark_access_key="fake", ark_secret_key="fake", ark_asset_group_id="fake", ark_project_name="fake")
+    app = gateway.create_gateway(settings)
+    token, _ = CapabilityCodec(settings.gateway_signing_key).issue(thread_id="thread-1", turn_id="a"*32,
+        sandbox_id="sandbox-1", harness=Harness.CODEX, model="gpt-5.6", routes=["/v1/media"],
+        ttl_seconds=60, max_requests=10, max_public_requests=1, token_budget=1000)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/v1/media/drafts", headers={"Authorization": "Bearer " + token},
+            json={"kind":"video", "model":"sed2", "generation_mode":"edit_video",
+                  "parameters":{"prompt":"private prompt", "aspect_ratio":"adaptive", "duration":-1},
+                  "references":[{"role":"reference_video", "usage":"edit_source", "project_path":"assets/private.mp4"}],
+                  "idempotency_key":"video-over-limit"})
+    assert response.status_code == 422
+    assert response.json()["detail"] == {
+        "code":"media_reference_video_duration_exceeded", "scope":"single",
+        "actual_seconds":15.042, "max_seconds":15,
+    }
+    assert "private" not in response.text
+
+
 async def test_gateway_media_candidate_content_and_promotion_are_thread_scoped(tmp_path, monkeypatch):
     import json
     from starlette.requests import Request

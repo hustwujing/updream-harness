@@ -61,6 +61,16 @@ finishes. Cards share one in-flight catalog request. Cover the long-edit case,
 short compatible edit, failed save and confirmation race at desktop/mobile
 widths with `tests/browser_media_model_choices.cjs`.
 
+Validate the measured file duration when reusing a generated video. A requested
+15-second clip can contain 361 frames at 24 fps and measure 15.042 seconds.
+Keep the Provider limit intact. For Ark single or combined video overflow,
+`POST /v1/media/drafts` returns HTTP 422 before writing a Draft. Its `detail`
+contains `code=media_reference_video_duration_exceeded`, `scope` (`single` or
+`total`), `actual_seconds` and `max_seconds`. Keep these numeric diagnostics
+in the registered Provider contract and exclude paths, prompts and raw exceptions.
+Verify the exact limit, one extra frame and aggregate overflow in
+`test_media_catalog.py` and `test_gateway.py`.
+
 The authoritative China API references are [text](https://docs.platform.pai.video/510867418e0),
 [single image](https://docs.platform.pai.video/510867419e0),
 [references](https://docs.platform.pai.video/510867421e0),
