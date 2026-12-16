@@ -71,7 +71,13 @@ class _E2BClient:
             volume_mounts=dict(volume_mounts or {}),**self._opts)
 
     async def get_info(self, sandbox_id: str) -> Any:
-        return await self._sandbox.get_info(sandbox_id, **self._opts)
+        # Retry a broken response stream only for this idempotent metadata GET.
+        # A second read shares the original deadline even if the SDK reconnects.
+        async with asyncio.timeout(self._opts["request_timeout"]):
+            try:
+                return await self._sandbox.get_info(sandbox_id, **self._opts)
+            except httpx.ReadError:
+                return await self._sandbox.get_info(sandbox_id, **self._opts)
 
     async def connect(self, sandbox_id: str) -> Any:
         return await self._sandbox.connect(sandbox_id, **self._opts)

@@ -145,6 +145,42 @@ async def test_e2b_client_forces_authenticated_runtime_ingress(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_info_disconnect_retries_same_id_once_and_preserves_failure(monkeypatch):
+    client=_E2BClient(api_key="test",api_url="https://api.sandbox.test",
+        domain="sandbox.test",request_timeout_seconds=1)
+    info=object()
+    read=AsyncMock(side_effect=[httpx.ReadError("reset"),info,
+        httpx.ReadError("reset"),httpx.ReadError("second reset"),httpx.ReadTimeout("timeout")])
+    monkeypatch.setattr(client._sandbox,"get_info",read)
+    assert await client.get_info("same-id") is info
+    assert [call.args for call in read.await_args_list]==[("same-id",),("same-id",)]
+    with pytest.raises(httpx.ReadError, match="second reset"):
+        await client.get_info("second-id")
+    assert read.await_count==4
+    with pytest.raises(httpx.ReadTimeout):
+        await client.get_info("third-id")
+    assert read.await_count==5
+
+
+@pytest.mark.asyncio
+async def test_info_disconnect_keeps_original_deadline_and_propagates_cancellation(monkeypatch):
+    client=_E2BClient(api_key="test",api_url="https://api.sandbox.test",
+        domain="sandbox.test",request_timeout_seconds=.1)
+    attempts=[]
+    async def read(*args,**kwargs):
+        attempts.append(args)
+        if len(attempts)==1:raise httpx.ReadError("reset")
+        if len(attempts)==2:await asyncio.Event().wait()
+        raise asyncio.CancelledError()
+    monkeypatch.setattr(client._sandbox,"get_info",read)
+    async with asyncio.timeout(2):
+        with pytest.raises(TimeoutError):await client.get_info("same-id")
+    assert len(attempts)==2
+    with pytest.raises(asyncio.CancelledError):await client.get_info("cancelled")
+    assert len(attempts)==3
+
+
+@pytest.mark.asyncio
 async def test_aliyun_lifecycle_maps_template_metadata_ttl_endpoint_and_delete():
     client = FakeAliyunClient()
     value = backend(client, httpx.MockTransport(health_transport))
