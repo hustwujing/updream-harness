@@ -108,6 +108,32 @@ real GPT 6/Ali Sandbox artifact smoke passed in 49.777 seconds: Thread
 downloaded `model-smoke.json` matching the requested JSON exactly. This is
 real model, sandbox and artifact evidence for the deployed source revision.
 
+## Subsequent user execution and unknown allocation cleanup
+
+The next observed user Turn `f858d2f66982414bb624ee5142315e2b` on Thread
+`e59bfc0f880e4d65805cc2b687034bf2` started at 15:05:34 CST and completed at
+15:09:26. Dispatch took about 37 ms, sandbox acquisition 1.105 seconds and
+Runtime configuration 2.913 seconds. All nine tools completed, with no new
+Media Provider submission. Delivery Artifact
+`ae6e3ae7effc4bdd87b8581a0c933904` was read completely from object storage:
+156,597,735 bytes and SHA-256 matched PostgreSQL. Unprivileged ffprobe read its
+1920x978 H.264 video and AAC audio tracks, duration 125.802667 seconds. This
+verifies structure, readability and integrity, not creative quality. The
+temporary verification copy was removed.
+
+A separate allocation begun during the earlier 14:07 maintenance window had
+been cancelled before its create receipt was known. Thread
+`f3d2a9c04dbb41f995e373a3c131d2ce` ended with `sandbox_allocation_timeout` at
+14:09:36 without Harness execution. Cleanup retained its unknown ownership,
+observed at roughly 60-second intervals and never recreated it. Its absence
+bound used the later of ownership creation and Turn terminalization, plus the
+frozen 3600-second maximum lifetime and 300-second safety window. Provider
+absence was confirmed at 15:15:31, followed by capacity release in the same
+second. All 96 recorded ownerships were then RELEASED, including the subsequent
+successful user execution. Moving Primary creation outside the PlatformWorker
+lifecycle remains a recorded architecture consideration; this watch did not
+change that contract or replay the failed Turn.
+
 ## Provider policy refusal detail
 
 Commit `3244d2a` preserves HappyWan's terminal HTTP-200 task refusal
