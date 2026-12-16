@@ -56,6 +56,7 @@ class MediaWorker:
         self.tripo_concurrency = getattr(settings, "tripo_worker_concurrency", 2)
         self.audio_concurrency = getattr(settings, "audio_worker_concurrency", 6)
         self.lease_seconds=getattr(settings,"media_job_lease_seconds",60)
+        self.reconciliation_interval=getattr(settings,"media_reconciliation_interval_seconds",3600)
         data_root=Path(getattr(settings,"data_root",Path.cwd()/".data"))
         self.staging_root=(data_root/"tmp"/"provider-outputs").resolve()
         self.process_start=_process_start(os.getpid()) or "unknown"
@@ -70,6 +71,10 @@ class MediaWorker:
 
     @property
     def stage_prefix(self):return f".provider-output-{os.getpid()}-{self.process_start}-"
+
+    async def _claim_jobs(self,*args,**kwargs):
+        return await self.store.claim_media_jobs(*args,**kwargs,
+            reconciliation_interval_seconds=self.reconciliation_interval)
 
     async def run(self) -> None:
         active: set[asyncio.Task] = set()
@@ -88,7 +93,7 @@ class MediaWorker:
                 tripo_available = min(self.tripo_concurrency - len(tripo_active),
                     max(0, self.concurrency - len(active)))
                 if tripo_available > 0:
-                    jobs = await self.store.claim_media_jobs(self.owner, limit=tripo_available,
+                    jobs = await self._claim_jobs(self.owner, limit=tripo_available,
                         adapter="tripo_v3",lease_seconds=self.lease_seconds)
                     for job in jobs:
                         task = asyncio.create_task(self.process(job), name="media-job-" + job["id"])
@@ -96,7 +101,7 @@ class MediaWorker:
                 audio_available = min(self.audio_concurrency - len(audio_active),
                     max(0, self.concurrency - len(active)))
                 if audio_available > 0:
-                    jobs = await self.store.claim_media_jobs(self.owner, limit=audio_available,
+                    jobs = await self._claim_jobs(self.owner, limit=audio_available,
                         adapter="minimax_t2a", has_provider_job=True,lease_seconds=self.lease_seconds)
                     for job in jobs:
                         task = asyncio.create_task(self.process(job), name="media-job-" + job["id"])
@@ -107,14 +112,14 @@ class MediaWorker:
                     submit_available = min(audio_available,
                         max(0, self.audio_concurrency - outstanding))
                     if submit_available > 0:
-                        jobs = await self.store.claim_media_jobs(self.owner, limit=submit_available,
+                        jobs = await self._claim_jobs(self.owner, limit=submit_available,
                             adapter="minimax_t2a", has_provider_job=False,lease_seconds=self.lease_seconds)
                         for job in jobs:
                             task = asyncio.create_task(self.process(job), name="media-job-" + job["id"])
                             active.add(task); audio_active.add(task)
                 available = self.concurrency - len(active)
                 if available > 0:
-                    jobs = await self.store.claim_media_jobs(self.owner, limit=available,
+                    jobs = await self._claim_jobs(self.owner, limit=available,
                         exclude_adapters={"tripo_v3", "minimax_t2a"},lease_seconds=self.lease_seconds)
                     for job in jobs:
                         active.add(asyncio.create_task(self.process(job), name="media-job-" + job["id"]))
@@ -160,6 +165,11 @@ class MediaWorker:
     async def _process_claimed(self, job: dict[str, Any]) -> None:
         stage = "claimed";provider_started=None;provider_metric_outcome=""
         try:
+            if job.get("phase")=="reconciling_provider" and self.reconciliation_interval==0:
+                await self.store.update_media_job(job["id"],self.owner,job["generation"],
+                    status="unknown",phase="recovery_required",provider_job_id=job.get("provider_job_id",""),
+                    error_code="provider_result_unresolved")
+                return
             if job.get("source_job_id") and await self.store.media_cancel_requested(
                     job["id"],self.owner,job["generation"]):
                 await self._cancel_external(job);return
@@ -204,6 +214,12 @@ class MediaWorker:
             if result.status == "unknown":
                 error_code = result.error_code or ("provider_result_unresolved" if result.provider_job_id
                     else "provider_submission_outcome_unknown")
+                if (self.reconciliation_interval>0 and result.provider_job_id
+                        and error_code=="provider_result_unresolved"):
+                    await self.store.release_media_job_lease(job["id"],self.owner,job["generation"],
+                        phase="reconciling_provider",error_code=error_code,
+                        error_detail=result.error[:2000],retry_after_seconds=self.reconciliation_interval)
+                    return
                 await self.store.update_media_job(job["id"], self.owner, job["generation"], status="unknown",
                     phase="recovery_required", provider_job_id=result.provider_job_id,
                     error_code=error_code, error_detail=result.error[:2000])

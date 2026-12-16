@@ -395,6 +395,8 @@ class Settings(BaseSettings):
         "*.tripo3d.ai","*.tripo3d.com"])
     media_draft_ttl_seconds: int = Field(default=24 * 3600, ge=600, le=7 * 86400)
     media_worker_concurrency: int = Field(default=6, ge=1, le=32)
+    media_reconciliation_interval_seconds: int = Field(default=3600,ge=0,le=86400,
+        description="Seconds between reconciliation queries for accepted media executions past their normal polling window; 0 disables automatic late reconciliation. Queries reuse the original Provider task ID and never resubmit generation.")
     audio_worker_concurrency: int = Field(default=6, ge=1, le=16)
     image_task_timeout_seconds: int = Field(default=300, ge=60, le=3600)
     audio_task_timeout_seconds: int = Field(default=2 * 3600, ge=600, le=24 * 3600)

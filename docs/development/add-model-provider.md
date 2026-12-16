@@ -1,5 +1,12 @@
 # Adding a Model Provider or Route
 
+For asynchronous media models, follow the accepted-execution timeout and late
+result gates in [Media generation](media-generation.md#accepted-execution-exceeds-the-normal-polling-window).
+Provider acceptance, local timeout, Provider terminal status and artifact
+publication are distinct facts. Before enabling a model, prove same-ID
+reconciliation, restart recovery, zero duplicate submissions and late-result
+state/Artifact convergence, including the configurable disabled mode.
+
 ## Applies to
 
 Required when adding an upstream, changing model protocol, introducing an exact

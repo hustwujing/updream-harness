@@ -472,6 +472,40 @@ def test_business_metrics_use_fixed_low_cardinality_contract(tmp_path):
     finally:value.close()
 
 
+async def test_domain_receipt_retention_reaches_every_authority_with_real_metrics(tmp_path,monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from sandbox_harness.services.platform_worker.platform_service import PlatformWorker
+
+    reader=InMemoryMetricReader()
+    telemetry=obs.Telemetry('receipt-retention-test',tmp_path,metric_readers=(reader,))
+    monkeypatch.setattr(obs,'_TELEMETRY',telemetry)
+    called=[]
+    class Handoff:
+        def __init__(self,name):self.name=name
+        async def prune_receipts(self,**kwargs):
+            called.append(self.name)
+            return {'outbox':1,'inbox':2,'outbox_remaining':3,'inbox_remaining':4}
+    worker=object.__new__(PlatformWorker)
+    worker.settings=SimpleNamespace(domain_inbox_retention_days=30,
+        domain_outbox_retention_days=7,domain_receipt_retention_batch_size=10,
+        domain_receipt_backlog_warning_rows=100,domain_receipt_retention_scan_seconds=1)
+    worker.store=SimpleNamespace(**{name:SimpleNamespace(handoff=Handoff(name))
+        for name in ('accounts','core','media','sites')})
+    worker.stop_event=asyncio.Event()
+    async def finish(_):worker.stop_event.set()
+    worker._wait=finish
+    try:
+        await worker._domain_receipt_retention()
+        assert called==['accounts','core','media','sites']
+        metrics={metric.name:metric for resource in reader.get_metrics_data().resource_metrics
+            for scope in resource.scope_metrics for metric in scope.metrics}
+        points=metrics['updream.domain_receipt.rows'].data.data_points
+        assert {(point.attributes['authority'],point.attributes['kind']) for point in points}=={
+            (name,kind) for name in called for kind in ('outbox','inbox')}
+    finally:telemetry.close()
+
+
 def test_retention_is_bounded_and_does_not_remove_other_files(tmp_path):
     sink=obs.JsonSink(tmp_path,'test','one',max_bytes=2048,days=7,segment_bytes=512)
     other=tmp_path/'user.txt';other.write_text('keep')

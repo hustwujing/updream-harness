@@ -52,6 +52,7 @@ STANDARD = STANDARD_FIELDS
 EVENT = re.compile(r'^[a-z][a-z0-9_.-]{0,119}$')
 
 BUSINESS_METRICS={
+    'updream.domain_receipt.rows':('histogram','{receipt}',('authority','kind')),
     'updream.turn.queue.duration':('histogram','ms',('outcome',)),
     'updream.turn.first_output.duration':('histogram','ms',('harness',)),
     'updream.sandbox.create.duration':('histogram','ms',('provider','outcome')),

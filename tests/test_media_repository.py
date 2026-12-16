@@ -40,6 +40,66 @@ async def test_media_source_permit_fences_submission_and_recovery(tmp_path):
         await repository.close()
 
 
+async def test_late_unknown_claim_is_due_bounded_disabled_and_fenced(tmp_path):
+    from datetime import timedelta
+    from sqlalchemy import update
+    from sandbox_harness.common.contracts.domain import now
+    from sandbox_harness.common.db.media_repository import MediaRepository
+    repository=MediaRepository('sqlite+aiosqlite:///'+str(tmp_path/'late-media.db'))
+    try:
+        await repository.initialize();await repository.accept_source_job(source_payload())
+        job=(await repository.claim_media_jobs('original'))[0]
+        await repository.update_media_job(job['id'],'original',job['generation'],status='unknown',
+            error_code='provider_result_unresolved',provider_job_id='accepted-task')
+        assert await repository.claim_media_jobs('too-early',reconciliation_interval_seconds=3600)==[]
+        async with repository.transaction() as db:
+            await db.execute(update(MediaJobRow).where(MediaJobRow.id==job['id']).values(
+                updated_at=now()-timedelta(seconds=3601)))
+        assert await repository.claim_media_jobs('disabled',reconciliation_interval_seconds=0)==[]
+        recovered=(await repository.claim_media_jobs('replacement',reconciliation_interval_seconds=3600))[0]
+        assert recovered['provider_job_id']=='accepted-task' and recovered['generation']>job['generation']
+        await repository.request_media_refresh(job['id'],'owner')
+        async with repository.connections() as db:
+            assert (await db.get(MediaJobRow,job['id'])).lease_owner=='replacement'
+        assert await repository.claim_media_jobs('competitor')==[]
+        with pytest.raises(RuntimeError,match='stale_media_job_lease'):
+            await repository.update_media_job(job['id'],'original',job['generation'],status='failed')
+    finally:await repository.close()
+
+
+async def test_late_success_reopens_batch_once_and_preserves_revision_on_retry(tmp_path):
+    from datetime import timedelta
+    from sandbox_harness.common.contracts.domain import now
+    from sandbox_harness.common.db.models import MediaBatchRow,MediaDraftRow
+    from sandbox_harness.common.db.media_repository import MediaRepository
+    repository=MediaRepository('sqlite+aiosqlite:///'+str(tmp_path/'late-batch.db'))
+    try:
+        await repository.initialize();await repository.accept_source_job(source_payload())
+        timestamp=now()
+        async with repository.transaction() as db:
+            job=await db.get(MediaJobRow,'media-job');job.source_job_id=None;job.turn_id='turn'
+            job.status='unknown';job.error_code='provider_result_unresolved'
+            job.provider_job_id='accepted-task';job.updated_at=timestamp-timedelta(seconds=3601)
+            draft=await db.get(MediaDraftRow,job.draft_id)
+            draft.turn_id='turn'
+            db.add(MediaBatchRow(turn_id='turn',thread_id='thread',owner_id='owner',status='continued',
+                origin_finished=True,continued_at=timestamp,created_at=timestamp,updated_at=timestamp))
+        claimed=(await repository.claim_media_jobs('recovery'))[0]
+        await repository.complete_media_job('media-job','recovery',provider_job_id='accepted-task',
+            generation=claimed['generation'],outputs=[{'role':'primary','filename':'result.png',
+                'object_ref':'sha256:'+'a'*64,'mime':'image/png','size':10}])
+        batches=await repository.claim_media_batches('relay')
+        assert len(batches)==1 and batches[0]['late_results'] is True
+        await repository.finish_media_batch('turn','relay',delivered=False,error='temporary')
+        async with repository.connections() as db:
+            batch=await db.get(MediaBatchRow,'turn')
+            assert batch.continued_at is not None
+            assert await db.scalar(select(func.count()).select_from(MediaJobOutputRow))==1
+            assert await db.scalar(select(func.count()).select_from(MediaOutboxRow))==1
+        assert await repository.claim_media_jobs('no-duplicate')==[]
+    finally:await repository.close()
+
+
 async def test_media_cancel_command_is_idempotent_and_visible_to_worker(tmp_path):
     from sandbox_harness.common.db.media_repository import MediaRepository
     repository = MediaRepository("sqlite+aiosqlite:///" + str(tmp_path / "media.db"))

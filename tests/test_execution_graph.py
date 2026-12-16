@@ -1,4 +1,5 @@
 from datetime import timedelta
+import pytest
 import json
 from types import SimpleNamespace
 
@@ -325,7 +326,8 @@ async def test_execution_graph_wait_barrier_does_not_spin_for_fully_paused_group
     finally:await store.close()
 
 
-async def test_execution_graph_projects_media_jobs_and_connects_media_continuation(tmp_path):
+@pytest.mark.parametrize('late',[False,True])
+async def test_execution_graph_projects_media_jobs_and_connects_media_continuation(tmp_path,late):
     store=await graph_store(tmp_path,'media-graph')
     try:
         profile=HarnessCatalog().resolve('codex','gpt-5.6','standard')
@@ -335,7 +337,8 @@ async def test_execution_graph_projects_media_jobs_and_connects_media_continuati
             idempotency_key='media-origin'),profile,'owner')
         await store.set_turn_state(origin.id,TurnState.COMPLETED)
         continuation,_,_=await store.create_turn(thread.id,TurnCreate(message='media results',
-            idempotency_key='media-continuation-'+origin.id),profile,'owner')
+            idempotency_key=('media-reconciled-'+origin.id+'-'+'f'*64 if late else
+                'media-continuation-'+origin.id)),profile,'owner')
         timestamp=now();draft_id='1'*32;job_id='2'*32
         async with store.core.connections.begin() as db:
             await db.execute(update(TurnRow).where(TurnRow.id==continuation.id).values(internal=True))

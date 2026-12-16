@@ -136,6 +136,26 @@ async def test_media_continuation_promotes_workspace_output_before_dispatch(
     assert "do not copy, transform, or deliver it again" in submitted[0][1].message
 
 
+async def test_late_media_continuation_identity_is_result_bound_and_retry_stable(tmp_path):
+    store=SimpleNamespace();submitted=[]
+    result={'id':'c'*32,'job_id':'c'*32,'draft_id':'d'*32,'status':'succeeded',
+        'kind':'video','model':'happywan','output_role':'workspace','project_path':'artifacts/result.mp4',
+        'output_object_ref':'sha256:'+'f'*64,'error_code':''}
+    async def group(_):return True,[result]
+    async def origin(_):return SimpleNamespace(network_access='restricted',last_traceparent='',submit_traceparent='')
+    async def submit(thread_id,value,**kwargs):submitted.append(value)
+    store.media_continuation_group=group;store.get_turn=origin
+    worker=platform_worker(settings(tmp_path,'late'),store,SimpleNamespace(submit=submit))
+    batch={'turn_id':'a'*32,'thread_id':'b'*32,'late_results':True}
+    await worker._continue_media(batch);await worker._continue_media(batch)
+    assert submitted[0].idempotency_key==submitted[1].idempotency_key
+    assert submitted[0].idempotency_key!='media-continuation-'+batch['turn_id']
+    assert '[media_late_results]' in submitted[0].message
+    result['output_object_ref']='sha256:'+'e'*64
+    await worker._continue_media(batch)
+    assert submitted[-1].idempotency_key!=submitted[0].idempotency_key
+
+
 async def test_sandbox_expiry_scan_failure_recovers_and_releases():
     class Store:
         calls=0

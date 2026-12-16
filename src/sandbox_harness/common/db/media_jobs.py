@@ -396,7 +396,7 @@ class MediaJobsTransactions:
                 return
             row.status = ("continued" if delivered else "waiting_thread_resume"
                 if waiting_thread_resume else "blocked" if permanent else "sealed")
-            row.continued_at = now() if delivered else None
+            row.continued_at = now() if delivered else row.continued_at
             row.last_error = error[:2000]; row.lease_owner = ""
             row.lease_expires_at = (None if delivered or permanent or waiting_thread_resume
                 else now() + timedelta(seconds=15))
@@ -439,10 +439,12 @@ class MediaJobsTransactions:
                 MediaJobRow.owner_id == owner_id).with_for_update())).scalar_one_or_none()
             if not row:
                 raise KeyError("media_job_not_found")
-            recoverable_audio = (row.adapter == "minimax_t2a" and bool(row.provider_job_id)
-                and (row.status == "unknown" or (row.status == "failed"
-                    and row.error_detail == "audio_timeout")))
-            if recoverable_audio:
+            recoverable = (bool(row.provider_job_id) and (
+                row.status=="unknown" and row.error_code=="provider_result_unresolved"
+                or row.adapter=="minimax_t2a" and (row.status=="unknown" or
+                    row.status=="failed" and row.error_detail=="audio_timeout")))
+            if recoverable and (not row.lease_owner or not row.lease_expires_at
+                    or utc_datetime(row.lease_expires_at)<=now()):
                 row.status = "running"; row.phase = "provider_polling"; row.progress = None
                 row.error_code = ""; row.error_detail = ""; row.finished_at = None
                 row.lease_owner = ""; row.lease_expires_at = None; row.updated_at = now()

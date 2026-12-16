@@ -96,6 +96,27 @@ def worker(store=None, objects=None):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('interval',[0,17,3600])
+async def test_accepted_unknown_keeps_same_identity_and_configured_poll_delay(monkeypatch,interval):
+    value=worker();value.reconciliation_interval=interval
+    async def execute(job):
+        assert job['provider_job_id']=='accepted-task'
+        return ProviderResult('unknown',provider_job_id='accepted-task',
+            error_code='provider_result_unresolved')
+    monkeypatch.setattr(value,'_execute',execute)
+    await value.process({'id':'job','generation':1,'kind':'video','model':'happywan',
+        'provider':'alibaba','adapter':'happywan_video','status':'running','phase':'provider_polling',
+        'provider_job_id':'accepted-task'})
+    if interval:
+        assert value.store.releases[-1][2]['retry_after_seconds']==interval
+        assert value.store.releases[-1][2]['phase']=='reconciling_provider'
+        assert not any(row[2].get('status')=='unknown' for row in value.store.updates)
+    else:
+        assert value.store.updates[-1][2]['status']=='unknown'
+        assert not value.store.releases
+
+
+@pytest.mark.asyncio
 async def test_terminal_provider_result_cancelled_before_collection_never_calls_cancel_adapter(monkeypatch):
     class CancelAfterResultStore(Store):
         def __init__(self):super().__init__();self.cancel_checks=0
@@ -583,6 +604,7 @@ async def test_requesting_job_without_provider_id_becomes_unknown(monkeypatch):
 @pytest.mark.asyncio
 async def test_known_provider_result_unknown_has_distinct_error_and_releases_lease(monkeypatch):
     store = Store(); value = worker(store)
+    value.reconciliation_interval=0
     async def unresolved(_):
         return __import__('sandbox_harness.services.media_worker.media_worker', fromlist=['ProviderResult']).ProviderResult(
             "unknown", provider_job_id="provider-audio", error="still processing")

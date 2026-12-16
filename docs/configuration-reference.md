@@ -63,6 +63,12 @@ Redis without querying PostgreSQL or requiring a full refresh.
 
 ## Retention
 
+`SANDBOX_HARNESS_MEDIA_RECONCILIATION_INTERVAL_SECONDS` controls queries of
+accepted external media executions after the ordinary polling window. Default
+3600 seconds; 0 disables automatic late reconciliation; positive N means one
+query per N seconds per eligible task. This does not change ordinary live task
+polling. Due times and Provider identities persist across MediaWorker restarts.
+
 The leader-fenced PlatformWorker scans every 300 seconds, at most 100 candidates
 per scan and two lifecycle deletions concurrently. It uses the existing durable
 cross-domain thread deletion protocol; it never deletes related rows with raw

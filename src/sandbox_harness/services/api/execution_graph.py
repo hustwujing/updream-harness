@@ -31,6 +31,11 @@ TOKEN_USAGE_FIELDS=('ordinary_input_tokens','cache_read_input_tokens',
 def iso(value):return utc_datetime(value).isoformat() if value else None
 
 
+def media_continuation_origin(key):
+    match=re.fullmatch(r'media-(?:continuation|reconciled)-([0-9a-f]{32})(?:-[0-9a-f]{64})?',key)
+    return match.group(1) if match else ''
+
+
 def duration_ms(start,end):
     if not start:return 0
     finish=utc_datetime(end) if end else datetime.now(timezone.utc)
@@ -250,8 +255,8 @@ class ExecutionGraphProjector:
                 .scalars().all())
             turns=sorted({row.id:row for row in recent+active}.values(),key=lambda row:row.created_at)
             turn_ids={row.id for row in turns}
-            media_origin_ids={row.idempotency_key.removeprefix('media-continuation-') for row in turns
-                if row.idempotency_key.startswith('media-continuation-')}
+            media_origin_ids={media_continuation_origin(row.idempotency_key) for row in turns
+                if media_continuation_origin(row.idempotency_key)}
             continued_outboxes=list((await db.execute(select(JobOutboxRow).where(
                 JobOutboxRow.thread_id==thread_id,
                 JobOutboxRow.continuation_turn_id.in_(turn_ids or {''}))
@@ -381,8 +386,8 @@ class ExecutionGraphProjector:
         nodes=[];edges=[]
         outbox_by_continuation={row.continuation_turn_id:row for row in outboxes
             if row.continuation_turn_id}
-        media_continuation_by_origin={row.idempotency_key.removeprefix('media-continuation-'):row.id
-            for row in turns if row.idempotency_key.startswith('media-continuation-')}
+        media_continuation_by_origin={media_continuation_origin(row.idempotency_key):row.id
+            for row in turns if media_continuation_origin(row.idempotency_key)}
         progress_by_group=group_progress(groups,job_state_rows)
         for group_id,rows in remaining_by_group.items():
             capacity_waiting=sum(
@@ -394,7 +399,7 @@ class ExecutionGraphProjector:
             activity=model_activity.get((turn.id,''),{
                 'token_usage':{field:0 for field in TOKEN_USAGE_FIELDS},'model_rounds':[]})
             continuation_title=('并行任务结果已返回' if turn.id in outbox_by_continuation else
-                '媒体任务结果已返回' if turn.internal and turn.idempotency_key.startswith('media-continuation-')
+                '媒体任务结果已返回' if turn.internal and media_continuation_origin(turn.idempotency_key)
                 else '后台结果已返回')
             nodes.append({'id':user_id,'type':'continuation' if turn.internal else 'user_turn',
                 'role':'任务续接' if turn.internal else '用户输入','title':continuation_title if turn.internal else turn.public_message[:120],

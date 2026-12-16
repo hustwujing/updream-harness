@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 from sandbox_harness.common.configuration.config import Settings, load_settings, sandbox_duration, validate_service_settings
 from sandbox_harness.common.contracts.domain import (ThreadControlState,TurnCreate,now)
+from sandbox_harness.common.db.models import canonical_digest
 from sandbox_harness.common.execution.platform_components import (
     PlatformComponents, build_platform_components,
 )
@@ -369,13 +370,21 @@ class PlatformWorker:
                 "transformation. Results: "+
                 json.dumps(results,ensure_ascii=False,sort_keys=True))
         origin=await self.store.get_turn(turn_id)
+        continuation_key=f"media-continuation-{turn_id}"
+        if batch.get("late_results"):
+            revision=canonical_digest(sorted((item['id'],item['status'],
+                item.get('output_object_ref','')) for item in jobs))
+            continuation_key=f"media-reconciled-{turn_id}-{revision}"
+            message=("[media_late_results] Previously unresolved executions have updated results. "
+                "Respect subsequent user inputs. Do not resubmit generation or repeat completed "
+                "deliveries. Reuse recovered outputs only where the current task needs them. "+message)
         with operation("media.continuation.dispatch",new_trace=True,
                 thread_id=batch["thread_id"],turn_id=turn_id):
             if origin:add_link(canonical_traceparent(origin.last_traceparent)
                 or canonical_traceparent(origin.submit_traceparent))
             try:
                 await self.broker.submit(batch["thread_id"],TurnCreate(message=message,
-                    idempotency_key=f"media-continuation-{turn_id}",delivery_mode="queue"),
+                    idempotency_key=continuation_key,delivery_mode="queue"),
                     network_access=origin.network_access if origin else "restricted",internal=True)
             except RuntimeError as exc:
                 if str(exc)=="thread_paused":raise MediaContinuationDeferred("PAUSED") from exc

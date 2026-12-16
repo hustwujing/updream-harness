@@ -203,6 +203,32 @@ an intentionally identical second output requires an explicit distinct key.
 
 ## Job and recovery
 
+### Accepted execution exceeds the normal polling window
+
+Local timeout is not an authoritative Provider failure. An accepted task with
+`provider_result_unresolved` retains its exact Provider ID and uses the durable
+lease due time for slow reconciliation. Configure
+`SANDBOX_HARNESS_MEDIA_RECONCILIATION_INTERVAL_SECONDS`: default `3600`, `0`
+disables automatic reconciliation, and positive N queries the same task every
+N seconds after the normal polling window. Never submit generation again to
+discover the old result. Persisted due time and generation fencing must survive
+Worker restart; lease renewal cannot authorize another external submission.
+
+Late success must download, validate and commit outputs through normal staging
+and immutable object publication. A previously continued direct-media batch
+receives a continuation identity derived from its updated result revision,
+preserving original continuation idempotency and subsequent user inputs. A
+retry must not publish duplicate outputs or launch duplicate generation.
+
+Every new asynchronous Provider must exercise late success after local timeout,
+poll transport failure, `UNKNOWN` with and without an accepted ID, Worker death
+during reconciliation, and late output collection. Cover interval `0`, a small
+positive N and the production default. Verify authority state, exact output
+identity, browser-visible status and continuation behavior together. A minimal
+successful generation is necessary but insufficient for enabling a new model.
+Current regression entry points: `tests/test_media_repository.py`,
+`tests/test_media_worker.py`, and `tests/test_service_health_review14.py`.
+
 ```text
 CREATED -> SUBMITTED -> RUNNING -> SUCCEEDED
                          |          |

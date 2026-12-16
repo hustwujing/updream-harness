@@ -6,7 +6,7 @@ import re
 from datetime import datetime, timedelta
 from pathlib import PurePosixPath
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 
 from sandbox_harness.common.contracts.domain import identifier, now
 from sandbox_harness.common.contracts.media_provider import MediaCancellationRequested
@@ -380,7 +380,7 @@ class MediaRepository(DomainDatabase, MediaReferencesTransactions,
                 row.lease_expires_at = timestamp + timedelta(seconds=60)
                 row.attempt_count += 1; row.updated_at = timestamp
                 result.append({"turn_id":row.turn_id,"thread_id":row.thread_id,
-                               "owner_id":row.owner_id})
+                               "owner_id":row.owner_id,"late_results":bool(row.continued_at)})
             return result
 
     async def promotion_manifest(self, job_id, thread_id):
@@ -421,13 +421,19 @@ class MediaRepository(DomainDatabase, MediaReferencesTransactions,
                                exclude_adapter: str | None = None,
                                exclude_adapters: set[str] | None = None,
                                has_provider_job: bool | None = None,
-                               lease_seconds: int = 60) -> list[dict]:
+                               lease_seconds: int = 60,
+                               reconciliation_interval_seconds: int = 3600) -> list[dict]:
         async with self.transaction() as db:
             permitted = select(MediaSourcePermitRow.dispatch_id).where(
                 MediaSourcePermitRow.media_job_id == MediaJobRow.id,
                 MediaSourcePermitRow.state.in_(["AUTHORIZED", "CONSUMED", "CANCELLED"])).exists()
+            eligible=MediaJobRow.status.in_(["created", "submitted", "running", "cancel_requested"])
+            if reconciliation_interval_seconds>0:
+                eligible=or_(eligible,and_(MediaJobRow.status=="unknown",
+                    MediaJobRow.provider_job_id!="",MediaJobRow.error_code=="provider_result_unresolved",
+                    MediaJobRow.updated_at<now()-timedelta(seconds=reconciliation_interval_seconds)))
             query = select(MediaJobRow).where(
-                MediaJobRow.status.in_(["created", "submitted", "running", "cancel_requested"]),
+                eligible,
                 or_(MediaJobRow.lease_expires_at.is_(None), MediaJobRow.lease_expires_at < now()),
                 or_(MediaJobRow.source_job_id.is_(None), permitted))
             if adapter is not None: query = query.where(MediaJobRow.adapter == adapter)
@@ -522,6 +528,10 @@ class MediaRepository(DomainDatabase, MediaReferencesTransactions,
             return True
 
     async def _terminal_outbox(self, db, row):
+        if row.status=="succeeded" and row.turn_id:
+            await db.execute(update(MediaBatchRow).where(MediaBatchRow.turn_id==row.turn_id,
+                MediaBatchRow.status=="continued").values(status="sealed",lease_owner="",
+                    lease_expires_at=None,updated_at=now()))
         existing = await db.scalar(select(MediaOutboxRow.id).where(
             MediaOutboxRow.job_id == row.id, MediaOutboxRow.event_type == "media.job.terminal"))
         if not existing:
