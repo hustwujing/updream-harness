@@ -194,6 +194,14 @@ use fake APIs and do not claim new real Provider generation. The user's four
 drafts were independently confirmed at 16:29 and were already accepted before
 this UI rollout; their frozen execution continues unchanged.
 
+Source `b94f4d5` was pushed and remote-verified before the 16:35:36 dual-API
+restart. Both API processes report release `de828be63950`, health OK and web
+digest `462b134884ca778e39c3af1db5bd6599db3544c37052e34130576bc5d85cf3f2`.
+Both live catalogs publish Seedance's 15-second numeric limits. The same
+desktop/phone browser tests then passed against the published static assets
+(API responses still fixtures). No generation was issued by these tests;
+the seven already accepted real media tasks remained in provider polling.
+
 ## Provider policy refusal detail
 
 Commit `3244d2a` preserves HappyWan's terminal HTTP-200 task refusal
