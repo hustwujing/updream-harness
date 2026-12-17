@@ -304,14 +304,14 @@ included in the prior 175-case report above; the current candidate adds the EVO 
 The execution catalog publishes dynamic readiness. Unavailable Operations are
 rejected before confirmation or Job creation, and Provider references, modes
 and artifact bytes are preflighted before the user authorizes side effects.
-Model discovery still refreshes the upstream inventory every five minutes by
-default. Hidden options receive no inference probes. For confirmed unsupported
-models and missing routes, periodic inference probes stop by default
-(`SANDBOX_HARNESS_MODEL_PROBE_UNSUPPORTED_RETRY_SECONDS=0`). A changed route
-or credential, or a model leaving and later re-entering the discovered
-inventory, triggers a fresh check. Set a positive interval in seconds if the
-upstream restores routes in place. Access denials retain hourly checks.
-Transient 429, 5xx and network failures alone do not disable a model.
+Model discovery refreshes the upstream inventory every five minutes by default.
+Scheduled inference requests are off (`SANDBOX_HARNESS_MODEL_PROBE_ENABLED=false`).
+Existing unavailable models remain blocked on the same route across restarts.
+Other models are selectable with unknown health. A credential or route change
+or re-entry into the effective inventory clears the old block. The next real
+request exercises the model. An upstream error alone never switches the user's
+choice. See the [configuration reference](docs/configuration-reference.md)
+for optional probe settings.
 
 `image.segment` and `audio.transcribe` run as controlled host Operations inside
 bwrap rather than a general Sandbox Harness. Their complete environments,
@@ -668,7 +668,7 @@ less specific `harness_result_missing`; raw RPC detail remains internal.
 
 Stop requests are persisted on the Turn. The lease owner observes them through its heartbeat, and a replacement Broker honors them without replaying the Harness. Stop and final completion are serialized in the database; a stop accepted before completion prevents a later success from overriding it. The UI displays “正在停止” and disables further input while cleanup finishes. Targeted regression cases are in `tests/test_runtime_boundaries.py` and `tests/test_cancel_boundaries.py`.
 
-Native interaction IDs exposed outside the sandbox are namespaced by execution; late answers cannot reach a later Harness process that reused the same native ID. Ending an execution also releases unanswered helper requests. Model discovery retains the last inventory if the upstream listing endpoint fails and still probes explicitly configured model routes. Redis connection and command stalls are bounded, so event persistence can fall back to database replay instead of waiting indefinitely.
+Native interaction IDs exposed outside the sandbox are namespaced by execution. Late answers cannot reach a later Harness process that reused the same native ID. Ending an execution also releases unanswered helper requests. Model discovery retains the last inventory and explicitly configured routes if the upstream listing endpoint fails. Redis connection and command stalls are bounded, so event persistence can fall back to database replay instead of waiting indefinitely.
 
 During active model output, the main transcript keeps Turn-scoped cumulative
 received-response and public-text character counters visible across tool calls

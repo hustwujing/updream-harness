@@ -76,6 +76,17 @@ class ModelDiscovery:
             "error":"","last_success_at":None,"truncated":False,"discovered_count":0}
             for harness in Harness}
 
+    def _inventory_health(self, discovered):
+        """Keep only confirmed blocks for the same inventory and route."""
+        return {(harness, model): dict(state)
+                for (harness, model), state in self.catalog.availability.items()
+                if model in discovered.get(harness, ()) and state.get("status") == "unavailable"
+                and self.health_contexts.get((harness, model)) == self.routes.health_context(harness, model)}
+
+    def _selectable_count(self):
+        return sum(not model.hidden and self.catalog.is_available(harness, model.id)
+                   for harness, option in self.catalog.options.items() for model in option.models)
+
     def load_snapshot(self, *, trust_freshness: bool = False) -> bool:
         previous=(copy.deepcopy(self.catalog.options),copy.deepcopy(self.catalog.known_models),
             copy.deepcopy(self.catalog.availability),copy.deepcopy(self.catalog.inventory_status),
@@ -119,8 +130,11 @@ class ModelDiscovery:
                                     'latency_ms':0,'error_code':None,'blocking_reason':None,
                                     'success_streak':0,'failure_streak':0,'last_probe_status':'unknown'}
                             availability[key]=state;contexts[key]=context
+                self.catalog.availability = {}
                 self.catalog.replace_availability(availability)
                 self.health_contexts=contexts
+            if not self.settings.model_probe_enabled:
+                self.catalog.availability = self._inventory_health(discovered)
             metadata=value.get("metadata",{}) if value.get("version")==4 else {}
             inventory=metadata.get("inventory",{}) if isinstance(metadata,dict) else {}
             restored={}
@@ -149,6 +163,8 @@ class ModelDiscovery:
             self.last_available=int(metadata.get("available",sum(
                 state.get("status")=="available" for state in availability.values()))) if isinstance(metadata,dict) else sum(
                     state.get("status")=="available" for state in availability.values())
+            if not self.settings.model_probe_enabled:
+                self.last_available = self._selectable_count()
             return bool(discovered)
         except FileNotFoundError:
             return False
@@ -212,13 +228,16 @@ class ModelDiscovery:
                                     successes=self.settings.model_probe_recovery_threshold)
                             elif previous_state:
                                 availability[key]=copy.deepcopy(previous_state)
+                else:
+                    availability = self._inventory_health(discovered)
                 self.catalog.replace_models(discovered)
-                if availability:self.catalog.replace_availability(availability)
+                self.catalog.availability = {}
+                self.catalog.replace_availability(availability)
                 self.health_contexts={(harness,model):self.routes.health_context(harness,model)
                     for harness,models in discovered.items() for model in models}
                 self.inventory_status=inventory;self.catalog.inventory_status=copy.deepcopy(inventory)
                 self.last_available=(sum(state["status"]=="available" for state in availability.values())
-                    if self.settings.model_probe_enabled else sum(map(len,discovered.values())))
+                    if self.settings.model_probe_enabled else self._selectable_count())
                 self.last_discovered=sum(state["discovered_count"] for state in inventory.values()
                     if state["status"]=="fresh")
                 self.last_attempt_at=attempted_at

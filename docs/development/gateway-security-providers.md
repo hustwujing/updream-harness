@@ -93,18 +93,24 @@ upstream 429/413. Tests: `test_gateway_model_ingress.py`,
 - Inventory is capped per Harness before probes. Exact configured routes and
   current/default models have deterministic priority; truncation is visible in
   inventory status.
-- Health probes use the same resolved route and protocol shape as execution.
+- Keep `model_probe_enabled` off by default. Inventory-only refresh uses GET
+  and sends no synthetic inference traffic, including after restart, credential
+  rotation or catalog failure. Keep same-context unavailable results and discard
+  stale positive and busy observations. New models are selectable with unknown
+  health. Count only visible, selectable options. Test both refresh and snapshot
+  reload, including context changes, in `tests/test_model_health.py`.
+- When enabled, health probes use the same resolved route and protocol shape as execution.
   Busy/transient states remain selectable; explicit unsupported/auth failures
   become unavailable through the health reducer.
 - Persisted health is scoped to the resolved endpoint and host credential.
   `ModelRoutes.health_context` produces a private keyed context tag; snapshots
   never contain the credential. A context change invalidates old health and
-  unavailable-probe backoff, starts at unknown, and requires fresh native
-  observations. Never copy the tag into API responses or telemetry. Cover
+  unavailable-probe backoff and starts at unknown. Only enabled probing can
+  produce fresh scheduled observations. Never copy the tag into API responses or telemetry. Cover
   credential rotation, endpoint changes and unchanged-context backoff in
   `tests/test_model_health.py`. Operational key changes reload every consumer
   without stopping task dispatch for network probes.
-- Skip inference probes for hidden options, including exact overrides.
+- When probing is enabled, skip hidden options, including exact overrides.
   Preserve their frozen execution mapping. For `model_not_supported` and
   `model_route_missing` (including `model_protocol_not_supported`), consult
   the stable `blocking_reason` even when the latest observation was transient.

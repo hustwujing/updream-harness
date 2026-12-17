@@ -11,6 +11,37 @@ def observation(status, error=None, index=0):
     return {'status':status,'available':status!='unavailable','error_code':error,'latency_ms':12,'checked_at':f'check-{index}'}
 
 
+async def test_inventory_only_preserves_denials_without_inference_or_stale_busy(tmp_path,monkeypatch):
+    requests=[]
+    def handle(request):
+        requests.append(request.method)
+        return httpx.Response(200,json={"data":[{"id":"gpt-6"},{"id":"gpt-5-retired"}]})
+    settings=Settings(data_root=tmp_path, upstream_codex="https://test.example/v1",
+        upstream_claude="", upstream_deepseek="", model_probe_enabled=False)
+    transport=httpx.MockTransport(handle)
+    discovery=ModelDiscovery(settings,HarnessCatalog(),transport)
+    await discovery.refresh()
+    retired=(Harness.CODEX,"gpt-5-retired")
+    active=(Harness.CODEX,"gpt-6")
+    discovery.catalog.replace_availability({
+        retired:reduce_health({}, observation("unavailable","model_not_supported")),
+        active:reduce_health({}, observation("busy","timeout"),failures=1)})
+    discovery._save_snapshot()
+    reader=ModelDiscovery(settings,HarnessCatalog(),transport)
+    assert reader.load_snapshot()
+    assert not reader.catalog.is_available(*retired)
+    assert reader.catalog.public()[0]["models"][0]["status"]=="unknown"
+    await reader.refresh()
+    assert not reader.catalog.is_available(*retired)
+    assert reader.status()["available"]==sum(len(x.models) for x in reader.catalog.options.values())-1
+    restarted=ModelDiscovery(settings,HarnessCatalog(),transport)
+    assert restarted.load_snapshot() and not restarted.catalog.is_available(*retired)
+    monkeypatch.setenv("SANDBOX_HARNESS_UPSTREAM_CODEX_KEY","new-test-credential")
+    await restarted.refresh()
+    assert restarted.catalog.is_available(*retired)
+    assert requests==["GET","GET","GET"]
+
+
 async def test_credential_rotation_invalidates_denial_and_immediately_reprobes(tmp_path,monkeypatch):
     import json
     monkeypatch.setenv('SANDBOX_HARNESS_UPSTREAM_CODEX_KEY','old-test-credential')
@@ -19,7 +50,7 @@ async def test_credential_rotation_invalidates_denial_and_immediately_reprobes(t
         if request.method=='GET':return httpx.Response(200,json={'data':[{'id':'gpt-6'}]})
         posts.append(request.headers.get('authorization'))
         return httpx.Response(status,json={'error':{'message':'denied'}})
-    settings=Settings(data_root=tmp_path,upstream_codex='https://upstream.test/v1',
+    settings=Settings(model_probe_enabled=True, data_root=tmp_path,upstream_codex='https://upstream.test/v1',
         upstream_claude='',upstream_deepseek='')
     first=ModelDiscovery(settings,HarnessCatalog(),httpx.MockTransport(handle))
     await first.refresh()
@@ -47,7 +78,7 @@ async def test_base_url_change_invalidates_health_but_same_context_keeps_backoff
         if request.method=='GET':return httpx.Response(200,json={'data':[{'id':'gpt-6'}]})
         posts.append(request.url.path)
         return httpx.Response(401,json={'error':{'message':'denied'}})
-    settings=Settings(data_root=tmp_path,upstream_codex='https://upstream.test',upstream_claude='',upstream_deepseek='')
+    settings=Settings(model_probe_enabled=True, data_root=tmp_path,upstream_codex='https://upstream.test',upstream_claude='',upstream_deepseek='')
     first=ModelDiscovery(settings,HarnessCatalog(),httpx.MockTransport(handle));await first.refresh()
     same=ModelDiscovery(settings,HarnessCatalog(),httpx.MockTransport(handle));assert same.load_snapshot()
     assert not same.catalog.is_available('codex','gpt-6')
@@ -121,7 +152,7 @@ async def test_probe_streaks_survive_restart_and_busy_model_remains_selectable(t
     def handle(request):
         if request.method=='GET':return httpx.Response(200,json={'data':[{'id':'gpt-5.6'}]})
         return httpx.Response(status,json={'ok':status==200})
-    settings=Settings(data_root=tmp_path,upstream_codex='https://upstream',upstream_claude='',upstream_deepseek='')
+    settings=Settings(model_probe_enabled=True, data_root=tmp_path,upstream_codex='https://upstream',upstream_claude='',upstream_deepseek='')
     catalog=HarnessCatalog();discovery=ModelDiscovery(settings,catalog,httpx.MockTransport(handle))
     await discovery.refresh();await discovery.refresh()
     restored=HarnessCatalog();next_discovery=ModelDiscovery(settings,restored,httpx.MockTransport(handle))
@@ -140,7 +171,7 @@ async def test_confirmed_unsupported_model_is_rejected_at_submission(tmp_path):
     def handle(request):
         if request.method=='GET':return httpx.Response(200,json={'data':[{'id':'gpt-5.6'}]})
         return httpx.Response(400,json={'error':{'code':'model_not_found'}})
-    settings=Settings(data_root=tmp_path,upstream_codex='https://upstream',upstream_claude='',upstream_deepseek='')
+    settings=Settings(model_probe_enabled=True, data_root=tmp_path,upstream_codex='https://upstream',upstream_claude='',upstream_deepseek='')
     catalog=HarnessCatalog();discovery=ModelDiscovery(settings,catalog,httpx.MockTransport(handle))
     await discovery.refresh()
     with pytest.raises(ValueError,match='not supported'):
@@ -162,7 +193,7 @@ async def test_retired_model_stays_quiet_across_restart_until_inventory_reentry(
             return httpx.Response(404, json={"error":{"code":reason}})
         return httpx.Response(429, json={})
 
-    settings = Settings(data_root=tmp_path, upstream_codex="https://codex.test/v1",
+    settings = Settings(model_probe_enabled=True, data_root=tmp_path, upstream_codex="https://codex.test/v1",
                         upstream_claude="", upstream_deepseek="")
     discovery = ModelDiscovery(settings, HarnessCatalog(), httpx.MockTransport(handle))
     await discovery.refresh()
@@ -191,7 +222,7 @@ async def test_denial_and_transient_errors_keep_their_own_cadence(tmp_path,statu
             return httpx.Response(200,json={"data":[{"id":"gpt-6"}]})
         posts.append(status)
         return httpx.Response(status,json={})
-    settings = Settings(data_root=tmp_path,upstream_codex="https://codex.test/v1",
+    settings = Settings(model_probe_enabled=True, data_root=tmp_path,upstream_codex="https://codex.test/v1",
         upstream_claude="",upstream_deepseek="")
     discovery = ModelDiscovery(settings,HarnessCatalog(),httpx.MockTransport(handle))
     await discovery.refresh()
@@ -210,7 +241,7 @@ async def test_hidden_model_is_not_probed_even_on_an_explicit_route(tmp_path):
             return httpx.Response(200, json={"data":[{"id":hidden},{"id":"claude-4.6-sonnet"}]})
         posts.append(json.loads(request.content)["model"])
         return httpx.Response(200,json={"ok":True})
-    settings = Settings(data_root=tmp_path, upstream_claude="https://claude.test/v1",
+    settings = Settings(model_probe_enabled=True, data_root=tmp_path, upstream_claude="https://claude.test/v1",
         upstream_codex="", upstream_deepseek="", model_routes_json=json.dumps({
             "claude/"+hidden: {"base_url":"https://hidden.test/v1","credential_env":"TEST_KEY"}}))
     discovery = ModelDiscovery(settings, HarnessCatalog(), httpx.MockTransport(handle))
@@ -231,7 +262,7 @@ async def test_confirmed_unavailable_model_uses_configured_probe_backoff(tmp_pat
                 'code':'model_protocol_not_supported',
                 'message':'model supports chat completions only'}})
         return httpx.Response(200,json={'ok':True})
-    settings=Settings(data_root=tmp_path,upstream_codex='',upstream_claude='',
+    settings=Settings(model_probe_enabled=True, data_root=tmp_path,upstream_codex='',upstream_claude='',
         upstream_deepseek='https://deepseek.example/v1',
         model_probe_unsupported_retry_seconds=3600)
     catalog=HarnessCatalog();discovery=ModelDiscovery(

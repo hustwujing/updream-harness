@@ -9,10 +9,12 @@ prevents an undocumented field from disappearing from the inventory.
 ## Model discovery
 
 PlatformWorker refreshes the model inventory independently of inference probes.
-Hidden models never receive scheduled inference requests.
+Both retry intervals apply only when probing is enabled. Hidden models never
+receive scheduled inference requests.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
+| `SANDBOX_HARNESS_MODEL_PROBE_ENABLED` | false | Enable scheduled inference requests. With probes off, refresh only the inventory, retain confirmed blocks on unchanged routes and count selectable visible models. |
 | `SANDBOX_HARNESS_MODEL_PROBE_UNSUPPORTED_RETRY_SECONDS` | 0 | For confirmed unsupported models or missing routes, 0 stops periodic inference probes. A positive value up to 86400 sets the minimum interval in seconds, checked on inventory refresh. A changed endpoint or credential and inventory re-entry trigger a fresh check. |
 | `SANDBOX_HARNESS_MODEL_PROBE_UNAVAILABLE_RETRY_SECONDS` | 3600 | Minimum seconds between probes for other unavailable states, including denied access. Range 60–86400. |
 

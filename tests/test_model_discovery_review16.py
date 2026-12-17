@@ -20,7 +20,7 @@ async def test_inventory_and_probe_count_are_bounded_with_priority(tmp_path):
             return httpx.Response(200,json={"data":[{"id":f"gpt-6-{index:03d}"}
                 for index in range(45)]+[{"id":"gpt-6-005"}]})
         probes.append(request);return httpx.Response(200,json={"status":"ok"})
-    settings=Settings(data_root=tmp_path,upstream_codex="https://codex.test/v1",
+    settings=Settings(model_probe_enabled=True, data_root=tmp_path,upstream_codex="https://codex.test/v1",
         upstream_claude="",upstream_deepseek="",model_catalog_max_models_per_harness=10,
         model_probe_concurrency=3,model_routes_json=json.dumps({"codex/gpt-6-explicit":{
             "base_url":"https://explicit.test/v1","credential_env":"EXPLICIT_KEY"}}))
@@ -37,7 +37,7 @@ async def test_successful_disjoint_inventories_replace_old_nonprotected_models(t
         if request.method=="GET":return httpx.Response(200,
             json={"data":[{"id":value} for value in current]})
         return httpx.Response(200,json={"ok":True})
-    settings=Settings(data_root=tmp_path,upstream_codex="https://codex.test/v1",
+    settings=Settings(model_probe_enabled=True, data_root=tmp_path,upstream_codex="https://codex.test/v1",
         upstream_claude="",upstream_deepseek="",model_catalog_max_models_per_harness=3,
         model_routes_json=json.dumps({"codex/gpt-6-explicit":{"base_url":"https://explicit.test/v1",
             "credential_env":"EXPLICIT_KEY"}}))
@@ -71,7 +71,7 @@ async def test_probe_and_snapshot_write_failure_leave_catalog_unchanged(tmp_path
                 "deepseek.test":"deepseek-new"}[request.url.host]
             return httpx.Response(200,json={"data":[{"id":model}]})
         return httpx.Response(200,json={"ok":True})
-    settings=Settings(data_root=tmp_path,upstream_codex="https://codex.test/v1",
+    settings=Settings(model_probe_enabled=True, data_root=tmp_path,upstream_codex="https://codex.test/v1",
         upstream_claude="https://claude.test/v1",upstream_deepseek="https://deepseek.test/v1")
     catalog=HarnessCatalog();discovery=ModelDiscovery(settings,catalog,httpx.MockTransport(handle))
     before=json.dumps(catalog.public(),sort_keys=True)
@@ -94,7 +94,7 @@ async def test_inventory_freshness_and_counts_survive_snapshot_restart(tmp_path)
             if request.url.host in failed:return httpx.Response(503,text="offline")
             return httpx.Response(200,json={"data":[{"id":inventory[request.url.host]}]})
         return httpx.Response(200,json={"ok":True})
-    settings=Settings(data_root=tmp_path,upstream_codex="https://codex.test/v1",
+    settings=Settings(model_probe_enabled=True, data_root=tmp_path,upstream_codex="https://codex.test/v1",
         upstream_claude="https://claude.test/v1",upstream_deepseek="https://deepseek.test/v1")
     catalog=HarnessCatalog();discovery=ModelDiscovery(settings,catalog,httpx.MockTransport(handle))
     assert discovery.status()["last_refresh_at"] is None
@@ -120,7 +120,7 @@ async def test_shared_snapshot_reader_preserves_recent_authoritative_freshness(t
                 'deepseek.test':'deepseek-v4.1-flash'}[request.url.host]
             return httpx.Response(200,json={'data':[{'id':model}]})
         return httpx.Response(200,json={'ok':True})
-    settings=Settings(data_root=tmp_path,upstream_codex='https://codex.test/v1',
+    settings=Settings(model_probe_enabled=True, data_root=tmp_path,upstream_codex='https://codex.test/v1',
         upstream_claude='https://claude.test/v1',upstream_deepseek='https://deepseek.test/v1')
     writer=ModelDiscovery(settings,HarnessCatalog(),httpx.MockTransport(handle))
     await writer.refresh()

@@ -2,7 +2,6 @@ const reasons={access_denied:'当前凭据无权限',model_not_supported:'当前
 export function modelHealthLabel(model){
  if(model.available===false)return reasons[model.blocking_reason||model.error_code]||'当前不可用';
  if(model.status==='busy')return '暂时繁忙，可尝试';
- if(model.status==='unknown')return '尚未确认，可尝试';
  return '';
 }
 export function loadModelChoice(key,harness){

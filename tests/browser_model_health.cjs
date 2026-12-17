@@ -23,6 +23,9 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
   });
   const refreshCatalog=()=>page.evaluate(()=>window.dispatchEvent(new Event('online')));
   await page.goto(process.env.TEST_BASE_URL||'http://127.0.0.1:22892/');await page.getByLabel('模型',{exact:true}).selectOption('gpt-6-astra');await page.getByLabel('推理强度').selectOption('maximum');
+  phase='unknown';await refreshCatalog();
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('.model-health-note').count(),0);
   phase='busy';await refreshCatalog();await page.waitForSelector('.model-health-note');
   assert.equal(await page.getByLabel('模型',{exact:true}).inputValue(),'gpt-6-astra');
   assert.equal(await page.getByLabel('推理强度').inputValue(),'maximum');

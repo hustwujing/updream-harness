@@ -427,7 +427,8 @@ class Settings(BaseSettings):
     model_catalog_snapshot_path: Path | None = None
     model_catalog_refresh_seconds: int = Field(default=300, ge=30, le=86400)
     model_catalog_timeout_seconds: float = Field(default=10, ge=1, le=60)
-    model_probe_enabled: bool = True
+    model_probe_enabled: bool = Field(default=False,
+        description="是否定时发送真实推理请求探测大模型。默认关闭，仅同步模型目录并保留同一路由已确认的不可用状态。")
     model_probe_timeout_seconds: float = Field(default=20, ge=2, le=120)
     model_probe_unavailable_retry_seconds: int = Field(default=3600, ge=60, le=86400,
         description="Minimum seconds before retrying access denial or other unavailable model routes without an unsupported-model or missing-route diagnosis.")

@@ -48,7 +48,7 @@ def test_origin_claude_model_is_hidden_but_keeps_frozen_reasoning_mapping():
 
 
 async def test_model_discovery_refreshes_catalog_and_persists_snapshot(tmp_path, monkeypatch):
-    settings = Settings(
+    settings = Settings(model_probe_enabled=True,
         data_root=tmp_path,
         upstream_codex="https://codex.example",
         upstream_claude="https://claude.example/v1",
@@ -88,7 +88,7 @@ async def test_model_discovery_refreshes_catalog_and_persists_snapshot(tmp_path,
 
 
 async def test_transient_probe_failure_does_not_disable_or_change_default(tmp_path, monkeypatch):
-    settings = Settings(data_root=tmp_path, upstream_codex="https://codex.example",
+    settings = Settings(model_probe_enabled=True, data_root=tmp_path, upstream_codex="https://codex.example",
                         upstream_claude="", upstream_deepseek="")
     monkeypatch.setenv("SANDBOX_HARNESS_UPSTREAM_CODEX_KEY", "secret")
 
@@ -116,7 +116,7 @@ async def test_transient_probe_failure_does_not_disable_or_change_default(tmp_pa
 
 
 async def test_discovery_probes_explicit_model_on_its_own_route(tmp_path, monkeypatch):
-    settings = Settings(data_root=tmp_path, upstream_codex="https://default.example",
+    settings = Settings(model_probe_enabled=True, data_root=tmp_path, upstream_codex="https://default.example",
         upstream_claude="", upstream_deepseek="", model_routes_json=json.dumps({
             "codex/gpt-6-sol":{"base_url":"https://sol.example/v1","credential_env":"SOL_KEY"}}))
     monkeypatch.setenv("SANDBOX_HARNESS_UPSTREAM_CODEX_KEY", "default-secret")
@@ -139,7 +139,7 @@ async def test_discovery_probes_explicit_model_on_its_own_route(tmp_path, monkey
 
 
 async def test_catalog_outage_keeps_inventory_and_probes_independent_model_route(tmp_path, monkeypatch):
-    settings=Settings(data_root=tmp_path,upstream_codex='https://default.example',
+    settings=Settings(model_probe_enabled=True, data_root=tmp_path,upstream_codex='https://default.example',
         upstream_claude='',upstream_deepseek='',model_routes_json=json.dumps({
             'codex/gpt-6-sol':{'base_url':'https://sol.example/v1','credential_env':'SOL_KEY'}}))
     monkeypatch.setenv('SOL_KEY','test-secret')
