@@ -104,10 +104,16 @@ upstream 429/413. Tests: `test_gateway_model_ingress.py`,
   credential rotation, endpoint changes and unchanged-context backoff in
   `tests/test_model_health.py`. Operational key changes reload every consumer
   without stopping task dispatch for network probes.
-- A Provider `model_protocol_not_supported` response is a stable route
-  mismatch, not busy capacity. Confirmed unavailable routes are re-probed only
-  after `model_probe_unavailable_retry_seconds` (one hour by default);
-  429, 5xx and timeouts retain the ordinary refresh cadence.
+- Skip inference probes for hidden options, including exact overrides.
+  Preserve their frozen execution mapping. For `model_not_supported` and
+  `model_route_missing` (including `model_protocol_not_supported`), consult
+  the stable `blocking_reason` even when the latest observation was transient.
+  `model_probe_unsupported_retry_seconds` defaults to zero, suppressing periodic
+  probes across refreshes and restarts. Retain inventory discovery. Recheck
+  after a route or credential change or after removal and re-entry in the
+  effective inventory. Operators may set a positive interval for routes that
+  recover in place. Access denials retain `model_probe_unavailable_retry_seconds`
+  (one hour by default). Transient failures alone retain the ordinary cadence.
 - Catalog and health snapshots are versioned under `data_root` and never freeze
   a different choice into an already created Turn.
 - Snapshot/refresh parses and probes a complete candidate before one atomic

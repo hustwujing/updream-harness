@@ -267,14 +267,23 @@ class ModelDiscovery:
         due=[];timestamp=datetime.now(timezone.utc)
         for harness,models in discovered.items():
             for model in models:
+                option = self.catalog.known_models[harness].get(model)
+                if option is not None and option.hidden:
+                    continue
                 state=self.catalog.availability.get((harness,model),{})
                 if (state.get('status')=='unavailable' and self.health_contexts.get((harness,model))
                         ==self.routes.health_context(harness,model)):
+                    retry = self.settings.model_probe_unavailable_retry_seconds
+                    # A subsequent 429 or timeout does not clear the prior diagnosis.
+                    reason = state.get("blocking_reason") or state.get("error_code")
+                    if reason in {"model_not_supported", "model_route_missing"}:
+                        retry = self.settings.model_probe_unsupported_retry_seconds
+                        if retry == 0:
+                            continue
                     try:
                         checked=datetime.fromisoformat(str(state.get('checked_at','')).replace('Z','+00:00'))
                         if checked.tzinfo is None:checked=checked.replace(tzinfo=timezone.utc)
-                        deferred=(timestamp-checked).total_seconds()<(
-                            self.settings.model_probe_unavailable_retry_seconds)
+                        deferred=(timestamp-checked).total_seconds()<retry
                     except (TypeError,ValueError):deferred=False
                     if deferred:continue
                 due.append((harness,model))

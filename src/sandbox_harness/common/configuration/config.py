@@ -429,7 +429,10 @@ class Settings(BaseSettings):
     model_catalog_timeout_seconds: float = Field(default=10, ge=1, le=60)
     model_probe_enabled: bool = True
     model_probe_timeout_seconds: float = Field(default=20, ge=2, le=120)
-    model_probe_unavailable_retry_seconds:int=Field(default=3600,ge=60,le=86400)
+    model_probe_unavailable_retry_seconds: int = Field(default=3600, ge=60, le=86400,
+        description="Minimum seconds before retrying access denial or other unavailable model routes without an unsupported-model or missing-route diagnosis.")
+    model_probe_unsupported_retry_seconds: int = Field(default=0, ge=0, le=86400,
+        description="Minimum seconds between inference probes for unsupported models and missing routes. Zero stops periodic retries until inventory re-entry or route or credential change.")
     model_probe_failure_threshold: int = Field(default=3, ge=1, le=10)
     model_probe_recovery_threshold: int = Field(default=2, ge=1, le=10)
     model_probe_concurrency: int = Field(default=6, ge=1, le=32)

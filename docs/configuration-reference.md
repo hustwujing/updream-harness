@@ -6,6 +6,16 @@ service loads. Run `python tools/configuration_reference.py` for Markdown or add
 type, default, constraints and purpose; `tests/test_configuration_reference.py`
 prevents an undocumented field from disappearing from the inventory.
 
+## Model discovery
+
+PlatformWorker refreshes the model inventory independently of inference probes.
+Hidden models never receive scheduled inference requests.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SANDBOX_HARNESS_MODEL_PROBE_UNSUPPORTED_RETRY_SECONDS` | 0 | For confirmed unsupported models or missing routes, 0 stops periodic inference probes. A positive value up to 86400 sets the minimum interval in seconds, checked on inventory refresh. A changed endpoint or credential and inventory re-entry trigger a fresh check. |
+| `SANDBOX_HARNESS_MODEL_PROBE_UNAVAILABLE_RETRY_SECONDS` | 3600 | Minimum seconds between probes for other unavailable states, including denied access. Range 60–86400. |
+
 ## B-side capacity baseline
 
 `SANDBOX_HARNESS_MEDIA_PROVIDER_GLOBAL_INFLIGHT_LIMIT` defaults to 30 and limits

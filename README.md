@@ -304,11 +304,14 @@ included in the prior 175-case report above; the current candidate adds the EVO 
 The execution catalog publishes dynamic readiness. Unavailable Operations are
 rejected before confirmation or Job creation, and Provider references, modes
 and artifact bytes are preflighted before the user authorizes side effects.
-Model discovery applies the same rule to Harness routes: stable model/protocol
-mismatches are unavailable, while 429, 5xx and network failures remain
-selectable busy states. Confirmed unavailable models are re-probed on a
-configurable one-hour default interval rather than every five-minute inventory
-refresh.
+Model discovery still refreshes the upstream inventory every five minutes by
+default. Hidden options receive no inference probes. For confirmed unsupported
+models and missing routes, periodic inference probes stop by default
+(`SANDBOX_HARNESS_MODEL_PROBE_UNSUPPORTED_RETRY_SECONDS=0`). A changed route
+or credential, or a model leaving and later re-entering the discovered
+inventory, triggers a fresh check. Set a positive interval in seconds if the
+upstream restores routes in place. Access denials retain hourly checks.
+Transient 429, 5xx and network failures alone do not disable a model.
 
 `image.segment` and `audio.transcribe` run as controlled host Operations inside
 bwrap rather than a general Sandbox Harness. Their complete environments,

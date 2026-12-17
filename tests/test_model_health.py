@@ -147,6 +147,78 @@ async def test_confirmed_unsupported_model_is_rejected_at_submission(tmp_path):
         catalog.resolve('codex','gpt-5.6','standard')
 
 
+@pytest.mark.parametrize("reason", ["model_not_supported", "model_route_missing"])
+async def test_retired_model_stays_quiet_across_restart_until_inventory_reentry(tmp_path, reason):
+    import json
+    retired = "gpt-5-retired"
+    inventory = ["gpt-6", retired]
+    posts = []
+    def handle(request):
+        if request.method == "GET":
+            return httpx.Response(200, json={"data":[{"id":m} for m in inventory]})
+        model = json.loads(request.content)["model"]
+        posts.append(model)
+        if model == retired:
+            return httpx.Response(404, json={"error":{"code":reason}})
+        return httpx.Response(429, json={})
+
+    settings = Settings(data_root=tmp_path, upstream_codex="https://codex.test/v1",
+                        upstream_claude="", upstream_deepseek="")
+    discovery = ModelDiscovery(settings, HarnessCatalog(), httpx.MockTransport(handle))
+    await discovery.refresh()
+    key = (Harness.CODEX, retired)
+    state = discovery.catalog.availability[key]
+    assert state["blocking_reason"] == reason
+    state.update(checked_at="2000-01-01T00:00:00+00:00", last_probe_status="busy", error_code="http_429")
+    discovery._save_snapshot()
+    reader = ModelDiscovery(settings, HarnessCatalog(), httpx.MockTransport(handle))
+    assert reader.load_snapshot()
+    await reader.refresh()
+    assert posts.count(retired) == 1 and posts.count("gpt-6") == 2
+    assert reader.catalog.availability[key] == state
+    inventory.remove(retired)
+    await reader.refresh()
+    inventory.append(retired)
+    await reader.refresh()
+    assert posts.count(retired) == 2
+
+
+@pytest.mark.parametrize("status,expected", [(401,2), (429,3), (503,3), (404,1)])
+async def test_denial_and_transient_errors_keep_their_own_cadence(tmp_path,status,expected):
+    posts = []
+    def handle(request):
+        if request.method == "GET":
+            return httpx.Response(200,json={"data":[{"id":"gpt-6"}]})
+        posts.append(status)
+        return httpx.Response(status,json={})
+    settings = Settings(data_root=tmp_path,upstream_codex="https://codex.test/v1",
+        upstream_claude="",upstream_deepseek="")
+    discovery = ModelDiscovery(settings,HarnessCatalog(),httpx.MockTransport(handle))
+    await discovery.refresh()
+    await discovery.refresh()
+    discovery.catalog.availability[(Harness.CODEX,"gpt-6")]["checked_at"]="2000-01-01T00:00:00+00:00"
+    await discovery.refresh()
+    assert len(posts)==expected
+
+
+async def test_hidden_model_is_not_probed_even_on_an_explicit_route(tmp_path):
+    import json
+    posts = []
+    hidden = "origin/claude-opus-5-5"
+    def handle(request):
+        if request.method == "GET":
+            return httpx.Response(200, json={"data":[{"id":hidden},{"id":"claude-4.6-sonnet"}]})
+        posts.append(json.loads(request.content)["model"])
+        return httpx.Response(200,json={"ok":True})
+    settings = Settings(data_root=tmp_path, upstream_claude="https://claude.test/v1",
+        upstream_codex="", upstream_deepseek="", model_routes_json=json.dumps({
+            "claude/"+hidden: {"base_url":"https://hidden.test/v1","credential_env":"TEST_KEY"}}))
+    discovery = ModelDiscovery(settings, HarnessCatalog(), httpx.MockTransport(handle))
+    await discovery.refresh()
+    assert posts == ["claude-4.6-sonnet"]
+    assert discovery.catalog.resolve("claude",hidden,"deep").reasoning_effort == "high"
+
+
 async def test_confirmed_unavailable_model_uses_configured_probe_backoff(tmp_path):
     posts={'deepseek-r1':0}
     def handle(request):
@@ -161,7 +233,7 @@ async def test_confirmed_unavailable_model_uses_configured_probe_backoff(tmp_pat
         return httpx.Response(200,json={'ok':True})
     settings=Settings(data_root=tmp_path,upstream_codex='',upstream_claude='',
         upstream_deepseek='https://deepseek.example/v1',
-        model_probe_unavailable_retry_seconds=3600)
+        model_probe_unsupported_retry_seconds=3600)
     catalog=HarnessCatalog();discovery=ModelDiscovery(
         settings,catalog,httpx.MockTransport(handle))
     await discovery.refresh()
