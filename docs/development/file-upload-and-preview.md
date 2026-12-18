@@ -11,6 +11,11 @@ inline previews and document conversion. The source entries are
 
 - File picker and clipboard paste both call the owner-scoped `/api/uploads`
   API. A Turn references only the returned immutable Attachment record.
+- For browser, signed task and direct project uploads, use the bounded ISO
+  file type box to recognize HEIC, HEIF and AVIF even under a JPEG filename.
+  Keep the original filename, bytes and digest. An image brand is a type hint,
+  never proof of successful decoding or permission to render inline.
+  Artifact validation must still reject a mismatched declared type.
 - Browser uploads expose per-file sent/total bytes and percentage through the
   upload transport. After Turn creation, Host-to-Runtime attachment transfer
   uses the durable `materializing_input` phase with bounded aggregate byte

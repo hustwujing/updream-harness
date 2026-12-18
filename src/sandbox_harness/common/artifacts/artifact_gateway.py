@@ -33,6 +33,27 @@ MIME_ALIASES = {
 
 class MimeRegistry:
     @staticmethod
+    def iso_image_mime(head: bytes) -> str | None:
+        """Only inspect a complete bounded ISO BMFF file type box."""
+        if head[4:8] != b"ftyp":
+            return None
+        size = int.from_bytes(head[:4], "big")
+        if size < 16 or size > min(len(head), 4096) or size % 4:
+            return None
+        major = head[8:12]
+        if major in {b"avif", b"avis"}:
+            return "image/avif"
+        heic = {b"heic", b"heix", b"hevc", b"hevx"}
+        if major in heic:
+            return "image/heic"
+        if major not in {b"mif1", b"msf1"}:
+            return None
+        compatible = {head[i:i+4] for i in range(16, size, 4)}
+        if compatible & {b"avif", b"avis"}:
+            return "image/avif"
+        return "image/heic" if compatible & heic else "image/heif"
+
+    @staticmethod
     def _ebml_document_type(head: bytes) -> bytes | None:
         """Read a bounded EBML header's DocType, never a match inside payload data."""
         def vint(offset: int, limit: int, *, identifier: bool = False):
@@ -82,7 +103,7 @@ class MimeRegistry:
         elif head.startswith(b"ID3") or len(head)>=2 and head[0]==0xff and head[1]&0xe0==0xe0:
             detected = "audio/mpeg"
         elif len(head) >= 12 and head[4:8] == b"ftyp":
-            detected = "audio/mp4" if normalized=="audio/mp4" else "video/mp4"
+            detected = cls.iso_image_mime(head) or ("audio/mp4" if normalized=="audio/mp4" else "video/mp4")
         elif head.startswith(b'\x1a\x45\xdf\xa3'):
             document=cls._ebml_document_type(head)
             family={b'matroska':'x-matroska',b'webm':'webm'}.get(document)

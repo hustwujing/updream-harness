@@ -60,6 +60,7 @@ from sandbox_harness.common.observability.http import (observed_async_client)
 from sandbox_harness.common.contracts.domain import (Attachment, ChangePasswordRequest, ChangeUsernameRequest, Harness, InteractionResponse, LoginRequest, RegisterRequest, UpdateAccountRequest, MediaDraftCreate, MediaDraftUpdate, MediaReferenceUploadCreate, ProjectFileRename, SandboxReleaseRequest, ThreadCreate, ThreadRead, TurnCreate, TurnInputCreate, TERMINAL, valid_attachment_name, now)
 from sandbox_harness.services.api.document_preview import (is_presentation, presentation_pdf)
 from sandbox_harness.common.catalog.media_references import (inspect_reference, resolve_media_references)
+from sandbox_harness.common.artifacts.artifact_gateway import MimeRegistry
 from sandbox_harness.common.catalog.provider_preflight import (ProviderPreflight)
 from sandbox_harness.common.storage.objects import object_store
 from sandbox_harness.common.contracts.sandbox_contracts import SandboxProviderError
@@ -1533,6 +1534,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         except ValueError as exc:
             raise HTTPException(422, public_exception_code(exc,"request_invalid"))
         data = await limited_body(request, settings.max_attachment_bytes)
+        mime = MimeRegistry.iso_image_mime(data) or mime
         object_ref, digest = await asyncio.to_thread(objects.put, data)
         value, _ = await store.register_project_file(thread_id, path=path, source_type="upload",
             source_turn_id="", sha256=digest, size=len(data), mime=mime, object_ref=object_ref)
@@ -2045,7 +2047,8 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             if not hmac.compare_digest(hashlib.sha256(data).hexdigest(), digest):
                 raise HTTPException(401, "task_content_digest_invalid")
         object_ref, digest = await asyncio.to_thread(objects.put, data)
-        attachment = Attachment(name=name, object_ref=object_ref, sha256=digest, size=len(data), mime=mime)
+        attachment = Attachment(name=name, object_ref=object_ref, sha256=digest, size=len(data),
+            mime=MimeRegistry.iso_image_mime(data) or mime)
         await store.record_upload(request.state.owner_id, attachment)
         return attachment
 

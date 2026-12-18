@@ -159,6 +159,13 @@ def test_upload_names_dispositions_inline_policy_and_body_limits(tmp_path):
             headers={"Content-Length":"65"}, content=b"").status_code == 413
         thread = client.post("/api/threads", json={"harness":"codex", "model":"gpt-5.6",
             "reasoning_level":"standard", "title":"downloads"}).json()
+        heic = b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic"
+        uploaded = client.post("/api/uploads",params={"name":"phone.jpg","mime":"image/jpeg"},content=heic).json()
+        assert uploaded["mime"]=="image/heic" and uploaded["name"]=="phone.jpg"
+        photo = client.post(f"/api/threads/{thread['id']}/project-files",
+            params={"path":"assets/phone.jpg","mime":"image/jpeg"},content=heic).json()
+        assert photo["mime"]=="image/heic" and photo["sha256"]==uploaded["sha256"]
+        assert client.get(f"/api/project-files/{photo['id']}").content == heic
         created = client.post(f"/api/threads/{thread['id']}/project-files",
             params={"path":"assets/报告.txt", "mime":"text/plain"}, content=b"hello").json()
         response = client.get(f"/api/project-files/{created['id']}?inline=true")

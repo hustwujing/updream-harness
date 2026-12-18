@@ -22,6 +22,27 @@ def ebml_header(elements):
     return b'\x1a\x45\xdf\xa3'+bytes([0x80|len(elements)])+elements
 
 
+@pytest.mark.parametrize("brand,compatible,mime", [
+    (b"heic",b"mif1heic","image/heic"),
+    (b"mif1",b"heicmif1","image/heic"),
+    (b"mif1",b"mif1avif","image/avif"),
+    (b"mif1",b"mif1miaf","image/heif"),
+    (b"mp42",b"mp42isom","video/mp4"),
+])
+def test_iso_images_use_file_type_box_not_payload_or_extension(tmp_path,brand,compatible,mime):
+    path=tmp_path/"phone.jpg"
+    path.write_bytes(b"\x00\x00\x00\x18ftyp"+brand+b"\0"*4+compatible+b"heic")
+    assert MimeRegistry.detect(path)==mime
+    with pytest.raises(ValueError,match="Declared MIME"):
+        MimeRegistry.detect(path,"image/jpeg")
+
+
+@pytest.mark.parametrize("length", [0, 1, 12, 17, 28, 2**32-1])
+def test_truncated_or_invalid_iso_boxes_do_not_override_upload_mime(length):
+    head=length.to_bytes(4,"big")+b"ftypheic"+b"\0"*4+b"mif1heic"
+    assert MimeRegistry.iso_image_mime(head) is None
+
+
 @pytest.mark.parametrize('document,mime',[(b'matroska','video/x-matroska'),(b'webm','video/webm')])
 async def test_ebml_video_content_satisfies_its_frozen_output_contract(tmp_path,document,mime):
     # EBML header fields from an FFmpeg-produced Matroska file (RFC 8794).
