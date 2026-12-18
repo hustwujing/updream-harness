@@ -15,7 +15,7 @@ from sandbox_harness.common.contracts.domain import (Harness)
 from sandbox_harness.common.contracts.persistent_workspace import (PersistentWorkspacePolicy)
 from sandbox_harness.common.sandbox.aliyun_persistent_workspace import (
     AliyunAgenticFSOptions)
-from sandbox_harness.common.observability.observability import (observed)
+from sandbox_harness.common.observability.observability import event, observed
 from sandbox_harness.common.observability.http import (observed_async_client)
 from sandbox_harness.common.contracts.sandbox_contracts import (Sandbox, SandboxAuthenticationFailed, SandboxCapabilities, SandboxCreateOutcomeUnknown, SandboxCreateRequest, SandboxEndpoint, SandboxEndpointUnavailable, SandboxHandle, SandboxNotFound, SandboxProfile, SandboxProfileUnavailable, SandboxProviderError, SandboxProviderUnavailable, SandboxRateLimited, SandboxRuntimeRoute, SandboxScope, SandboxState)
 
@@ -55,11 +55,15 @@ class _E2BClient:
 
         self._sandbox = AsyncSandbox
         self._query = SandboxQuery
+        self._request_timeout = request_timeout_seconds
         self._opts = {
             "api_key": api_key,
             "api_url": api_url,
             "domain": domain,
-            "request_timeout": request_timeout_seconds,
+            # The pinned SDK passes this to httpx.Timeout. Limit each TCP/TLS
+            # handshake so its transport can reconnect before the Turn expires.
+            "request_timeout": httpx.Timeout(request_timeout_seconds,
+                connect=min(5.0, request_timeout_seconds)),
         }
 
     async def create(self, *, template: str, timeout: int, metadata: Mapping[str, str],
@@ -73,10 +77,10 @@ class _E2BClient:
     async def get_info(self, sandbox_id: str) -> Any:
         # Retry a broken response stream only for this idempotent metadata GET.
         # A second read shares the original deadline even if the SDK reconnects.
-        async with asyncio.timeout(self._opts["request_timeout"]):
+        async with asyncio.timeout(self._request_timeout):
             try:
                 return await self._sandbox.get_info(sandbox_id, **self._opts)
-            except httpx.ReadError:
+            except (httpx.ReadError, httpx.RemoteProtocolError):
                 return await self._sandbox.get_info(sandbox_id, **self._opts)
 
     async def connect(self, sandbox_id: str) -> Any:
@@ -251,6 +255,9 @@ class AliyunSandboxBackend:
         try:
             return await self.client.get_info(sandbox_id)
         except Exception as exc:
+            if isinstance(exc, (TimeoutError, httpx.TransportError)):
+                event("sandbox.control.failed", level=30, provider=self.provider,
+                      failure_stage="get_info", **{"exception.type": type(exc).__name__})
             raise self._map_error(exc) from exc
 
     async def _owned_info(self,sandbox_id:str)->Any:
@@ -272,6 +279,9 @@ class AliyunSandboxBackend:
             while paginator.has_next:
                 rows.extend(await paginator.next_items())
         except Exception as exc:
+            if isinstance(exc, (TimeoutError, httpx.TransportError)):
+                event("sandbox.control.failed", level=30, provider=self.provider,
+                      failure_stage="inventory", **{"exception.type": type(exc).__name__})
             raise self._map_error(exc) from exc
         result = []
         for row in rows:
@@ -445,6 +455,8 @@ class AliyunSandboxBackend:
             if volume_mounts:create_args["volume_mounts"]=volume_mounts
             handle = await self.client.create(**create_args)
         except Exception as exc:
+            event("sandbox.control.failed", level=30, provider=self.provider,
+                  failure_stage="create", **{"exception.type": type(exc).__name__})
             mapped = self._map_error(exc)
             if isinstance(mapped, (SandboxAuthenticationFailed, SandboxRateLimited,
                     SandboxProfileUnavailable)):

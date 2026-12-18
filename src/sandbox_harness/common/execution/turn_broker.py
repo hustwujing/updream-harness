@@ -790,10 +790,20 @@ class Broker:
             started_at, phase = utc_datetime(started.created_at), "allocating_sandbox"
         acquisition = {"reconciling": phase == "reconciling_sandbox"}
         remaining = self.settings.primary_sandbox_allocation_timeout_seconds - (now() - started_at).total_seconds()
+        async def allocation_timeout():
+            # The deadline can cancel create before the adapter reports its
+            # unknown outcome. A persisted intent still blocks this Thread.
+            unresolved = acquisition["reconciling"]
+            ledger = self.pool.ownership
+            if not unresolved and ledger:
+                record = await ledger.get(ledger.identity(self.pool.backend.provider, turn.id))
+                unresolved = bool(record and record["thread_id"] == thread.id
+                    and record["state"] != "RELEASED" and not record["handle"])
+            error = SandboxAllocationReconciliationTimeout if unresolved else SandboxAllocationTimeout
+            return error(error.error_code)
+
         if remaining <= 0:
-            error = (SandboxAllocationReconciliationTimeout if acquisition["reconciling"]
-                else SandboxAllocationTimeout)
-            raise error(error.error_code)
+            raise await allocation_timeout()
         deadline = asyncio.timeout(remaining)
         try:
             async with deadline:
@@ -802,9 +812,7 @@ class Broker:
         except TimeoutError as exc:
             if not deadline.expired():
                 raise
-            error = (SandboxAllocationReconciliationTimeout if acquisition["reconciling"]
-                else SandboxAllocationTimeout)
-            raise error(error.error_code) from exc
+            raise await allocation_timeout() from exc
 
     async def _acquire_with_reconciliation(self, thread, turn, workspace, phase, acquisition):
         while True:

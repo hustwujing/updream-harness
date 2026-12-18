@@ -16,7 +16,10 @@ The shutdown/recovery regression checks that the next Broker completes the
 same Turn using the recorded sandbox with exactly one Provider create. It
 also checks that an unfinished request is cancelled when the grace expires,
 leaving the original durable ownership for conservative reconciliation.
-At the allocation deadline, a Turn that entered `reconciling_sandbox` surfaces
+At the allocation deadline, check the durable ownership for this Turn even
+when cancellation interrupts the Provider before it reports an unknown result.
+An unreleased create intent without a handle or a Turn that entered
+`reconciling_sandbox` surfaces
 `sandbox_allocation_reconciliation_timeout`, with guidance to use a new Thread
 while the original resource is checked. Other capacity/create waits surface
 `sandbox_allocation_timeout`. Both are terminal before Runtime execution; the

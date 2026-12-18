@@ -37,9 +37,12 @@ Use [sandbox_opensandbox.py](../../src/sandbox_harness/common/sandbox/sandbox_op
 [sandbox_aliyun.py](../../src/sandbox_harness/common/sandbox/sandbox_aliyun.py) as adapter examples,
 not as permission to copy provider assumptions into shared workers.
 
-Keep transport retries inside the adapter. The Aliyun SDK metadata GET retries
-one `httpx.ReadError` for the same sandbox ID within the original request
-deadline. A second failure propagates through the typed error mapping. Preserve
+Keep transport retries inside the adapter. The pinned Aliyun SDK receives a
+separate TCP/TLS timeout capped at five seconds per connection attempt.
+Preserve the configured response read budget. Verify the effective HTTPX
+timeouts whenever upgrading the SDK. The metadata GET retries one
+`httpx.ReadError` or `httpx.RemoteProtocolError` for the same sandbox ID within
+the original request deadline. A second failure propagates through the typed error mapping. Preserve
 cancellation and never apply this retry to create, connect, renew or delete.
 See `tests/test_sandbox_aliyun.py` for disconnect and deadline coverage and
 `AP01`, `AP04` and `AP05` for real lookup, endpoint and deletion checks.

@@ -56,6 +56,12 @@ def test_sandbox_cleanup_pending_explains_safe_thread_block():
     assert '安全释放' in message and '尚未开始执行' in message
 
 
+def test_provider_unavailable_is_actionable_and_redacted():
+    code,message=public_failure('sandbox_provider_unavailable','private provider detail')
+    assert code=='sandbox_provider_unavailable'
+    assert '沙箱服务' in message and '重试' in message and 'private' not in message
+
+
 def test_sandbox_reconciliation_timeout_explains_new_thread_option():
     code,message=public_failure('sandbox_allocation_reconciliation_timeout','private provider detail')
     assert code=='sandbox_allocation_reconciliation_timeout'

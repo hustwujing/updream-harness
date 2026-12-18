@@ -147,6 +147,8 @@ def public_failure(code: str, detail: str) -> tuple[str, str]:
         return code, '恢复工作区时与沙箱的连接暂时中断，工作区快照仍安全保存，本轮尚未开始执行。'
     if code == 'sandbox_allocation_timeout':
         return code, '等待沙箱超时，本轮未开始执行。请稍后重新发送消息。'
+    if code == 'sandbox_provider_unavailable':
+        return code, '暂时无法连接沙箱服务，请稍后重试。'
     if code == 'sandbox_allocation_reconciliation_timeout':
         return code, '沙箱创建结果仍在核对，本轮未开始执行。可新建会话继续；当前会话需等待资源核对完成。'
     if code == 'sandbox_cleanup_pending':

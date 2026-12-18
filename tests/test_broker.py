@@ -1787,13 +1787,13 @@ async def test_primary_allocation_deadline_stops_before_runtime_and_preserves_ow
         await asyncio.wait_for(broker.tasks[turn.id], 4)
         current = await core.get_turn(turn.id)
         assert current.state == TurnState.FAILED
-        assert current.error_code == ("sandbox_allocation_reconciliation_timeout"
-            if lost_response else "sandbox_allocation_timeout")
+        assert current.error_code == "sandbox_allocation_reconciliation_timeout"
         assert not current.runtime_execution_id and backend.creates == 1
         assert not (await core.get_thread(thread.id)).active_turn_id
         errors = [item for item in await core.items_after(thread.id) if item.type.value == "error"]
         assert len(errors) == 1
-        assert ("沙箱创建结果仍在核对" if lost_response else "等待沙箱超时") in errors[0].summary
+        assert "沙箱创建结果仍在核对" in errors[0].summary
+        assert "新建会话" in errors[0].summary
 
         identity = core.ownership.identity(backend.provider, turn.id)
         assert (await core.ownership.get(identity))["state"] == "DELETE_PENDING"

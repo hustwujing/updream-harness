@@ -145,11 +145,28 @@ async def test_e2b_client_forces_authenticated_runtime_ingress(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_info_disconnect_retries_same_id_once_and_preserves_failure(monkeypatch):
+async def test_sdk_control_plane_limits_connect_without_shortening_response(monkeypatch):
+    from e2b.api.client_async import get_api_client
+    from e2b.connection_config import ConnectionConfig
+    client=_E2BClient(api_key="e2b_"+"1"*40,api_url="https://api.sandbox.test",
+        domain="sandbox.test",request_timeout_seconds=60)
+    transport=get_api_client(ConnectionConfig(**client._opts)).get_async_httpx_client()
+    assert transport.timeout.connect==5
+    assert transport.timeout.read==60
+    create=AsyncMock(side_effect=httpx.ReadTimeout("lost"))
+    monkeypatch.setattr(client._sandbox,"create",create)
+    with pytest.raises(httpx.ReadTimeout):
+        await client.create(template="template",timeout=300,metadata={},envs={})
+    assert create.await_count==1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("disconnect", [httpx.ReadError, httpx.RemoteProtocolError])
+async def test_info_disconnect_retries_same_id_once_and_preserves_failure(monkeypatch,disconnect):
     client=_E2BClient(api_key="test",api_url="https://api.sandbox.test",
         domain="sandbox.test",request_timeout_seconds=1)
     info=object()
-    read=AsyncMock(side_effect=[httpx.ReadError("reset"),info,
+    read=AsyncMock(side_effect=[disconnect("reset"),info,
         httpx.ReadError("reset"),httpx.ReadError("second reset"),httpx.ReadTimeout("timeout")])
     monkeypatch.setattr(client._sandbox,"get_info",read)
     assert await client.get_info("same-id") is info
