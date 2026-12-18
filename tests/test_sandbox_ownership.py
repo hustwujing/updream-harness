@@ -58,6 +58,14 @@ async def test_creation_intent_survives_restart_without_releasing_unknown_capaci
         capacity = await ledger.capacity_obligations()
         assert len(capacity) == 1 and capacity[0]["allocation_id"] == request.allocation_id
         assert (await ledger.get(identity))["handle"] is None
+        assert await core.active_sandbox_keys() == set()
+        assert (request.profile.provider,request.allocation_id) in await core.active_sandbox_allocations()
+        from sandbox_harness.common.db.ownership_models import SandboxOwnershipRow
+        async with core.transaction() as db:
+            await db.execute(update(SandboxOwnershipRow).where(SandboxOwnershipRow.id==identity)
+                .values(state="LIVE"))
+        with pytest.raises(RuntimeError,match="active_sandbox_handle_missing_or_invalid"):
+            await core.active_sandbox_keys()
     finally:
         await core.close()
 

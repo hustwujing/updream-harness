@@ -182,12 +182,16 @@ class SandboxTransactions:
                 JobCleanupRow.state!="completed"))).scalars().all())
             dispatched=(await db.scalars(select(SandboxAllocationRow.handle_json).where(
                 SandboxAllocationRow.state=='READY'))).all()
-            owned=(await db.scalars(select(SandboxOwnershipRow.handle_json).where(
+            owned=(await db.execute(select(SandboxOwnershipRow.state, SandboxOwnershipRow.handle_json).where(
                 SandboxOwnershipRow.namespace==self.sandbox_namespace,
-                SandboxOwnershipRow.state!='RELEASED',
-                SandboxOwnershipRow.handle_json!=''))).all()
+                SandboxOwnershipRow.state!='RELEASED'))).all()
         result=[]
-        for encoded in [*dispatched,*owned]:
+        # A creation intent can lack a receipt even after cleanup starts.
+        # Compare the decoded sentinel, independent of the SQL JSON encoding.
+        # active_sandbox_allocations still protects every unreleased intent.
+        handles = [encoded for state,encoded in owned
+                   if encoded != "" or state not in {"CREATING","DELETE_PENDING","ABSENT"}]
+        for encoded in [*dispatched,*handles]:
             try:result.append(SandboxHandle.from_mapping(json.loads(encoded)))
             except (TypeError,ValueError) as exc:
                 raise RuntimeError('active_sandbox_handle_missing_or_invalid') from exc
