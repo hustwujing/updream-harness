@@ -101,3 +101,22 @@ async def test_schema_drift_is_rejected(tmp_path):
             await core.initialize()
     finally:
         await core.close()
+
+
+async def test_missing_constraint_is_named_without_exposing_schema_body(tmp_path):
+    from sqlalchemy import inspect
+    from copy import deepcopy
+    repo=database(tmp_path,"core")
+    try:
+        await repo.initialize()
+        shape=deepcopy(repo.shape)
+        async with repo.engine.connect() as conn:
+            checks=await conn.run_sync(lambda c:[x["name"] for x in inspect(c).get_check_constraints("threads")])
+            shape["threads"]["checks"]=checks+["ck_threads_fixture"]
+            with pytest.raises(RuntimeError) as caught:
+                await conn.run_sync(repo._check_shape,shape)
+            assert str(caught.value)=="database_schema_mismatch"
+            assert "table=threads fields=checks" in caught.value.__notes__
+            assert "missing_checks=ck_threads_fixture" in caught.value.__notes__
+    finally:
+        await repo.close()

@@ -7,6 +7,11 @@ async function check(browser,width,mode){
  const page=await browser.newPage({viewport:{width,height:840}});
  const id='a'.repeat(32),errors=[];
  let reads=0,posts=0,statusReads=0;
+ const other='b'.repeat(32);
+ let release,started,finish;
+ const held=new Promise(resolve=>{release=resolve});
+ const requested=new Promise(resolve=>{started=resolve});
+ const finished=new Promise(resolve=>{finish=resolve});
  page.on('pageerror',err=>errors.push(err.message));
  await page.addInitScript(()=>{globalThis.__TASK_CLIENT_MODE__=true;globalThis.__ALI_CHAT_URL__='../'});
  await page.route('**/*',async route=>{
@@ -21,6 +26,19 @@ async function check(browser,width,mode){
   if(url.pathname.endsWith('/session'))return send({ready:true});
   if(url.pathname.endsWith('/catalog/harnesses'))return send([{id:'codex',available:true,models:[]}]);
   if(url.pathname.endsWith('/tasks/catalog'))return send({max_priority:3,operations:[]});
+  if(url.pathname.endsWith('/tasks'))return send({items:[
+   {task_id:other,title:'Second task',status:'SUCCEEDED',created_at:new Date().toISOString()}]});
+  if(url.pathname.endsWith('/'+other))return send({task_id:other,status:'SUCCEEDED',
+    pending_actions:[],result:{text:'SECOND_RESULT',artifacts:[]}});
+  if(mode==='switch'&&url.pathname.endsWith('/result')||
+     mode==='delete'&&request.method()==='DELETE'){
+   started();await held;
+   try{await send(mode==='delete'?{state:'pending'}:{text:'STALE_RESULT',artifacts:[]})}
+   finally{finish()}
+   return;
+  }
+  if(mode==='delete'&&url.pathname.endsWith('/'+id))return send({task_id:id,status:'SUCCEEDED',
+   pending_actions:[],result:{text:'INITIAL_RESULT',artifacts:[]}});
   if(url.pathname.endsWith('/result')){
    reads++;
    if(reads<=(mode==='bounded'?4:1))return send({detail:'service_temporarily_unavailable'},503);
@@ -35,9 +53,25 @@ async function check(browser,width,mode){
   return send({items:[]});
  });
  await page.goto('http://127.0.0.1:24986/?mode=tasks&task='+id);
+ if(mode==='switch'||mode==='delete'){
+  if(mode==='delete')await page.getByRole('button',{name:'删除任务'}).click();
+  await requested;
+  await page.getByText('Second task',{exact:true}).click();
+  await page.getByText('SECOND_RESULT').waitFor();
+  release();await finished;await page.waitForTimeout(200);
+  assert.equal(new URL(page.url()).searchParams.get('task'),other);
+  assert.equal(await page.getByText('SECOND_RESULT').count(),1);
+  assert.equal(await page.getByText('STALE_RESULT').count(),0);
+  assert.deepEqual(errors,[]);
+  console.log(width,mode,'passed');
+  await page.close();return;
+ }
  await page.getByRole('alert').filter({hasText:'任务结果读取失败'}).waitFor({timeout:5000});
  if(mode==='bounded'){
-  await page.waitForFunction(()=>!document.querySelector('[role=alert]')?.textContent.includes('自动重试读取'));
+  await page.waitForFunction(()=>{
+   const alert=document.querySelector('[role=alert]')?.textContent;
+   return alert?.includes('任务结果读取失败')&&!alert.includes('自动重试读取');
+  });
   await page.waitForTimeout(750);
   assert.equal(reads,4);
   await page.getByRole('button',{name:'重新读取结果'}).click();
@@ -52,6 +86,6 @@ async function check(browser,width,mode){
 }
 (async()=>{
  const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
- try{await Promise.all([check(browser,1280,'automatic'),check(browser,390,'bounded')]);}
+ try{await Promise.all([check(browser,1280,'automatic'),check(browser,390,'bounded'),check(browser,1280,'switch'),check(browser,1280,'delete')]);}
  finally{await browser.close()}
 })().catch(error=>{console.error(error);process.exitCode=1});

@@ -176,3 +176,10 @@ def test_cleanup_failure_does_not_replace_primary_job_failure():
     assert primary["error_code"] == "provider_result_unresolved"
     assert cleanup["troubleshooting_id"] != primary["troubleshooting_id"]
     assert "private-path" not in str(cleanup)
+
+
+def test_multibyte_limit_revalidates_complete_public_characters_only():
+    detail = external_error_detail("invalid","错"*167+" token=private")
+    reason = public_error_reason(detail)
+    assert reason=="错"*166 and len(reason.encode())<=500
+    assert "private" not in detail

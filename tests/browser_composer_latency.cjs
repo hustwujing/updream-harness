@@ -8,7 +8,7 @@ const assert=require('node:assert/strict');
  const threadId='6'.repeat(32),oldTurn='7'.repeat(32),newTurn='8'.repeat(32),now=new Date().toISOString();
  const thread={id:threadId,title:'发送延迟测试',harness:'codex',model:'gpt-5.6',reasoning_level:'standard',latest_turn_id:oldTurn,latest_turn_state:'COMPLETED',updated_at:now};
  const uploaded=new Map(),sent=[],appended=[];
- let requestStarted=0,submitted=false,appendAttempts=0,closing=false,queued=[];
+ let requestStarted=0,submitted=false,appendAttempts=0,closing=false,queued=[],refused=0,fallback=0,readFailures=0;
  await page.route('**/api/**',async route=>{const request=route.request(),pathname=new URL(request.url()).pathname,method=request.method(),json=(value,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(value)});
   if(pathname.endsWith('/api/uploads')){
    const name=new URL(request.url()).searchParams.get('name'),body=request.postDataBuffer();
@@ -20,6 +20,10 @@ const assert=require('node:assert/strict');
   if(pathname.endsWith('/api/catalog/harnesses'))return json([{id:'codex',label:'Codex',available:true,default_model:'gpt-5.6',models:[{id:'gpt-5.6',label:'GPT-5.6',available:true,reasoning:[{id:'standard',label:'标准'}]}]}]);
   if(pathname.endsWith('/api/user-skills'))return json({items:[]});
   if(pathname.endsWith(`/api/threads/${threadId}/turns`)&&method==='POST'){
+   if(request.postDataJSON().message==='拒收后排队'){
+    fallback++;
+    return json({id:'a'.repeat(32),thread_id:threadId,state:'QUEUED',created_at:now,updated_at:now});
+   }
    if(request.postDataJSON().message==='入口容量测试'){
     return route.fulfill({status:429,headers:{'Retry-After':'7','X-Request-Id':'probe'},
      json:{detail:'request_capacity_exhausted'}});
@@ -32,8 +36,17 @@ const assert=require('node:assert/strict');
    requestStarted=Date.now();await new Promise(resolve=>setTimeout(resolve,600));submitted=true;
    return json({id:newTurn,thread_id:threadId,state:'QUEUED',harness:'codex',model:'gpt-5.6',reasoning_level:'standard',created_at:now,updated_at:now});
   }
+  if(pathname.endsWith(`/api/threads/${threadId}/turns`)&&queued.length===2){
+   readFailures++;
+   return json({detail:'service_temporarily_unavailable'},503);
+  }
   if(pathname.endsWith(`/api/threads/${threadId}/turns`))return json([{id:oldTurn,thread_id:threadId,state:'COMPLETED',harness:'codex',model:'gpt-5.6',reasoning_level:'standard',created_at:now,updated_at:now},...(submitted?[{id:newTurn,thread_id:threadId,state:closing?'CHECKPOINTING':'QUEUED',harness:'codex',model:'gpt-5.6',reasoning_level:'standard',created_at:now,updated_at:now}]:[])]);
-  if(pathname.endsWith(`/api/turns/${newTurn}/inputs`)&&method==='POST'){if(request.postDataJSON().message==='追加回执丢失'){
+  if(pathname.endsWith(`/api/turns/${newTurn}/inputs`)&&method==='POST'){
+   if(request.postDataJSON().message==='拒收后排队'){
+    refused++;
+    return json({detail:'turn_not_accepting_input'},409);
+   }
+   if(request.postDataJSON().message==='追加回执丢失'){
     appended.push(request.postDataJSON());
     if(appended.length===1)return route.abort('failed');
     return json({id:'input-id',status:'delivered'});
@@ -75,10 +88,15 @@ const assert=require('node:assert/strict');
  await paste(['f']);await uploadedCount(5);assert.equal(uploaded.get(names[1]),'f');
  assert.equal(await input.inputValue(),'下一条草稿');assert.equal(appendAttempts,1);
  await page.reload();await input.waitFor();
+ const fallbackQueued=page.waitForResponse(response=>response.request().method()==='POST'&&response.url().endsWith('/turns'));
+ await input.fill('拒收后排队');await input.press('Enter');await fallbackQueued;
+ assert.equal(refused,1);assert.equal(fallback,1);
+ await page.reload();await input.waitFor();
  await input.fill('追加回执丢失');await input.press('Enter');
  await page.waitForFunction(()=>document.querySelector('.composer textarea')?.value==='追加回执丢失');
  const saveddelivered=await page.evaluate(()=>sessionStorage.getItem('sandbox-harness:pending-chat:v1'));
  assert.ok(saveddelivered&&!saveddelivered.includes('追加回执丢失'));
+ submitted=false; // no active turn after reload, retry must still use the original endpoint
  await page.reload();await input.waitFor();
  await input.fill('追加回执丢失');
  const delivered=page.waitForResponse(response=>response.request().method()==='POST'&&response.url().endsWith('/inputs'));
@@ -86,7 +104,7 @@ const assert=require('node:assert/strict');
  assert.equal(appended.length,2);
  assert.ok(appended[0].idempotency_key);
  assert.deepEqual(appended[0],appended[1]);
- closing=true;
+ submitted=true;closing=true;
  await page.reload();
  const next=page.getByRole('button',{name:'发送到下一轮',exact:true});await next.waitFor();
  await input.fill('入口容量测试');await next.click();
@@ -101,6 +119,11 @@ const assert=require('node:assert/strict');
  await input.fill('保存期间发送');
  const accepted=page.waitForResponse(response=>response.request().method()==='POST'&&response.url().endsWith('/turns'));
  await next.click();await accepted;
+ for(let i=0;i<40&&!readFailures;i++)await page.waitForTimeout(50);
+ assert.ok(readFailures>0);
+ await page.waitForTimeout(350);
+ assert.equal(await input.inputValue(),'');
+ assert.equal(await page.evaluate(()=>sessionStorage.getItem('sandbox-harness:pending-chat:v1')),null);
  assert.equal(queued.length,2);
  assert.ok(queued[0].idempotency_key);
  assert.deepEqual(queued[0],queued[1]);

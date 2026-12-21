@@ -165,6 +165,7 @@ async def test_pixverse_v7_reference_upload_and_payload(catalog, monkeypatch, mo
     (503, {}, "provider_submission_outcome_unknown"),
     (200, {}, "provider_submission_outcome_unknown"),
     (200, {"ErrCode":500090}, "provider_balance_insufficient"),
+    (200, {"ErrCode":500020}, "provider_permission_denied"),
     (200, {"ErrCode":400017}, "provider_input_invalid"),
 ])
 async def test_submission_reclaim_does_not_replay(tmp_path,monkeypatch,status,body,expected):

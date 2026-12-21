@@ -88,3 +88,18 @@ def test_preview_timeout_does_not_cache_partial_pdf_or_remove_original(tmp_path,
             digest=digest, cache_root=cache, maximum=1024)
     assert original.read_bytes() == b"fixture"
     assert not list(cache.iterdir())
+
+
+def test_damaged_preview_rebuilds_without_returning_cached_garbage(tmp_path,monkeypatch):
+    data=b"fixture"
+    digest=sha256(data).hexdigest()
+    cached=tmp_path/(digest+".pdf")
+    cached.write_bytes(b"broken")
+    def convert(argv,**kwargs):
+        from pathlib import Path
+        Path(argv[-1]).with_suffix(".pdf").write_bytes(b"%PDF-1.7 fixture")
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr("sandbox_harness.services.api.document_preview.subprocess.run",convert)
+    result=presentation_pdf(data,filename="fixture.pptx",mime="application/octet-stream",
+        digest=digest,cache_root=tmp_path,maximum=4096)
+    assert result==cached.read_bytes()==b"%PDF-1.7 fixture"

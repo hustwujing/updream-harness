@@ -631,3 +631,10 @@ the audio file lookup. A malformed clone inventory cannot establish absence.
 A pre-accept provider_rate_limited deferral stops at lease generation six
 in the common worker. Generation counts claims, including recovery claims.
 This threshold does not terminate a poll for an accepted handle.
+
+Ark video and Tripo derive their remaining observation window from the persisted
+provider start time. A takeover after that window performs one status query,
+accepts an authoritative terminal result or returns provider_result_unresolved
+with the original handle for slow reconciliation. The configured polling
+intervals are unchanged. The late observation tests in test_receipt_faults.py
+assert the number of GET and POST requests.

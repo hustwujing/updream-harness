@@ -40,6 +40,31 @@ from sandbox_harness.common.process.identity import (_process_start)
 from sandbox_harness.common.storage.directories import (ensure_private_directory)
 
 
+async def _poll_window(job, period, timeout):
+    """Reclaiming an accepted job must not restart its fast polling window."""
+    started = job.get("provider_started_at")
+    if isinstance(started, str):
+        started = datetime.fromisoformat(started)
+    if isinstance(started, datetime):
+        if started.tzinfo is None:
+            started = started.replace(tzinfo=timezone.utc)
+        elapsed = max(0, (datetime.now(timezone.utc) - started).total_seconds())
+    else:
+        elapsed = 0
+    remaining = max(0, timeout - elapsed)
+    deadline = time.monotonic() + remaining
+    # A late observation may still find a terminal result.
+    attempts = max(1, int(remaining / period))
+    for index in range(attempts):
+        if index and time.monotonic() >= deadline:
+            break
+        await asyncio.sleep(period)
+        last = index + 1 == attempts or time.monotonic() >= deadline
+        yield last
+        if last:
+            break
+
+
 def _receipt(response) -> dict:
     try:
         body = response.json()
@@ -625,8 +650,7 @@ class MediaWorker:
                 return ProviderResult("failed", provider_job_id=task_id, error="media_job_lease_lost")
             job["provider_job_id"] = task_id
             event("media.provider.submitted", job_id=job["id"], provider="ark", provider_job_id=task_id)
-        for _ in range(360):
-            await asyncio.sleep(5)
+        async for last in _poll_window(job, 5, self.settings.video_task_timeout_seconds):
             async with await self._client() as client:
                 poll = await client.get(urljoin(base + "/", f"contents/generations/tasks/{task_id}"),
                     headers={"Authorization": "Bearer " + key})
@@ -634,6 +658,8 @@ class MediaWorker:
             if _mismatched(body, task_id, "id", "task_id") or (poll.is_success and not body):
                 return _unresolved(task_id)
             if not poll.is_success:
+                if last:
+                    return _unresolved(task_id)
                 provider_error = body.get("error") if isinstance(body.get("error"), dict) else {}
                 provider_code = provider_error.get("code") or body.get("code")
                 error_code = classify_provider_error(poll.status_code, provider_code,
@@ -1070,14 +1096,13 @@ class MediaWorker:
             event("media.provider.submitted", job_id=job["id"], provider="tripo",
                 provider_job_id=task_id)
         poll_seconds = float(self.settings.tripo_poll_seconds)
-        attempts = max(1, int(self.settings.tripo_task_timeout_seconds / poll_seconds))
-        unknown_count = 0
-        for _ in range(attempts):
-            await asyncio.sleep(poll_seconds)
+        async for last in _poll_window(job, poll_seconds, self.settings.tripo_task_timeout_seconds):
             try:
                 async with await self._client() as client:
                     response = await client.get(urljoin(base, "tasks/" + task_id), headers=headers)
                 if response.status_code == 429:
+                    if last:
+                        return _unresolved(task_id)
                     delay = self._tripo_retry_delay(response, 0)
                     await self.store.update_media_job(job["id"], self.owner, job["generation"], status="running",
                         phase="provider_rate_limited", provider_job_id=task_id)
@@ -1128,13 +1153,10 @@ class MediaWorker:
                     error="tripo_provider_failed:" + code,
                     error_code={"expired":"provider_job_expired","banned":"provider_content_policy_rejected"
                         }.get(status,"provider_processing_failed"))
-            if status == "unknown" or not status:
-                unknown_count += 1
             await self.store.update_media_job(job["id"], self.owner, job["generation"], status="running",
                 phase="provider_polling", provider_job_id=task_id,
                 progress=progress if isinstance(progress, int) else None)
-        return ProviderResult("pending", provider_job_id=task_id,
-            error="tripo_poll_timeout" if not unknown_count else "tripo_status_unresolved")
+        return _unresolved(task_id)
 
     @staticmethod
     def _unwrap_provider_media(data: bytes, reported: str, expected_kind: str,

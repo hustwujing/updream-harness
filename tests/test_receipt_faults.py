@@ -118,3 +118,35 @@ async def test_tripo_wait_budget_exhausted_on_explicit_limits(provider):
     result=await value._tripo(dict(job(),generation_mode="text_to_model",model="v3.1-20260211"))
     assert result.status=="failed" and result.error_code=="provider_rate_limit_exhausted"
     assert len(client.posts)==6 and not client.gets
+
+
+async def test_ark_expired_after_acceptance_never_resubmits(provider):
+    value,client=provider
+    client.responses.append(Response({"id":"original","status":"expired"}))
+    result=await value._ark_video(job("original"))
+    assert result.status=="failed" and result.error_code=="provider_job_expired"
+    assert result.provider_job_id=="original" and not client.posts
+
+
+@pytest.mark.parametrize("method,body", [
+    ("_tripo", {"data":{"status":"running"}}),
+    ("_ark_video", {"status":"running"}),
+])
+async def test_late_observation_has_one_query_budget_without_resubmission(provider,method,body):
+    value,client=provider
+    client.responses=[Response(body)]*400
+    result=await getattr(value,method)(dict(job("accepted"),provider_started_at="2000-01-01T00:00:00+00:00"))
+    assert result.status=="unknown" and result.error_code=="provider_result_unresolved"
+    assert len(client.gets)==1 and not client.posts
+
+
+@pytest.mark.parametrize("method,body", [
+    ("_tripo", {"data":{"status":"success","output":{"model_url":"https://example.test/a.glb"}}}),
+    ("_ark_video", {"status":"succeeded","video_url":"https://example.test/movie"}),
+])
+async def test_late_success_is_consumed_even_after_deadline(provider,method,body):
+    value,client=provider
+    client.responses=[Response(body)]
+    result=await getattr(value,method)(dict(job("accepted"),provider_started_at="2000-01-01T00:00:00+00:00"))
+    assert result.status=="success" and result.provider_job_id=="accepted"
+    assert len(client.gets)==1 and not client.posts
