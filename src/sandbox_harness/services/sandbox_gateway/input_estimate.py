@@ -19,6 +19,9 @@ class Estimate:
     candidate: int
     matched: bool
     started: float
+    reason: str = "cold"
+    options: bytes = b""
+    metadata_size: int = 0
 
 
 class InputCalibration:
@@ -32,7 +35,7 @@ class InputCalibration:
         self._entries: OrderedDict[bytes, tuple[Estimate, int | None]] = OrderedDict()
 
     def _hash(self, value):
-        data = json.dumps(value, ensure_ascii=False, separators=(",", ":"),
+        data = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"),
                           allow_nan=False).encode()
         return hashlib.blake2b(data, key=self._secret, digest_size=32).digest()
 
@@ -77,17 +80,36 @@ class InputCalibration:
         full = pending.full
         # Frame each item with a fixed-size digest. This bounds scratch space to
         # one serialized item and lets us compare the exact prior list prefix.
-        digest = self._hash([protocol, field, {k:v for k,v in payload.items() if k != field}])
+        # Per-request tracing metadata may vary even on a pure append. Keep
+        # context-bearing options strict, and bound any skipped byte difference.
+        transient = {"client_metadata", "metadata"}
+        metadata_size = len(json.dumps({k:v for k,v in payload.items() if k in transient},
+            ensure_ascii=False, separators=(",", ":")).encode())
+        options = self._hash([protocol, field,
+            {k:v for k,v in payload.items() if k != field and k not in transient}])
+        digest = self._hash(field)
         matched = False
         candidate = full
+        reason = "cold" if not prior else "no_receipt" if not prior[1] else "not_appended"
         for index, item in enumerate(history, start=1):
             digest = hashlib.blake2b(digest + self._hash(item), digest_size=32).digest()
             if prior and index == prior[0].count and index < len(history):
                 previous, actual = prior
-                if actual and previous.digest == digest and full >= previous.full:
-                    candidate = (actual * 105 + 99) // 100 + 512 + (full - previous.full)
+                if not actual:
+                    continue
+                if previous.options != options:
+                    reason = "options_changed"
+                elif previous.digest != digest:
+                    reason = "history_changed"
+                elif full < previous.full or max(metadata_size, previous.metadata_size) > 4096:
+                    reason = "estimate_changed"
+                else:
+                    delta = full - previous.full + max(0, previous.metadata_size - metadata_size)
+                    candidate = (actual * 105 + 99) // 100 + 512 + delta
                     matched = True
-        return Estimate(pending.scope, digest, len(history), full, candidate, matched, pending.started)
+                    reason = "append"
+        return Estimate(pending.scope, digest, len(history), full, candidate, matched, pending.started,
+                        reason, options, metadata_size)
 
     def finish(self, ticket, actual):
         entry = self._entries.get(ticket.scope)

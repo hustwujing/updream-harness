@@ -71,7 +71,11 @@ concurrent reservations. Settlement applies the cache weights to actual usage.
 Gateway compares the full input estimate with the previous successful logical
 input count plus 5% rounded up, 512 tokens and the increase in the full estimate.
 Use `services/sandbox_gateway/input_estimate.py` only on an exact history prefix
-with new items, identical options and the same grant, route and model. A process
+with new items, identical context-bearing options and the same grant, route
+and model. Normalize JSON object key order. Only top-level `metadata` and
+`client_metadata` may vary, up to 4096 bytes combined. Add any decrease in
+their encoded byte size to the estimate to avoid masking new content.
+Record only a bounded reason code for a miss, never a digest or payload. A process
 keeps up to 4096 digest records for 15 minutes. The records contain counts and
 keyed digests only. Compaction, changed history, missing usage, overlapping
 calls without a completed predecessor, process restart, inputs above 16 MiB

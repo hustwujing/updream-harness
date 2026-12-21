@@ -1110,6 +1110,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                         estimated_input_tokens=estimated_input,
                         full_input_estimate=full_input,calibrated_input_estimate=candidate,
                         prefix_matched=matched,calibration_applied=apply,
+                        reason=ticket.reason if ticket else "ineligible",
                         reserved_output_tokens=requested_output-estimated_input,
                         reserved_tokens=requested_output)
             body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode()

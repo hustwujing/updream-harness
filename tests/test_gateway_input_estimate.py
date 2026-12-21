@@ -60,3 +60,17 @@ async def test_saturation_drops_baseline_instead_of_queueing():
         assert await cache.begin("s", {"input":[1,2]}, 12000, 200000) is None
     after = await cache.begin("s", {"input":[1,2,3]}, 13000, 200000)
     assert not after.matched
+
+
+async def test_trace_metadata_is_bounded_and_does_not_invalidate_unchanged_input():
+    cache = InputCalibration()
+    first = await cache.begin('scope', {'client_metadata':{'id':'trace-1'},
+        'input':[{'role':'user','content':'sample'}]}, 20000, 60000)
+    cache.finish(first, 10000)
+    second = await cache.begin('scope', {'client_metadata':{'id':'trace-2'},
+        'input':[{'content':'sample','role':'user'}, 2]}, 21000, 61000)
+    assert second.matched and second.reason == 'append' and second.candidate == 12012
+    cache.finish(second, 11000)
+    last = await cache.begin('scope', {'client_metadata':{'id':'x'*4096},
+        'input':[{'content':'sample','role':'user'}, 2, 3]}, 22000, 62000)
+    assert not last.matched and last.reason == 'estimate_changed'
