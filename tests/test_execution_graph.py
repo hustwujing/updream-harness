@@ -250,6 +250,9 @@ async def test_execution_graph_connects_job_group_to_internal_continuation_and_s
             existing.state='delivered';existing.continuation_turn_id=continuation.id
         graph=await ExecutionGraphProjector(store).snapshot(thread.id,'owner')
         child=next(node for node in graph['nodes'] if node.get('job_id')==jobs[0].id)
+        from sandbox_harness.common.contracts.public_errors import public_job_result
+        api = public_job_result({"error_code":"audio_stream_missing"},identity=jobs[0].id,origin="job-worker")
+        assert child['troubleshooting_id']==api['troubleshooting_id']
         assert child['error_code']=='audio_stream_missing'
         assert child['error_summary']=='输入媒体没有可转写的音轨'
         assert child['error_guidance']=='请提供含音轨的视频或独立音频文件后重新创建任务。'
@@ -363,6 +366,17 @@ async def test_execution_graph_projects_media_jobs_and_connects_media_continuati
         assert media['progress']==35 and media['location']=='external_provider'
         assert media['retries']==0 and media['submission_count']==1
         assert media['status_check_count']==139 and media['provider_job_short_id']=='provider'
+        async with store.media.connections.begin() as db:
+            await db.execute(update(MediaJobRow).where(MediaJobRow.id==job_id).values(
+                status="failed",phase="terminal",error_code="provider_content_policy_rejected",
+                error_detail=external_error_detail("policy","Rejected token=fixture")))
+        view=await store.media.get_media_job(job_id,"owner")
+        failed=await ExecutionGraphProjector(store).snapshot(thread.id,'owner')
+        node=next(node for node in failed['nodes'] if node.get('media_job_id')==job_id)
+        assert node["side_effect_state"]==view.side_effect_state=="accepted"
+        assert node["troubleshooting_id"]==view.troubleshooting_id
+        assert node["error_reason"]==view.error_reason=="Rejected"
+        assert "fixture" not in json.dumps(node)
         assert {'from':f'media-batch:{origin.id}','to':f'turn:{continuation.id}:input',
             'kind':'continued_by'} in graph['edges']
     finally:await store.close()

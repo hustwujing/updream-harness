@@ -204,6 +204,8 @@ def test_direct_registration_migrates_anonymous_threads_and_rotates_identity(tmp
             assert [row['id'] for row in client.get('/api/threads').json()] == [thread['id']]
         registered=client.post('/api/auth/register',json={'username':'direct.user','password':'new account password'})
         assert registered.status_code==200 and registered.json()['user']['username']=='direct.user'
+        repeated=client.post('/api/auth/register',json={'username':'another.user','password':'second password'})
+        assert repeated.status_code==409 and repeated.json()['detail']=='already_authenticated'
         assert [row['id'] for row in client.get('/api/threads').json()]==[thread['id']]
         invalid_avatar=client.post('/api/auth/avatar',content=b'not-an-image')
         assert invalid_avatar.status_code==422 and invalid_avatar.json()['detail']=='invalid_avatar_format'

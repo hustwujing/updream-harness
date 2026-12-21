@@ -751,3 +751,40 @@ async def test_private_skill_materialization_is_digest_frozen_and_emits_usage(tm
             "a"*32,runtime_app.UserSkillUse())
     assert changed.value.status_code==409
     await endpoint(app,'/v1/cancel')();await completed(app)
+
+
+@pytest.mark.parametrize("harness,frames",[
+    ("claude",[
+        {"type":"stream_event","event":{"type":"message_start","message":{"id":"non-public-fixture"}}},
+        {"type":"stream_event","event":{"type":"content_block_delta",
+            "delta":{"type":"text_delta","text":"visible-fragment"}}},
+    ]),
+    ("codex",[
+        {"type":"item.completed","item":{"type":"command_execution","id":"tool-1",
+            "status":"failed","exit_code":1,"command":"fixture","aggregated_output":"tool failure"}},
+    ]),
+])
+async def test_partial_protocol_exit_keeps_failure_and_filters_internal_frames(tmp_path,monkeypatch,harness,frames):
+    source=f"""import sys,json
+sys.stdin.readline()
+for frame in {frames!r}:
+ print(json.dumps(frame),flush=True)
+sys.exit(1)
+"""
+    app=runtime(tmp_path,monkeypatch,source)
+    monkeypatch.setenv("HARNESS_KIND",harness)
+    await endpoint(app,"/v1/turns")(runtime_app.TurnRequest(message="fixture",execution_id="receipt-1"))
+    result=await completed(app)
+    assert result["status"]=="failed" and result["error_code"]=="harness_result_missing"
+    serialized=json.dumps(list(app.state.execution.events))
+    assert "non-public-fixture" not in serialized
+    assert ("visible-fragment" if harness=="claude" else "tool-1") in serialized
+
+
+async def test_missing_runner_executable_never_registers_an_execution(tmp_path,monkeypatch):
+    app=runtime(tmp_path,monkeypatch,"")
+    monkeypatch.setattr(runtime_app,"command",lambda *args:HarnessCommand(
+        [str(tmp_path/"does-not-exist")],{},streaming_input=True))
+    with pytest.raises(FileNotFoundError):
+        await endpoint(app,"/v1/turns")(runtime_app.TurnRequest(message="fixture"))
+    assert app.state.execution is None

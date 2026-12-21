@@ -220,3 +220,50 @@ async def test_oversized_job_results_use_bounded_outbox_facts_without_suppressio
         assert "x"*100 not in message
         assert (await store.get_job_outbox(group.id)).state=="delivered"
     finally:await store.close()
+
+
+async def test_mixed_group_keeps_success_and_sanitized_member_failure(tmp_path):
+    store,_,thread,origin=await setup(tmp_path)
+    try:
+        requests=[JobRequest(local_job_id=f"part-{index}",kind=JobKind.OPERATION,
+            adapter="fake",descriptor_id="fake",descriptor_version="1",descriptor_digest="a"*64,
+            idempotency_key=f"mixed-test-{index}") for index in range(2)]
+        _,jobs=await store.create_job_group("owner",JobGroupCreate(thread_id=thread.id,
+            origin_turn_id=origin.id,idempotency_key="mixed-test-group",jobs=requests))
+        await store.transition_job(jobs[0].id,JobState.SUCCEEDED,expected_generation=0,result={"count":3})
+        broker=StoreBroker(store)
+        dispatcher=ContinuationDispatcher(store,broker)
+        assert await dispatcher.run_once()==0
+        await store.transition_job(jobs[1].id,JobState.FAILED,expected_generation=0,result={
+            "error_code":"provider_input_invalid",
+            "error_detail":external_error_detail("invalid","Bad input token=private-marker")})
+        assert await dispatcher.run_once()==1
+        message=broker.submissions[-1][3]
+        assert all(job.id in message for job in jobs)
+        assert "SUCCEEDED" in message and "FAILED" in message and "Bad input" in message
+        assert "private-marker" not in message and await dispatcher.run_once()==0
+    finally:
+        await store.close()
+
+
+async def test_child_failure_reaches_parent_with_safe_diagnostic_identity(tmp_path):
+    from sandbox_harness.common.contracts.public_errors import public_job_result
+    store,_,thread,origin=await setup(tmp_path)
+    try:
+        child=JobRequest(local_job_id="child",kind=JobKind.HARNESS,adapter="child-harness",
+            descriptor_id="delegate.harness",descriptor_version="1",descriptor_digest="a"*64,
+            idempotency_key="fixture-child")
+        _,jobs=await store.create_job_group("owner",JobGroupCreate(thread_id=thread.id,
+            origin_turn_id=origin.id,idempotency_key="fixture-group",jobs=[child]))
+        failure={"error_code":"child_preparation_failed",
+            "error_detail":external_error_detail("fixture","Missing dependency token=private-marker")}
+        await store.transition_job(jobs[0].id,JobState.FAILED,expected_generation=0,result=failure)
+        broker=StoreBroker(store)
+        assert await ContinuationDispatcher(store,broker).run_once()==1
+        message=broker.submissions[-1][3]
+        public=public_job_result(failure,identity=jobs[0].id,origin="job-worker")
+        assert jobs[0].id in message and public["error_code"] in message
+        assert public["error_reason"] in message and "private-marker" not in message
+        assert public["troubleshooting_id"] in message
+    finally:
+        await store.close()

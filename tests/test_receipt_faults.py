@@ -150,3 +150,72 @@ async def test_late_success_is_consumed_even_after_deadline(provider,method,body
     result=await getattr(value,method)(dict(job("accepted"),provider_started_at="2000-01-01T00:00:00+00:00"))
     assert result.status=="success" and result.provider_job_id=="accepted"
     assert len(client.gets)==1 and not client.posts
+
+
+@pytest.mark.parametrize("case", ["broken","empty","zero","missing","too_large"])
+def test_unusable_audio_archives_never_publish(case):
+    import io
+    import tarfile
+    from sandbox_harness.services.media_worker.media_worker import MediaWorker
+    output=io.BytesIO()
+    with tarfile.open(fileobj=output,mode="w") as archive:
+        if case not in {"empty","broken"}:
+            entry=tarfile.TarInfo("info.txt" if case=="missing" else "file.mp3")
+            entry.size={"zero":0,"too_large":128}.get(case,3)
+            archive.addfile(entry,io.BytesIO(b"x"*entry.size))
+    payload=b"broken" if case=="broken" else output.getvalue()
+    with pytest.raises(ValueError):
+        MediaWorker._unwrap_provider_media(payload,"application/x-tar","audio",64)
+
+
+async def test_tripo_partial_download_reuses_first_role_and_never_regenerates(tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock
+    from sandbox_harness.services.media_worker.media_worker import DownloadedMedia
+    from sandbox_harness.common.storage.objects import ObjectStore
+    import hashlib
+
+    value=worker(objects=ObjectStore(tmp_path/"objects"))
+    calls=[]
+    staged=[]
+    async def download(url,expected_kind):
+        calls.append(url)
+        if len(calls)==2:
+            raise httpx.ReadError("fixture")
+        path=tmp_path/"part"
+        path.write_bytes(b"fixture")
+        return DownloadedMedia(path,7,hashlib.sha256(b"fixture").hexdigest(),"image/png")
+    async def persist(job_id,owner,generation,item):
+        staged.append(item)
+        return list(staged)
+    monkeypatch.setattr(value,"_download",download)
+    execution=AsyncMock(side_effect=AssertionError("creation must not repeat"))
+    monkeypatch.setattr(value,"_execute",execution)
+    value.store.persist_media_staged_output=persist
+    value.store.complete_media_job=AsyncMock(return_value=True)
+    receipt={"status":"success","provider_job_id":"accepted",
+        "outputs":[{"role":role,"filename":role,"url":"https://example.test/"+role,"kind":"image"}
+            for role in ("primary","preview")]}
+    current=dict(job("accepted"),adapter="tripo_v3",kind="model3d",provider="tripo",status="running",
+        phase="provider_output_retry",provider_result=receipt)
+    await value.process(current)
+    assert len(staged)==1 and staged[0]["role"]=="primary"
+    value.store.complete_media_job.assert_not_awaited()
+    await value.process(dict(current,generation=2,staged_outputs=list(staged)))
+    assert [url.split("/")[-1] for url in calls]==["primary","preview","preview"]
+    execution.assert_not_awaited()
+    value.store.complete_media_job.assert_awaited_once()
+    assert len(value.store.complete_media_job.await_args.kwargs["outputs"])==2
+
+
+def test_declared_media_digest_cannot_publish_changed_source(tmp_path):
+    from sandbox_harness.common.storage.objects import ObjectStore
+    import hashlib
+    objects=ObjectStore(tmp_path/"objects")
+    data=b"original"
+    digest=hashlib.sha256(data).hexdigest()
+    source=tmp_path/"part"
+    source.write_bytes(b"modified")
+    with pytest.raises(ValueError,match="digest"):
+        objects.put_file(source,digest=digest,size=len(data))
+    with pytest.raises(FileNotFoundError):
+        objects.get("sha256:"+digest,maximum=100)

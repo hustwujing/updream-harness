@@ -35,17 +35,29 @@ async def setup_job(tmp_path,name="media"):
     return settings,store,thread,turn,job
 
 
-@pytest.mark.parametrize("failure",["http","permission"])
+@pytest.mark.parametrize("failure",["http","permission","object-write","object-ack"])
 async def test_sync_provider_receipt_survives_download_retry_without_resubmit(tmp_path,monkeypatch,failure):
     settings,store,thread,turn,job=await setup_job(tmp_path,"receipt")
     worker=MediaWorker(settings,store,ObjectStore(tmp_path/"objects"),MediaCatalog())
     submits=0;downloads=0
+    if failure.startswith("object-"):
+        original=worker.objects.put_file
+        writes=0
+        def fail_first_write(*args,**kwargs):
+            nonlocal writes
+            writes+=1
+            if writes==1:
+                if failure=="object-ack":
+                    original(*args,**kwargs)
+                raise PermissionError("storage fixture")
+            return original(*args,**kwargs)
+        monkeypatch.setattr(worker.objects,"put_file",fail_first_write)
     async def execute(_job):
         nonlocal submits;submits+=1
         return ProviderResult("success",url="https://allowed.test/image.png")
     async def download(*args,**kwargs):
         nonlocal downloads;downloads+=1
-        if downloads==1:
+        if downloads==1 and not failure.startswith("object-"):
             if failure=="permission":raise PermissionError("staging temporarily unavailable")
             request=httpx.Request("GET","https://allowed.test/image.png")
             raise httpx.HTTPStatusError("temporary",request=request,response=httpx.Response(503,request=request))

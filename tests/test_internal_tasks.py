@@ -140,6 +140,8 @@ def test_signed_tasks_are_idempotent_isolated_and_polled(tmp_path):
     app = make_app(tmp_path)
     with TestClient(app) as client:
         assert client.get(ROOT, headers={"appid": "test-app", "appkey": SECRET}).status_code == 401
+        expired=client.get(ROOT,headers=headers(ROOT,stamp=int(time.time())-86400))
+        assert expired.status_code==401 and expired.json()["detail"]=="task_signature_expired"
         upload_body=b"signed attachment"
         upload_path=ROOT+"/uploads?extern_user_id=customer&mime=text%2Fplain&name=input.txt"
         uploaded=client.post(upload_path,content=upload_body,headers=headers(
@@ -302,7 +304,7 @@ def test_task_list_uses_keyset_pagination_and_bounded_status_batches(tmp_path):
         assert client.get("/api/tasks/statuses?ids=bad").status_code==422
 
 
-def test_queued_task_can_pause_and_resume_once_under_the_same_id(tmp_path):
+def test_queued_task_can_pause_and_resume_once_under_the_same_id(tmp_path,monkeypatch):
     app = make_app(tmp_path)
     with TestClient(app) as client:
         response = client.post("/api/tasks", json={"message": "Pause test", "idempotency_key": "browser-pause"})
@@ -313,6 +315,12 @@ def test_queued_task_can_pause_and_resume_once_under_the_same_id(tmp_path):
         paused = client.get(path).json()
         assert paused["status"] == "PAUSED"
         action = {"pause_generation": paused["pause_generation"]}
+        with monkeypatch.context() as patch:
+            from unittest.mock import AsyncMock
+            patch.setattr(app.state.store,"list_pause_participants",AsyncMock(return_value=[]))
+            refused=client.post(path+"/resume",json=action)
+            assert refused.status_code==409 and refused.json()["detail"]=="task_resume_checkpoint_unavailable"
+        assert client.get(path).json()["status"]=="PAUSED"
         resumed = client.post(path + "/resume", json=action)
         assert resumed.status_code == 202, resumed.text
         assert client.post(path + "/resume", json=action).status_code == 202

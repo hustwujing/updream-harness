@@ -70,6 +70,10 @@ def test_thread_delete_hides_committed_thread_while_sandbox_cleanup_is_pending(t
         assert response.status_code == 202
         pending = response.json()
         assert pending["state"] == "pending" and pending["deletion_committed"] is True
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            replies=list(pool.map(lambda _:client.delete(path),range(3)))
+        assert all(reply.status_code==202 and reply.json()==pending for reply in replies)
         assert client.delete(path).json() == pending
         assert client.get("/api/threads").json() == []
         assert client.get("/api/threads?archived=true").json() == []
@@ -265,3 +269,35 @@ def test_chat_existing_same_name_uploads_keep_owner_and_idempotency(tmp_path):
         assert client.post(path,json=payload).json()['id']==first.json()['id']
         assert [item['name'] for item in first.json()['attachments']]==[
             'image.png','image (2).png','image (3).png','image (4).png']
+
+
+def test_overlapping_duplicate_append_has_one_delivery_with_distinct_names(tmp_path):
+    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    app=create_app(Settings(data_root=tmp_path,database_url="sqlite+aiosqlite:///"+str(tmp_path/"race.db"),
+        redis_url="",backend="fake",object_backend="local",model_catalog_discovery=False))
+    delivering=Event()
+    resume=Event()
+    calls=[]
+    async def hold(value):
+        calls.append(value.id)
+        delivering.set()
+        await asyncio.to_thread(resume.wait,10)
+    app.state.broker.try_deliver_input=hold
+    with TestClient(app) as client, ThreadPoolExecutor(max_workers=2) as pool:
+        thread=client.post("/api/threads",json={"harness":"codex","model":"gpt-5.6"}).json()
+        receipts=[client.post("/api/uploads?name=same.png&mime=image/png",content=x).json() for x in (b"a",b"b")]
+        turn=client.post(f"/api/threads/{thread['id']}/turns",json={"message":"fixture",
+            "idempotency_key":"overlap-turn-key","delivery_mode":"queue"}).json()
+        path=f"/api/turns/{turn['id']}/inputs"
+        data={"message":"next","attachments":receipts,"idempotency_key":"overlap-input-key"}
+        first=pool.submit(client.post,path,json=data)
+        try:
+            assert delivering.wait(5)
+            repeated=client.post(path,json=data)
+            assert repeated.is_success and repeated.json()["id"]==calls[0]
+        finally:
+            resume.set()
+        assert first.result().json()["id"]==calls[0] and len(calls)==1
+        assert [x["name"] for x in repeated.json()["attachments"]]==["same.png","same (2).png"]

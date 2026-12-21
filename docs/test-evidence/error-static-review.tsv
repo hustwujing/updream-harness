@@ -1,0 +1,515 @@
+序号	基线提交	路径和行号	命中规则	对应检查点	静态分组说明
+1	6dac768	src/controlled_runtime/sam3_job.py:42	broad	D06	受控进程就绪等待、进程退出和设备错误分类；额外检查 CPU 拒绝与 CUDA 分类
+2	6dac768	src/controlled_runtime/sam3_job.py:78	broad,silent	D06	受控进程就绪等待、进程退出和设备错误分类；额外检查 CPU 拒绝与 CUDA 分类
+3	6dac768	src/controlled_runtime/sam3_job.py:120	exception-text	D06	受控进程就绪等待、进程退出和设备错误分类；额外检查 CPU 拒绝与 CUDA 分类
+4	6dac768	src/sandbox_bootstrap/supervisor.py:150	empty-return	B05	引导健康、安装拒绝和代理断开；安装异常文本仅限内部调用，外层需稳定码
+5	6dac768	src/sandbox_bootstrap/supervisor.py:161	empty-return	B05	引导健康、安装拒绝和代理断开；安装异常文本仅限内部调用，外层需稳定码
+6	6dac768	src/sandbox_bootstrap/supervisor.py:165	silent	B05	引导健康、安装拒绝和代理断开；安装异常文本仅限内部调用，外层需稳定码
+7	6dac768	src/sandbox_bootstrap/supervisor.py:250	exception-text	B05	引导健康、安装拒绝和代理断开；安装异常文本仅限内部调用，外层需稳定码
+8	6dac768	src/sandbox_bootstrap/supervisor.py:252	exception-text	B05	引导健康、安装拒绝和代理断开；安装异常文本仅限内部调用，外层需稳定码
+9	6dac768	src/sandbox_bootstrap/supervisor.py:293	silent	B05	引导健康、安装拒绝和代理断开；安装异常文本仅限内部调用，外层需稳定码
+10	6dac768	src/sandbox_bootstrap/supervisor.py:303	silent	B05	引导健康、安装拒绝和代理断开；安装异常文本仅限内部调用，外层需稳定码
+11	6dac768	src/sandbox_bootstrap/supervisor.py:305	empty-return	B05	引导健康、安装拒绝和代理断开；安装异常文本仅限内部调用，外层需稳定码
+12	6dac768	src/sandbox_bootstrap/supervisor.py:307	broad	B05	引导健康、安装拒绝和代理断开；安装异常文本仅限内部调用，外层需稳定码
+13	6dac768	src/sandbox_bootstrap/supervisor.py:322	broad	B05	引导健康、安装拒绝和代理断开；安装异常文本仅限内部调用，外层需稳定码
+14	6dac768	src/sandbox_harness/common/artifacts/artifact_gateway.py:82	empty-return	E12	格式探测拒绝、写入失败删除临时文件并抛出
+15	6dac768	src/sandbox_harness/common/artifacts/artifact_gateway.py:228	broad	E12	格式探测拒绝、写入失败删除临时文件并抛出
+16	6dac768	src/sandbox_harness/common/catalog/model_discovery.py:169	empty-return	C01	目录快照失败保留前一份可用路由；健康探测独立
+17	6dac768	src/sandbox_harness/common/catalog/model_discovery.py:171	broad,empty-return	C01	目录快照失败保留前一份可用路由；健康探测独立
+18	6dac768	src/sandbox_harness/common/catalog/model_discovery.py:246	broad	C01	目录快照失败保留前一份可用路由；健康探测独立
+19	6dac768	src/sandbox_harness/common/contracts/public_errors.py:49	empty-return	G04	未通过信封校验的原因不得公开
+20	6dac768	src/sandbox_harness/common/db/api_repositories.py:161	silent	A07	跨域回执读取失败后按同一操作推进
+21	6dac768	src/sandbox_harness/common/db/events.py:280	empty-return	G03	历史活动缺字段允许空展示；持久状态仍独立
+22	6dac768	src/sandbox_harness/common/db/events.py:374	silent	G03	历史活动缺字段允许空展示；持久状态仍独立
+23	6dac768	src/sandbox_harness/common/db/handoff.py:311	broad	H03	记录失败后分类调度或终止
+24	6dac768	src/sandbox_harness/common/db/job_activity.py:80	silent	C06	历史活动游标容错，持久事件另验
+25	6dac768	src/sandbox_harness/common/db/job_attempts.py:71	exception-text	D03	竞争领取忽略已被领取或终态，其他异常需上抛
+26	6dac768	src/sandbox_harness/common/db/job_groups.py:347	empty-return	D10	无父组的查询无续轮目标
+27	6dac768	src/sandbox_harness/common/db/job_terminal.py:23	silent	D10	模型活动历史 JSON 容错，终态与出站消息须单独核验
+28	6dac768	src/sandbox_harness/common/db/job_terminal.py:130	silent	D10	模型活动历史 JSON 容错，终态与出站消息须单独核验
+29	6dac768	src/sandbox_harness/common/db/sandbox.py:164	silent	B01	历史回执解析跳过；孤儿回收仍需持久所有权保护
+30	6dac768	src/sandbox_harness/common/events/events.py:49	empty-return	G05	Redis 不可用降级或拒绝，损坏增量不作为持久进度
+31	6dac768	src/sandbox_harness/common/events/events.py:194	silent	G05	Redis 不可用降级或拒绝，损坏增量不作为持久进度
+32	6dac768	src/sandbox_harness/common/events/events.py:215	silent	G05	Redis 不可用降级或拒绝，损坏增量不作为持久进度
+33	6dac768	src/sandbox_harness/common/events/events.py:238	silent	G05	Redis 不可用降级或拒绝，损坏增量不作为持久进度
+34	6dac768	src/sandbox_harness/common/events/runtime_stream.py:124	broad	C06	持久化失败保留批次，实时发布与 ACK 异常可重放
+35	6dac768	src/sandbox_harness/common/events/runtime_stream.py:133	broad	C06	持久化失败保留批次，实时发布与 ACK 异常可重放
+36	6dac768	src/sandbox_harness/common/events/runtime_stream.py:151	broad	C06	持久化失败保留批次，实时发布与 ACK 异常可重放
+37	6dac768	src/sandbox_harness/common/events/runtime_stream.py:180	broad	C06	持久化失败保留批次，实时发布与 ACK 异常可重放
+38	6dac768	src/sandbox_harness/common/events/runtime_stream.py:193	broad	C06	持久化失败保留批次，实时发布与 ACK 异常可重放
+39	6dac768	src/sandbox_harness/common/execution/job_adapters.py:47	exception-text	D01	资源容量转预受理等待
+40	6dac768	src/sandbox_harness/common/execution/job_worker.py:54	broad	D08	收集与策略拒绝、租约、心跳及退避；核对受理代次和终态
+41	6dac768	src/sandbox_harness/common/execution/job_worker.py:64	broad	D08	收集与策略拒绝、租约、心跳及退避；核对受理代次和终态
+42	6dac768	src/sandbox_harness/common/execution/job_worker.py:128	broad	D08	收集与策略拒绝、租约、心跳及退避；核对受理代次和终态
+43	6dac768	src/sandbox_harness/common/execution/job_worker.py:157	broad,exception-text	D08	收集与策略拒绝、租约、心跳及退避；核对受理代次和终态
+44	6dac768	src/sandbox_harness/common/execution/job_worker.py:172	empty-return,exception-text	D08	收集与策略拒绝、租约、心跳及退避；核对受理代次和终态
+45	6dac768	src/sandbox_harness/common/execution/job_worker.py:196	broad	D08	收集与策略拒绝、租约、心跳及退避；核对受理代次和终态
+46	6dac768	src/sandbox_harness/common/execution/job_worker.py:215	broad	D08	收集与策略拒绝、租约、心跳及退避；核对受理代次和终态
+47	6dac768	src/sandbox_harness/common/execution/job_worker.py:237	broad	D08	收集与策略拒绝、租约、心跳及退避；核对受理代次和终态
+48	6dac768	src/sandbox_harness/common/execution/job_worker.py:364	empty-return,exception-text	D08	收集与策略拒绝、租约、心跳及退避；核对受理代次和终态
+49	6dac768	src/sandbox_harness/common/execution/job_worker.py:408	empty-return	D08	收集与策略拒绝、租约、心跳及退避；核对受理代次和终态
+50	6dac768	src/sandbox_harness/common/execution/job_worker.py:413	empty-return,exception-text	D08	收集与策略拒绝、租约、心跳及退避；核对受理代次和终态
+51	6dac768	src/sandbox_harness/common/execution/job_worker.py:432	empty-return	D08	收集与策略拒绝、租约、心跳及退避；核对受理代次和终态
+52	6dac768	src/sandbox_harness/common/execution/job_worker.py:440	broad,empty-return	D08	收集与策略拒绝、租约、心跳及退避；核对受理代次和终态
+53	6dac768	src/sandbox_harness/common/execution/job_worker.py:480	empty-return,exception-text	D08	收集与策略拒绝、租约、心跳及退避；核对受理代次和终态
+54	6dac768	src/sandbox_harness/common/execution/job_worker.py:499	exception-text	D08	收集与策略拒绝、租约、心跳及退避；核对受理代次和终态
+55	6dac768	src/sandbox_harness/common/execution/job_worker.py:504	exception-text	D08	收集与策略拒绝、租约、心跳及退避；核对受理代次和终态
+56	6dac768	src/sandbox_harness/common/execution/job_worker.py:520	exception-text	D08	收集与策略拒绝、租约、心跳及退避；核对受理代次和终态
+57	6dac768	src/sandbox_harness/common/execution/job_worker.py:542	silent	A06	等待超时及暂停失败记录在参与者状态，检查恢复资格
+58	6dac768	src/sandbox_harness/common/execution/job_worker.py:591	broad,exception-text	A06	等待超时及暂停失败记录在参与者状态，检查恢复资格
+59	6dac768	src/sandbox_harness/common/execution/job_worker.py:631	broad,silent	D09	取消探测失败按未知收敛；清理由独立租约重试
+60	6dac768	src/sandbox_harness/common/execution/job_worker.py:688	broad,exception-text	D09	取消探测失败按未知收敛；清理由独立租约重试
+61	6dac768	src/sandbox_harness/common/execution/sandbox_inspector.py:115	broad	B09	目录降级、控制过期、接管和检查点提交，失败不释放未确认资源
+62	6dac768	src/sandbox_harness/common/execution/sandbox_inspector.py:120	broad,empty-return	B09	目录降级、控制过期、接管和检查点提交，失败不释放未确认资源
+63	6dac768	src/sandbox_harness/common/execution/sandbox_inspector.py:152	broad	B09	目录降级、控制过期、接管和检查点提交，失败不释放未确认资源
+64	6dac768	src/sandbox_harness/common/execution/sandbox_inspector.py:159	silent	B09	目录降级、控制过期、接管和检查点提交，失败不释放未确认资源
+65	6dac768	src/sandbox_harness/common/execution/sandbox_inspector.py:168	broad	B09	目录降级、控制过期、接管和检查点提交，失败不释放未确认资源
+66	6dac768	src/sandbox_harness/common/execution/sandbox_inspector.py:174	silent	B09	目录降级、控制过期、接管和检查点提交，失败不释放未确认资源
+67	6dac768	src/sandbox_harness/common/execution/sandbox_inspector.py:198	empty-return	B09	目录降级、控制过期、接管和检查点提交，失败不释放未确认资源
+68	6dac768	src/sandbox_harness/common/execution/sandbox_inspector.py:264	broad	B09	目录降级、控制过期、接管和检查点提交，失败不释放未确认资源
+69	6dac768	src/sandbox_harness/common/execution/sandbox_inspector.py:292	broad	B09	目录降级、控制过期、接管和检查点提交，失败不释放未确认资源
+70	6dac768	src/sandbox_harness/common/execution/sandbox_inspector.py:533	broad	B09	目录降级、控制过期、接管和检查点提交，失败不释放未确认资源
+71	6dac768	src/sandbox_harness/common/execution/sandbox_inspector.py:579	broad	B09	目录降级、控制过期、接管和检查点提交，失败不释放未确认资源
+72	6dac768	src/sandbox_harness/common/execution/sandbox_inspector.py:621	exception-text	B09	目录降级、控制过期、接管和检查点提交，失败不释放未确认资源
+73	6dac768	src/sandbox_harness/common/execution/sandbox_inspector.py:630	broad	B09	目录降级、控制过期、接管和检查点提交，失败不释放未确认资源
+74	6dac768	src/sandbox_harness/common/execution/sandbox_inspector.py:636	broad	B09	目录降级、控制过期、接管和检查点提交，失败不释放未确认资源
+75	6dac768	src/sandbox_harness/common/execution/sandbox_inspector.py:650	broad	B09	目录降级、控制过期、接管和检查点提交，失败不释放未确认资源
+76	6dac768	src/sandbox_harness/common/execution/turn_broker.py:140	broad,empty-return	B01	启动、调度、扫描、归属核对，仅明确不存在返回空
+77	6dac768	src/sandbox_harness/common/execution/turn_broker.py:263	broad	B01	启动、调度、扫描、归属核对，仅明确不存在返回空
+78	6dac768	src/sandbox_harness/common/execution/turn_broker.py:288	empty-return	B01	启动、调度、扫描、归属核对，仅明确不存在返回空
+79	6dac768	src/sandbox_harness/common/execution/turn_broker.py:351	broad	B01	启动、调度、扫描、归属核对，仅明确不存在返回空
+80	6dac768	src/sandbox_harness/common/execution/turn_broker.py:361	broad	B01	启动、调度、扫描、归属核对，仅明确不存在返回空
+81	6dac768	src/sandbox_harness/common/execution/turn_broker.py:373	broad	B01	启动、调度、扫描、归属核对，仅明确不存在返回空
+82	6dac768	src/sandbox_harness/common/execution/turn_broker.py:395	broad	B01	启动、调度、扫描、归属核对，仅明确不存在返回空
+83	6dac768	src/sandbox_harness/common/execution/turn_broker.py:441	broad	B01	启动、调度、扫描、归属核对，仅明确不存在返回空
+84	6dac768	src/sandbox_harness/common/execution/turn_broker.py:596	broad	A05	交互送达和后台沙箱查询分层；失败不得伪造确认
+85	6dac768	src/sandbox_harness/common/execution/turn_broker.py:632	empty-return	A05	交互送达和后台沙箱查询分层；失败不得伪造确认
+86	6dac768	src/sandbox_harness/common/execution/turn_broker.py:695	broad	B02	创建、续租和租约争用；数据库操作屏蔽取消期间仍需写入隔离
+87	6dac768	src/sandbox_harness/common/execution/turn_broker.py:851	exception-text	B02	创建、续租和租约争用；数据库操作屏蔽取消期间仍需写入隔离
+88	6dac768	src/sandbox_harness/common/execution/turn_broker.py:877	broad	B02	创建、续租和租约争用；数据库操作屏蔽取消期间仍需写入隔离
+89	6dac768	src/sandbox_harness/common/execution/turn_broker.py:890	empty-return	B02	创建、续租和租约争用；数据库操作屏蔽取消期间仍需写入隔离
+90	6dac768	src/sandbox_harness/common/execution/turn_broker.py:897	broad	B02	创建、续租和租约争用；数据库操作屏蔽取消期间仍需写入隔离
+91	6dac768	src/sandbox_harness/common/execution/turn_broker.py:937	broad	B02	创建、续租和租约争用；数据库操作屏蔽取消期间仍需写入隔离
+92	6dac768	src/sandbox_harness/common/execution/turn_broker.py:964	broad	B02	创建、续租和租约争用；数据库操作屏蔽取消期间仍需写入隔离
+93	6dac768	src/sandbox_harness/common/execution/turn_broker.py:1020	broad	B07	流断开先刷新缓冲；项目清单失败走同步
+94	6dac768	src/sandbox_harness/common/execution/turn_broker.py:1190	broad	B07	流断开先刷新缓冲；项目清单失败走同步
+95	6dac768	src/sandbox_harness/common/execution/turn_broker.py:1342	exception-text	B06	快照及交付清理；发布失败保护旧指针
+96	6dac768	src/sandbox_harness/common/execution/turn_broker.py:1353	broad	B06	快照及交付清理；发布失败保护旧指针
+97	6dac768	src/sandbox_harness/common/execution/turn_broker.py:1361	broad	B06	快照及交付清理；发布失败保护旧指针
+98	6dac768	src/sandbox_harness/common/execution/turn_broker.py:1410	broad	B06	快照及交付清理；发布失败保护旧指针
+99	6dac768	src/sandbox_harness/common/execution/turn_broker.py:1421	silent	B06	快照及交付清理；发布失败保护旧指针
+100	6dac768	src/sandbox_harness/common/execution/turn_broker.py:1446	exception-text	B06	快照及交付清理；发布失败保护旧指针
+101	6dac768	src/sandbox_harness/common/execution/turn_broker.py:1453	broad	B06	快照及交付清理；发布失败保护旧指针
+102	6dac768	src/sandbox_harness/common/execution/turn_broker.py:1457	broad	B06	快照及交付清理；发布失败保护旧指针
+103	6dac768	src/sandbox_harness/common/execution/turn_broker.py:1509	broad	C06	日志与执行分离，追踪写失败不得改变运行结果
+104	6dac768	src/sandbox_harness/common/execution/turn_broker.py:1519	broad	C06	日志与执行分离，追踪写失败不得改变运行结果
+105	6dac768	src/sandbox_harness/common/execution/turn_broker.py:1558	broad	C06	日志与执行分离，追踪写失败不得改变运行结果
+106	6dac768	src/sandbox_harness/common/execution/turn_broker.py:1704	broad	C06	日志与执行分离，追踪写失败不得改变运行结果
+107	6dac768	src/sandbox_harness/common/execution/turn_broker.py:1797	broad	A04	追加输入失败需标记，暂停失败单独记录
+108	6dac768	src/sandbox_harness/common/execution/turn_broker.py:1861	broad	A04	追加输入失败需标记，暂停失败单独记录
+109	6dac768	src/sandbox_harness/common/execution/turn_broker.py:1888	broad,exception-text	A04	追加输入失败需标记，暂停失败单独记录
+110	6dac768	src/sandbox_harness/common/execution/turn_broker.py:1907	broad,silent	H04	已终止和清理路径；主错误与清理错误独立
+111	6dac768	src/sandbox_harness/common/execution/turn_broker.py:1909	broad,exception-text	H04	已终止和清理路径；主错误与清理错误独立
+112	6dac768	src/sandbox_harness/common/execution/turn_broker.py:1928	broad	H04	已终止和清理路径；主错误与清理错误独立
+113	6dac768	src/sandbox_harness/common/execution/turn_broker.py:1936	exception-text	H04	已终止和清理路径；主错误与清理错误独立
+114	6dac768	src/sandbox_harness/common/execution/turn_broker.py:1949	exception-text	H04	已终止和清理路径；主错误与清理错误独立
+115	6dac768	src/sandbox_harness/common/execution/turn_broker.py:1980	broad	H04	已终止和清理路径；主错误与清理错误独立
+116	6dac768	src/sandbox_harness/common/execution/turn_broker.py:2001	broad	H04	已终止和清理路径；主错误与清理错误独立
+117	6dac768	src/sandbox_harness/common/execution/turn_broker.py:2021	broad,exception-text	H04	已终止和清理路径；主错误与清理错误独立
+118	6dac768	src/sandbox_harness/common/execution/turn_broker.py:2033	exception-text	H04	已终止和清理路径；主错误与清理错误独立
+119	6dac768	src/sandbox_harness/common/jobs/media_authority.py:98	broad	E14	来源不可读延迟再查，不确认消息
+120	6dac768	src/sandbox_harness/common/models/model_activity.py:101	silent	C01	模型指标和非公开帧容错，不决定受理状态
+121	6dac768	src/sandbox_harness/common/models/model_activity.py:166	empty-return	C01	模型指标和非公开帧容错，不决定受理状态
+122	6dac768	src/sandbox_harness/common/models/model_activity.py:204	broad,empty-return	C01	模型指标和非公开帧容错，不决定受理状态
+123	6dac768	src/sandbox_harness/common/observability/diagnostics.py:130	silent	G04	诊断、HTTP 包装、导出和采样为旁路；业务异常继续传播
+124	6dac768	src/sandbox_harness/common/observability/http.py:26	broad	G04	诊断、HTTP 包装、导出和采样为旁路；业务异常继续传播
+125	6dac768	src/sandbox_harness/common/observability/http.py:79	broad	G04	诊断、HTTP 包装、导出和采样为旁路；业务异常继续传播
+126	6dac768	src/sandbox_harness/common/observability/http.py:106	broad	G04	诊断、HTTP 包装、导出和采样为旁路；业务异常继续传播
+127	6dac768	src/sandbox_harness/common/observability/observability.py:176	broad	G04	诊断、HTTP 包装、导出和采样为旁路；业务异常继续传播
+128	6dac768	src/sandbox_harness/common/observability/observability.py:363	broad,empty-return	G04	诊断、HTTP 包装、导出和采样为旁路；业务异常继续传播
+129	6dac768	src/sandbox_harness/common/observability/observability.py:380	broad	G04	诊断、HTTP 包装、导出和采样为旁路；业务异常继续传播
+130	6dac768	src/sandbox_harness/common/observability/observability.py:432	broad,silent	G04	诊断、HTTP 包装、导出和采样为旁路；业务异常继续传播
+131	6dac768	src/sandbox_harness/common/observability/observability.py:439	broad,silent	G04	诊断、HTTP 包装、导出和采样为旁路；业务异常继续传播
+132	6dac768	src/sandbox_harness/common/observability/observability.py:455	broad	G04	诊断、HTTP 包装、导出和采样为旁路；业务异常继续传播
+133	6dac768	src/sandbox_harness/common/observability/observability.py:459	empty-return	G04	诊断、HTTP 包装、导出和采样为旁路；业务异常继续传播
+134	6dac768	src/sandbox_harness/common/observability/observability.py:517	broad	G04	诊断、HTTP 包装、导出和采样为旁路；业务异常继续传播
+135	6dac768	src/sandbox_harness/common/observability/observability.py:523	silent	G04	诊断、HTTP 包装、导出和采样为旁路；业务异常继续传播
+136	6dac768	src/sandbox_harness/common/observability/observability.py:544	broad	G04	诊断、HTTP 包装、导出和采样为旁路；业务异常继续传播
+137	6dac768	src/sandbox_harness/common/observability/observability.py:552	broad	G04	诊断、HTTP 包装、导出和采样为旁路；业务异常继续传播
+138	6dac768	src/sandbox_harness/common/observability/observability.py:553	broad	G04	诊断、HTTP 包装、导出和采样为旁路；业务异常继续传播
+139	6dac768	src/sandbox_harness/common/observability/observability.py:568	broad,empty-return	G04	诊断、HTTP 包装、导出和采样为旁路；业务异常继续传播
+140	6dac768	src/sandbox_harness/common/observability/observability.py:619	broad,silent	G04	诊断、HTTP 包装、导出和采样为旁路；业务异常继续传播
+141	6dac768	src/sandbox_harness/common/observability/observability.py:698	broad	G04	诊断、HTTP 包装、导出和采样为旁路；业务异常继续传播
+142	6dac768	src/sandbox_harness/common/observability/observability.py:722	broad	G04	诊断、HTTP 包装、导出和采样为旁路；业务异常继续传播
+143	6dac768	src/sandbox_harness/common/observability/telemetry_ingest.py:231	silent	G04	诊断、HTTP 包装、导出和采样为旁路；业务异常继续传播
+144	6dac768	src/sandbox_harness/common/process/identity.py:9	empty-return	D07	进程启动身份不可读返回无身份，回收需核实进程
+145	6dac768	src/sandbox_harness/common/sandbox/allocation_client.py:111	exception-text	B02	申请结果未知转核对；接管不重新创建
+146	6dac768	src/sandbox_harness/common/sandbox/allocation_client.py:115	broad	B02	申请结果未知转核对；接管不重新创建
+147	6dac768	src/sandbox_harness/common/sandbox/allocation_client.py:123	broad	B02	申请结果未知转核对；接管不重新创建
+148	6dac768	src/sandbox_harness/common/sandbox/allocation_client.py:130	broad	B02	申请结果未知转核对；接管不重新创建
+149	6dac768	src/sandbox_harness/common/sandbox/allocation_client.py:142	broad	B02	申请结果未知转核对；接管不重新创建
+150	6dac768	src/sandbox_harness/common/sandbox/job_allocation.py:65	silent	B02	申请结果未知转核对；接管不重新创建
+151	6dac768	src/sandbox_harness/common/sandbox/job_allocation.py:87	broad	B02	申请结果未知转核对；接管不重新创建
+152	6dac768	src/sandbox_harness/common/sandbox/job_allocation.py:117	broad,exception-text	B02	申请结果未知转核对；接管不重新创建
+153	6dac768	src/sandbox_harness/common/sandbox/job_allocation.py:152	broad,exception-text	B02	申请结果未知转核对；接管不重新创建
+154	6dac768	src/sandbox_harness/common/sandbox/job_allocation.py:166	broad	B02	申请结果未知转核对；接管不重新创建
+155	6dac768	src/sandbox_harness/common/sandbox/ownership_cleanup.py:50	exception-text	H04	删除或确认失败保留责任，受控延迟重试
+156	6dac768	src/sandbox_harness/common/sandbox/ownership_cleanup.py:61	silent	H04	删除或确认失败保留责任，受控延迟重试
+157	6dac768	src/sandbox_harness/common/sandbox/ownership_cleanup.py:84	broad,empty-return	H04	删除或确认失败保留责任，受控延迟重试
+158	6dac768	src/sandbox_harness/common/sandbox/ownership_cleanup.py:88	silent	H04	删除或确认失败保留责任，受控延迟重试
+159	6dac768	src/sandbox_harness/common/sandbox/pool.py:185	exception-text	B01	创建、资源池健康、附着、接管及删除；确认不存在才释放
+160	6dac768	src/sandbox_harness/common/sandbox/pool.py:201	broad	B01	创建、资源池健康、附着、接管及删除；确认不存在才释放
+161	6dac768	src/sandbox_harness/common/sandbox/pool.py:216	broad	B01	创建、资源池健康、附着、接管及删除；确认不存在才释放
+162	6dac768	src/sandbox_harness/common/sandbox/pool.py:293	broad,silent	B01	创建、资源池健康、附着、接管及删除；确认不存在才释放
+163	6dac768	src/sandbox_harness/common/sandbox/pool.py:294	broad,silent	B01	创建、资源池健康、附着、接管及删除；确认不存在才释放
+164	6dac768	src/sandbox_harness/common/sandbox/pool.py:364	silent	B01	创建、资源池健康、附着、接管及删除；确认不存在才释放
+165	6dac768	src/sandbox_harness/common/sandbox/pool.py:388	broad	B01	创建、资源池健康、附着、接管及删除；确认不存在才释放
+166	6dac768	src/sandbox_harness/common/sandbox/pool.py:496	broad,exception-text	B01	创建、资源池健康、附着、接管及删除；确认不存在才释放
+167	6dac768	src/sandbox_harness/common/sandbox/pool.py:503	silent	B01	创建、资源池健康、附着、接管及删除；确认不存在才释放
+168	6dac768	src/sandbox_harness/common/sandbox/pool.py:508	silent	B01	创建、资源池健康、附着、接管及删除；确认不存在才释放
+169	6dac768	src/sandbox_harness/common/sandbox/pool.py:587	broad	B01	创建、资源池健康、附着、接管及删除；确认不存在才释放
+170	6dac768	src/sandbox_harness/common/sandbox/pool.py:614	broad	B01	创建、资源池健康、附着、接管及删除；确认不存在才释放
+171	6dac768	src/sandbox_harness/common/sandbox/pool.py:667	broad	B01	创建、资源池健康、附着、接管及删除；确认不存在才释放
+172	6dac768	src/sandbox_harness/common/sandbox/pool.py:726	broad	B01	创建、资源池健康、附着、接管及删除；确认不存在才释放
+173	6dac768	src/sandbox_harness/common/sandbox/pool.py:755	broad	B01	创建、资源池健康、附着、接管及删除；确认不存在才释放
+174	6dac768	src/sandbox_harness/common/sandbox/pool.py:822	broad	B01	创建、资源池健康、附着、接管及删除；确认不存在才释放
+175	6dac768	src/sandbox_harness/common/sandbox/pool.py:903	broad	B01	创建、资源池健康、附着、接管及删除；确认不存在才释放
+176	6dac768	src/sandbox_harness/common/sandbox/pool.py:934	broad	B01	创建、资源池健康、附着、接管及删除；确认不存在才释放
+177	6dac768	src/sandbox_harness/common/sandbox/runtime.py:69	silent	B07	可重试读写、临时下载、上传分片和快照清理；校验失败上抛
+178	6dac768	src/sandbox_harness/common/sandbox/runtime.py:141	silent	B07	可重试读写、临时下载、上传分片和快照清理；校验失败上抛
+179	6dac768	src/sandbox_harness/common/sandbox/runtime.py:187	broad	B07	可重试读写、临时下载、上传分片和快照清理；校验失败上抛
+180	6dac768	src/sandbox_harness/common/sandbox/runtime.py:443	broad	B07	可重试读写、临时下载、上传分片和快照清理；校验失败上抛
+181	6dac768	src/sandbox_harness/common/sandbox/runtime.py:456	silent	B07	可重试读写、临时下载、上传分片和快照清理；校验失败上抛
+182	6dac768	src/sandbox_harness/common/sandbox/runtime.py:523	silent	B07	可重试读写、临时下载、上传分片和快照清理；校验失败上抛
+183	6dac768	src/sandbox_harness/common/sandbox/runtime.py:613	silent	B07	可重试读写、临时下载、上传分片和快照清理；校验失败上抛
+184	6dac768	src/sandbox_harness/common/sandbox/runtime.py:649	silent	B07	可重试读写、临时下载、上传分片和快照清理；校验失败上抛
+185	6dac768	src/sandbox_harness/common/sandbox/runtime.py:1075	broad	B07	可重试读写、临时下载、上传分片和快照清理；校验失败上抛
+186	6dac768	src/sandbox_harness/common/sandbox/runtime.py:1164	broad	B07	可重试读写、临时下载、上传分片和快照清理；校验失败上抛
+187	6dac768	src/sandbox_harness/common/sandbox/runtime.py:1175	broad	B07	可重试读写、临时下载、上传分片和快照清理；校验失败上抛
+188	6dac768	src/sandbox_harness/common/sandbox/sandbox_aliyun.py:257	broad	B03	阿里云查询、枚举、续期和删除分类；瞬时空不证明不存在
+189	6dac768	src/sandbox_harness/common/sandbox/sandbox_aliyun.py:281	broad	B03	阿里云查询、枚举、续期和删除分类；瞬时空不证明不存在
+190	6dac768	src/sandbox_harness/common/sandbox/sandbox_aliyun.py:311	broad	B03	阿里云查询、枚举、续期和删除分类；瞬时空不证明不存在
+191	6dac768	src/sandbox_harness/common/sandbox/sandbox_aliyun.py:341	broad	B03	阿里云查询、枚举、续期和删除分类；瞬时空不证明不存在
+192	6dac768	src/sandbox_harness/common/sandbox/sandbox_aliyun.py:386	silent	B03	阿里云查询、枚举、续期和删除分类；瞬时空不证明不存在
+193	6dac768	src/sandbox_harness/common/sandbox/sandbox_aliyun.py:457	broad	B03	阿里云查询、枚举、续期和删除分类；瞬时空不证明不存在
+194	6dac768	src/sandbox_harness/common/sandbox/sandbox_aliyun.py:525	broad	B03	阿里云查询、枚举、续期和删除分类；瞬时空不证明不存在
+195	6dac768	src/sandbox_harness/common/sandbox/sandbox_aliyun.py:543	empty-return	B03	阿里云查询、枚举、续期和删除分类；瞬时空不证明不存在
+196	6dac768	src/sandbox_harness/common/sandbox/sandbox_aliyun.py:547	broad	B03	阿里云查询、枚举、续期和删除分类；瞬时空不证明不存在
+197	6dac768	src/sandbox_harness/common/sandbox/sandbox_aliyun.py:553	empty-return	B03	阿里云查询、枚举、续期和删除分类；瞬时空不证明不存在
+198	6dac768	src/sandbox_harness/common/sandbox/sandbox_opensandbox.py:167	silent	B03	OpenSandbox 就绪及枚举错误独立于阿里云，未做真机切换
+199	6dac768	src/sandbox_harness/common/sandbox/sandbox_opensandbox.py:267	broad	B03	OpenSandbox 就绪及枚举错误独立于阿里云，未做真机切换
+200	6dac768	src/sandbox_harness/common/sandbox/sandbox_opensandbox.py:271	silent	B03	OpenSandbox 就绪及枚举错误独立于阿里云，未做真机切换
+201	6dac768	src/sandbox_harness/common/sandbox/sandbox_opensandbox.py:349	empty-return	B03	OpenSandbox 就绪及枚举错误独立于阿里云，未做真机切换
+202	6dac768	src/sandbox_harness/common/scheduling/gpu_client.py:83	broad,empty-return	D07	心跳失效中止消费者，节点发现失败不虚报容量
+203	6dac768	src/sandbox_harness/common/scheduling/node_agent.py:20	empty-return	D07	心跳失效中止消费者，节点发现失败不虚报容量
+204	6dac768	src/sandbox_harness/common/scheduling/node_agent.py:34	silent	D07	心跳失效中止消费者，节点发现失败不虚报容量
+205	6dac768	src/sandbox_harness/common/scheduling/node_agent.py:71	silent	D07	心跳失效中止消费者，节点发现失败不虚报容量
+206	6dac768	src/sandbox_harness/common/scheduling/scheduler.py:243	broad,empty-return	D07	心跳失效中止消费者，节点发现失败不虚报容量
+207	6dac768	src/sandbox_harness/common/security/auth.py:51	empty-return	A01	无效口令哈希按认证失败处理
+208	6dac768	src/sandbox_harness/common/sites/site_bundle.py:52	empty-return	H01	暂存回收、源身份检查与解包失败清理
+209	6dac768	src/sandbox_harness/common/sites/site_bundle.py:63	silent	H01	暂存回收、源身份检查与解包失败清理
+210	6dac768	src/sandbox_harness/common/sites/site_bundle.py:185	broad	H01	暂存回收、源身份检查与解包失败清理
+211	6dac768	src/sandbox_harness/common/storage/objects.py:144	silent	E12	对象不存在与条件写冲突独立处理，禁止无校验采用旧对象
+212	6dac768	src/sandbox_harness/common/storage/objects.py:210	broad	E12	对象不存在与条件写冲突独立处理，禁止无校验采用旧对象
+213	6dac768	src/sandbox_harness/common/storage/objects.py:229	broad	E12	对象不存在与条件写冲突独立处理，禁止无校验采用旧对象
+214	6dac768	src/sandbox_harness/common/storage/objects.py:368	broad	E12	对象不存在与条件写冲突独立处理，禁止无校验采用旧对象
+215	6dac768	src/sandbox_harness/services/allocation_worker/aliyun_persistent_workspace.py:67	broad	B04	持久工作区创建、扩容、清理等待同身份核对
+216	6dac768	src/sandbox_harness/services/allocation_worker/aliyun_persistent_workspace.py:99	broad	B04	持久工作区创建、扩容、清理等待同身份核对
+217	6dac768	src/sandbox_harness/services/allocation_worker/aliyun_persistent_workspace.py:137	broad	B04	持久工作区创建、扩容、清理等待同身份核对
+218	6dac768	src/sandbox_harness/services/allocation_worker/aliyun_persistent_workspace.py:184	broad	B04	持久工作区创建、扩容、清理等待同身份核对
+219	6dac768	src/sandbox_harness/services/allocation_worker/aliyun_persistent_workspace.py:204	broad	B04	持久工作区创建、扩容、清理等待同身份核对
+220	6dac768	src/sandbox_harness/services/allocation_worker/allocation_dispatch.py:115	broad	B02	调度失败保存未知、循环退避
+221	6dac768	src/sandbox_harness/services/allocation_worker/allocation_dispatch.py:270	broad	B02	调度失败保存未知、循环退避
+222	6dac768	src/sandbox_harness/services/allocation_worker/allocation_dispatch.py:273	silent	B02	调度失败保存未知、循环退避
+223	6dac768	src/sandbox_harness/services/allocation_worker/persistent_workspace_service.py:92	broad	B04	服务重试有界，删除意图优先
+224	6dac768	src/sandbox_harness/services/allocation_worker/persistent_workspace_service.py:121	broad	B04	服务重试有界，删除意图优先
+225	6dac768	src/sandbox_harness/services/allocation_worker/persistent_workspace_service.py:127	silent	B04	服务重试有界，删除意图优先
+226	6dac768	src/sandbox_harness/services/api/app.py:481	exception-text	G01	签名失败和健康状态；公开错误码已收口
+227	6dac768	src/sandbox_harness/services/api/app.py:541	broad	G01	签名失败和健康状态；公开错误码已收口
+228	6dac768	src/sandbox_harness/services/api/app.py:544	broad	G01	签名失败和健康状态；公开错误码已收口
+229	6dac768	src/sandbox_harness/services/api/app.py:869	exception-text	E01	媒体取消拒绝，注册后目录准备失败独立降级
+230	6dac768	src/sandbox_harness/services/api/app.py:1067	broad	E01	媒体取消拒绝，注册后目录准备失败独立降级
+231	6dac768	src/sandbox_harness/services/api/app.py:1232	exception-text	A08	私有 Skill 冲突只公开稳定码
+232	6dac768	src/sandbox_harness/services/api/app.py:1507	exception-text	A07	线程删除幂等与交互目标缺失
+233	6dac768	src/sandbox_harness/services/api/app.py:1633	exception-text	A07	线程删除幂等与交互目标缺失
+234	6dac768	src/sandbox_harness/services/api/app.py:1710	silent	D09	修复停止失败仍返回成功，保留终态竞争的幂等语义
+235	6dac768	src/sandbox_harness/services/api/app.py:1736	broad	A04	追加投递未知与明确失败分开
+236	6dac768	src/sandbox_harness/services/api/app.py:1960	broad	B09	预览流与终端关闭；拒绝日志改用稳定码
+237	6dac768	src/sandbox_harness/services/api/app.py:1988	broad	B09	预览流与终端关闭；拒绝日志改用稳定码
+238	6dac768	src/sandbox_harness/services/api/app.py:2070	exception-text	B09	预览流与终端关闭；拒绝日志改用稳定码
+239	6dac768	src/sandbox_harness/services/api/app.py:2074	empty-return	B09	预览流与终端关闭；拒绝日志改用稳定码
+240	6dac768	src/sandbox_harness/services/api/app.py:2076	broad	B09	预览流与终端关闭；拒绝日志改用稳定码
+241	6dac768	src/sandbox_harness/services/api/app.py:2099	exception-text	B09	预览流与终端关闭；拒绝日志改用稳定码
+242	6dac768	src/sandbox_harness/services/api/app.py:2103	empty-return	B09	预览流与终端关闭；拒绝日志改用稳定码
+243	6dac768	src/sandbox_harness/services/api/app.py:2105	broad	B09	预览流与终端关闭；拒绝日志改用稳定码
+244	6dac768	src/sandbox_harness/services/api/app.py:2223	broad	H02	站点读取、预览依赖和转换失败；清除异常文本
+245	6dac768	src/sandbox_harness/services/api/app.py:2287	exception-text	H02	站点读取、预览依赖和转换失败；清除异常文本
+246	6dac768	src/sandbox_harness/services/api/app.py:2424	exception-text	G01	列表 limit 转换异常不再回显输入；删除缓存失效仍依赖过期
+247	6dac768	src/sandbox_harness/services/api/app.py:2636	silent	G01	列表 limit 转换异常不再回显输入；删除缓存失效仍依赖过期
+248	6dac768	src/sandbox_harness/services/api/app.py:2705	exception-text	A05	响应处理中复查交互状态
+249	6dac768	src/sandbox_harness/services/api/execution_graph.py:93	silent	G03	聚合跳过格式异常的模型活动，不影响任务终态
+250	6dac768	src/sandbox_harness/services/controlled_worker/controlled_media_adapter.py:45	silent	D06	受控执行的探测、资源、输入拒绝、子进程退出及清理
+251	6dac768	src/sandbox_harness/services/controlled_worker/controlled_media_adapter.py:46	broad,silent	D06	受控执行的探测、资源、输入拒绝、子进程退出及清理
+252	6dac768	src/sandbox_harness/services/controlled_worker/controlled_media_adapter.py:49	broad,silent	D06	受控执行的探测、资源、输入拒绝、子进程退出及清理
+253	6dac768	src/sandbox_harness/services/controlled_worker/controlled_media_adapter.py:112	empty-return	D06	受控执行的探测、资源、输入拒绝、子进程退出及清理
+254	6dac768	src/sandbox_harness/services/controlled_worker/controlled_media_adapter.py:125	exception-text	D06	受控执行的探测、资源、输入拒绝、子进程退出及清理
+255	6dac768	src/sandbox_harness/services/controlled_worker/controlled_media_adapter.py:139	exception-text	D06	受控执行的探测、资源、输入拒绝、子进程退出及清理
+256	6dac768	src/sandbox_harness/services/controlled_worker/controlled_media_adapter.py:160	broad	D06	受控执行的探测、资源、输入拒绝、子进程退出及清理
+257	6dac768	src/sandbox_harness/services/controlled_worker/controlled_media_runner.py:63	silent	D06	受控执行的探测、资源、输入拒绝、子进程退出及清理
+258	6dac768	src/sandbox_harness/services/controlled_worker/controlled_media_runner.py:65	silent	D06	受控执行的探测、资源、输入拒绝、子进程退出及清理
+259	6dac768	src/sandbox_harness/services/controlled_worker/controlled_media_runner.py:86	silent	D06	受控执行的探测、资源、输入拒绝、子进程退出及清理
+260	6dac768	src/sandbox_harness/services/controlled_worker/controlled_media_runner.py:139	empty-return	D06	受控执行的探测、资源、输入拒绝、子进程退出及清理
+261	6dac768	src/sandbox_harness/services/controlled_worker/controlled_service.py:60	silent	D06	受控执行的探测、资源、输入拒绝、子进程退出及清理
+262	6dac768	src/sandbox_harness/services/gpu_scheduler/gpu_service.py:40	empty-return	D07	节点观测失败和租约命令拒绝；调度器内部协议
+263	6dac768	src/sandbox_harness/services/gpu_scheduler/gpu_service.py:48	silent	D07	节点观测失败和租约命令拒绝；调度器内部协议
+264	6dac768	src/sandbox_harness/services/gpu_scheduler/gpu_service.py:84	broad	D07	节点观测失败和租约命令拒绝；调度器内部协议
+265	6dac768	src/sandbox_harness/services/gpu_scheduler/gpu_service.py:86	silent	D07	节点观测失败和租约命令拒绝；调度器内部协议
+266	6dac768	src/sandbox_harness/services/gpu_scheduler/gpu_service.py:117	exception-text	D07	节点观测失败和租约命令拒绝；调度器内部协议
+267	6dac768	src/sandbox_harness/services/gpu_scheduler/gpu_service.py:118	exception-text	D07	节点观测失败和租约命令拒绝；调度器内部协议
+268	6dac768	src/sandbox_harness/services/gpu_scheduler/gpu_service.py:136	exception-text	D07	节点观测失败和租约命令拒绝；调度器内部协议
+269	6dac768	src/sandbox_harness/services/job_worker/harness_job.py:117	exception-text	D04	子沙箱预检、接管、采集与清理；不得跨代提交
+270	6dac768	src/sandbox_harness/services/job_worker/harness_job.py:214	exception-text	D04	子沙箱预检、接管、采集与清理；不得跨代提交
+271	6dac768	src/sandbox_harness/services/job_worker/harness_job.py:230	broad	D04	子沙箱预检、接管、采集与清理；不得跨代提交
+272	6dac768	src/sandbox_harness/services/job_worker/harness_job.py:473	broad	D04	子沙箱预检、接管、采集与清理；不得跨代提交
+273	6dac768	src/sandbox_harness/services/job_worker/harness_job.py:528	broad,exception-text	D04	子沙箱预检、接管、采集与清理；不得跨代提交
+274	6dac768	src/sandbox_harness/services/job_worker/harness_job.py:542	broad	D04	子沙箱预检、接管、采集与清理；不得跨代提交
+275	6dac768	src/sandbox_harness/services/job_worker/harness_job.py:554	silent	D04	子沙箱预检、接管、采集与清理；不得跨代提交
+276	6dac768	src/sandbox_harness/services/job_worker/harness_job.py:631	broad	D04	子沙箱预检、接管、采集与清理；不得跨代提交
+277	6dac768	src/sandbox_harness/services/job_worker/harness_job.py:639	empty-return	D04	子沙箱预检、接管、采集与清理；不得跨代提交
+278	6dac768	src/sandbox_harness/services/job_worker/harness_job.py:645	exception-text	D04	子沙箱预检、接管、采集与清理；不得跨代提交
+279	6dac768	src/sandbox_harness/services/job_worker/harness_job.py:808	silent	D04	子沙箱预检、接管、采集与清理；不得跨代提交
+280	6dac768	src/sandbox_harness/services/job_worker/harness_job.py:812	exception-text	D04	子沙箱预检、接管、采集与清理；不得跨代提交
+281	6dac768	src/sandbox_harness/services/job_worker/harness_job.py:817	broad	D04	子沙箱预检、接管、采集与清理；不得跨代提交
+282	6dac768	src/sandbox_harness/services/job_worker/harness_job.py:825	broad,silent	D04	子沙箱预检、接管、采集与清理；不得跨代提交
+283	6dac768	src/sandbox_harness/services/job_worker/image_decompose_adapter.py:72	exception-text	E11	分层任务提交前取消
+284	6dac768	src/sandbox_harness/services/job_worker/job_service.py:168	broad	E14	调度与媒体出站消息循环记录失败并退避
+285	6dac768	src/sandbox_harness/services/job_worker/job_service.py:175	silent	E14	调度与媒体出站消息循环记录失败并退避
+286	6dac768	src/sandbox_harness/services/job_worker/job_service.py:184	broad	E14	调度与媒体出站消息循环记录失败并退避
+287	6dac768	src/sandbox_harness/services/job_worker/job_service.py:188	silent	E14	调度与媒体出站消息循环记录失败并退避
+288	6dac768	src/sandbox_harness/services/job_worker/media_render_adapter.py:162	broad,exception-text	D06	操作环境启动与释放
+289	6dac768	src/sandbox_harness/services/job_worker/media_render_adapter.py:260	exception-text	D06	操作环境启动与释放
+290	6dac768	src/sandbox_harness/services/job_worker/reviewer.py:47	broad	D05	审核收集失败上抛
+291	6dac768	src/sandbox_harness/services/media_worker/image_decompose_provider.py:166	broad	E11	下载异常清理临时文件
+292	6dac768	src/sandbox_harness/services/media_worker/media_reference_publisher.py:60	broad	E02	引用准备失败、退避与辅助状态写入
+293	6dac768	src/sandbox_harness/services/media_worker/media_reference_publisher.py:71	broad	E02	引用准备失败、退避与辅助状态写入
+294	6dac768	src/sandbox_harness/services/media_worker/media_reference_publisher.py:138	exception-text	E02	引用准备失败、退避与辅助状态写入
+295	6dac768	src/sandbox_harness/services/media_worker/media_reference_publisher.py:142	silent	E02	引用准备失败、退避与辅助状态写入
+296	6dac768	src/sandbox_harness/services/media_worker/media_worker.py:80	silent	E12	任务暂存、租约和处理异常；已修复原始异常文本进入事件
+297	6dac768	src/sandbox_harness/services/media_worker/media_worker.py:139	silent	E12	任务暂存、租约和处理异常；已修复原始异常文本进入事件
+298	6dac768	src/sandbox_harness/services/media_worker/media_worker.py:158	broad	E12	任务暂存、租约和处理异常；已修复原始异常文本进入事件
+299	6dac768	src/sandbox_harness/services/media_worker/media_worker.py:304	exception-text	E12	任务暂存、租约和处理异常；已修复原始异常文本进入事件
+300	6dac768	src/sandbox_harness/services/media_worker/media_worker.py:355	exception-text	E12	任务暂存、租约和处理异常；已修复原始异常文本进入事件
+301	6dac768	src/sandbox_harness/services/media_worker/media_worker.py:360	broad	E12	任务暂存、租约和处理异常；已修复原始异常文本进入事件
+302	6dac768	src/sandbox_harness/services/media_worker/media_worker.py:735	exception-text	E09	克隆音色等待和输入错误映射
+303	6dac768	src/sandbox_harness/services/media_worker/media_worker.py:738	exception-text	E09	克隆音色等待和输入错误映射
+304	6dac768	src/sandbox_harness/services/media_worker/media_worker.py:876	silent	E10	退避解析和轮询重试；已增加错任务及限流断言
+305	6dac768	src/sandbox_harness/services/media_worker/media_worker.py:882	silent	E10	退避解析和轮询重试；已增加错任务及限流断言
+306	6dac768	src/sandbox_harness/services/media_worker/media_worker.py:990	silent	E10	退避解析和轮询重试；已增加错任务及限流断言
+307	6dac768	src/sandbox_harness/services/media_worker/media_worker.py:1131	silent	E12	媒体嗅探、解包、临时下载清理
+308	6dac768	src/sandbox_harness/services/media_worker/media_worker.py:1188	broad	E12	媒体嗅探、解包、临时下载清理
+309	6dac768	src/sandbox_harness/services/media_worker/media_worker.py:1316	broad	E12	媒体嗅探、解包、临时下载清理
+310	6dac768	src/sandbox_harness/services/media_worker/minimax_voice.py:74	empty-return	E09	克隆查询与状态写入；已修复错误库存被当成不存在
+311	6dac768	src/sandbox_harness/services/media_worker/minimax_voice.py:207	exception-text	E09	克隆查询与状态写入；已修复错误库存被当成不存在
+312	6dac768	src/sandbox_harness/services/media_worker/minimax_voice.py:211	exception-text	E09	克隆查询与状态写入；已修复错误库存被当成不存在
+313	6dac768	src/sandbox_harness/services/media_worker/minimax_voice.py:215	broad	E09	克隆查询与状态写入；已修复错误库存被当成不存在
+314	6dac768	src/sandbox_harness/services/media_worker/minimax_voice.py:220	silent	E09	克隆查询与状态写入；已修复错误库存被当成不存在
+315	6dac768	src/sandbox_harness/services/platform_worker/job_continuation.py:104	broad,exception-text	D10	续轮永久错误与暂时失败区分
+316	6dac768	src/sandbox_harness/services/platform_worker/job_continuation.py:116	broad	D10	续轮永久错误与暂时失败区分
+317	6dac768	src/sandbox_harness/services/platform_worker/job_continuation.py:123	silent	D10	续轮永久错误与暂时失败区分
+318	6dac768	src/sandbox_harness/services/platform_worker/platform_service.py:52	broad	H03	平台调度、保留期、对象回收、后台操作各自记录或退避
+319	6dac768	src/sandbox_harness/services/platform_worker/platform_service.py:55	broad	H03	平台调度、保留期、对象回收、后台操作各自记录或退避
+320	6dac768	src/sandbox_harness/services/platform_worker/platform_service.py:97	silent	H03	平台调度、保留期、对象回收、后台操作各自记录或退避
+321	6dac768	src/sandbox_harness/services/platform_worker/platform_service.py:112	broad	H03	平台调度、保留期、对象回收、后台操作各自记录或退避
+322	6dac768	src/sandbox_harness/services/platform_worker/platform_service.py:124	broad	H03	平台调度、保留期、对象回收、后台操作各自记录或退避
+323	6dac768	src/sandbox_harness/services/platform_worker/platform_service.py:131	broad	H03	平台调度、保留期、对象回收、后台操作各自记录或退避
+324	6dac768	src/sandbox_harness/services/platform_worker/platform_service.py:138	broad	H03	平台调度、保留期、对象回收、后台操作各自记录或退避
+325	6dac768	src/sandbox_harness/services/platform_worker/platform_service.py:157	broad	H03	平台调度、保留期、对象回收、后台操作各自记录或退避
+326	6dac768	src/sandbox_harness/services/platform_worker/platform_service.py:165	empty-return	H03	平台调度、保留期、对象回收、后台操作各自记录或退避
+327	6dac768	src/sandbox_harness/services/platform_worker/platform_service.py:189	broad	H03	平台调度、保留期、对象回收、后台操作各自记录或退避
+328	6dac768	src/sandbox_harness/services/platform_worker/platform_service.py:217	broad	H03	平台调度、保留期、对象回收、后台操作各自记录或退避
+329	6dac768	src/sandbox_harness/services/platform_worker/platform_service.py:245	broad	H03	平台调度、保留期、对象回收、后台操作各自记录或退避
+330	6dac768	src/sandbox_harness/services/platform_worker/platform_service.py:257	broad	H03	平台调度、保留期、对象回收、后台操作各自记录或退避
+331	6dac768	src/sandbox_harness/services/platform_worker/platform_service.py:267	broad	H03	平台调度、保留期、对象回收、后台操作各自记录或退避
+332	6dac768	src/sandbox_harness/services/platform_worker/platform_service.py:319	broad	H03	平台调度、保留期、对象回收、后台操作各自记录或退避
+333	6dac768	src/sandbox_harness/services/platform_worker/platform_service.py:398	exception-text	E13	媒体续轮、投递失败与重试
+334	6dac768	src/sandbox_harness/services/platform_worker/platform_service.py:409	broad	E13	媒体续轮、投递失败与重试
+335	6dac768	src/sandbox_harness/services/platform_worker/platform_service.py:436	broad,exception-text	E13	媒体续轮、投递失败与重试
+336	6dac768	src/sandbox_harness/services/platform_worker/platform_service.py:443	broad	E13	媒体续轮、投递失败与重试
+337	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:157	silent	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+338	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:190	empty-return	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+339	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:271	broad	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+340	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:283	broad	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+341	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:343	empty-return	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+342	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:418	broad	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+343	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:431	exception-text	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+344	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:433	broad	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+345	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:467	broad	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+346	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:472	broad	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+347	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:499	broad	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+348	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:519	broad	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+349	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:524	broad	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+350	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:544	broad	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+351	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:546	broad	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+352	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:553	broad	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+353	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:580	exception-text	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+354	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:587	broad	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+355	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:694	broad	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+356	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:714	broad	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+357	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:959	broad	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+358	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:1063	exception-text	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+359	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:1105	broad	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+360	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:1142	exception-text	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+361	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:1151	broad	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+362	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:1168	broad	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+363	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:1189	broad	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+364	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:1254	silent	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+365	6dac768	src/sandbox_harness/services/sandbox_gateway/gateway.py:1260	broad	C01	网关输入、能力、撤销、遥测与上游输出终态，流结束和中断分开
+366	6dac768	src/sandbox_harness/services/sandbox_gateway/input_estimate.py:66	broad	C01	估算失败释放并发槽
+367	6dac768	src/sandbox_harness/services/sandbox_gateway/public_proxy.py:77	silent	B09	代理地址校验和连接、转发中断
+368	6dac768	src/sandbox_harness/services/sandbox_gateway/public_proxy.py:187	silent	B09	代理地址校验和连接、转发中断
+369	6dac768	src/sandbox_harness/services/sandbox_gateway/public_proxy.py:196	silent	B09	代理地址校验和连接、转发中断
+370	6dac768	src/sandbox_harness/services/sandbox_gateway/public_proxy.py:221	silent	B09	代理地址校验和连接、转发中断
+371	6dac768	src/sandbox_harness/services/sandbox_gateway/public_proxy.py:367	exception-text	B09	代理地址校验和连接、转发中断
+372	6dac768	src/sandbox_harness/services/sandbox_gateway/public_proxy.py:387	broad	B09	代理地址校验和连接、转发中断
+373	6dac768	src/sandbox_harness/services/site_worker/site_worker.py:48	silent	H01	站点心跳、归档与发布错误按阶段分开
+374	6dac768	src/sandbox_harness/services/site_worker/site_worker.py:67	broad	H01	站点心跳、归档与发布错误按阶段分开
+375	6dac768	src/sandbox_harness/services/site_worker/site_worker.py:94	broad	H01	站点心跳、归档与发布错误按阶段分开
+376	6dac768	src/sandbox_harness/services/site_worker/site_worker.py:162	exception-text	H01	站点心跳、归档与发布错误按阶段分开
+377	6dac768	src/sandbox_harness/services/site_worker/site_worker.py:168	broad	H01	站点心跳、归档与发布错误按阶段分开
+378	6dac768	src/sandbox_harness/services/task_projector/task_projector.py:62	broad	G01	任务投影与领取完成失败；依赖持久脏行
+379	6dac768	src/sandbox_harness/services/task_projector/task_projector.py:71	broad	G01	任务投影与领取完成失败；依赖持久脏行
+380	6dac768	src/sandbox_harness/services/task_projector/task_projector.py:96	silent	G01	任务投影与领取完成失败；依赖持久脏行
+381	6dac768	src/sandbox_harness/services/task_projector/task_projector_service.py:45	silent	G01	任务投影与领取完成失败；依赖持久脏行
+382	6dac768	src/sandbox_harness/tools/auth_cli.py:67	exception-text	G04	运维 CLI 和历史日志读取，非用户 API
+383	6dac768	src/sandbox_harness/tools/log_query.py:43	silent	G04	运维 CLI 和历史日志读取，非用户 API
+384	6dac768	src/sandbox_harness/tools/log_query.py:62	broad,silent	G04	运维 CLI 和历史日志读取，非用户 API
+385	6dac768	src/sandbox_runtime/app.py:132	broad	B06	Runtime 临时快照、进程身份和项目目录扫描
+386	6dac768	src/sandbox_runtime/app.py:418	empty-return	B06	Runtime 临时快照、进程身份和项目目录扫描
+387	6dac768	src/sandbox_runtime/app.py:425	empty-return	B06	Runtime 临时快照、进程身份和项目目录扫描
+388	6dac768	src/sandbox_runtime/app.py:435	empty-return	B06	Runtime 临时快照、进程身份和项目目录扫描
+389	6dac768	src/sandbox_runtime/app.py:562	silent	B06	Runtime 临时快照、进程身份和项目目录扫描
+390	6dac768	src/sandbox_runtime/app.py:659	silent	B09	后台任务恢复、PTY、取消与进程回收
+391	6dac768	src/sandbox_runtime/app.py:684	silent	B09	后台任务恢复、PTY、取消与进程回收
+392	6dac768	src/sandbox_runtime/app.py:702	exception-text	B09	后台任务恢复、PTY、取消与进程回收
+393	6dac768	src/sandbox_runtime/app.py:767	silent	B09	后台任务恢复、PTY、取消与进程回收
+394	6dac768	src/sandbox_runtime/app.py:771	silent	B09	后台任务恢复、PTY、取消与进程回收
+395	6dac768	src/sandbox_runtime/app.py:779	silent	B09	后台任务恢复、PTY、取消与进程回收
+396	6dac768	src/sandbox_runtime/app.py:787	silent	B09	后台任务恢复、PTY、取消与进程回收
+397	6dac768	src/sandbox_runtime/app.py:792	silent	B09	后台任务恢复、PTY、取消与进程回收
+398	6dac768	src/sandbox_runtime/app.py:832	silent	B09	后台任务恢复、PTY、取消与进程回收
+399	6dac768	src/sandbox_runtime/app.py:845	empty-return	B09	后台任务恢复、PTY、取消与进程回收
+400	6dac768	src/sandbox_runtime/app.py:871	broad	B09	后台任务恢复、PTY、取消与进程回收
+401	6dac768	src/sandbox_runtime/app.py:924	broad	C06	执行结束和日志收集；日志缺失不可证明业务成功
+402	6dac768	src/sandbox_runtime/app.py:965	empty-return	C06	执行结束和日志收集；日志缺失不可证明业务成功
+403	6dac768	src/sandbox_runtime/app.py:978	silent	C06	执行结束和日志收集；日志缺失不可证明业务成功
+404	6dac768	src/sandbox_runtime/app.py:1008	empty-return	C06	执行结束和日志收集；日志缺失不可证明业务成功
+405	6dac768	src/sandbox_runtime/app.py:1054	empty-return	C03	协议处理失败中断执行，检查异常终帧
+406	6dac768	src/sandbox_runtime/app.py:1192	broad	C03	协议处理失败中断执行，检查异常终帧
+407	6dac768	src/sandbox_runtime/app.py:1262	silent	B09	工作区检查、文件、进程和端口枚举允许局部失败
+408	6dac768	src/sandbox_runtime/app.py:1288	silent	B09	工作区检查、文件、进程和端口枚举允许局部失败
+409	6dac768	src/sandbox_runtime/app.py:1345	silent	B09	工作区检查、文件、进程和端口枚举允许局部失败
+410	6dac768	src/sandbox_runtime/app.py:1385	silent	B09	工作区检查、文件、进程和端口枚举允许局部失败
+411	6dac768	src/sandbox_runtime/app.py:1421	exception-text	B05	安装和配置失败返回内部协议拒绝
+412	6dac768	src/sandbox_runtime/app.py:1443	exception-text	B05	安装和配置失败返回内部协议拒绝
+413	6dac768	src/sandbox_runtime/app.py:1624	broad	B06	分片、快照、工作区恢复与提交，拒绝异常形状
+414	6dac768	src/sandbox_runtime/app.py:1657	exception-text	B06	分片、快照、工作区恢复与提交，拒绝异常形状
+415	6dac768	src/sandbox_runtime/app.py:1881	silent	B06	分片、快照、工作区恢复与提交，拒绝异常形状
+416	6dac768	src/sandbox_runtime/app.py:1933	silent	B06	分片、快照、工作区恢复与提交，拒绝异常形状
+417	6dac768	src/sandbox_runtime/app.py:1938	exception-text	B06	分片、快照、工作区恢复与提交，拒绝异常形状
+418	6dac768	src/sandbox_runtime/app.py:1977	exception-text	B06	分片、快照、工作区恢复与提交，拒绝异常形状
+419	6dac768	src/sandbox_runtime/app.py:1982	exception-text	B06	分片、快照、工作区恢复与提交，拒绝异常形状
+420	6dac768	src/sandbox_runtime/app.py:1987	exception-text	B06	分片、快照、工作区恢复与提交，拒绝异常形状
+421	6dac768	src/sandbox_runtime/app.py:1993	exception-text	B06	分片、快照、工作区恢复与提交，拒绝异常形状
+422	6dac768	src/sandbox_runtime/app.py:2001	exception-text	B06	分片、快照、工作区恢复与提交，拒绝异常形状
+423	6dac768	src/sandbox_runtime/app.py:2013	exception-text	B06	分片、快照、工作区恢复与提交，拒绝异常形状
+424	6dac768	src/sandbox_runtime/app.py:2089	broad	A04	执行初始化、事件 ACK 和交互写出后未知
+425	6dac768	src/sandbox_runtime/app.py:2143	exception-text	A04	执行初始化、事件 ACK 和交互写出后未知
+426	6dac768	src/sandbox_runtime/app.py:2208	broad	A04	执行初始化、事件 ACK 和交互写出后未知
+427	6dac768	src/sandbox_runtime/app.py:2213	broad	A04	执行初始化、事件 ACK 和交互写出后未知
+428	6dac768	src/sandbox_runtime/app.py:2449	broad	B09	后台启动异常处理进程与监视器
+429	6dac768	src/sandbox_runtime/app.py:2503	broad	B09	后台启动异常处理进程与监视器
+430	6dac768	src/sandbox_runtime/app.py:2507	silent	B09	后台启动异常处理进程与监视器
+431	6dac768	src/sandbox_runtime/app.py:2517	silent	B09	后台启动异常处理进程与监视器
+432	6dac768	src/sandbox_runtime/app.py:2816	empty-return	B08	交付意图、工作文件及挂载；清理与成果登记分离
+433	6dac768	src/sandbox_runtime/app.py:2894	exception-text	B08	交付意图、工作文件及挂载；清理与成果登记分离
+434	6dac768	src/sandbox_runtime/app.py:2900	exception-text	B08	交付意图、工作文件及挂载；清理与成果登记分离
+435	6dac768	src/sandbox_runtime/app.py:2991	broad	B08	交付意图、工作文件及挂载；清理与成果登记分离
+436	6dac768	src/sandbox_runtime/app.py:3015	broad	B08	交付意图、工作文件及挂载；清理与成果登记分离
+437	6dac768	src/sandbox_runtime/app.py:3111	silent	B08	交付意图、工作文件及挂载；清理与成果登记分离
+438	6dac768	src/sandbox_runtime/app.py:3125	silent	B08	交付意图、工作文件及挂载；清理与成果登记分离
+439	6dac768	src/sandbox_runtime/artifact_cli.py:63	exception-text	C05	CLI 返回非零退出；后台子进程退出回收
+440	6dac768	src/sandbox_runtime/background_supervisor.py:44	silent	C05	CLI 返回非零退出；后台子进程退出回收
+441	6dac768	src/sandbox_runtime/background_supervisor.py:62	silent	C05	CLI 返回非零退出；后台子进程退出回收
+442	6dac768	src/sandbox_runtime/codex_runner.py:62	silent	C02	Codex 控制帧与桥接失效；保留受理输入
+443	6dac768	src/sandbox_runtime/codex_runner.py:138	silent	C02	Codex 控制帧与桥接失效；保留受理输入
+444	6dac768	src/sandbox_runtime/codex_runner.py:157	broad	C02	Codex 控制帧与桥接失效；保留受理输入
+445	6dac768	src/sandbox_runtime/codex_runner.py:165	silent	C02	Codex 控制帧与桥接失效；保留受理输入
+446	6dac768	src/sandbox_runtime/codex_runner.py:175	silent	C02	Codex 控制帧与桥接失效；保留受理输入
+447	6dac768	src/sandbox_runtime/codex_runner.py:181	silent	C02	Codex 控制帧与桥接失效；保留受理输入
+448	6dac768	src/sandbox_runtime/codex_runner.py:187	silent	C02	Codex 控制帧与桥接失效；保留受理输入
+449	6dac768	src/sandbox_runtime/codex_runner.py:206	broad	C02	Codex 控制帧与桥接失效；保留受理输入
+450	6dac768	src/sandbox_runtime/deepseek_runner.py:59	silent	C04	DeepSeek 控制流处理
+451	6dac768	src/sandbox_runtime/event_journal.py:53	silent	C06	执行发现与终态后回收
+452	6dac768	src/sandbox_runtime/event_journal.py:146	empty-return	C06	执行发现与终态后回收
+453	6dac768	src/sandbox_runtime/instructions.py:130	silent	C05	指令与 CLI 输入检查；原生诊断不得直接作公开原因
+454	6dac768	src/sandbox_runtime/job_cli.py:39	empty-return	C05	指令与 CLI 输入检查；原生诊断不得直接作公开原因
+455	6dac768	src/sandbox_runtime/job_cli.py:290	exception-text	C05	指令与 CLI 输入检查；原生诊断不得直接作公开原因
+456	6dac768	src/sandbox_runtime/media_cli.py:88	exception-text	C05	指令与 CLI 输入检查；原生诊断不得直接作公开原因
+457	6dac768	src/sandbox_runtime/persistent_workspace.py:125	empty-return	B04	持久目录恢复失败回退
+458	6dac768	src/sandbox_runtime/preview_cli.py:65	broad	B09	预览停止失败保留原始失败路径
+459	6dac768	src/sandbox_runtime/preview_cli.py:67	broad,silent	B09	预览停止失败保留原始失败路径
+460	6dac768	src/sandbox_runtime/projectfs.py:151	silent	B08	缓存、挂载、发布确认与工作副本清理
+461	6dac768	src/sandbox_runtime/projectfs.py:161	broad,silent	B08	缓存、挂载、发布确认与工作副本清理
+462	6dac768	src/sandbox_runtime/projectfs.py:189	broad	B08	缓存、挂载、发布确认与工作副本清理
+463	6dac768	src/sandbox_runtime/projectfs.py:219	silent	B08	缓存、挂载、发布确认与工作副本清理
+464	6dac768	src/sandbox_runtime/projectfs.py:290	broad	B08	缓存、挂载、发布确认与工作副本清理
+465	6dac768	src/sandbox_runtime/projectfs.py:340	silent	B08	缓存、挂载、发布确认与工作副本清理
+466	6dac768	src/sandbox_runtime/projectfs.py:341	empty-return	B08	缓存、挂载、发布确认与工作副本清理
+467	6dac768	src/sandbox_runtime/projectfs_manager.py:186	empty-return	B08	缓存、挂载、发布确认与工作副本清理
+468	6dac768	src/sandbox_runtime/projectfs_manager.py:195	broad	B08	缓存、挂载、发布确认与工作副本清理
+469	6dac768	src/sandbox_runtime/projectfs_manager.py:229	broad	B08	缓存、挂载、发布确认与工作副本清理
+470	6dac768	src/sandbox_runtime/projectfs_manager.py:239	broad	B08	缓存、挂载、发布确认与工作副本清理
+471	6dac768	src/sandbox_runtime/projectfs_publish.py:135	broad	B08	缓存、挂载、发布确认与工作副本清理
+472	6dac768	src/sandbox_runtime/projectfs_publish.py:153	broad	B08	缓存、挂载、发布确认与工作副本清理
+473	6dac768	src/sandbox_runtime/projectfs_publish.py:195	silent	B08	缓存、挂载、发布确认与工作副本清理
+474	6dac768	src/sandbox_runtime/projectfs_publish.py:196	silent	B08	缓存、挂载、发布确认与工作副本清理
+475	6dac768	src/sandbox_runtime/projectfs_publish.py:199	silent	B08	缓存、挂载、发布确认与工作副本清理
+476	6dac768	src/sandbox_runtime/pty_service.py:71	silent	B09	PTY 读写关闭与资源回收
+477	6dac768	src/sandbox_runtime/pty_service.py:115	silent	B09	PTY 读写关闭与资源回收
+478	6dac768	src/sandbox_runtime/pty_service.py:122	silent	B09	PTY 读写关闭与资源回收
+479	6dac768	src/sandbox_runtime/pty_service.py:127	silent	B09	PTY 读写关闭与资源回收
+480	6dac768	src/sandbox_runtime/pty_service.py:149	broad	B09	PTY 读写关闭与资源回收
+481	6dac768	src/sandbox_runtime/site_cli.py:45	exception-text	C05	站点和私有 Skill CLI 非零退出
+482	6dac768	src/sandbox_runtime/user_skill_cli.py:145	exception-text	C05	站点和私有 Skill CLI 非零退出
+483	6dac768	web/src/DocumentPreview.jsx:28	response-check	H02	预览转换和缩略图降级；不影响原件下载
+484	6dac768	web/src/DocumentPreview.jsx:34	response-check	H02	预览转换和缩略图降级；不影响原件下载
+485	6dac768	web/src/DocumentPreview.jsx:55	response-check	H02	预览转换和缩略图降级；不影响原件下载
+486	6dac768	web/src/DocumentPreview.jsx:61	empty-catch	H02	预览转换和缩略图降级；不影响原件下载
+487	6dac768	web/src/ExecutionGraph.jsx:456	empty-catch	G03	手动布局存储不可用时仍保留内存状态
+488	6dac768	web/src/Model3DPreview.jsx:30	empty-catch	H02	预热编译失败后仍尝试实际渲染
+489	6dac768	web/src/SandboxWorkbench.jsx:25	empty-catch	B09	终端非协议消息和卸载撤销；授权依赖服务端到期
+490	6dac768	web/src/SandboxWorkbench.jsx:51	empty-promise-catch	B09	终端非协议消息和卸载撤销；授权依赖服务端到期
+491	6dac768	web/src/api.js:25	empty-catch	A02	响应解析与非成功状态交给统一错误映射
+492	6dac768	web/src/api.js:41	response-check	A02	响应解析与非成功状态交给统一错误映射
+493	6dac768	web/src/api.js:77	response-check	A02	响应解析与非成功状态交给统一错误映射
+494	6dac768	web/src/api.js:154	response-check	A02	响应解析与非成功状态交给统一错误映射
+495	6dac768	web/src/main.jsx:201	empty-promise-catch	A08	技能列表刷新失败保留旧列表，权限仍由后端核验
+496	6dac768	web/src/main.jsx:237	empty-promise-catch	B09	预览授权撤回异常和本地展示需区别，授权有到期时间
+497	6dac768	web/src/main.jsx:248	empty-catch	G05	媒体折叠和实时事件增量；依赖权威刷新
+498	6dac768	web/src/main.jsx:536	empty-promise-catch	G05	媒体折叠和实时事件增量；依赖权威刷新
+499	6dac768	web/src/main.jsx:538	empty-catch	G05	媒体折叠和实时事件增量；依赖权威刷新
+500	6dac768	web/src/main.jsx:539	empty-catch	G05	媒体折叠和实时事件增量；依赖权威刷新
+501	6dac768	web/src/main.jsx:540	empty-catch	G05	媒体折叠和实时事件增量；依赖权威刷新
+502	6dac768	web/src/main.jsx:595	empty-promise-catch	G05	可见性、刷新调度和已读标记；写入成功与后续读取分离
+503	6dac768	web/src/main.jsx:606	empty-promise-catch	G05	可见性、刷新调度和已读标记；写入成功与后续读取分离
+504	6dac768	web/src/main.jsx:613	empty-catch	G05	可见性、刷新调度和已读标记；写入成功与后续读取分离
+505	6dac768	web/src/main.jsx:636	empty-promise-catch	G05	可见性、刷新调度和已读标记；写入成功与后续读取分离
+506	6dac768	web/src/main.jsx:644	empty-promise-catch	G05	可见性、刷新调度和已读标记；写入成功与后续读取分离
+507	6dac768	web/src/main.jsx:645	empty-promise-catch	G05	可见性、刷新调度和已读标记；写入成功与后续读取分离
+508	6dac768	web/src/main.jsx:647	empty-catch	G05	可见性、刷新调度和已读标记；写入成功与后续读取分离
+509	6dac768	web/src/main.jsx:650	empty-promise-catch	A08	技能变更后列表刷新；已确认写不被读失败撤销
+510	6dac768	web/src/main.jsx:675	empty-promise-catch	A03	发送确认后刷新错误、提示关闭及本地偏好
+511	6dac768	web/src/main.jsx:715	empty-promise-catch	A03	发送确认后刷新错误、提示关闭及本地偏好
+512	6dac768	web/src/main.jsx:726	empty-catch	A03	发送确认后刷新错误、提示关闭及本地偏好
+513	6dac768	web/src/model-choice.js:15	empty-catch	A03	发送确认后刷新错误、提示关闭及本地偏好
+514	6dac768	web/src/recovery-refresh.js:22	empty-catch	G05	自动恢复失败重置运行标记

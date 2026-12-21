@@ -274,7 +274,16 @@ async def test_media_completion_is_local_and_publishes_one_receipt(tmp_path):
         claimed = await repository.claim_media_outbox(
             "source-relay", source_jobs_only=True)
         assert len(claimed) == 1 and claimed[0]["source_job_id"] == "source-job"
-        await repository.finish_media_outbox(claimed[0]["outbox_id"], "source-relay",
+        # Crash after the consumer commits but before the relay records its ACK.
+        from datetime import timedelta
+        from sandbox_harness.common.contracts.domain import now
+        async with repository.transaction() as db:
+            row=await db.get(MediaOutboxRow,claimed[0]["outbox_id"])
+            row.lease_expires_at=now()-timedelta(seconds=1)
+        reclaimed=await repository.claim_media_outbox("replacement",source_jobs_only=True)
+        assert len(reclaimed)==1 and reclaimed[0]["outbox_id"]==claimed[0]["outbox_id"]
+        assert reclaimed[0]["job_id"]==claimed[0]["job_id"]
+        await repository.finish_media_outbox(claimed[0]["outbox_id"], "replacement",
                                              delivered=False, error="source_job_pending",
                                              retry_after_seconds=5)
         assert await repository.claim_media_outbox(
@@ -432,3 +441,57 @@ async def test_direct_failure_continuation_matches_public_media_receipt():
     from audit_error_propagation import continuation, isolated
     fields=await isolated(continuation)
     assert all(fields.values()),fields
+
+
+async def test_unknown_reconciles_definitive_failure_on_original_handle(tmp_path):
+    from sandbox_harness.common.db.media_repository import MediaRepository
+    repository=MediaRepository("sqlite+aiosqlite:///"+str(tmp_path/"late-rejection.db"))
+    try:
+        await repository.initialize()
+        await repository.accept_source_job(source_payload())
+        job=(await repository.claim_media_jobs("first"))[0]
+        await repository.update_media_job(job["id"],"first",job["generation"],status="unknown",
+            error_code="provider_result_unresolved",provider_job_id="accepted")
+        await repository.request_media_refresh(job["id"],"owner")
+        check=(await repository.claim_media_jobs("second"))[0]
+        assert check["provider_job_id"]=="accepted"
+        await repository.update_media_job(job["id"],"second",check["generation"],
+            status="failed",phase="terminal",error_code="provider_content_policy_rejected")
+        async with repository.connections() as db:
+            row=await db.get(MediaJobRow,job["id"])
+            assert row.provider_job_id=="accepted" and row.status=="failed"
+            assert row.error_code=="provider_content_policy_rejected"
+        assert await repository.claim_media_jobs("third")==[]
+    finally:
+        await repository.close()
+
+
+async def test_direct_media_submit_preserves_safe_receipt_and_late_revision():
+    from audit_error_propagation import continuation,isolated
+    from sandbox_harness.services.platform_worker.platform_service import PlatformWorker
+    from unittest.mock import AsyncMock
+    import json
+
+    async def probe(repo):
+        await continuation(repo)
+        worker=object.__new__(PlatformWorker)
+        worker.store=SimpleNamespace(media_continuation_group=repo.media_continuation_group,
+            get_turn=AsyncMock(return_value=None))
+        worker.broker=SimpleNamespace(submit=AsyncMock())
+        batch={"thread_id":"thread","turn_id":"turn"}
+        view=await repo.get_media_job("media-job","owner")
+        for late in (False,True,True):
+            await worker._continue_media(dict(batch,late_results=late))
+            call=worker.broker.submit.await_args
+            assert call.kwargs["internal"] and call.args[0]=="thread"
+            message=call.args[1].message
+            receipt=json.loads(message.split("Results: ",1)[1])[0]
+            for key in ("error_code","error_reason","error_guidance","side_effect_state","troubleshooting_id"):
+                assert receipt[key]==getattr(view,key)
+            assert "error_detail" not in receipt and receipt["job_id"]==view.id
+            if late:
+                assert "Respect subsequent user inputs" in message
+                assert "Do not resubmit generation" in message
+        keys=[c.args[1].idempotency_key for c in worker.broker.submit.await_args_list]
+        assert keys[0]!=keys[1]==keys[2]
+    await isolated(probe)

@@ -30,3 +30,13 @@ it('requires a later successful exit of the same command in the same turn',()=>{
     expect(laterSuccessfulCommands(rows).size).toBe(0);
   }
 });
+
+it('never renders sensitive command data or output from a truncated failure',()=>{
+ const item={...failure,payload:{result:{
+  command:'curl -H "Authorization: Bearer private-marker" https://example.invalid',
+  exitCode:1,aggregatedOutput:'{"detail":"request_invalid"}\n'+'x'.repeat(70000)+' token=private-marker'}}};
+ const html=renderToStaticMarkup(<ToolFailure item={item}/>);
+ expect(html).not.toContain('private-marker');
+ expect(html.length).toBeLessThan(2048);
+ expect(html).toContain('退出码 1');
+});

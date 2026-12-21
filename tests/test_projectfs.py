@@ -89,9 +89,10 @@ def test_new_turn_clears_overlay_and_uses_new_manifest(tmp_path):
     assert fs.getattr("assets/source.bin")["overlay"] is False
 
 
-def test_invalid_download_never_enters_cache(tmp_path):
+@pytest.mark.parametrize("received",[b"wrong",b"rig",b""])
+def test_invalid_download_never_enters_cache(tmp_path,received):
     data=b"right";digest=hashlib.sha256(data).hexdigest()
-    def fetch(entry,target):target.write_bytes(b"wrong")
+    def fetch(entry,target):target.write_bytes(received)
     fs=ProjectFS(ProjectFSCache(tmp_path/"cache",maximum_bytes=10_000),tmp_path/"work",fetch)
     fs.activate(manifest(digest,len(data)))
     with pytest.raises(ProjectFSError,match="identity_mismatch") as failure:

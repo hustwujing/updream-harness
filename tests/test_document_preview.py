@@ -103,3 +103,15 @@ def test_damaged_preview_rebuilds_without_returning_cached_garbage(tmp_path,monk
     result=presentation_pdf(data,filename="fixture.pptx",mime="application/octet-stream",
         digest=digest,cache_root=tmp_path,maximum=4096)
     assert result==cached.read_bytes()==b"%PDF-1.7 fixture"
+
+
+def test_interrupted_preview_download_keeps_immutable_source_available(tmp_path):
+    from sandbox_harness.common.storage.objects import ObjectStore
+    objects=ObjectStore(tmp_path/"objects")
+    data=b"%PDF-1.7"+b"fixture"*(512*1024)
+    ref,digest=objects.put(data)
+    stream=objects.iter_bytes(ref,maximum=len(data),start=0,end=len(data)-1)
+    part=next(stream)
+    assert data.startswith(part) and len(part)<len(data)
+    stream.close()
+    assert sha256(objects.get(ref,maximum=len(data))).hexdigest()==digest

@@ -229,6 +229,11 @@ async def test_reference_asset_creation_is_atomic_for_parallel_provider_jobs(tmp
             public_url="https://boss-shjd.biliapi.net/updream/aniforge/image/ref.png")
             for _ in range(8)))
         assert {value["sha256"] for value in values}=={DIGEST}
+        with pytest.raises(RuntimeError,match="media_reference_asset_identity_conflict"):
+            await store.ensure_media_reference_asset(reference,object_key="aniforge/image/foreign.png",
+                public_url="https://fixture.invalid/foreign.png")
+        cached=await store.get_media_reference_asset(DIGEST)
+        assert cached["object_key"]=="aniforge/image/ref.png"
         async with store.connections() as db:
             rows=(await db.execute(select(MediaReferenceAssetRow))).scalars().all()
         assert len(rows)==1

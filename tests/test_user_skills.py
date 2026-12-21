@@ -385,3 +385,22 @@ async def test_required_private_skill_blocks_task_completion_until_usage_receipt
             "summary":"used","deliverable":[]},continuation_limit=8)
         assert completed["outcome"]=="complete"
     finally:await store.close()
+
+
+async def test_import_exhaustion_is_terminal_and_rejects_late_worker(tmp_path):
+    store=CoreRepository("sqlite+aiosqlite:///"+str(tmp_path/"exhaust.db"),namespace="skills-test")
+    await store.initialize()
+    try:
+        initial={"object_ref":"sha256:"+"a"*64,"sha256":"a"*64,"size":10,"mime":"text/markdown"}
+        skill=await store.create_user_skill("owner","remote","Remote","Imported",initial)
+        operation=await store.create_user_skill_url_import(skill["id"],"owner","https://example.com/a.zip")
+        assert await store.claim_user_skill_operations("first",limit=1,lease_seconds=10,max_attempts=1)
+        async with store.transaction() as db:
+            await db.execute(update(UserSkillOperationRow).where(
+                UserSkillOperationRow.id==operation).values(claim_expires_at=now()-timedelta(seconds=1)))
+        assert not await store.claim_user_skill_operations("next",limit=1,lease_seconds=10,max_attempts=1)
+        assert not await store.finish_user_skill_operation(operation,"first",files=[])
+        state=await store.get_user_skill_operation(operation,"owner")
+        assert state["state"]=="FAILED" and state["error_code"]=="user_skill_import_retry_exhausted"
+    finally:
+        await store.close()

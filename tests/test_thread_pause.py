@@ -285,3 +285,23 @@ async def test_accepted_provider_can_reconcile_while_paused_but_unsubmitted_prov
         assert (await store.get_job(jobs[1].id)).generation == 0
     finally:
         await store.close()
+
+
+async def test_partial_pause_reports_failed_primary_and_frozen_child(tmp_path):
+    store,_,thread,turn=await setup(tmp_path)
+    try:
+        _,jobs=await store.create_job_group("owner",JobGroupCreate(thread_id=thread.id,
+            origin_turn_id=turn.id,idempotency_key="partial-pause-test",
+            jobs=(request("agent",JobKind.HARNESS),)))
+        active=await store.claim_turn(turn.id,"worker",30)
+        await store.set_turn_state(turn.id,TurnState.RUNNING,
+            lease_owner="worker",recovery_generation=active.recovery_generation)
+        control=await store.request_thread_pause(thread.id,"owner")
+        await store.complete_pause_participant(thread.id,control.generation,"primary_harness",
+            turn.id,failed=True,turn_lease_owner="worker",turn_lease_generation=active.recovery_generation)
+        final=await store.get_thread_control(thread.id,"owner")
+        assert final.state==ThreadControlState.PAUSED and final.degraded
+        assert final.detail["failed"]==1
+        assert (await store.get_job(jobs[0].id)).state==JobState.PAUSED
+    finally:
+        await store.close()

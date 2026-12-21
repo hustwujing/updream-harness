@@ -125,3 +125,26 @@ async def test_expired_gpu_lease_waits_for_process_absence_before_reuse(tmp_path
         second=await repo.reserve(request('b'*32),policy,digest)
         assert second.gpu_ids==first.gpu_ids
     finally:await repo.close()
+
+
+async def test_simulated_node_loss_and_stale_generation_do_not_free_busy_uuid(tmp_path):
+    from datetime import timedelta
+    from sqlalchemy import update
+    from sandbox_harness.services.gpu_scheduler.repository import GPUNodeRow,now
+    repo=GPURepository('sqlite+aiosqlite:///'+str(tmp_path/'offline.db'))
+    await repo.initialize()
+    policy,digest=GPUSchedulerPolicy.load(policy_file(tmp_path))
+    try:
+        await repo.register_node(inventory())
+        first=await repo.reserve(request("a"*32),policy,digest)
+        async with repo.connections.begin() as db:
+            await db.execute(update(GPUNodeRow).values(heartbeat_at=now()-timedelta(hours=1)))
+        with pytest.raises(RuntimeError,match="gpu_capacity_unavailable"):
+            await repo.reserve(request("b"*32),policy,digest)
+        await repo.register_node(inventory().model_copy(update={"generation":2}))
+        with pytest.raises(RuntimeError,match="stale_gpu_reservation"):
+            await repo.transition(first.id,first.node_id,2,"released",120)
+        second=await repo.reserve(request("c"*32),policy,digest)
+        assert not set(first.gpu_ids).intersection(second.gpu_ids)
+    finally:
+        await repo.close()
