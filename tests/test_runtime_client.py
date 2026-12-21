@@ -804,8 +804,9 @@ async def test_runtime_client_ignores_transport_heartbeats():
 
     runtime = RuntimeClient(transport=httpx.MockTransport(respond))
     sandbox = Sandbox(id="sandbox", harness=Harness.DEEPSEEK, image="image", runtime_url="http://runtime", metadata={})
+    # Heartbeats have no journal sequence. The first event was already consumed.
     rows = [row async for row in runtime.run(sandbox, message="hello", attachments=[], native_thread_id="",
-        reasoning_effort="high")]
+        reasoning_effort="high", after_sequence=1)]
     assert len(rows) == 1 and rows[0].status == "completed"
 
 
@@ -844,3 +845,54 @@ async def test_runtime_stream_recovery_is_bounded_and_never_replays_post(monkeyp
             native_thread_id='', reasoning_effort='high', execution_id='missing')]
     assert calls.count('POST') == 1 and calls.count('GET') == 8
     assert waits == [.5, 1, 2, 4, 4, 4, 4]
+
+
+@pytest.mark.parametrize("invalid", [
+    {"kind":"text_delta","payload":{"text":"skip"},"runtime_sequence":3},
+    {"type":"result","runtime_sequence":3,"result":{"status":"completed"}},
+    {"type":"result","runtime_sequence":True,"result":{"status":"completed"}},
+    {"kind":"text_delta","payload":{"text":"missing"}},
+    "broken",
+])
+async def test_stream_gap_requires_replay_from_last_contiguous_event(monkeypatch,invalid):
+    calls=[]
+    async def no_wait(_):
+        pass
+    monkeypatch.setattr("sandbox_harness.common.sandbox.runtime.asyncio.sleep",no_wait)
+    first={"kind":"text_delta","payload":{"text":"one"},"runtime_sequence":1}
+    second={"kind":"text_delta","payload":{"text":"two"},"runtime_sequence":2}
+    terminal={"type":"result","runtime_sequence":3,"result":{"status":"completed"}}
+    def respond(request):
+        calls.append(request.method)
+        if request.method=="POST":
+            bad=json.dumps(invalid) if invalid!="broken" else "{"
+            return httpx.Response(200,text=json.dumps(first)+"\n"+bad+"\n")
+        assert request.url.path.endswith("/events") and request.url.params["after"]=="1"
+        return httpx.Response(200,text="\n".join(map(json.dumps,[first,second,terminal]))+"\n")
+    client=RuntimeClient(transport=httpx.MockTransport(respond))
+    sandbox=Sandbox(id="s",harness=Harness.CODEX,image="i",runtime_url="http://runtime",metadata={})
+    rows=[x async for x in client.run(sandbox,message="once",attachments=[],native_thread_id="",
+        reasoning_effort="high",execution_id="gap-test")]
+    assert [x.runtime_sequence for x in rows]==[1,2,3]
+    assert [x.payload["text"] for x in rows[:-1]]==["one","two"]
+    assert calls==["POST","GET"] and rows[-1].status=="completed"
+
+
+async def test_unrecoverable_gap_fails_closed_without_terminal_or_post_replay(monkeypatch):
+    from sandbox_harness.common.sandbox.runtime import RuntimeStreamInterrupted
+    methods=[]
+    async def no_wait(_):
+        pass
+    monkeypatch.setattr("sandbox_harness.common.sandbox.runtime.asyncio.sleep",no_wait)
+    def respond(request):
+        methods.append(request.method)
+        if request.method=="GET":
+            assert request.url.params["after"]=="0"
+        return httpx.Response(200,text='{"type":"result","runtime_sequence":2,"result":{"status":"completed"}}\n')
+    sandbox=Sandbox(id="s",harness=Harness.CODEX,image="i",runtime_url="http://runtime",metadata={})
+    client=RuntimeClient(transport=httpx.MockTransport(respond),reattach_attempts=2)
+    with pytest.raises(RuntimeStreamInterrupted):
+        async for _ in client.run(sandbox,message="once",attachments=[],native_thread_id="",
+                reasoning_effort="high",execution_id="gap-test"):
+            pytest.fail("out-of-order completion must not enter the consumer")
+    assert methods==["POST","GET"]

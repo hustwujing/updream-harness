@@ -818,24 +818,50 @@ class RuntimeClient:
                         async for line in response.aiter_lines():
                             if not line:
                                 continue
-                            value = json.loads(line)
-                            if value.get("type") == "heartbeat":
-                                continue
-                            sequence = value.get("runtime_sequence", 0)
-                            if value.get("type") == "result":
-                                yield RuntimeResult.model_validate({**value["result"], "runtime_sequence": sequence})
+                            try:
+                                value = json.loads(line)
+                                if not isinstance(value, dict):
+                                    raise ValueError
+                                if value.get("type") == "heartbeat":
+                                    continue
+                                sequence = value.get("runtime_sequence")
+                                if type(sequence) is not int or sequence < 1:
+                                    raise ValueError
+                                if sequence <= cursor:
+                                    continue
+                                # Never accept a later event or terminal receipt over a gap.
+                                if sequence != cursor + 1:
+                                    raise ValueError
+                                terminal = value.get("type") == "result"
+                                if terminal:
+                                    frame = RuntimeResult.model_validate(
+                                        {**value["result"], "runtime_sequence": sequence})
+                                else:
+                                    frame = RuntimeEvent.model_validate(value)
+                            except (KeyError, TypeError, ValueError) as exc:
+                                raise httpx.RemoteProtocolError("Invalid Runtime event stream") from exc
+                            yield frame
+                            if terminal:
                                 return
-                            if sequence and sequence <= cursor:
-                                continue
-                            yield RuntimeEvent.model_validate(value)
-                            cursor = max(cursor, sequence)
+                            cursor = sequence
                     # The final frame may already have been consumed by a prior Broker.
                     status = await client.get(f"/v1/executions/{execution_id}")
                     if status.status_code == 200:
-                        snapshot = status.json()
-                        if (snapshot.get("result") is not None
-                                and int(snapshot.get("last_sequence", 0)) <= cursor):
-                            yield RuntimeResult.model_validate({**snapshot["result"], "runtime_sequence": cursor})
+                        try:
+                            snapshot = status.json()
+                            if not isinstance(snapshot, dict):
+                                raise ValueError
+                            last = snapshot.get("last_sequence")
+                            if (snapshot.get("result") is not None and type(last) is int
+                                    and last == cursor and cursor > 0):
+                                result = RuntimeResult.model_validate(
+                                    {**snapshot["result"], "runtime_sequence": cursor})
+                            else:
+                                result = None
+                        except (TypeError, ValueError) as exc:
+                            raise httpx.RemoteProtocolError("Invalid Runtime status receipt") from exc
+                        if result is not None:
+                            yield result
                             return
                 except (httpx.TransportError, httpx.HTTPStatusError) as exc:
                     if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code not in {404, 408, 429, 500, 502, 503, 504}:

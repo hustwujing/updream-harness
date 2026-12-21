@@ -573,3 +573,13 @@ business catalog.
 
 Use deterministic Harness fixtures for recovery mechanics and label them as
 such. A separate real Provider case is required for claims about model behavior.
+
+### Runtime stream sequence gaps
+
+Heartbeats are outside the Runtime journal. Require positive integer sequences
+on business frames and results. Ignore already consumed frames. On missing,
+invalid or out-of-order frames, resume by GET on the original execution after
+the last contiguous sequence. Never advance the cursor or publish a result
+over a gap. Exhaustion raises RuntimeStreamInterrupted. A completed status
+snapshot can recover a consumed final frame only at the matching cursor.
+See the stream gap cases in tests/test_runtime_client.py.
