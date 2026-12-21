@@ -108,8 +108,10 @@ const assert=require('node:assert/strict');
   const fileInput=page.locator('.task-file input');
   await fileInput.setInputFiles([{name:'duplicate.png',mimeType:'image/png',buffer:Buffer.from('a')},
    {name:'duplicate.png',mimeType:'image/png',buffer:Buffer.from('b')}]);
-  await page.getByText('不能添加同名附件，请先重命名后再选择。',{exact:true}).waitFor();
-  assert.equal(await page.locator('.task-attachment').count(),0);
+  await page.locator('.task-attachment',{hasText:'duplicate (2).png'}).waitFor();
+  assert.equal(await page.locator('.task-attachment').count(),2);
+  await page.locator('.task-attachment button').first().click();
+  await page.locator('.task-attachment button').first().click();
   await fileInput.setInputFiles(Array.from({length:10},(_,index)=>({name:`image-${index}.png`,
    mimeType:'image/png',buffer:Buffer.from(String(index))})));
   assert.equal(await page.locator('.task-attachment').count(),10);

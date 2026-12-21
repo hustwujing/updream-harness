@@ -1,3 +1,4 @@
+import {distinctAttachments} from './attachment-names';
 import React,{useEffect,useRef,useState} from 'react';
 import {ArrowLeft,ClipboardList,Paperclip,Play} from 'lucide-react';
 import {api,apiUrl,ensureSession,getHarnessCatalog,upload} from './api';
@@ -459,7 +460,7 @@ export default function TaskMode(){
  function loadCase(id){
   const entry=taskCases.find(value=>value.id===id);
   setCasesKey(id);
-  if(entry){setTitle(entry.title);setMessage(entry.input);setFiles(caseFiles(entry).map(fileEntry));request.current=null;}
+  if(entry){setTitle(entry.title);setMessage(entry.input);setFiles(distinctAttachments(caseFiles(entry)).map(fileEntry));request.current=null;}
   else{setTitle('');setFiles([]);request.current=null;}
   setFormError('');
  }
@@ -566,9 +567,7 @@ export default function TaskMode(){
       onChange={event=>{setMessage(event.target.value);request.current=null}}/></label>
      <label className="task-file"><Paperclip size={16}/>{files.some(entry=>entry.status==='uploading')?'正在上传附件':'添加附件'}
       <input type="file" multiple disabled={busy} onChange={event=>{
-       const selected=[...event.target.files],names=[...files.map(entry=>entry.file.name),
-        ...selected.map(file=>file.name)].map(name=>name.normalize('NFC'));
-       if(new Set(names).size!==names.length){setFormError('不能添加同名附件，请先重命名后再选择。');event.target.value='';return;}
+       const selected=distinctAttachments([...event.target.files],files.map(entry=>entry.file.name));
        setFiles([...files,...selected.map(fileEntry)]);setFormError('');request.current=null;event.target.value='';
       }}/></label>
      {files.map((entry,index)=><div className={'task-attachment '+entry.status} key={entry.id}>

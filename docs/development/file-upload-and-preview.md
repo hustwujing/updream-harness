@@ -11,6 +11,11 @@ inline previews and document conversion. The source entries are
 
 - File picker and clipboard paste both call the owner-scoped `/api/uploads`
   API. A Turn references only the returned immutable Attachment record.
+  Chat and task mode assign unique names before upload. Compare using NFC,
+  preserve the first name and add numbered suffixes before the extension for
+  collisions. Reserve names from the current draft and any in-flight submission
+  that could be restored. Display and retry the exact assigned name. Never
+  mutate an upload receipt or relax server-side duplicate path validation.
 - For browser, signed task and direct project uploads, use the bounded ISO
   file type box to recognize HEIC, HEIF and AVIF even under a JPEG filename.
   Keep the original filename, bytes and digest. An image brand is a type hint,

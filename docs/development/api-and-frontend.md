@@ -183,7 +183,7 @@ must not depend on Redis.
   task-scoped owner-checked conversion endpoint. Raw HTML Artifacts are never
   framed directly; interactive output requires the isolated site protocol.
 - Task-mode attachment selection accepts up to the existing 64-item Turn
-  contract, rejects NFC-normalized duplicate filenames before upload, and
+  contract, numbers NFC-equivalent filenames before upload, and
   displays per-file pending/uploading/succeeded/failed state beside the submit
   controls. Submission uploads at most three files concurrently; successful
   uploads are retained when a failed item is retried.
