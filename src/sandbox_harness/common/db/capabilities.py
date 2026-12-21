@@ -53,8 +53,9 @@ class CapabilitiesTransactions:
             raise ValueError("capability_usage_invalid")
         async with self.connections.begin() as db:
             row = await self._ensure_capability_locked(db, claims)
+            budgets = [row]
             if claims.parent_nonce:
-                await self._ensure_capability_locked(db, claims, parent=True)
+                budgets.append(await self._ensure_capability_locked(db, claims, parent=True))
             if usage == "request":
                 if row.request_count >= row.max_requests:
                     raise ValueError("capability_request_limit")
@@ -65,7 +66,8 @@ class CapabilitiesTransactions:
                 row.public_request_count += 1
             return {"request_count":row.request_count,
                 "public_request_count":row.public_request_count,
-                "token_remaining":max(0,row.token_budget-row.token_reserved-row.token_consumed)}
+                "token_remaining":min(b.token_budget-b.token_reserved-b.token_consumed for b in budgets),
+                "token_unspent":min(b.token_budget-b.token_consumed for b in budgets)}
 
 
     async def revoke_capability(self, nonce: str, expires_at: int) -> None:
@@ -117,12 +119,12 @@ class CapabilitiesTransactions:
                 return {"reserved":existing.reserved,"remaining":0,"reused":True}
             row = await self._ensure_capability_locked(db, claims)
             parent = await self._ensure_capability_locked(db, claims, parent=True) if claims.parent_nonce else None
-            available = row.token_budget - row.token_reserved - row.token_consumed
-            if parent:
-                available = min(available,
-                    parent.token_budget - parent.token_reserved - parent.token_consumed)
-            if requested_output > available or available < 1:
+            budgets = (row, parent) if parent else (row,)
+            if any(requested_output > b.token_budget-b.token_consumed for b in budgets):
                 raise ValueError("model_token_budget_exhausted")
+            available = min(b.token_budget-b.token_reserved-b.token_consumed for b in budgets)
+            if requested_output > available:
+                raise ValueError("model_token_budget_busy")
             row.token_reserved += requested_output
             if parent: parent.token_reserved += requested_output
             timestamp = now()

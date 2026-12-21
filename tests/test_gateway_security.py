@@ -37,7 +37,7 @@ def claims(settings, *, nonce="", token_budget=10, max_requests=3, parent_nonce=
 def test_native_model_protocols_enforce_output_budget(suffix,field):
     with pytest.raises(Exception) as captured:
         enforce_model_output_budget({field:100_000},suffix,1)
-    assert captured.value.status_code==429
+    assert captured.value.status_code==400
     payload={};assert enforce_model_output_budget(payload,suffix,7)==7
     assert payload[field]==7
 
@@ -65,7 +65,23 @@ def test_model_reservation_bounds_input_and_output_without_locking_remaining_bud
     assert model_token_reservation(payload,'/responses','generation',100,50)==70
     with pytest.raises(Exception) as captured:
         model_token_reservation(payload,'/responses','generation',60,50)
-    assert captured.value.status_code==429
+    assert captured.value.status_code==400
+
+
+@pytest.mark.parametrize("suffix,field", [("/messages","max_tokens"),("/responses","max_output_tokens")])
+def test_budget_retries_only_if_other_reservations_can_free_enough(suffix,field):
+    for remaining,unspent,status,code in [
+        (300562,300562,400,"model_token_budget_exhausted"),
+        (300562,503686,400,"model_token_budget_exhausted"),
+        (300562,503687,429,"model_token_budget_busy"),
+    ]:
+        with pytest.raises(Exception) as exc:
+            model_token_reservation({field:3687},suffix,"generation",remaining,500000,unspent=unspent)
+        assert (exc.value.status_code,exc.value.detail)==(status,code)
+    assert model_token_reservation({field:3687},suffix,"generation",503687,500000)==503687
+    payload={}
+    assert model_token_reservation(payload,suffix,"generation",12,10,unspent=100)==12
+    assert payload[field]==2
 
 
 def test_model_input_estimate_is_conservative_for_text_and_malformed_binary():
@@ -114,7 +130,11 @@ async def test_native_auxiliary_model_routes_preserve_payload_and_budget_semanti
             return {"reserved":100_000,"remaining":100_000-requested_output}
         async def finalize_model_tokens(self,request_id,usage):
             self.finalized.append((request_id,usage));return {"charged":usage or 100_000}
-    store=SecurityStore();requests=[];activities=[]
+    store=SecurityStore();requests=[];activities=[];reservations=[]
+    def record_event(name, **fields):
+        if name == 'model.budget.reserved':
+            reservations.append(fields)
+    monkeypatch.setattr(gateway,"event",record_event)
     monkeypatch.setattr(gateway.Redis,"from_url",lambda *args,**kwargs:Redis())
     monkeypatch.setattr(gateway,"gateway_repositories",lambda *args,**kwargs:store)
     class Activity:
@@ -169,17 +189,24 @@ async def test_native_auxiliary_model_routes_preserve_payload_and_budget_semanti
     assert compact_body["model"]=="selected-model" and compact_body["input"][0]["content"]=="keep this"
     assert "max_output_tokens" not in compact_body
     assert len(store.reservations)==1 and len(activities)==1
+    assert len(reservations)==1
+    fields=reservations[0]
+    assert fields['estimated_input_tokens']+fields['reserved_output_tokens']==fields['reserved_tokens']
+    assert fields['reserved_tokens']==store.reservations[0][1]
+    assert set(fields)=={'estimated_input_tokens','reserved_output_tokens','reserved_tokens',
+                         'turn_id','model_request_id'}
     assert store.finalized==[("request-0",6)]
 
 
-async def test_local_budget_rejection_terminalizes_model_activity_before_upstream(tmp_path,monkeypatch):
+@pytest.mark.parametrize("code,status", [("model_token_budget_exhausted",400),("model_token_budget_busy",429)])
+async def test_local_budget_rejection_terminalizes_model_activity_before_upstream(tmp_path,monkeypatch,code,status):
     import sandbox_harness.services.sandbox_gateway.gateway as gateway
     class Redis:pass
     class SecurityStore:
         async def authorize_capability(self,*args,**kwargs):
             return {'request_count':1,'public_request_count':0,'token_remaining':100_000}
         async def reserve_model_tokens(self,*args,**kwargs):
-            raise ValueError('model_token_budget_exhausted')
+            raise ValueError(code)
     store=SecurityStore();activities=[]
     monkeypatch.setattr(gateway.Redis,'from_url',lambda *args,**kwargs:Redis())
     monkeypatch.setattr(gateway,'gateway_repositories',lambda *args,**kwargs:store)
@@ -204,9 +231,9 @@ async def test_local_budget_rejection_terminalizes_model_activity_before_upstrea
         'query_string':b'','headers':[(b'authorization',('Bearer '+token).encode())]},receive)
     endpoint=next(route.endpoint for route in app.routes if getattr(route,'path',None)=='/{path:path}')
     with pytest.raises(Exception) as raised:await endpoint('v1/models/codex/responses',request)
-    assert raised.value.status_code==429 and raised.value.detail=='model_token_budget_exhausted'
+    assert raised.value.status_code==status and raised.value.detail==code
     assert activities[0].started
-    assert activities[0].finished==[((429,),{'error_code':'model_token_budget_exhausted'})]
+    assert activities[0].finished==[((status,),{'error_code':code})]
 
 
 async def test_durable_capability_counts_revocation_and_token_reservations_survive_restart(tmp_path):
@@ -217,7 +244,7 @@ async def test_durable_capability_counts_revocation_and_token_reservations_survi
     assert (await store.authorize_capability(value,"request"))["request_count"]==1
     first=await store.reserve_model_tokens(value,"request-one",6)
     assert first["reserved"]==6
-    with pytest.raises(ValueError,match="model_token_budget_exhausted"):
+    with pytest.raises(ValueError,match="model_token_budget_busy"):
         await store.reserve_model_tokens(value,"request-two",5)
     assert (await store.finalize_model_tokens("request-one",4))["charged"]==4
     assert (await store.finalize_model_tokens("request-one",9))=={"charged":4,"reused":True}
@@ -320,9 +347,13 @@ async def test_child_grants_share_parent_token_budget(tmp_path):
             parent_nonce="parent",parent_token_budget=10)
         await store.authorize_capability(first,"check");await store.authorize_capability(second,"check")
         assert (await store.reserve_model_tokens(first,"child-request-one",8))["reserved"]==8
-        with pytest.raises(ValueError,match="model_token_budget_exhausted"):
+        budget = await store.authorize_capability(second, "check")
+        assert budget["token_remaining"] == 2 and budget["token_unspent"] == 8
+        with pytest.raises(ValueError,match="model_token_budget_busy"):
             await store.reserve_model_tokens(second,"child-request-two",3)
         await store.finalize_model_tokens("child-request-one",4)
+        with pytest.raises(ValueError,match="model_token_budget_exhausted"):
+            await store.reserve_model_tokens(second,"child-request-large",7)
         assert (await store.reserve_model_tokens(second,"child-request-two",3))["reserved"]==3
     finally:await store.close()
 
@@ -447,7 +478,7 @@ async def test_excessive_native_model_request_never_reaches_upstream(
     endpoint=next(route.endpoint for route in app.routes if getattr(route,"path",None)=="/{path:path}")
     with pytest.raises(Exception) as captured:
         await endpoint(f"v1/models/{name}/{suffix}",request)
-    assert captured.value.status_code==429 and calls==[]
+    assert captured.value.status_code==400 and calls==[]
 
 
 async def model_gateway_fixture(tmp_path,monkeypatch,stream,content_type):

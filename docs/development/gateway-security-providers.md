@@ -68,6 +68,14 @@ Missing usage consumes the full reservation. Gateway preflight checks estimated
 input plus requested output against the remaining budget. PostgreSQL fences
 concurrent reservations. Settlement applies the cache weights to actual usage.
 
+When an identical request cannot fit even after releasing every outstanding
+reservation, return HTTP 400 with `model_token_budget_exhausted`. Use HTTP 429
+with `model_token_budget_busy` only for temporary reservation contention.
+Apply both limits to parent and child grants under the existing ledger locks.
+Never rewrite upstream 429 responses. Check preflight and transaction races
+in `tests/test_gateway_security.py`. The `model.budget.reserved` event records
+estimated input, reserved output and their sum without retaining model content.
+
 Compaction remains Harness-native. Codex freezes an explicit local auto-compact
 threshold and marks remote compaction unsupported because the current upstream
 returns 502 for `/responses/compact`. Claude Code owns its automatic

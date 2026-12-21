@@ -6,7 +6,7 @@ from sandbox_harness.common.contracts.errors import public_exception_code
 import asyncio
 import base64
 from collections import defaultdict, OrderedDict
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import timedelta
 import os
 import time
@@ -277,10 +277,9 @@ def estimate_model_input_tokens(payload:dict,raw_size:int)->int:
 def enforce_model_output_budget(payload: dict, suffix: str, remaining: int,
                                 input_token_ceiling: int = 0) -> int:
     field = "max_output_tokens" if suffix.rstrip("/") == "/responses" else "max_tokens"
-    # Cache outcome is known only after Provider usage is returned. Reserve
-    # output here; weighted input is settled after completion.
+    # The caller already subtracted estimated input from this limit.
     available=remaining
-    if available<1:raise HTTPException(429,"model_token_budget_exhausted")
+    if available<1:raise HTTPException(400,"model_token_budget_exhausted")
     value = payload.get(field)
     if value is None:
         value = min(8192, available)
@@ -288,21 +287,27 @@ def enforce_model_output_budget(payload: dict, suffix: str, remaining: int,
     if not isinstance(value,int) or isinstance(value,bool) or value < 1:
         raise HTTPException(422,"model_output_token_limit_invalid")
     if value > available:
-        raise HTTPException(429,"model_token_budget_exhausted")
+        raise HTTPException(400,"model_token_budget_exhausted")
     return value
 
 
 def model_token_reservation(payload:dict,suffix:str,kind:str,remaining:int,
-                            input_token_ceiling:int)->int:
+                            input_token_ceiling:int, *, unspent:int|None=None)->int:
     if kind=="token_count":return 0
-    available=remaining-max(0,input_token_ceiling)
-    if available<1:raise HTTPException(429,"model_token_budget_exhausted")
+    estimate=max(0,input_token_ceiling)
+    ceiling=(remaining if unspent is None else unspent)-estimate
+    if ceiling<1:raise HTTPException(400,"model_token_budget_exhausted")
+    available=remaining-estimate
     if kind=="generation":
-        output= enforce_model_output_budget(payload,suffix,available,input_token_ceiling)
-        return max(0,input_token_ceiling)+output
-    # Standalone compaction does not accept a generation output limit. The
-    # ledger still serializes the request and settles Provider-reported usage.
-    return max(0,input_token_ceiling)+min(8192,available)
+        field = "max_output_tokens" if suffix.rstrip("/") == "/responses" else "max_tokens"
+        # Only implicit limits may shrink to fit the currently available budget.
+        limit = available if payload.get(field) is None and available > 0 else ceiling
+        output = enforce_model_output_budget(payload,suffix,limit,input_token_ceiling)
+    else:
+        # Standalone compaction does not accept a generation output limit.
+        output = min(8192, max(1, available))
+    if output > available:raise HTTPException(429,"model_token_budget_busy")
+    return estimate+output
 
 
 async def send_with_start_timeout(client, request, timeout_seconds: float):
@@ -1059,9 +1064,11 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
             raise
         if prefix.startswith("/v1/models/"):
             try:
+                security=request.state.capability_security
+                estimated_input=estimate_model_input_tokens(payload,len(body))
                 requested_output = model_token_reservation(payload,suffix,endpoint_kind,
-                    int(request.state.capability_security["token_remaining"]),
-                    estimate_model_input_tokens(payload,len(body)))
+                    int(security["token_remaining"]),estimated_input,
+                    unspent=security.get("token_unspent"))
             except HTTPException as exc:
                 if activity:await activity.finish(exc.status_code,error_code=str(exc.detail))
                 raise
@@ -1071,7 +1078,8 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                     await activity_store.reserve_model_tokens(claims,reservation_id,requested_output)
                 except ValueError as exc:
                     code=str(exc)
-                    if code=="model_token_budget_exhausted":status=429
+                    if code=="model_token_budget_exhausted":status=400
+                    elif code=="model_token_budget_busy":status=429
                     elif code in {"capability_revoked","capability_expired","capability_identity_conflict",
                             "model_token_reservation_invalid","model_token_reservation_conflict"}:status=409
                     else:status=503;code="capability_authority_unavailable"
@@ -1080,6 +1088,11 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                 except Exception as exc:
                     await activity.finish(503,error_code="capability_authority_unavailable")
                     raise HTTPException(503,"capability_authority_unavailable") from exc
+                with suppress(Exception):
+                    event("model.budget.reserved",turn_id=claims.turn_id,model_request_id=reservation_id,
+                        estimated_input_tokens=estimated_input,
+                        reserved_output_tokens=requested_output-estimated_input,
+                        reserved_tokens=requested_output)
             body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode()
         upstream = client.build_request(request.method, suffix, params=request.query_params, headers=headers, content=body)
         upstream.headers.update(carrier(getattr(activity,"span",None)))
