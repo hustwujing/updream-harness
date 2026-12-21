@@ -1,3 +1,15 @@
+// Concurrent children keep emitting model steps against their respective
+// origin Turns. Keep first appearance order and preserve each Turn's chronology.
+export function groupTranscriptItems(items){
+ const byTurn=new Map();
+ for(const item of items){
+  const turnId=item.turn_id;
+  if(!byTurn.has(turnId))byTurn.set(turnId,{turnId,items:[]});
+  byTurn.get(turnId).items.push(item);
+ }
+ return [...byTurn.values()];
+}
+
 export function recordLiveTranscript(overlays,value){
  if(!value||typeof value.execution_id!=='string'||!Array.isArray(value.parts))return overlays;
  const target=value.item_id?`item:${value.item_id}`:`execution:${value.execution_id}`;

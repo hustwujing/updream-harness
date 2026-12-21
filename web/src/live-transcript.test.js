@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 
-import {applyModelCharacterProgress,mergeLiveTranscript,mergeModelCharacterProgress,
+import {groupTranscriptItems,applyModelCharacterProgress,mergeLiveTranscript,mergeModelCharacterProgress,
  recordLiveTranscript,recordModelCharacterProgress} from './live-transcript';
 
 
@@ -60,5 +60,18 @@ describe('live transcript overlay',()=>{
   merged=mergeModelCharacterProgress([{id:'model',payload:{model_request_id:'request',
    output_characters:8,response_characters:30}}],overlays);
   expect(merged.overlays.has('request')).toBe(false);
+ });
+});
+
+
+describe('parallel child steps in chat',()=>{
+ it('keeps one section per origin Turn across 30 alternating segments',()=>{
+  const items=Array.from({length:30},(_,i)=>({turn_id:i%2?'b':'a',sequence:i+1,type:'plan'}));
+  const groups=groupTranscriptItems(items);
+  expect(groups.map(g=>g.turnId)).toEqual(['a','b']);
+  for(const group of groups)expect(group.items).toEqual(items.filter(i=>i.turn_id===group.turnId));
+  expect(groupTranscriptItems([...items,{turn_id:'c',sequence:31},{turn_id:'a',sequence:32}])
+   .map(g=>g.items.length)).toEqual([16,15,1]);
+  expect(groupTranscriptItems([])).toEqual([]);
  });
 });
