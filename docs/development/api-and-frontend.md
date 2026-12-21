@@ -253,6 +253,15 @@ must not depend on Redis.
 
 ## Error behavior
 
+For account forms, keep `web/src/account-fields.js` consistent with
+`common/security/auth.py` and `common/contracts/domain.py`. Count Unicode
+code points and preserve password whitespace. Show actionable field errors
+on submission, focus the first invalid field and clear stale messages on edit.
+Keep the API authoritative. Map validation errors under `/api/auth/` to bounded
+codes before sending a response. Never return validation inputs or distinguish
+a missing login account from an incorrect password. Cover the direct and FRPC
+paths in `tests/test_auth.py` and `tests/browser_auth.cjs`, including phone widths.
+
 Public errors are stable and actionable. The browser includes the API request ID
 when available. Do not expose raw Provider messages, credentials, internal URLs
 or stack traces. A failed input receipt remains visible as failed/unknown rather

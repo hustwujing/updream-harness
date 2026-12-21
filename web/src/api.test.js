@@ -7,6 +7,18 @@ import {activityTiming,formatDuration,timestamp} from './activity-time';
 afterEach(()=>{vi.restoreAllMocks();delete globalThis.document;delete globalThis.fetch;delete globalThis.XMLHttpRequest;delete globalThis.__TASK_CLIENT_MODE__;delete globalThis.__TASK_CLIENT_DEFAULT_EXTERN_USER_ID__});
 
 describe('API boundary',()=>{
+ it.each([
+  ['invalid_password','密码需为 8–256 个字符。'],
+  ['current_password_incorrect','当前密码不正确，请重新输入。'],
+  ['username_taken','该用户名已被使用。'],
+  ['active_work_prevents_registration','当前仍有任务执行，请等待结束后注册。'],
+  ['invalid_avatar_format','头像仅支持 PNG、JPEG、WebP 或 GIF 格式。'],
+ ])('explains account error %s and retains its reference',async(code,message)=>{
+  globalThis.document={baseURI:'https://example.test/app/'};
+  globalThis.fetch=vi.fn(async()=>new Response(JSON.stringify({detail:code}),{
+   status:422,headers:{'x-request-id':'request-1'}}));
+  await expect(api('auth/profile')).rejects.toMatchObject({code,message:message+'（排查编号：request-1）'});
+ });
  it('finishes foreground deletion as soon as the server commits the decision',async()=>{
   globalThis.document={baseURI:'https://example.test/app/'};
   const committed={state:'pending',operation_id:'delete-op',deletion_committed:true};

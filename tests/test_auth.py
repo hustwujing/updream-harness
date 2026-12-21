@@ -196,15 +196,29 @@ def test_direct_registration_migrates_anonymous_threads_and_rotates_identity(tmp
         session=client.get('/api/session').json();assert session['ingress']=='direct' and not session['authenticated']
         thread=client.post('/api/threads',json={'harness':'codex','model':'gpt-5.6',
             'reasoning_level':'standard','title':'Anonymous work'}).json()
+        for username in ('example@example.invalid', '-abc', 'a b', 'ab', 'a' * 65):
+            rejected = client.post('/api/auth/register', json={
+                'username': username, 'password': 'new account password'})
+            assert rejected.status_code == 422 and rejected.json() == {'detail': 'invalid_username'}
+            assert AUTH_COOKIE not in client.cookies
+            assert [row['id'] for row in client.get('/api/threads').json()] == [thread['id']]
         registered=client.post('/api/auth/register',json={'username':'direct.user','password':'new account password'})
         assert registered.status_code==200 and registered.json()['user']['username']=='direct.user'
         assert [row['id'] for row in client.get('/api/threads').json()]==[thread['id']]
         invalid_avatar=client.post('/api/auth/avatar',content=b'not-an-image')
-        assert invalid_avatar.status_code==422 and invalid_avatar.json()['detail']=='request_invalid'
+        assert invalid_avatar.status_code==422 and invalid_avatar.json()['detail']=='invalid_avatar_format'
         png=b'\x89PNG\r\n\x1a\n'+b'avatar-bytes'
         avatar=client.post('/api/auth/avatar',content=png)
         assert avatar.status_code==200 and avatar.json()['user']['avatar_version']==1
         loaded=client.get('/api/auth/avatar');assert loaded.status_code==200 and loaded.content==png
+        for route in ('change-username', 'profile'):
+            body = {'current_password': 'new account password', 'username': 'test@example.invalid'}
+            rejected = client.post('/api/auth/' + route, json=body)
+            assert rejected.status_code == 422 and rejected.json() == {'detail': 'invalid_username'}
+            body['current_password'] = 'wrong'
+            wrong = client.post('/api/auth/' + route, json=body)
+            assert wrong.status_code == 401 and wrong.json()['detail'] == 'current_password_incorrect'
+        assert client.get('/api/session').json()['user']['username'] == 'direct.user'
         profile=client.post('/api/auth/profile',json={'current_password':'new account password',
             'username':'direct.renamed','new_password':'replacement password'})
         assert profile.status_code==200 and profile.json()['user']['username']=='direct.renamed'
@@ -345,3 +359,37 @@ def test_login_rate_limit_is_scoped_to_source_and_username(tmp_path):
             json={'username':'missing.user','password':'wrong'}).status_code==429
         assert client.post('/api/auth/login',headers={'X-Updream-Ingress':'frpc','X-Real-IP':'203.0.113.9'},
             json={'username':'missing.user','password':'wrong'}).status_code==401
+
+
+def test_account_field_errors_are_actionable_and_never_echo_credentials(tmp_path):
+    settings = Settings(data_root=tmp_path, database_url='sqlite+aiosqlite:///'+str(tmp_path/'errors.db'),
+        redis_url='', backend='fake', object_backend='local', model_catalog_discovery=False,
+        session_signing_key='account-errors-session-secret')
+    with TestClient(create_app(settings)) as client:
+        def expect_error(route, body, code, status=422):
+            response = client.post('/api/auth/' + route, json=body)
+            assert response.status_code == status and response.json() == {'detail': code}
+            assert response.headers.get('x-request-id')
+
+        for password in ('', '1234567', '字' * 257):
+            expect_error('register', dict(username='abc', password=password), 'invalid_password')
+        expect_error('register', dict(username='abc'), 'invalid_password')
+        expect_error('login', dict(username='abc', password='x' * 257), 'invalid_login_password')
+        expect_error('login', dict(username='abc', password='x'), 'invalid_credentials', 401)
+        expect_error('login', dict(username='example@example.invalid', password='x'), 'invalid_credentials', 401)
+        expect_error('register', dict(username='abc', password='a' * 8, extra='secret'), 'invalid_account_request')
+        malformed = client.post('/api/auth/register', content=b'{"password":"placeholder"',
+            headers={'content-type': 'application/json'})
+        assert malformed.json() == {'detail': 'invalid_account_request'}
+        assert client.post('/api/auth/register', json=dict(username='abc', password='字' * 8)).status_code == 200
+        expect_error('profile', dict(current_password='字' * 8), 'profile_change_required')
+        for route in ('profile', 'change-password'):
+            for password in ('short', 'a' * 257):
+                expect_error(route, dict(current_password='字' * 8, new_password=password), 'invalid_password')
+            expect_error(route, dict(current_password='', new_password='a' * 8), 'invalid_current_password')
+            expect_error(route, dict(current_password='wrong', new_password='a' * 8), 'current_password_incorrect', 401)
+        assert client.post('/api/auth/change-password', json=dict(
+            current_password='字' * 8, new_password='😃' * 256)).status_code == 200
+        # Unrelated endpoints retain FastAPI's validation contract.
+        invalid = client.post('/api/threads', json={'harness':'not-supported'})
+        assert invalid.status_code == 422 and isinstance(invalid.json()['detail'], list)

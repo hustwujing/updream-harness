@@ -1,9 +1,23 @@
+import {passwordHint,usernameHint} from './account-fields';
+
 export function apiUrl(path){return new URL(`api/${path}`,document.baseURI).toString();}
 
 const errorLabels={authentication_required:'请先登录。',invalid_credentials:'账号或密码不正确。',login_rate_limited:'尝试次数过多，请稍后再试。',username_taken:'该用户名已被使用。',active_work_prevents_registration:'当前仍有任务执行，请等待结束后注册。',already_authenticated:'当前已经登录。',registration_not_available:'FRPC 入口不开放注册。',account_action_not_available:'FRPC 入口不允许修改用户名。',duplicate_attachment_filename:'不能同时发送两个同名文件，请先重命名其中一个文件。',input_delivery_failed:'追加消息未能确认送达，请查看消息状态后再继续。',interaction_delivery_failed:'回答暂未确认送达，请稍后重试。',interaction_delivery_unknown:'回答可能已经送达，系统不会自动重复发送；请等待任务状态更新或重新进入会话核对。',interaction_response_in_progress:'回答正在处理中，请稍后重试。',interaction_response_conflict:'上一次回答尚未确认，请先重试原回答，不能更改为不同决定。',interaction_expired:'该确认已失效，请按当前任务状态继续。',media_confirmation_expired:'确认已过期，未提交任何生成任务。发送“继续生成刚才的内容，参数不变”，Agent 会创建新的确认单。',media_confirmation_not_ready:'确认单正在准备中，请稍候；系统不会提交生成任务。',media_confirmation_state_changed:'确认状态已变化，未重复提交生成任务。请刷新后查看当前状态。',turn_not_accepting_input:'本轮已进入收尾，请发送到下一轮。',sandbox_cleanup_pending:'上一执行环境正在安全释放。请新建会话立即继续，或稍后在当前会话重试。',sandbox_takeover_active:'请先保存并释放沙箱，再修改项目文件或继续执行。',managed_project_file_read_only:'托管输入和成果不能直接覆盖，请通过版本操作更新。',managed_files_modified:'托管文件已发生变化，请重新选择释放时的处理方式。',managed_file_changed_during_release:'托管文件在保存过程中再次变化，请检查后重试。',active_turn_prevents_sandbox_takeover:'当前任务仍在执行，请使用“停止并接管”。',sandbox_takeover_waiting_for_turn_cleanup:'任务正在清理，请稍后再次接管。',sandbox_takeover_required:'请先接管沙箱。',sandbox_not_running:'沙箱当前未运行，请先恢复环境。',sandbox_checkpoint_retryable:'保存检查点暂时失败，沙箱仍保留；请重试释放。',sandbox_checkpoint_unavailable:'沙箱已不可用，无法创建新的检查点。确认后可使用上一检查点完成释放。',sandbox_release_in_progress:'沙箱正在释放，请继续当前释放流程。',sandbox_port_not_listening:'沙箱端口当前没有监听服务。',sandbox_port_not_previewable:'该端口属于系统保留端口，不能预览。',sandbox_preview_not_ready:'预览服务尚未返回可用页面，请等待服务就绪后重试。',sandbox_preview_not_html:'该端口返回的不是 HTML 页面，不能作为网站预览打开。'};
 
 Object.assign(errorLabels,{sandbox_active_turn_unavailable:'任务仍在执行，但沙箱关联暂不可用，请刷新后重试。',sandbox_starting:'任务正在准备沙箱，预览连接尚未就绪。',sandbox_handle_invalid:'沙箱关联信息异常，请稍后重试。',sandbox_not_found:'当前任务的沙箱已不存在，无法打开预览。',sandbox_provider_unavailable:'沙箱供应商暂不可用，请稍后重试。',sandbox_provider_error:'沙箱供应商请求失败，请稍后重试。',sandbox_endpoint_unavailable:'沙箱连接暂不可用，请稍后重试。',sandbox_lookup_unavailable:'查询沙箱连接失败，请稍后重试。',sandbox_authentication_failed:'沙箱供应商认证失败，请联系管理员。',sandbox_rate_limited:'沙箱供应商请求过多，请稍后重试。',sandbox_profile_unavailable:'沙箱配置不匹配，请刷新后重试。'});
 Object.assign(errorLabels,{user_skill_not_found:'这个个人 Skill 已删除或不属于当前账号。',user_skill_state_changed:'这个个人 Skill 已发生变化，请重新发起删除。'});
+
+Object.assign(errorLabels,{
+ invalid_username:'用户名格式不正确。'+usernameHint,invalid_password:passwordHint,
+ invalid_login_password:'请输入密码，最多 256 个字符。',invalid_current_password:'请输入当前密码，最多 256 个字符。',
+ current_password_incorrect:'当前密码不正确，请重新输入。',profile_change_required:'请修改用户名或填写新密码。',
+ invalid_account_request:'账号信息格式不正确，请检查后提交。',invalid_avatar_format:'头像仅支持 PNG、JPEG、WebP 或 GIF 格式。',
+ registration_in_progress:'当前浏览器已有注册请求正在处理，请稍后刷新查看。',
+ principal_already_claimed:'当前匿名数据已关联账号，请登录原账号。',
+ registration_identity_conflict:'注册信息与已有请求不一致，请使用原来的账号和密码登录。',
+ registration_not_found:'找不到这次注册记录，请刷新页面查看账号状态。',
+ turn_priority_invalid:'请选择可用的调度优先级。',
+});
 
 async function responseError(response){
  const raw=await response.text(),contentType=(response.headers.get('content-type')||'').toLowerCase();

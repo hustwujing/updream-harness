@@ -5,11 +5,11 @@ const assert=require('node:assert/strict');
  browser=await chromium.launch({headless:true,args:['--no-sandbox'],ignoreDefaultArgs:['--disable-dev-shm-usage']});
  const page=await browser.newPage({viewport:{width:1280,height:800}});const errors=[];page.on('pageerror',error=>errors.push(error.message));
  let authenticated=false,ingress='frpc',user={id:'user-1',username:'frpc.user',disabled:false,avatar_version:0};
- const priorities=new Map();
+ const priorities=new Map();let registrations=0;
  await page.route('**/api/**',async route=>{const path=new URL(route.request().url()).pathname,json=(value,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(value)});
   if(path.endsWith('/api/session'))return json({ready:true,ingress,authentication_required:ingress==='frpc'&&!authenticated,authenticated,user:authenticated?user:null});
   if(path.endsWith('/api/auth/login')){const body=route.request().postDataJSON();if(body.username!=='frpc.user'||body.password!=='initial account password')return json({detail:'invalid_credentials'},401);authenticated=true;return json({authenticated:true,user})}
-  if(path.endsWith('/api/auth/register')){if(ingress==='frpc')return json({detail:'registration_not_available'},403);const body=route.request().postDataJSON();authenticated=true;user={id:'user-2',username:body.username,disabled:false,avatar_version:0};return json({authenticated:true,user})}
+  if(path.endsWith('/api/auth/register')){registrations++;if(ingress==='frpc')return json({detail:'registration_not_available'},403);const body=route.request().postDataJSON();authenticated=true;user={id:'user-2',username:body.username,disabled:false,avatar_version:0};return json({authenticated:true,user})}
   if(path.endsWith('/api/auth/turn-priority')){
    if(!authenticated)return json({detail:'authentication_required'},401);
    if(route.request().method()==='PUT')priorities.set(user.id,route.request().postDataJSON().priority);
@@ -43,6 +43,33 @@ const assert=require('node:assert/strict');
  await priority.locator('option[value="3"]').waitFor({state:'attached'});
  assert.equal(await priority.inputValue(),'3');
  await page.screenshot({path:'/data/wujing02/sandbox-harness-platform-parallel-ali/.data/auth-settings.png',fullPage:true});await page.getByRole('button',{name:'退出登录'}).click();await page.getByRole('heading',{name:'登录 Updream Conductor'}).waitFor();
- ingress='direct';authenticated=false;await page.reload();await page.waitForSelector('.new-thread');assert.equal(await page.locator('.topbar>div:nth-child(2)>span').evaluate(node=>getComputedStyle(node,'::after').content),'" · 网络受限"');await page.getByTitle('登录').click();await page.getByRole('button',{name:'注册',exact:true}).click();await page.getByRole('textbox',{name:'账号',exact:true}).fill('new.direct');await page.getByLabel('密码',{exact:true}).fill('new direct password');await page.getByLabel('再次输入').fill('new direct password');await page.getByRole('button',{name:'创建账号'}).click();await page.getByTitle('new.direct').waitFor();assert.equal(await page.locator('.topbar>div:nth-child(2)>span').evaluate(node=>getComputedStyle(node,'::after').content),'" · 公网访问"');await page.getByTitle('new.direct').click();await page.locator('.account-settings input[type=file]').setInputFiles({name:'avatar.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')});await page.getByText('头像已更新',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>document.body.dataset.hasAvatar),'true');const profile=page.locator('.profile-form');await profile.getByLabel('用户名').fill('new.renamed');await profile.getByLabel('当前密码').fill('new direct password');await profile.getByRole('button',{name:'保存更改'}).click();await page.getByText('账号资料已更新',{exact:true}).waitFor();assert.ok(await page.getByTitle('new.renamed').isVisible());await page.setViewportSize({width:390,height:844});await page.getByRole('button',{name:/任务调度/}).click();assert.equal(await priority.inputValue(),'1');await priority.selectOption('2');await page.getByRole('button',{name:'保存优先级'}).click();await page.getByText('调度优先级已保存',{exact:true}).waitFor();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:'/data/wujing02/sandbox-harness-platform-parallel-ali/.data/auth-profile-mobile.png',fullPage:true});
+ ingress='direct';authenticated=false;await page.reload();await page.waitForSelector('.new-thread');assert.equal(await page.locator('.topbar>div:nth-child(2)>span').evaluate(node=>getComputedStyle(node,'::after').content),'" · 网络受限"');await page.getByTitle('登录').click();await page.getByRole('button',{name:'注册',exact:true}).click();
+ const account=page.getByRole('textbox',{name:'账号',exact:true});
+ const password=page.getByLabel('密码',{exact:true});
+ const repeat=page.getByLabel('再次输入');
+ const create=page.getByRole('button',{name:'创建账号'});
+ await account.fill('example@example.invalid');await password.fill('short');await repeat.fill('other');
+ await create.click();
+ await page.getByText('不支持邮箱地址，请填写用户名。').waitFor();
+ assert.equal(await page.locator('.field-error').count(),3);
+ assert.equal(await password.getAttribute('aria-invalid'),'true');
+ assert.equal(await password.getAttribute('type'),'password');
+ await page.waitForFunction(id=>document.activeElement.id===id,await account.getAttribute('id'),{timeout:1500});
+ for(const width of [1280,320]){
+  await page.setViewportSize({width,height:width===320?568:800});
+  assert.ok(await page.locator('.auth-panel').evaluate(node=>node.scrollWidth<=node.clientWidth&&node.offsetWidth<=innerWidth));
+  await page.screenshot({path:'.data/auth-invalid-'+width+'.png'});
+ }
+ await account.fill('new.direct');await password.fill('x'.repeat(257));await repeat.fill('x'.repeat(257));
+ await create.click();assert.equal(await page.locator('.field-error').count(),1);
+ assert.equal(registrations,0);
+ await page.setViewportSize({width:1280,height:800});
+ await page.getByRole('textbox',{name:'账号',exact:true}).fill('new.direct');await page.getByLabel('密码',{exact:true}).fill('new direct password');await page.getByLabel('再次输入').fill('new direct password');await page.getByRole('button',{name:'创建账号'}).click();await page.getByTitle('new.direct').waitFor();assert.equal(registrations,1);assert.equal(await page.locator('.topbar>div:nth-child(2)>span').evaluate(node=>getComputedStyle(node,'::after').content),'" · 公网访问"');await page.getByTitle('new.direct').click();await page.locator('.account-settings input[type=file]').setInputFiles({name:'avatar.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')});await page.getByText('头像已更新',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>document.body.dataset.hasAvatar),'true');const profile=page.locator('.profile-form');
+ await profile.getByLabel('用户名').fill('bad@example.invalid');
+ await profile.getByLabel('新密码',{exact:true}).fill('short');
+ await profile.getByRole('button',{name:'保存更改'}).click();
+ assert.equal(await profile.locator('.field-error').count(),4);
+ await profile.getByLabel('新密码',{exact:true}).fill('');
+ await profile.getByLabel('用户名').fill('new.renamed');await profile.getByLabel('当前密码').fill('new direct password');await profile.getByRole('button',{name:'保存更改'}).click();await page.getByText('账号资料已更新',{exact:true}).waitFor();assert.ok(await page.getByTitle('new.renamed').isVisible());await page.setViewportSize({width:390,height:844});await page.getByRole('button',{name:/任务调度/}).click();assert.equal(await priority.inputValue(),'1');await priority.selectOption('2');await page.getByRole('button',{name:'保存优先级'}).click();await page.getByText('调度优先级已保存',{exact:true}).waitFor();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:'/data/wujing02/sandbox-harness-platform-parallel-ali/.data/auth-profile-mobile.png',fullPage:true});
  assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,frpc_login_required:true,frpc_no_registration:true,frpc_no_rename:true,frpc_no_avatar_change:true,invalid_login_visible:true,password_change:true,logout:true,direct_registration:true,profile_combined:true,avatar_upload:true,network_mode_visible:true,mobile:true}));
 }finally{await browser?.close()}})().catch(error=>{console.error(error);process.exit(1)});

@@ -23,6 +23,8 @@ from urllib.parse import urljoin, urlsplit
 from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from fastapi.responses import JSONResponse
@@ -206,6 +208,37 @@ def isolated_site_etag(source_sha256: str) -> str:
     return hashlib.sha256((source_sha256 + ":isolated-storage").encode()).hexdigest()
 
 
+def writable_username(value: str) -> str:
+    """Expose format errors only for registration and authenticated edits."""
+    try:
+        return normalize_username(value)
+    except ValueError as exc:
+        raise HTTPException(422, "invalid_username") from exc
+
+
+async def account_validation_error(request: Request, exc: RequestValidationError):
+    # Framework validation details may include the rejected password or entire body.
+    path = getattr(request.scope.get("route"), "path", "")
+    if not path.startswith("/api/auth/"):
+        return await request_validation_exception_handler(request, exc)
+    codes = {
+        "username": "invalid_username",
+        "password": "invalid_login_password" if path == "/api/auth/login" else "invalid_password",
+        "new_password": "invalid_password",
+        "current_password": "invalid_current_password",
+        "priority": "turn_priority_invalid",
+    }
+    code = "invalid_account_request"
+    for error in exc.errors():
+        loc = error.get("loc", ())
+        if len(loc) == 2 and loc[0] == "body" and loc[1] in codes:
+            code = codes[loc[1]]
+            break
+        if path == "/api/auth/profile" and tuple(loc) == ("body",) and error["type"] == "value_error":
+            code = "profile_change_required"
+    return JSONResponse({"detail": code}, status_code=422)
+
+
 def avatar_mime(data: bytes) -> str:
     if data.startswith(b"\x89PNG\r\n\x1a\n"): return "image/png"
     if data.startswith(b"\xff\xd8\xff"): return "image/jpeg"
@@ -359,6 +392,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         await store.close()
 
     app = FastAPI(title="Sandbox Harness Platform", lifespan=lifespan)
+    app.add_exception_handler(RequestValidationError, account_validation_error)
     app.add_middleware(RequestLoggingMiddleware,service="api")
     def admission_category(scope)->str:
         path=scope.get("path","");method=scope.get("method","")
@@ -947,7 +981,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         if request.state.account:
             raise HTTPException(409, "already_authenticated")
         try:
-            username = normalize_username(value.username)
+            username = writable_username(value.username)
             password_hash = await account_auth.hash_password(value.password)
             operation_id = hashlib.sha256(("registration\0" + request.state.owner_id
                 + "\0" + username).encode()).hexdigest()
@@ -1028,9 +1062,8 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         account = request.state.account
         if not account:raise HTTPException(401,"authentication_required")
         if not await account_auth.verify_account(account,value.current_password):
-            raise HTTPException(401,"invalid_credentials")
-        try:username = normalize_username(value.username)
-        except ValueError as exc:raise HTTPException(422, public_exception_code(exc,"request_invalid"))
+            raise HTTPException(401,"current_password_incorrect")
+        username = writable_username(value.username)
         try:updated = await store.update_username(account.id,username)
         except RuntimeError as exc:raise HTTPException(409, public_exception_code(exc,"request_conflict"))
         return {"authenticated":True,"user":updated.model_dump(mode="json")}
@@ -1040,7 +1073,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         account = request.state.account
         if not account:raise HTTPException(401,"authentication_required")
         if not await account_auth.verify_account(account,value.current_password):
-            raise HTTPException(401,"invalid_credentials")
+            raise HTTPException(401,"current_password_incorrect")
         try:password_hash = await account_auth.hash_password(value.new_password)
         except ValueError as exc:raise HTTPException(422, public_exception_code(exc,"request_invalid"))
         await store.update_password(account.id,password_hash,keep_token_hash=request.state.auth_token_hash)
@@ -1053,9 +1086,9 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         if request.state.ingress == "frpc" and value.username is not None:
             raise HTTPException(403, "account_action_not_available")
         if not await account_auth.verify_account(account, value.current_password):
-            raise HTTPException(401, "invalid_credentials")
+            raise HTTPException(401, "current_password_incorrect")
         try:
-            username = normalize_username(value.username) if value.username is not None else None
+            username = writable_username(value.username) if value.username is not None else None
             password_hash = await account_auth.hash_password(value.new_password) if value.new_password else None
             updated = await store.update_account(account.id, username=username, password_hash=password_hash,
                 keep_token_hash=request.state.auth_token_hash)
@@ -1352,7 +1385,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         if request.state.ingress == "frpc": raise HTTPException(403, "account_action_not_available")
         data = await limited_body(request, MAX_AVATAR_BYTES)
         try: mime = avatar_mime(data)
-        except ValueError as exc: raise HTTPException(422, public_exception_code(exc,"request_invalid"))
+        except ValueError as exc: raise HTTPException(422, "invalid_avatar_format") from exc
         object_ref, _ = await asyncio.to_thread(objects.put, data)
         updated = await store.set_user_avatar(account.id, object_ref, mime)
         return {"authenticated": True, "user": updated.model_dump(mode="json")}

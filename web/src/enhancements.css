@@ -284,6 +284,14 @@
 .auth-close:hover { background:#f0f0ed; }
 .auth-form,.account-settings { padding:26px; }
 .auth-form>form{margin:0}
+.account-field{min-width:0;margin-bottom:12px}
+.auth-form .account-field label,.account-settings .account-field label{margin:0 0 5px;font-size:11px}
+.account-field input{min-width:0}
+.account-field p{margin:5px 0 0;font-size:11px;line-height:1.5}
+.account-field .field-hint{color:#656660}
+.account-field .field-error{color:#a1443d}
+.account-field input[aria-invalid=true]{border-color:#bc6058}
+.auth-panel .auth-error{overflow-wrap:anywhere;font-size:11px}
 .auth-switch{display:grid;grid-template-columns:1fr 1fr;gap:3px;margin:-8px 0 18px;padding:3px;border-radius:7px;background:#f0f0ed}
 .auth-switch button{height:29px;border:0;border-radius:5px;background:transparent;color:#777872;font-size:10px}
 .auth-switch button.active{background:#fff;color:#292a27;box-shadow:0 1px 4px #00000014}

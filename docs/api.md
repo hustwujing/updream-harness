@@ -45,13 +45,27 @@ ingress may continue with its signed anonymous browser owner.
 ```text
 POST /api/auth/login
 POST /api/auth/logout
+POST /api/auth/register
+POST /api/auth/profile
 POST /api/auth/change-username
 POST /api/auth/change-password
 ```
 
-There is no public registration endpoint. Account administration uses the host
-CLI. Username/password changes require the current password; password change
-revokes other account Sessions.
+Direct ingress supports registration and migration of anonymous work. FRPC
+requires an existing account and forbids registration and username changes.
+Usernames are 3–64 characters and start with an ASCII letter or digit. After
+normalization, only ASCII letters, digits, dot, underscore and hyphen are
+allowed. Email addresses are unsupported. Registration and authorized edits
+return HTTP 422 with `invalid_username` on normalization failure. Login keeps
+the generic credentials error. Username and password changes require the
+current password. A password change revokes other account sessions.
+
+Registration and new passwords accept 8–256 Unicode code points. Login and
+current passwords accept 1–256. Passwords are neither trimmed nor normalized.
+Length violations return HTTP 422 with `invalid_password`,
+`invalid_login_password` or `invalid_current_password`. An authenticated edit
+with the wrong current password returns HTTP 401 with `current_password_incorrect`.
+Account validation responses contain a stable code and never echo submitted data.
 
 ## Threads
 
