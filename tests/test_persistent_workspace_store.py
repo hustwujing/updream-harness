@@ -145,3 +145,39 @@ async def test_committed_thread_delete_enqueues_gc_without_blocking_core_delete(
         gc=next(row for row in operations if row['kind']=='gc')
         assert gc['state']=='PENDING' and gc['request']['thread_id']==thread.id
     finally:await store.close()
+
+
+@pytest.mark.parametrize("outcome",["completed","failed","retry"])
+async def test_delete_during_expand_cannot_be_undone_by_late_receipt(tmp_path,outcome):
+    store=await repository(tmp_path)
+    value=policy(tmp_path)
+    try:
+        binding=await store.ensure_persistent_workspace("a"*64,value,authenticated=True)
+        async def claim():
+            rows=await store.claim_persistent_workspace_operations("worker",limit=1,lease_seconds=30)
+            return rows[0]["id"],"worker",rows[0]["claim_generation"]
+        await store.complete_persistent_workspace_provision(*await claim(),
+            mount_ref="synthetic",external_state={"resource":"fixture"})
+        await store.request_persistent_workspace_expand("a"*64,value)
+        expanding=await claim()
+        deletion=await store.request_persistent_workspace_delete("a"*64,value)
+        if outcome=="completed":
+            await store.complete_persistent_workspace_expand(*expanding,external_state={"expanded":True})
+        elif outcome=="failed":
+            await store.fail_persistent_workspace_operation(*expanding,error_code="fixture_failure")
+        else:
+            await store.defer_persistent_workspace_operation(*expanding,error_code="fixture_pending",retry_seconds=300)
+        current=await store.get_persistent_workspace(binding["id"])
+        assert current["state"]=="DELETING"
+        assert await store.persistent_workspace_mount("a"*64,value) is None
+        commands=await store.list_persistent_workspace_operations(binding["id"])
+        old=next(row for row in commands if row["kind"]=="expand")
+        assert old["phase"]=="SUPERSEDED" and old["state"]=="COMPLETED"
+        if outcome=="completed":
+            assert current["external_state"]["expanded"]
+        deleting=await claim()
+        assert deleting[0]==deletion["id"]
+        await store.complete_persistent_workspace_delete(*deleting,external_state={})
+        assert (await store.get_persistent_workspace(binding["id"]))["state"]=="DELETED"
+    finally:
+        await store.close()

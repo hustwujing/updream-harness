@@ -473,3 +473,10 @@ contract changes.
 - Focused unit/PostgreSQL tests, real cases, affected historical cases,
   full Python/frontend/module gates and deployment recovery all pass before the
   document status changes to implemented.
+
+The binding lock is also required at provider checkpoints, failure and deferral.
+When deletion wins during an older RPC, preserve the opaque receipt needed
+by cleanup, complete the older operation as superseded and stop before the next
+provider call. A failed delete must retain the deleting state. Exercise both
+the transaction and service races in test_persistent_workspace_store.py and
+test_persistent_workspace_service.py.

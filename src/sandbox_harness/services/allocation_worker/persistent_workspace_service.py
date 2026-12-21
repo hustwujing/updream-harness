@@ -9,6 +9,10 @@ from sandbox_harness.common.contracts.persistent_workspace import (
 from sandbox_harness.common.observability.observability import (event)
 
 
+class _Superseded(Exception):
+    """Checkpoint committed a superseded receipt. No further provider RPC is legal."""
+
+
 class PersistentWorkspaceService:
     def __init__(self,store,provider:PersistentWorkspaceProvider,
                  policy:PersistentWorkspacePolicy,*,owner:str='',lease_seconds:int=30):
@@ -50,29 +54,37 @@ class PersistentWorkspaceService:
                 current['id'],self.owner,current['claim_generation'],
                 expected_phase=expected_phase,next_phase=next_phase,
                 external_state=external_state)
+            if current['state']=='COMPLETED' and current['phase'] in {'SUPERSEDED','OBSOLETE'}:
+                raise _Superseded
             return current
 
         try:
             if current['kind']=='provision':
                 result=await self.provider.advance(self.policy,binding,current,checkpoint)
-                await self.store.complete_persistent_workspace_provision(current['id'],self.owner,
+                settled=await self.store.complete_persistent_workspace_provision(current['id'],self.owner,
                     current['claim_generation'],mount_ref=result.mount_ref,
                     external_state=dict(result.external_state))
             elif current['kind']=='expand':
                 result=await self.provider.expand(self.policy,binding,current,checkpoint)
-                await self.store.complete_persistent_workspace_expand(current['id'],self.owner,
+                settled=await self.store.complete_persistent_workspace_expand(current['id'],self.owner,
                     current['claim_generation'],external_state=dict(result.external_state))
             elif current['kind']=='gc':
                 result=await self.provider.gc(self.policy,binding,current,checkpoint)
-                await self.store.complete_persistent_workspace_gc(current['id'],self.owner,
+                settled=await self.store.complete_persistent_workspace_gc(current['id'],self.owner,
                     current['claim_generation'],external_state=dict(result.external_state))
             elif current['kind']=='delete':
                 result=await self.provider.delete(self.policy,binding,current,checkpoint)
-                await self.store.complete_persistent_workspace_delete(current['id'],self.owner,
+                settled=await self.store.complete_persistent_workspace_delete(current['id'],self.owner,
                     current['claim_generation'],external_state=dict(result.external_state))
             else:raise RuntimeError('persistent_workspace_operation_kind_invalid')
+            if current['kind']!='delete' and (settled.get('state') in {'DELETING','DELETED'}
+                    or settled.get('phase') in {'SUPERSEDED','OBSOLETE'}):
+                raise _Superseded
             event('persistent_workspace.provision.completed',binding_id=binding['id'],
                 operation_id=current['id'],provider=self.provider.provider,outcome='success')
+        except _Superseded:
+            event('persistent_workspace.operation.superseded',binding_id=binding['id'],
+                operation_id=current['id'],provider=self.provider.provider,outcome='superseded')
         except PersistentWorkspaceProviderPending as exc:
             await defer(exc.error_code,exc.retry_seconds,
                 count_attempt=exc.error_code!='persistent_workspace_provisioning')

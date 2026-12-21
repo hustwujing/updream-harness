@@ -138,6 +138,25 @@ class PersistentWorkspaceTransactions:
             raise RuntimeError('stale_persistent_workspace_claim')
         return row
 
+    @staticmethod
+    def _superseded_by_delete(row, binding, *, keep_receipt=False):
+        # Called with the operation and binding locked in the same transaction.
+        if binding is None or binding.generation != row.binding_generation:
+            raise RuntimeError('persistent_workspace_generation_stale')
+        if row.kind == 'delete' or binding.state not in {'DELETING', 'DELETED'}:
+            return False
+        row.state = 'COMPLETED'
+        row.phase = 'SUPERSEDED' if binding.state == 'DELETING' else 'OBSOLETE'
+        row.error_code = 'persistent_workspace_binding_superseded'
+        row.claim_owner = ''
+        row.claim_expires_at = row.next_attempt_at = None
+        row.updated_at = now()
+        if keep_receipt and binding.state == 'DELETING':
+            # Deletion still needs identities returned by the last in-flight RPC.
+            binding.external_state_json = row.external_state_json
+            binding.updated_at = row.updated_at
+        return True
+
     async def advance_persistent_workspace_operation(self,operation_id,owner,generation,*,
             expected_phase:str,next_phase:str,external_state:dict):
         if (not re.fullmatch(r'[A-Z][A-Z0-9_]{0,79}',expected_phase)
@@ -150,7 +169,8 @@ class PersistentWorkspaceTransactions:
             current=json.loads(row.external_state_json or '{}');current.update(external_state)
             row.phase=next_phase;row.external_state_json=canonical_json(current);row.updated_at=now()
             binding=await db.get(PersistentWorkspaceBindingRow,row.binding_id,with_for_update=True)
-            binding.external_state_json=row.external_state_json;binding.updated_at=now()
+            if not self._superseded_by_delete(row,binding,keep_receipt=True):
+                binding.external_state_json=row.external_state_json;binding.updated_at=now()
             return self._operation_view(row)
 
     async def complete_persistent_workspace_provision(self,operation_id,owner,generation,*,
@@ -165,12 +185,7 @@ class PersistentWorkspaceTransactions:
             row.claim_owner='';row.claim_expires_at=None;row.next_attempt_at=None
             row.error_code='';row.updated_at=now()
             binding=await db.get(PersistentWorkspaceBindingRow,row.binding_id,with_for_update=True)
-            if binding is None or binding.generation!=row.binding_generation:
-                raise RuntimeError('persistent_workspace_generation_stale')
-            if binding.state in {'DELETING','DELETED'}:
-                row.state='COMPLETED';row.phase='SUPERSEDED'
-                row.error_code='persistent_workspace_binding_superseded'
-                binding.external_state_json=row.external_state_json;binding.updated_at=now()
+            if self._superseded_by_delete(row,binding,keep_receipt=True):
                 return self._binding_view(binding)
             if binding.state!='PROVISIONING':
                 raise RuntimeError('persistent_workspace_binding_stale')
@@ -190,7 +205,8 @@ class PersistentWorkspaceTransactions:
             row.next_attempt_at=now()+timedelta(seconds=retry_seconds)
             row.claim_owner='';row.claim_expires_at=None;row.updated_at=now()
             binding=await db.get(PersistentWorkspaceBindingRow,row.binding_id,with_for_update=True)
-            binding.error_code=error_code;binding.updated_at=now()
+            if not self._superseded_by_delete(row,binding):
+                binding.error_code=error_code;binding.updated_at=now()
             return self._operation_view(row)
 
     async def fail_persistent_workspace_operation(self,operation_id,owner,generation,*,
@@ -203,7 +219,11 @@ class PersistentWorkspaceTransactions:
             row.next_attempt_at=None;row.claim_owner='';row.claim_expires_at=None
             row.updated_at=now()
             binding=await db.get(PersistentWorkspaceBindingRow,row.binding_id,with_for_update=True)
-            binding.state='DEGRADED_PROVIDER';binding.error_code=error_code
+            if self._superseded_by_delete(row,binding):
+                return self._operation_view(row)
+            if row.kind!='delete':
+                binding.state='DEGRADED_PROVIDER'
+            binding.error_code=error_code
             binding.updated_at=now()
             return self._operation_view(row)
 
@@ -247,8 +267,8 @@ class PersistentWorkspaceTransactions:
             row.state='COMPLETED';row.phase='READY';row.claim_owner=''
             row.claim_expires_at=None;row.error_code='';row.updated_at=now()
             binding=await db.get(PersistentWorkspaceBindingRow,row.binding_id,with_for_update=True)
-            if binding is None or binding.generation!=row.binding_generation:
-                raise RuntimeError('persistent_workspace_generation_stale')
+            if self._superseded_by_delete(row,binding,keep_receipt=True):
+                return self._binding_view(binding)
             binding.quota_bytes=int(request['target_bytes']);binding.state='READY'
             binding.external_state_json=row.external_state_json;binding.error_code=''
             binding.updated_at=now();return self._binding_view(binding)
@@ -284,6 +304,8 @@ class PersistentWorkspaceTransactions:
             current=json.loads(row.external_state_json or '{}');current.update(external_state)
             row.external_state_json=canonical_json(current);row.state='COMPLETED';row.phase='READY'
             row.claim_owner='';row.claim_expires_at=None;row.error_code='';row.updated_at=now()
+            binding=await db.get(PersistentWorkspaceBindingRow,row.binding_id,with_for_update=True)
+            self._superseded_by_delete(row,binding)
             return self._operation_view(row)
 
     async def request_persistent_workspace_delete(self,owner_id:str,

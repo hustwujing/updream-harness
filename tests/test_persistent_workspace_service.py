@@ -207,3 +207,32 @@ async def test_delete_intent_supersedes_waiting_provision_before_provider_reentr
         current=await store.get_persistent_workspace(binding['id'])
         assert current['state']=='DELETED' and current['mount_ref']==''
     finally:await store.close()
+
+
+async def test_delete_wins_at_provider_checkpoint_and_stops_further_calls(tmp_path):
+    store=await repository(tmp_path)
+    value=policy(tmp_path)
+    class RacingProvider(Provider):
+        async def expand(self,policy,binding,operation,checkpoint):
+            await store.request_persistent_workspace_delete("a"*64,policy)
+            await checkpoint(operation["phase"],"QUOTA_ACCEPTED",
+                {**binding["external_state"],"late_id":"fixture"})
+            self.calls.append("continued-after-delete")
+
+        async def delete(self,policy,binding,operation,checkpoint):
+            assert binding["external_state"]["late_id"]=="fixture"
+            return await super().delete(policy,binding,operation,checkpoint)
+
+    try:
+        binding=await store.ensure_persistent_workspace("a"*64,value,authenticated=True)
+        provider=RacingProvider()
+        service=PersistentWorkspaceService(store,provider,value,owner="worker",lease_seconds=30)
+        assert await service.run_once()==1
+        await store.request_persistent_workspace_expand("a"*64,value)
+        assert await service.run_once()==1
+        assert "continued-after-delete" not in provider.calls
+        assert (await store.get_persistent_workspace(binding["id"]))["state"]=="DELETING"
+        assert await service.run_once()==1
+        assert (await store.get_persistent_workspace(binding["id"]))["state"]=="DELETED"
+    finally:
+        await store.close()
