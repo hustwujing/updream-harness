@@ -21,14 +21,14 @@
       "deepseek": {"artifact_digest": "77d8752184dad13dcedf5fb745a740bcf1159359a7ef70169a99ffb640fc0232", "ref": "q8s06b3mp9sp50009ulk", "revision": "sha256:77d8752184dad13dcedf5fb745a740bcf1159359a7ef70169a99ffb640fc0232"}
     },
     "primary-full-cpu": {
-      "claude": {"artifact_digest": "10b8f8b99c700f0c62aa4a08450046d41098c91ae0e6875a0a514f26debd378a", "ref": "bpxcvazul3owafcawpao", "revision": "sha256:10b8f8b99c700f0c62aa4a08450046d41098c91ae0e6875a0a514f26debd378a"},
-      "codex": {"artifact_digest": "7c23da9d051d0610fc48c4e97b9624719c3458202f01b2c159973a349838eb6b", "ref": "u8m7pkjki9y1rgwqqv8z", "revision": "sha256:7c23da9d051d0610fc48c4e97b9624719c3458202f01b2c159973a349838eb6b"},
-      "deepseek": {"artifact_digest": "ae28e1dff154cbb100317c2389e3906026e0c3ad9e29091c722922e0517ca424", "ref": "cpo1idpi1xg21ji0idaj", "revision": "sha256:ae28e1dff154cbb100317c2389e3906026e0c3ad9e29091c722922e0517ca424"}
+      "claude": {"artifact_digest": "564a217f00f62dcce7d035b7265b34779c9cfb52feb5435ffb60a142d6fc9fbc", "ref": "y50t5je57lie62rph2bs", "revision": "sha256:564a217f00f62dcce7d035b7265b34779c9cfb52feb5435ffb60a142d6fc9fbc"},
+      "codex": {"artifact_digest": "24617d8a2e30abb07b4050e2ee17c75affc56e62563653b7f57ab9a43c68ec24", "ref": "7hd1z54flb9otvsew7ca", "revision": "sha256:24617d8a2e30abb07b4050e2ee17c75affc56e62563653b7f57ab9a43c68ec24"},
+      "deepseek": {"artifact_digest": "f8bbc486358987dd6f5ea8cd228a60b2a80d654de0856c88c7c51592985c4f10", "ref": "lsn6ofodii0qdlalzswz", "revision": "sha256:f8bbc486358987dd6f5ea8cd228a60b2a80d654de0856c88c7c51592985c4f10"}
     },
     "web-browser": {
-      "claude": {"artifact_digest": "58e895b90182a0a90627618c35a061b88a0d66c3b5b82ba29997fc70de8d2f98", "ref": "30sgro2ufwh4ksqzdziq", "revision": "sha256:58e895b90182a0a90627618c35a061b88a0d66c3b5b82ba29997fc70de8d2f98"},
-      "codex": {"artifact_digest": "f7abe01c59ca385f00acbd9b513ace2f4d7a39d7854664c33016c694a514b1b7", "ref": "5jpobgifo8cieab2cr5m", "revision": "sha256:f7abe01c59ca385f00acbd9b513ace2f4d7a39d7854664c33016c694a514b1b7"},
-      "deepseek": {"artifact_digest": "4d386219aed90ff7c97e076499a277b4481a0a8848d650f5613c72f7500507f2", "ref": "cgoezczj4c5xglid8vj3", "revision": "sha256:4d386219aed90ff7c97e076499a277b4481a0a8848d650f5613c72f7500507f2"}
+      "claude": {"artifact_digest": "89527156a682c4e0f1531e5fc38540dd5b3a9e36ebb9f3ebda6d1ffd65f3138b", "ref": "cb5t9b7m7s1bqilxro58", "revision": "sha256:89527156a682c4e0f1531e5fc38540dd5b3a9e36ebb9f3ebda6d1ffd65f3138b"},
+      "codex": {"artifact_digest": "05e968b6e1d713bfcb62250aeaed7b085971ef9f634c2dd8c33dc71e262473f5", "ref": "df943xwhbpabwjq7temi", "revision": "sha256:05e968b6e1d713bfcb62250aeaed7b085971ef9f634c2dd8c33dc71e262473f5"},
+      "deepseek": {"artifact_digest": "f20a41b7d4198fc6793fb83998456bbe9e470218758b7afcaa79b2a32172d4bc", "ref": "tskzbe1v87cygxbhzbgn", "revision": "sha256:f20a41b7d4198fc6793fb83998456bbe9e470218758b7afcaa79b2a32172d4bc"}
     }
   },
   "provider": "aliyun",
