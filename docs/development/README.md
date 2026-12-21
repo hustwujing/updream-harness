@@ -9,6 +9,9 @@ Use this index before editing. Read only the shared guidance and the rows that
 match the task, then inspect the referenced source. Documentation is a map; the
 current implementation and tests are the authority.
 
+For cross-service failure reviews, use the [error propagation audit standard](error-propagation-audit.md)
+and [scenario register and offline reproduction evidence](../test-evidence/error-propagation-20261221.md).
+
 ## Shared reading
 
 Every code change requires:
