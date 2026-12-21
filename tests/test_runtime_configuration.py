@@ -179,7 +179,15 @@ def test_runtime_configuration_freezes_turn_harness_and_model(tmp_path, monkeypa
     assert runtime_app.os.environ["HARNESS_CHILD_MODE"] == "0"
     assert runtime_app.os.environ["HOME"] == str(tmp_path / "workspace" / "state" / "home")
     assert runtime_app.os.environ["npm_config_registry"] == "https://registry.npmmirror.com"
-    assert runtime_app.os.environ["HTTPS_PROXY"].startswith("http://" + "x" * 32 + ":@")
+    from urllib.request import ProxyHandler, Request
+    monkeypatch.setattr("urllib.request.proxy_bypass", lambda _: False)
+    for key in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"):
+        proxy=runtime_app.os.environ[key]
+        assert proxy.startswith("http://" + "x" * 32 + ":turn@")
+        scheme=key.split("_")[0].lower()
+        probe=Request(scheme+"://test.invalid/")
+        ProxyHandler({}).proxy_open(probe,proxy,scheme)
+        assert probe.has_header("Proxy-authorization")
     assert "172.31.0.1" in runtime_app.os.environ["NO_PROXY"]
     assert (tmp_path / "run" / "capability-token").read_text() == "x" * 32
     launcher=tmp_path/"workspace/state/home/.local/bin/sandbox-file"

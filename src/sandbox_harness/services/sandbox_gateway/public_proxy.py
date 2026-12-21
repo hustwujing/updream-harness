@@ -233,7 +233,9 @@ def proxy_token(headers: dict[str, str]) -> str:
         token, separator, password = user_password.partition(":")
     except (ValueError, UnicodeDecodeError) as exc:
         raise ValueError("Invalid proxy capability") from exc
-    if not separator or password or not token:
+    # Already accepted Runtime executions may still use an empty password.
+    # The marker never replaces signature, revocation, scope or network checks.
+    if not separator or password not in ("", "turn") or not token:
         raise ValueError("Invalid proxy capability")
     return token
 

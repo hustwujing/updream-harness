@@ -139,9 +139,10 @@ async def test_public_proxy_connect_and_unexpected_failures_keep_distinct_severi
     assert 'private.example' not in repr(events) and '8.8.8.8' not in repr(events)
 
 
-def test_proxy_requires_dynamic_capability_basic_auth():
+@pytest.mark.parametrize("password", ["", "turn"])
+def test_proxy_requires_dynamic_capability_basic_auth(password):
     token = "signed.turn.capability"
-    encoded = base64.b64encode((token + ":").encode()).decode()
+    encoded = base64.b64encode((token + ":" + password).encode()).decode()
     assert proxy_token({"proxy-authorization": "Basic " + encoded}) == token
     with pytest.raises(ValueError, match="required"):
         proxy_token({})
@@ -235,7 +236,8 @@ async def test_proxy_returns_distinct_policy_denied_code(monkeypatch):
         writer.close();await writer.wait_closed();proxy.close();await proxy.wait_closed()
 
 
-async def test_proxy_selects_destination_policy_from_capability(monkeypatch):
+@pytest.mark.parametrize("password",["","turn"])
+async def test_proxy_selects_destination_policy_from_capability(monkeypatch,password):
     import asyncio,time
     from types import SimpleNamespace
     from sandbox_harness.services.sandbox_gateway.public_proxy import (start_proxy)
@@ -258,7 +260,7 @@ async def test_proxy_selects_destination_policy_from_capability(monkeypatch):
     port=proxy.sockets[0].getsockname()[1]
     async def request(token):
         reader,writer=await asyncio.open_connection('127.0.0.1',port)
-        auth=base64.b64encode((token+':').encode()).decode()
+        auth=base64.b64encode((token+':'+password).encode()).decode()
         writer.write(f'CONNECT example.com:{upstream_port} HTTP/1.1\r\nProxy-Authorization: Basic {auth}\r\n\r\n'.encode())
         await writer.drain();response=await reader.readuntil(b'\r\n\r\n')
         writer.close();await writer.wait_closed()
@@ -351,3 +353,11 @@ async def test_proxy_error_response_exposes_stable_actionable_code():
         assert response.endswith(b"destination_unreachable\n")
     finally:
         writer.close();await writer.wait_closed();server.close();await server.wait_closed()
+
+
+
+@pytest.mark.parametrize("userinfo", [":turn","token","token:unexpected","token:turn:extra"])
+def test_proxy_rejects_malformed_userinfo(userinfo):
+    encoded=base64.b64encode(userinfo.encode()).decode()
+    with pytest.raises(ValueError,match="Invalid proxy capability"):
+        proxy_token({"proxy-authorization":"Basic "+encoded})

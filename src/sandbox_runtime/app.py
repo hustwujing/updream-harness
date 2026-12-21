@@ -1516,7 +1516,9 @@ def create_app() -> FastAPI:
         app.state.stderr_log_max_bytes = stderr_log_limit(value.stderr_log_max_bytes)
         app.state.background_job_max_seconds = value.background_job_max_seconds
         proxy = urlsplit(value.proxy_url)
-        authenticated_proxy = f"{proxy.scheme}://{quote(value.capability_token, safe='')}:@{proxy.netloc}"
+        # urllib omits Proxy-Authorization when either Basic field is empty.
+        # The fixed password is a wire marker. Only the signed Turn token authorizes.
+        authenticated_proxy = f"{proxy.scheme}://{quote(value.capability_token, safe='')}:turn@{proxy.netloc}"
         os.environ["HTTP_PROXY"] = authenticated_proxy
         os.environ["HTTPS_PROXY"] = authenticated_proxy
         os.environ["http_proxy"] = authenticated_proxy

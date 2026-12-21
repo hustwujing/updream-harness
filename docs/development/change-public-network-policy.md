@@ -8,8 +8,13 @@ browser proxy behavior or sandbox firewall access.
 ## Current policy path
 
 Runtime configures authenticated `HTTP_PROXY`/`HTTPS_PROXY` values using the
-current Turn capability. Requests and the supported browser helper enter
-Gateway port 28601. Host firewall rules allow the internal sandbox network to
+current Turn capability. Runtime supplies the signed token in the Basic username
+and a fixed non-secret `turn` password so Python urllib sends the header.
+Existing sandboxes may still send the empty password. Both forms must pass
+the same signature, expiry, revocation and policy checks. Deploy Gateway
+support before activating the new Runtime Code Bundle. Test urllib HTTP and
+HTTPS CONNECT, request libraries and browser proxy forwarding. Requests and
+the supported browser helper enter the configured Gateway proxy port. Host firewall rules allow the internal sandbox network to
 reach only the Gateway/Runtime ranges and drop other traffic.
 
 Gateway normalizes the requested host, resolves it itself, rejects the request
