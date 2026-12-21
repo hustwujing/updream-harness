@@ -1,0 +1,6 @@
+.tool-failure { min-width: 0; font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+.tool-failure p { margin: 3px 0; color: #9c402f; white-space: normal; }
+.tool-failure > span { color: #397055; }
+.tool-failure details { margin: 4px 0; color: #626761; }
+.tool-failure details > summary { display: list-item; cursor: pointer; font: inherit; }
+.tool-failure pre { margin: 5px 0; padding: 8px; max-height: 190px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: #f6f6f3; border-radius: 5px; font: 11px/1.55 monospace; }

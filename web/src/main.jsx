@@ -1,3 +1,4 @@
+import ToolFailure, {laterSuccessfulCommands} from './ToolFailure';
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Archive,ArchiveRestore,ArrowDown,AudioLines,Box,ChevronDown,ChevronRight,CircleAlert,CircleCheck,CircleX,Clock3,Download,ExternalLink,EyeOff,File,Film,Globe2,Image as ImageIcon,KeyRound,LoaderCircle,LogIn,LogOut,Maximize2,Menu,MessageSquare,Paperclip,PanelRight,Pause,Pencil,Play,Plus,RotateCcw,Search,Send,Square,Trash2,Upload,UserRound,Workflow,X} from 'lucide-react';
@@ -109,13 +110,15 @@ function Sidebar({threads,readTurns,current,onSelect,onNew,onDelete,onArchive,ar
 
 function Activity({items,active,endedAt}){
  const [now,setNow]=useState(Date.now());
+ const successfulRetries=useMemo(()=>laterSuccessfulCommands(items),[items]);
  const timing=active&&items.some(item=>item.status==='in_progress');
  useEffect(()=>{if(!timing)return;setNow(Date.now());const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer)},[timing]);
  if(!items.length)return null;
  const running=items.filter(item=>item.status==='in_progress'),history=items.filter(item=>item.status!=='in_progress'),modelRounds=indexModelActivityRounds(items);
  const progress=active?`正在执行 ${running.length} · 已记录 ${history.length}`:`${history.length} 个执行步骤`;
  const summary=`${modelRounds.size?`模型 ${modelRounds.size} 轮 · `:''}${progress}`;
- const row=item=>{const elapsed=activityTiming(item,active,now,endedAt),detail=activityDetail(item),modelStreaming=item.payload?.model_request_id&&item.payload?.phase==='streaming';return <div className={`activity-row ${item.status}`} key={item.id}><ActivityStatus status={item.status} active={active}/><span><b>{activityName(item,modelRounds.get(item.id))}</b>{modelStreaming?<ModelCharacterCount identity={item.payload.model_request_id} responseCount={item.payload.response_characters} outputCount={item.payload.output_characters} label={detail} className="activity-model-progress"/>:<small title={detail}>{detail}</small>}</span><time className={`activity-duration ${elapsed.running?'running':''}`} aria-label={elapsed.label}>{elapsed.label}</time></div>};
+
+ const row=item=>{const failed=item.type==="tool"&&item.status==="failed",elapsed=activityTiming(item,active,now,endedAt),detail=failed?"":activityDetail(item),modelStreaming=item.payload?.model_request_id&&item.payload?.phase==='streaming';return <div className={`activity-row ${item.status}`} key={item.id}><ActivityStatus status={item.status} active={active}/><span><b>{activityName(item,modelRounds.get(item.id))}</b>{failed?<ToolFailure item={item} laterSuccess={successfulRetries.has(item.id)}/>:modelStreaming?<ModelCharacterCount identity={item.payload.model_request_id} responseCount={item.payload.response_characters} outputCount={item.payload.output_characters} label={detail} className="activity-model-progress"/>:<small title={detail}>{detail}</small>}</span><time className={`activity-duration ${elapsed.running?'running':''}`} aria-label={elapsed.label}>{elapsed.label}</time></div>};
  const runningMiddle=running.length>5?running.slice(2,-3):[],runningStart=runningMiddle.length?running.slice(0,2):running,runningEnd=runningMiddle.length?running.slice(-3):[];
  const olderHistory=history.length>8?history.slice(0,-8):[],recentHistory=olderHistory.length?history.slice(-8):history;
  return <details className="activity" open={active}><summary><span className={running.length?'activity-pulse':''}></span><b>{summary}</b><ChevronDown size={14}/></summary><div>

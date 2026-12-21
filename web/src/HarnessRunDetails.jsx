@@ -1,3 +1,4 @@
+import ToolFailure from './ToolFailure';
 import React from 'react';
 import {CircleAlert,CircleCheck,Clock3,LoaderCircle,MapPin,MessagesSquare} from 'lucide-react';
 import {apiUrl} from './api';
@@ -15,7 +16,9 @@ const tokenMetrics=[['ordinary','普通输入','ordinary_input_tokens'],['cache-
 export function tokenUsageTotal(usage={}){return tokenMetrics.reduce((total,value)=>total+Math.max(0,Number(usage[value[2]]||0)),0)}
 export function formatCompactTokens(value){const amount=Math.max(0,Number(value||0));if(amount>=1_000_000)return `${Number((amount/1_000_000).toFixed(amount>=10_000_000?0:1))}M`;if(amount>=1000)return `${Number((amount/1000).toFixed(amount>=100_000?0:1))}k`;return Math.round(amount).toLocaleString()}
 function AnimatedToken({nodeId,kind,value}){const characters=kind.endsWith('characters'),display=useAnimatedNumber(nodeId,value,characters?350:600);return <strong data-token-kind={kind} data-token-value={Math.round(display)} title={`${Math.round(Number(value||0)).toLocaleString()} ${characters?'字符':'tokens'}`}>{formatCompactTokens(display)}</strong>}
-function ActivityDetail({activity}){const value=executionActivityDetail(activity,{limit:120});
+function ActivityDetail({activity}){
+ if(activity.status==='failed' && (activity.kind||activity.type)==='tool')return <ToolFailure item={activity}/>;
+ const value=executionActivityDetail(activity,{limit:120});
  return executionActivityHasFullDetail(value)?<details className="execution-activity-detail">
   <summary>{value.preview}</summary><pre>{value.full}</pre></details>:<small title={value.full||value.preview}>{value.preview}</small>}
 function totalElapsed(node,now){
@@ -78,7 +81,7 @@ export default function HarnessRunDetails({node,activities=[],progress=null,now=
      <b>{executionActivityCategoryLabel(executionActivityCategory(activity))}</b><ActivityDetail activity={activity}/>
     </div>)}</div>
    </details>:<article className={`harness-timeline-stage ${stage.status}`} key={stage.id||stage.sequence}>
-    <StageIcon status={stage.status} active={active}/><div><b>{stage.title}</b>{stage.detail&&<small>{stage.detail}</small>}</div><time>{formatDuration(stage.duration_ms)}</time>
+    <StageIcon status={stage.status} active={active}/><div><b>{stage.title}</b>{stage.kind==='tool'&&stage.status==='failed'?<ToolFailure item={stage}/>:stage.detail&&<small>{stage.detail}</small>}</div><time>{formatDuration(stage.duration_ms)}</time>
    </article>):<p>正在准备执行</p>}
   </section>
   {node.artifacts?.length>0&&<section className="harness-run-outputs"><h3>输出</h3><div>{node.artifacts.map(file=><a key={file.artifact_id} href={apiUrl(`artifacts/${file.artifact_id}`)} target="_blank" rel="noreferrer">

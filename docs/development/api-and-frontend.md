@@ -209,6 +209,10 @@ must not depend on Redis.
   delete with bounded completed/total counts and bytes.
 - Domain-specific terminal sets drive elapsed timers. Site retry exhaustion is
   terminal even though the Job remains manually recoverable.
+- Failed tool steps show a localized reason from recognized error codes or
+  the process exit code. Keep the masked command collapsed and never render
+  arbitrary tool output as a diagnostic. A later successful exit of the same
+  command within the same Turn is not proof of overall task recovery.
 - Activity rows summarize model waits and tools; agent public output belongs in
   the transcript.
 - Child Job activity APIs return the semantic display projection by default.
