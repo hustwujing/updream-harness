@@ -394,9 +394,10 @@ export default function TaskMode(){
    controller?.abort();controller=new AbortController();
    const epoch=mutationEpoch.current;
    try{
-    // A 304 only confirms the status projection. It cannot restore a missing result.
+    // A 202 is a generation reservation, not a cached response usable with 304.
     const snapshot=taskRef.current;
-    const generation=complete.has(snapshot?.status)&&!snapshot.result?null:snapshot?.generation;
+    const incomplete=snapshot?.status==='PROJECTION_PENDING'||(complete.has(snapshot?.status)&&!snapshot.result);
+    const generation=incomplete?null:snapshot?.generation;
     const value=await api(`tasks/${selected}`,{signal:controller.signal,
      headers:generation!=null?{'If-None-Match':`"task-generation-${generation}"`}:{}});
     if(!active||version!==loadVersion)return;
@@ -406,7 +407,7 @@ export default function TaskMode(){
     if(value.__not_modified){schedule(value.poll_after_ms||taskRef.current?.poll_after_ms||5000,
      taskRef.current?.poll_after_max_ms||value.poll_after_ms||10000);return;}
     if(value.status==='PROJECTION_PENDING'){
-     const pending={...taskRef.current,...value,status:'PROJECTION_PENDING'};taskRef.current=pending;setTask(pending);
+     const pending={...value,status:'PROJECTION_PENDING'};taskRef.current=pending;setTask(pending);
      schedule(value.retry_after_ms||1000);return;
     }
     let next=value;
@@ -459,6 +460,9 @@ export default function TaskMode(){
    ...row,status:task.status}:row));
  },[task?.task_id,task?.status]);
  function selectTask(id){
+  if(id===selected&&!creating){setRefresh(value=>value+1);return;}
+  mutationEpoch.current+=1;
+  setError('');
   taskRef.current=null;
   setTask(null);
   setSubmissions({});
@@ -469,6 +473,7 @@ export default function TaskMode(){
   history.replaceState(null,'',url);
  }
  function beginCreate(){
+  mutationEpoch.current+=1;
   taskRef.current=null;setTask(null);setSubmissions({});setSelected('');setCreating(true);setError('');
   const url=new URL(location.href);url.searchParams.delete('task');history.replaceState(null,'',url);
  }
@@ -518,11 +523,12 @@ export default function TaskMode(){
   finally{setBusy(false)}
  }
  async function act(path,payload){
-  mutationEpoch.current+=1;
+  const epoch=++mutationEpoch.current;
   setBusy(true);setError('');
   try{
    await api(`tasks/${selected}/${path}`,{method:'POST',
     ...(payload?{body:JSON.stringify(payload)}:{})});
+   if(epoch!==mutationEpoch.current)return true;
    if(taskRef.current){
     let next=taskRef.current;
     if(path==='pause')next={...next,status:'PAUSING',controls:{}};
@@ -534,7 +540,10 @@ export default function TaskMode(){
    }
    setRefresh(value=>value+1);
    return true;
-  }catch(error){setError(error.message);return false}
+  }catch(error){
+   if(epoch!==mutationEpoch.current)return true;
+   setError(error.message);return false
+  }
   finally{setBusy(false)}
  }
  async function respond(action,decision,answers){
@@ -655,12 +664,13 @@ export default function TaskMode(){
      {complete.has(task.status)&&!task.result&&error&&<button type="button" disabled={busy}
       onClick={()=>setRefresh(value=>value+1)}>重新读取结果</button>}
      {complete.has(task.status)&&<div className="task-control-bar"><button disabled={busy} onClick={async()=>{
+      const epoch=++mutationEpoch.current;
       setBusy(true);setError('');
       try{
        await api(`tasks/${selected}`,{method:'DELETE'});
-       setTasks(rows=>rows.filter(row=>row.task_id!==selected));setSelected('');setTask(null);setCreating(true);
-       const url=new URL(location.href);url.searchParams.delete('task');history.replaceState(null,'',url);
-      }catch(error){setError(error.message)}finally{setBusy(false)}
+       setTasks(rows=>rows.filter(row=>row.task_id!==selected));
+       if(epoch===mutationEpoch.current)beginCreate();
+      }catch(error){if(epoch===mutationEpoch.current)setError(error.message)}finally{setBusy(false)}
      }}>删除任务</button></div>}
     </>}
    </section>

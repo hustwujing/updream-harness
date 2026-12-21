@@ -28,7 +28,14 @@ class RequestAdmission:
     async def acquire(self, category: str):
         semaphore = self._semaphores[category]
         try:
-            await asyncio.wait_for(semaphore.acquire(), timeout=self.wait_seconds)
+            if self.wait_seconds == 0:
+                # wait_for(timeout=0) cancels even a ready acquire coroutine.
+                # An unlocked asyncio.Semaphore acquires without yielding.
+                if semaphore.locked():
+                    raise TimeoutError
+                await semaphore.acquire()
+            else:
+                await asyncio.wait_for(semaphore.acquire(), timeout=self.wait_seconds)
         except TimeoutError as exc:
             raise HTTPException(429, "request_capacity_exhausted", headers={
                 "Retry-After": str(self.retry_after_seconds)}) from exc

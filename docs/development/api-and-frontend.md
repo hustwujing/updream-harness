@@ -300,3 +300,13 @@ immutable Artifact objects. Explicit deliverable filenames remain unchanged.
   markers, Markdown, project files and responsive layout as applicable.
 - Desktop and mobile screenshots when layout or preview behavior changes.
 - Verify no page errors, duplicate SSE streams or terminal animation loops.
+
+## Admission and task reads
+
+A zero admission wait permits immediate acquisition of an available slot.
+Reject saturation before business execution and preserve the retry delay.
+A task projection HTTP 202 reserves a generation. Only send If-None-Match
+after receiving an actual snapshot of that generation. A terminal snapshot
+without a result still needs a separate read. Bound transient result retries,
+offer manual reread and ignore late actions after switching tasks.
+Check tests/test_request_admission.py and tests/browser_task_result_recovery.cjs.

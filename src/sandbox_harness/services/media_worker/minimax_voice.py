@@ -34,6 +34,12 @@ class MiniMaxVoiceClones:
     transient_codes = {1000, 1001, 1002, 1013}
 
     @staticmethod
+    def _status(body):
+        base = body.get("base_resp") if isinstance(body, dict) else None
+        code = base.get("status_code") if isinstance(base, dict) else None
+        return code if type(code) is int else None
+
+    @staticmethod
     def _failure_code(http_status: int, body: dict) -> str:
         base = body.get("base_resp", {}) if isinstance(body, dict) else {}
         message = base.get("status_msg", "")
@@ -67,10 +73,13 @@ class MiniMaxVoiceClones:
                     headers={**self._headers(), "Content-Type": "application/json"},
                     json={"voice_type": "voice_cloning"})
             body = response.json()
-            if (not response.is_success
-                    or body.get("base_resp", {}).get("status_code", 0) != 0):
+            if not response.is_success or self._status(body) != 0:
                 return None
-            return any(item.get("voice_id") == voice_id for item in body.get("voice_cloning", []))
+            voices = body.get("voice_cloning")
+            if not isinstance(voices, list) or any(not isinstance(item, dict)
+                    or not isinstance(item.get("voice_id"), str) or not item["voice_id"] for item in voices):
+                return None
+            return any(item["voice_id"] == voice_id for item in voices)
         except (httpx.HTTPError, ValueError):
             return None
 
@@ -84,9 +93,13 @@ class MiniMaxVoiceClones:
             body = response.json()
         except (httpx.HTTPError, ValueError) as exc:
             raise MiniMaxVoiceClonePending("voice_clone_upload_transport") from exc
-        code = int(body.get("base_resp", {}).get("status_code", 0) or 0)
-        file_id = str(body.get("file", {}).get("file_id") or "")
-        if response.is_success and code == 0 and file_id:
+        code = self._status(body)
+        file = body.get("file") if isinstance(body, dict) else None
+        file_id = str(file.get("file_id") or "") if isinstance(file, dict) else ""
+        if code is None or (code == 0 and not (file_id.isascii() and file_id.isdigit()
+                and len(file_id) <= 32 and int(file_id) > 0)):
+            raise MiniMaxVoiceClonePending("voice_clone_upload_unresolved")
+        if response.is_success and code == 0:
             return file_id, 0
         failure = self._failure_code(response.status_code, body)
         if failure in {"provider_rate_limited", "provider_service_unavailable"}:
@@ -110,12 +123,15 @@ class MiniMaxVoiceClones:
             if exists:
                 return
             raise MiniMaxVoiceClonePending("voice_clone_outcome_unresolved") from exc
-        code = int(body.get("base_resp", {}).get("status_code", 0) or 0)
-        if response.is_success and code == 0:
+        code = self._status(body)
+        if (response.is_success and code == 0
+                and body.get("voice_id", record["voice_id"]) == record["voice_id"]):
             return
         exists = await self.voice_exists(record["voice_id"])
         if exists:
             return
+        if code is None or code == 0:
+            raise MiniMaxVoiceClonePending("voice_clone_outcome_unresolved")
         failure = self._failure_code(response.status_code, body)
         if exists is None or failure in {"provider_rate_limited", "provider_service_unavailable"}:
             raise MiniMaxVoiceClonePending("voice_clone_rate_limited" if failure == "provider_rate_limited"

@@ -40,6 +40,35 @@ from sandbox_harness.common.process.identity import (_process_start)
 from sandbox_harness.common.storage.directories import (ensure_private_directory)
 
 
+def _receipt(response) -> dict:
+    try:
+        body = response.json()
+    except (TypeError, ValueError):
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def _handle(value) -> str:
+    if type(value) is int and value > 0:
+        value = str(value)
+    if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}", value):
+        return value
+    return ""
+
+
+def _mismatched(body, expected, *fields):
+    return any(field in body and _handle(body[field]) != expected for field in fields)
+
+
+def _unresolved(handle=""):
+    return ProviderResult("unknown", provider_job_id=handle, error_code=(
+        "provider_result_unresolved" if handle else "provider_submission_outcome_unknown"))
+
+
+def _url(value):
+    return value if isinstance(value, str) and value.startswith(("https://", "http://")) else ""
+
+
 class RangeNotSupported(Exception):
     """The output server advertised ranges but returned the complete entity."""
 
@@ -205,7 +234,10 @@ class MediaWorker:
             provider_started=time.monotonic()
             result=(ProviderResult(**job["provider_result"]) if job.get("provider_result")
                 else await self._execute(job))
-            provider_phase="poll" if job.get("provider_job_id") else "submit"
+            original_id = job.get("provider_job_id")
+            if original_id and result.provider_job_id and result.provider_job_id != original_id:
+                result = _unresolved(original_id)
+            provider_phase="poll" if original_id else "submit"
             provider_metric_outcome=result.status
             if job.get("source_job_id") and await self.store.media_cancel_requested(
                     job["id"],self.owner,job["generation"]):
@@ -231,6 +263,11 @@ class MediaWorker:
                     error_code=error_code, error_detail=result.error[:2000],
                     retry_after_seconds=self.reconciliation_interval if result.provider_job_id
                         and error_code=='provider_result_unresolved' else 0)
+                return
+            if (result.status == "pending" and result.error_code == "provider_rate_limited"
+                    and not result.provider_job_id and not original_id and job["generation"] >= 6):
+                await self.store.update_media_job(job["id"], self.owner, job["generation"],
+                    status="failed", phase="terminal", error_code="provider_rate_limit_exhausted")
                 return
             if result.status == "pending":
                 if not result.provider_job_id and not job.get('provider_job_id'):
@@ -347,16 +384,19 @@ class MediaWorker:
                     provider=job["provider"], model=job["model"], elapsed_seconds=round(elapsed),
                     exc=exc)
             else:
+                handle = job.get("provider_job_id") or ""
+                code = _unresolved(handle).error_code if stage in {"provider_request","provider_poll"} else "worker_error"
                 await self.store.update_media_job(job["id"], self.owner, job["generation"], status="unknown",
-                    phase="recovery_required", error_code="worker_error",
+                    phase="recovery_required", error_code=code, provider_job_id=handle,
+                    retry_after_seconds=self.reconciliation_interval if handle else 0,
                     error_detail=f"{stage}:{type(exc).__name__}")
                 event("media.job.unknown", level=40, job_id=job["id"], provider=job["provider"],
                     model=job["model"], failure_stage=stage, exc=exc)
         except ValueError as exc:
             await self.store.update_media_job(job["id"], self.owner, job["generation"], status="failed", phase="terminal",
-                error_code="provider_result_invalid", error_detail=f"{stage}:{str(exc)[:160]}")
+                error_code="provider_result_invalid", error_detail=f"{stage}:{type(exc).__name__}")
             event("media.job.invalid_result", level=40, job_id=job["id"], provider=job["provider"],
-                model=job["model"], failure_stage=stage, error_code=str(exc)[:80])
+                model=job["model"], failure_stage=stage, error_code="provider_result_invalid")
         except Exception as exc:
             if stage.startswith(("download_","object_store_")):
                 await self.store.release_media_job_lease(job["id"],self.owner,job["generation"],
@@ -507,13 +547,20 @@ class MediaWorker:
         async with await self._image_client() as client:
             response = await client.post(urljoin(base + "/", "images/generations"),
                 headers={"Authorization": "Bearer " + key}, json=payload)
-        raw = response.json()
-        url = next((item.get("url", "") for item in raw.get("data", []) if item.get("url")), "")
-        provider_error = raw.get("error") if isinstance(raw, dict) else None
-        provider_code = (provider_error.get("code") if isinstance(provider_error, dict) else None) or (
-            raw.get("code") if isinstance(raw, dict) else None)
-        provider_reason=(provider_error.get("message") if isinstance(provider_error,dict) else "") or (
-            raw.get("message") if isinstance(raw,dict) else "")
+        raw = _receipt(response)
+        items = raw.get("data")
+        rows = [x for x in items if isinstance(x, dict)] if isinstance(items, list) else []
+        url = next((_url(x["url"]) for x in rows if x.get("url")), "")
+        has_error = raw.get("error") or raw.get("code") not in (None, 0, "0") or any(
+            item.get("error") for item in rows)
+        if (response.status_code >= 500 or (url and (has_error or not response.is_success))
+                or (response.is_success and not url and not has_error)):
+            return _unresolved()
+        provider_error = raw.get("error") or next((row["error"] for row in rows if row.get("error")), {})
+        if not isinstance(provider_error, dict):
+            provider_error = {}
+        provider_code = provider_error.get("code") or raw.get("code")
+        provider_reason = provider_error.get("message") or raw.get("message")
         error = "" if url else external_error_detail(provider_code or f"HTTP{response.status_code}",
             provider_reason or ("Provider returned no image result" if response.is_success
                 else "Provider rejected the image request"))
@@ -556,8 +603,16 @@ class MediaWorker:
             async with await self._client() as client:
                 response = await client.post(urljoin(base + "/", "contents/generations/tasks"),
                     headers={"Authorization": "Bearer " + key}, json=payload)
-            raw = response.json(); task_id = str(raw.get("id") or raw.get("task_id") or "")
-            if not response.is_success or not task_id:
+            raw = _receipt(response)
+            task_id = _handle(raw.get("id") or raw.get("task_id"))
+            if task_id and _mismatched(raw, task_id, "id", "task_id"):
+                return _unresolved()
+            if task_id and (not response.is_success or raw.get("error") or raw.get("code") not in (None,0,"0")):
+                return _unresolved(task_id)
+            if (response.status_code >= 500 or (not task_id and
+                    ("id" in raw or "task_id" in raw or (response.is_success and not raw.get("error") and not raw.get("code"))))):
+                return _unresolved()
+            if not task_id:
                 provider_error = raw.get("error") if isinstance(raw.get("error"), dict) else {}
                 provider_code = provider_error.get("code") or raw.get("code")
                 error_code = classify_provider_error(response.status_code, provider_code)
@@ -568,13 +623,16 @@ class MediaWorker:
             if not await self.store.update_media_job(job["id"], self.owner, job["generation"], status="running",
                     phase="provider_polling", provider_job_id=task_id):
                 return ProviderResult("failed", provider_job_id=task_id, error="media_job_lease_lost")
+            job["provider_job_id"] = task_id
             event("media.provider.submitted", job_id=job["id"], provider="ark", provider_job_id=task_id)
         for _ in range(360):
             await asyncio.sleep(5)
             async with await self._client() as client:
                 poll = await client.get(urljoin(base + "/", f"contents/generations/tasks/{task_id}"),
                     headers={"Authorization": "Bearer " + key})
-            body = poll.json()
+            body = _receipt(poll)
+            if _mismatched(body, task_id, "id", "task_id") or (poll.is_success and not body):
+                return _unresolved(task_id)
             if not poll.is_success:
                 provider_error = body.get("error") if isinstance(body.get("error"), dict) else {}
                 provider_code = provider_error.get("code") or body.get("code")
@@ -586,7 +644,10 @@ class MediaWorker:
                     error_code=error_code)
             status = str(body.get("status", "")).lower()
             if status in {"succeeded", "success", "completed"}:
-                url = body.get("content", {}).get("video_url", "") or body.get("video_url", "")
+                if body.get("error") or body.get("code") not in (None,0,"0"):
+                    return _unresolved(task_id)
+                content = body.get("content")
+                url = _url(content.get("video_url") if isinstance(content, dict) else None) or _url(body.get("video_url"))
                 return ProviderResult("success" if url else "failed", url=url, provider_job_id=task_id,
                     error="video_result_missing" if not url else "",
                     error_code="provider_result_invalid" if not url else "")
@@ -645,7 +706,11 @@ class MediaWorker:
             except (ValueError, TypeError):
                 body = None
             output = body.get("output", {}) if isinstance(body, dict) else {}
-            task_id = str(output.get("task_id") or "")
+            if not isinstance(output, dict):
+                return _unresolved()
+            task_id = _handle(output.get("task_id"))
+            if not task_id and ("task_id" in output or response.status_code >= 500):
+                return _unresolved()
             provider_code = output.get("code") or (body.get("code") if isinstance(body, dict) else None)
             if not task_id:
                 error_code = classify_provider_error(response.status_code, provider_code,
@@ -687,6 +752,8 @@ class MediaWorker:
         except (ValueError, TypeError):
             return deferred("dashscope_video_poll_invalid_response", "provider_poll_unavailable")
         output = body.get("output", {}) if isinstance(body, dict) else {}
+        if not isinstance(output, dict) or _mismatched(output, task_id, "task_id"):
+            return _unresolved(task_id)
         provider_code = output.get("code") or (body.get("code") if isinstance(body, dict) else None)
         if not response.is_success:
             error_code = classify_provider_error(response.status_code, provider_code,
@@ -697,7 +764,9 @@ class MediaWorker:
                 error=f"dashscope_video_poll_http_{response.status_code}", error_code=error_code)
         status = str(output.get("task_status") or "").upper()
         if status == "SUCCEEDED":
-            url = str(output.get("video_url") or "")
+            if provider_code not in (None, "", 0, "0"):
+                return _unresolved(task_id)
+            url = _url(output.get("video_url"))
             return ProviderResult("success" if url else "failed", url=url,
                 provider_job_id=task_id, error="dashscope_video_result_missing" if not url else "",
                 error_code="provider_result_invalid" if not url else "")
@@ -749,15 +818,22 @@ class MediaWorker:
                 return ProviderResult('failed',error='media_job_lease_lost')
             async with await self._client() as client:
                 response = await client.post(urljoin(base + "/", "t2a_async_v2"), headers=headers, json=payload)
-            raw = response.json(); task_id = str(raw.get("task_id") or "")
-            if not response.is_success or not task_id:
-                code = raw.get("base_resp", {}).get("status_code", "unreported")
+            raw = _receipt(response)
+            task_id = _handle(raw.get("task_id"))
+            base_resp = raw.get("base_resp", {})
+            if not isinstance(base_resp, dict):
+                return _unresolved(task_id)
+            code = base_resp.get("status_code")
+            if not task_id and type(code) is int and code in {1000, 1001, 1013}:
+                return ProviderResult("unknown", error=f"audio_submission_outcome_unknown:{code}",
+                    error_code="provider_submission_outcome_unknown")
+            if (response.status_code >= 500 or (task_id and (not response.is_success or code not in (0, None)))
+                    or (not task_id and ("task_id" in raw or (response.is_success and not code)))):
+                return _unresolved(task_id)
+            if not task_id:
                 if response.status_code == 429 or code == 1002:
                     return ProviderResult("pending", error="audio_submit_rate_limited",
                         error_code="provider_rate_limited")
-                if response.status_code >= 500 or code in {1000, 1001, 1013}:
-                    return ProviderResult("unknown", error=f"audio_submission_outcome_unknown:{code}",
-                        error_code="provider_submission_outcome_unknown")
                 if job.get("references"):
                     exists = await self.voice_clones.voice_exists(voice_id)
                     if exists is False:
@@ -770,6 +846,7 @@ class MediaWorker:
             if not await self.store.update_media_job(job["id"], self.owner, job["generation"], status="running",
                     phase="provider_polling", provider_job_id=task_id):
                 return ProviderResult("failed", provider_job_id=task_id, error="media_job_lease_lost")
+            job["provider_job_id"] = task_id
             provider_started_at = datetime.now(timezone.utc)
             if job.get("references"):
                 await self.voice_clones.touch(job, voice_id)
@@ -791,9 +868,19 @@ class MediaWorker:
                 "provider_rate_limited", "provider_service_unavailable"} else "failed",
                 provider_job_id=task_id, error=f"audio_poll_http_{poll.status_code}",
                 error_code=error_code)
-        body = poll.json(); status = str(body.get("status", "")).lower()
+        body = _receipt(poll)
+        if not body or _mismatched(body, task_id, "task_id"):
+            return _unresolved(task_id)
+        status = str(body.get("status", "")).lower()
+        base_resp = body.get("base_resp", {})
+        if not isinstance(base_resp, dict):
+            return _unresolved(task_id)
         if status == "success":
-            file_id = body.get("file_id")
+            if base_resp.get("status_code") not in (None, 0):
+                return _unresolved(task_id)
+            file_id = _handle(body.get("file_id"))
+            if not file_id:
+                return _unresolved(task_id)
             async with await self._client() as client:
                 file_resp = await client.get(urljoin(base + "/", "files/retrieve"),
                     headers=headers, params={"file_id": file_id})
@@ -808,7 +895,10 @@ class MediaWorker:
                     error=f"audio_file_http_{file_resp.status_code}",
                     error_code="provider_output_unavailable")
             else:
-                url = file_resp.json().get("file", {}).get("download_url", "")
+                file = _receipt(file_resp).get("file")
+                if not isinstance(file, dict) or _mismatched(file, file_id, "file_id"):
+                    return _unresolved(task_id)
+                url = _url(file.get("download_url"))
                 if url:
                     return ProviderResult("success", url=url, provider_job_id=task_id)
                 status = "file_url_unreported"
@@ -947,6 +1037,9 @@ class MediaWorker:
                     return ProviderResult("unknown", error="tripo_submit_transport_error")
                 if response.status_code != 429:
                     break
+                data = _receipt(response).get("data")
+                if isinstance(data, dict) and "task_id" in data:
+                    return _unresolved(_handle(data["task_id"]))
                 if attempt >= maximum_retries:
                     return ProviderResult("failed", error="tripo_submit_rate_limited",
                         error_code="provider_rate_limit_exhausted")
@@ -961,7 +1054,10 @@ class MediaWorker:
             except ValueError:
                 return ProviderResult("unknown" if response.is_success or response.status_code >= 500 else "failed",
                     error="tripo_submit_invalid_response")
-            task_id = str((raw.get("data") or {}).get("task_id") or "") if isinstance(raw, dict) else ""
+            data = raw.get("data") if isinstance(raw, dict) else None
+            task_id = _handle(data.get("task_id")) if isinstance(data, dict) else ""
+            if task_id and (not response.is_success or raw.get("code") not in (None, 0, "0")):
+                return _unresolved(task_id)
             if not task_id:
                 code = raw.get("code") if isinstance(raw, dict) else None
                 suffix = re.sub(r"[^A-Za-z0-9_.-]", "_", str(code))[:80] if code is not None else "missing"
@@ -970,6 +1066,7 @@ class MediaWorker:
             if not await self.store.update_media_job(job["id"], self.owner, job["generation"], status="running",
                     phase="provider_polling", provider_job_id=task_id):
                 return ProviderResult("failed", provider_job_id=task_id, error="media_job_lease_lost")
+            job["provider_job_id"] = task_id
             event("media.provider.submitted", job_id=job["id"], provider="tripo",
                 provider_job_id=task_id)
         poll_seconds = float(self.settings.tripo_poll_seconds)
@@ -992,11 +1089,15 @@ class MediaWorker:
             data = body.get("data") if isinstance(body, dict) else None
             if not response.is_success or not isinstance(data, dict):
                 continue
+            if _mismatched(data, task_id, "task_id"):
+                return _unresolved(task_id)
             status = str(data.get("status") or "").lower()
             progress = data.get("progress")
             if status == "success":
                 output = data.get("output") or {}
-                model_url = str(output.get("model_url") or "")
+                if not isinstance(output,dict) or body.get("code") not in (None, 0, "0"):
+                    return _unresolved(task_id)
+                model_url = _url(output.get("model_url"))
                 preview_url = str(output.get("rendered_image_url") or output.get("generated_image_url") or "")
                 if not model_url:
                     return ProviderResult("failed", provider_job_id=task_id,

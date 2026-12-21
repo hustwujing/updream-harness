@@ -291,6 +291,8 @@ def test_task_list_uses_keyset_pagination_and_bounded_status_batches(tmp_path):
         assert len(second["items"])==1 and not second["has_more"]
         assert {row["task_id"] for row in first["items"]+second["items"]}==set(ids)
         assert client.get("/api/tasks?cursor=invalid").status_code==422
+        invalid=client.get("/api/tasks?limit=private-marker")
+        assert invalid.status_code==422 and invalid.json()["detail"]=="task_list_limit_invalid"
         claim=client.portal.call(lambda:store.core.claim_internal_task_projections(
             "projector",limit=3,lease_seconds=30))[0]
         projector=TaskProjector(store,cache,app.state.settings,process_index=0,owner="projector")

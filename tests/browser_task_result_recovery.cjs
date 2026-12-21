@@ -6,7 +6,7 @@ const dist=path.resolve(__dirname,'../web/dist');
 async function check(browser,width,mode){
  const page=await browser.newPage({viewport:{width,height:840}});
  const id='a'.repeat(32),errors=[];
- let reads=0,posts=0;
+ let reads=0,posts=0,statusReads=0;
  page.on('pageerror',err=>errors.push(err.message));
  await page.addInitScript(()=>{globalThis.__TASK_CLIENT_MODE__=true;globalThis.__ALI_CHAT_URL__='../'});
  await page.route('**/*',async route=>{
@@ -27,6 +27,8 @@ async function check(browser,width,mode){
    return send({text:'PROBE_RECOVERED',artifacts:[]});
   }
   if(url.pathname.endsWith('/'+id)){
+   if(++statusReads===1)return send({task_id:id,status:'PROJECTION_PENDING',generation:4,retry_after_ms:100},202);
+   // The projection may become ready without changing its generation.
    if(request.headers()['if-none-match'])return route.fulfill({status:304});
    return send({task_id:id,status:'SUCCEEDED',generation:4,poll_after_ms:mode==='bounded'?600:2000,pending_actions:[]});
   }

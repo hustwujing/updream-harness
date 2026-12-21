@@ -166,3 +166,31 @@ async def test_duplicate_voice_id_rotates_once_and_retries_with_same_frozen_audi
     assert store.record["revision"]==2 and store.record["status"]=="active"
     assert duplicate.posts[0][1]["json"]["voice_id"]=="updream_test_voice"
     assert clone_two.posts[0][1]["json"]["voice_id"]=="updream_rotated_voice"
+
+
+@pytest.mark.parametrize("body", [{}, [], {"base_resp":{"status_code":False}},
+    {"base_resp":{"status_code":0}}, {"base_resp":{"status_code":0},"voice_cloning":[{}]}])
+async def test_untrusted_inventory_cannot_prove_voice_absence(monkeypatch, body):
+    value = MiniMaxVoiceClones(SimpleNamespace(upstream_audio="https://audio.test/v1"),None,None,"worker")
+    async def client():
+        return Client([Response(body)])
+    monkeypatch.setattr(value, "_client", client)
+    assert await value.voice_exists("fixture") is None
+
+
+@pytest.mark.parametrize("body", [{}, [], {"base_resp":{"status_code":False}},
+    {"base_resp":{"status_code":0},"voice_id":"other"}])
+async def test_broken_clone_receipt_does_not_activate_voice(monkeypatch, body):
+    from sandbox_harness.services.media_worker.minimax_voice import MiniMaxVoiceClonePending
+    value = MiniMaxVoiceClones(SimpleNamespace(upstream_audio="https://audio.test/v1"),None,None,"worker")
+    calls = []
+    async def client():
+        return Client([Response(body)])
+    async def lookup(voice_id):
+        calls.append(voice_id)
+        return False
+    monkeypatch.setattr(value, "_client", client)
+    monkeypatch.setattr(value, "voice_exists", lookup)
+    with pytest.raises(MiniMaxVoiceClonePending):
+        await value._clone({"voice_id":"fixture","provider_file_id":"123"},"model")
+    assert calls == ["fixture"]

@@ -479,7 +479,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
                 return JSONResponse({"detail":"task_nonce_service_unavailable"},status_code=503,
                     headers={"Cache-Control":"no-store","Retry-After":"2"})
             except ValueError as exc:
-                return JSONResponse({"detail": str(exc)}, status_code=401,
+                return JSONResponse({"detail": public_exception_code(exc, "task_signature_invalid")}, status_code=401,
                                     headers={"Cache-Control": "no-store"})
             request.state.task_appid = appid
             request.state.task_body_digest = body_digest
@@ -1229,7 +1229,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         try:created=await store.core.create_user_skill(owner_id,value.slug,value.name,
             value.description,{"object_ref":object_ref,"sha256":digest,"size":len(content),
                 "mime":"text/markdown"})
-        except RuntimeError as exc:raise HTTPException(409,str(exc)) from exc
+        except RuntimeError as exc:raise HTTPException(409,public_exception_code(exc,"request_conflict")) from exc
         if sum(row["default_enabled"] and row["state"]=="ACTIVE"
                 for row in existing)>=settings.user_skill_max_turn_count:
             await store.core.update_user_skill(created["id"],owner_id,default_enabled=False)
@@ -2069,7 +2069,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
                     await asyncio.gather(heartbeat_task,return_exceptions=True)
         except (ValueError, KeyError) as exc:
             event("sandbox.terminal.rejected", level=logging.WARNING,
-                thread_id=thread_id, reason=str(exc))
+                thread_id=thread_id, reason=public_exception_code(exc,"sandbox_terminal_rejected"))
             await websocket.close(code=4403)
         except WebSocketDisconnect:
             return
@@ -2098,7 +2098,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
                 await relay_websockets(websocket, upstream)
         except (ValueError, KeyError) as exc:
             event("sandbox.port_websocket.rejected", level=logging.WARNING,
-                reason=str(exc))
+                reason=public_exception_code(exc,"sandbox_port_rejected"))
             await websocket.close(code=4403)
         except WebSocketDisconnect:
             return
@@ -2290,7 +2290,8 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
                 error_code='preview_dependency_unavailable' if unavailable else
                     'presentation_conversion_failed',exc=exc)
             raise HTTPException(503 if unavailable else 422,
-                "Preview service is temporarily unavailable" if unavailable else str(exc))
+                "Preview service is temporarily unavailable" if unavailable else
+                public_exception_code(exc,"presentation_conversion_failed"))
         return Response(pdf, media_type="application/pdf",
             headers={"Content-Disposition": content_disposition(Path(filename).stem + ".pdf", inline=True),
                      "Content-Security-Policy": "sandbox; default-src 'none'",
@@ -2422,7 +2423,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             cursor=request.query_params.get("cursor","")
             before_created_at,before_id=(decode_task_list_cursor(cursor) if cursor else (None,""))
         except ValueError as exc:
-            raise HTTPException(422,str(exc)) from exc
+            raise HTTPException(422,public_exception_code(exc,"task_list_limit_invalid")) from exc
         items,has_more=await store.list_internal_tasks(owner_id,limit,
             before_created_at=before_created_at,before_id=before_id)
         next_cursor=(encode_task_list_cursor(items[-1]["created_at"],items[-1]["task_id"])

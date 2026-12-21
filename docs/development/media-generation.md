@@ -620,3 +620,14 @@ archive/delete share the Thread lock, so no pending ticket can appear behind an
 archive decision. Archived batches are blocked rather than retried; unarchive
 returns them to sealed for delivery. Voice preparation is owned by its active
 Media Job; voice rows have no independent Thread identity.
+
+## Contradictory receipts
+
+Review tests/test_receipt_faults.py when changing the native media adapters.
+A malformed creation reply, conflicting success and error, or upstream 5xx
+must not authorize a fresh creation. Keep a usable provider handle for
+reconciliation. Check echoed identities before consuming output, including
+the audio file lookup. A malformed clone inventory cannot establish absence.
+A pre-accept provider_rate_limited deferral stops at lease generation six
+in the common worker. Generation counts claims, including recovery claims.
+This threshold does not terminate a poll for an accepted handle.
