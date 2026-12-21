@@ -778,7 +778,10 @@ async def test_parent_catalog_guides_incompatible_child_skills(tmp_path,monkeypa
 
     class Store(CapabilityStoreStub):
         async def owner_id_for_thread(self, thread_id):return 'owner'
-        async def turn_input_artifacts(self, turn_id, owner):return []
+        async def turn_input_artifacts(self, turn_id, owner):
+            assert turn_id=='b'*32 and owner=='owner'
+            return [dict(artifact=SimpleNamespace(id='c'*32,sha256='e'*64,size=123,mime='image/jpeg'),
+                project_file_id='d'*32,project_path='artifacts/jobs/example/frame.jpg',source_type='artifact')]
         async def get_turn_for_owner(self, turn_id, owner):
             return SimpleNamespace(thread_id='a'*32,harness=Harness.CODEX,
                 model='gpt-6',reasoning_effort='medium')
@@ -799,6 +802,18 @@ async def test_parent_catalog_guides_incompatible_child_skills(tmp_path,monkeypa
         'query_string':b'','headers':headers}))
     child=next(row for row in catalog['child_execution_profiles'] if row['id']=='child-general')
     assert list(catalog)[:2]==['delegation_guidance','child_execution_profiles']
+    assert "this Turn's input_artifacts" in catalog['delegation_guidance']
+    assert 'exact project_path' in catalog['delegation_guidance']
+    assert 'verify sha256' in catalog['delegation_guidance']
+    spec={'tasks':[{'id':'next','objective':'inspect frame','result_mode':'text','inputs':['f'*32]}]}
+    env={'HARNESS_THREAD_ID':'a'*32,'HARNESS_TURN_ID':'b'*32,
+        'HARNESS_KIND':'codex','HARNESS_MODEL':'gpt-6'}
+    with pytest.raises(ValueError,match='not a frozen Turn Artifact'):
+        compile_delegation(spec,catalog,env)
+    for reference in ['c'*32,'artifacts/jobs/example/frame.jpg']:
+        spec['tasks'][0]['inputs']=[reference]
+        binding=compile_delegation(spec,catalog,env)['jobs'][0]['input_artifacts']
+        assert binding==[{'artifact_id':'c'*32,'artifact_role':'input_1'}]
     assert 'distinct children' in catalog['delegation_guidance']
     assert 'no general Internet access' in catalog['delegation_guidance']
     assert 'registered artifact IDs in inputs' in catalog['delegation_guidance']

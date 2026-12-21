@@ -766,6 +766,12 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                     "For each child, choose skill_ids from a single compatible_skill_sets entry. "
                     "Additional resource and authorization checks still apply.")
             return {"delegation_guidance":(
+                "Before each delegation, including after a continuation, use this Turn's input_artifacts. "
+                "A prior Job result ID may be fetchable but is not automatically a current input ID. "
+                "Match the intended file by project_path and verify sha256 when available. For delegate "
+                "inputs use the current artifact_id or exact project_path from that list. For prepare "
+                "use the current artifact_id. Do not guess by basename, reuse a stale ID or substitute "
+                "a different version. "
                 "Children have isolated workspaces and no general Internet access. A URL, a repository "
                 "link or a path in your workspace does not give a child the source files. Before "
                 "delegating work that depends on external files, use your authorized access to obtain "
@@ -776,8 +782,8 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                 "Before delegation, check each child's complete skill_ids against compatible_skill_sets. "
                 "One entry must contain every selected skill. Split incompatible independent work "
                 "into distinct children in the same group. For dependent stages, delegate only ready "
-                "work, wait for the platform continuation, verify the result and pass its available "
-                "artifact ID to the next stage. Preserve user constraints in each objective. "
+                "work, wait for the platform continuation, verify the result and resolve its new "
+                "input binding before the next stage. Preserve user constraints in each objective. "
                 "Never drop required skills or resubmit a rejected combination unchanged."),
                 "child_execution_profiles":metadata.get("child_execution_profiles", []),
                 **metadata,"job_group_schema":JobGroupCreate.model_json_schema(),
