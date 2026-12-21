@@ -170,7 +170,7 @@ async def test_audio_recovery_polls_persisted_provider_job_without_resubmit(monk
     monkeypatch.setattr(value, "_client", client_factory)
     monkeypatch.setattr("sandbox_harness.services.media_worker.media_worker.asyncio.sleep", no_sleep)
     result = await value._minimax_audio({"id": "job", "generation": 1, "model": "speech-2.8-turbo",
-        "provider_job_id": "provider-audio", "parameters": {"text": "test"}})
+        "provider_job_id": "provider-audio", "references": [{"role":"reference_audio"}]})
     assert result.status == "success" and result.provider_job_id == "provider-audio"
     assert not client.posts and len(client.gets) == 2
 
@@ -482,11 +482,12 @@ async def test_happywan_video_recovery_only_polls_persisted_job(monkeypatch):
     async def no_sleep(_): return None
     monkeypatch.setattr(value, "_client", client_factory)
     monkeypatch.setattr("sandbox_harness.services.media_worker.media_worker.asyncio.sleep", no_sleep)
-    result = await value._happywan_video({"id": "job", "generation": 1, "adapter": "happywan_video",
-        "provider_job_id": "persisted-task", "generation_mode": "edit_video",
-        "references": [{"kind": "video", "role": "reference_video", "usage": "edit_source",
-            "public_url": "https://boss-shjd.biliapi.net/updream/aniforge/video/source.mp4"}],
-        "parameters": {"prompt": "sync lips", "resolution": "720p"}})
+    async def forbidden(*args, **kwargs):
+        pytest.fail("accepted tasks must not prepare or resolve original references")
+    monkeypatch.setattr(value, "_reference_url", forbidden)
+    result = await value._execute({"id":"job", "generation":2, "adapter":"happywan_video",
+        "provider_job_id":"persisted-task", "generation_mode":"multimodal_reference",
+        "references":[{"kind":"image", "role":"reference_image", "usage":"subject"}]})
     assert result.status == "success" and not client.posts and len(client.gets) == 1
 
 

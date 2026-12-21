@@ -324,6 +324,12 @@ receives a continuation identity derived from its updated result revision,
 preserving original continuation idempotency and subsequent user inputs. A
 retry must not publish duplicate outputs or launch duplicate generation.
 
+After acceptance the polling path must work with only the durable provider ID
+and polling metadata. Never rebuild the submit payload, publish references,
+resolve temporary input URLs or prepare a voice clone while polling. Test a
+replacement worker with an accepted ID and an original input snapshot that
+contains no public URL. Fail the test if submission or input preparation runs.
+
 Every new asynchronous Provider must exercise late success after local timeout,
 poll transport failure, `UNKNOWN` with and without an accepted ID, Worker death
 during reconciliation, and late output collection. Cover interval `0`, a small

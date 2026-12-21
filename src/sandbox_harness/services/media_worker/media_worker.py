@@ -602,30 +602,30 @@ class MediaWorker:
     async def _happywan_video(self, job: dict[str, Any]) -> ProviderResult:
         provider,model_id="happywan","happywan"
         key = os.environ.get("SANDBOX_HARNESS_UPSTREAM_VIDEO_KEY", "")
-        create_url = self.settings.dashscope_video_create_url
         task_url = self.settings.dashscope_video_task_url.rstrip("/")
-        references = self._ordered_references(job)
-        mode=job.get("generation_mode") or "edit_video"
-        media=[{"type":reference["role"],"url":await self._reference_url(reference)}
-            for reference in references]
-        task_type={"multimodal_reference":"reference","edit_video":"edit",
-            "extend_video":"extend"}.get(mode,"auto")
-        parameters={"reference_task_type":task_type,
-            "resolution":str(job["parameters"].get("resolution","1080p")).upper(),
-            "ratio":job["parameters"].get("aspect_ratio","adaptive"),
-            "duration":job["parameters"].get("duration",-1),
-            "audio":bool(job["parameters"].get("generate_audio",True)),
-            "output_format":job["parameters"].get("output_format","mp4"),
-            "watermark":bool(job["parameters"].get("watermark",False))}
-        payload={"model":model_id,"input":{"prompt":self._video_prompt(mode,job["parameters"]),
-            **({"media":media} if media else {})},"parameters":parameters}
-        headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json",
-            "X-DashScope-Async": "enable"}
         task_id = str(job.get("provider_job_id") or "")
         if task_id:
             event("media.provider.resumed", job_id=job["id"], provider=provider,
                 provider_job_id=task_id)
         if not task_id:
+            create_url = self.settings.dashscope_video_create_url
+            references = self._ordered_references(job)
+            mode=job.get("generation_mode") or "edit_video"
+            media=[{"type":reference["role"],"url":await self._reference_url(reference)}
+                for reference in references]
+            task_type={"multimodal_reference":"reference","edit_video":"edit",
+                "extend_video":"extend"}.get(mode,"auto")
+            parameters={"reference_task_type":task_type,
+                "resolution":str(job["parameters"].get("resolution","1080p")).upper(),
+                "ratio":job["parameters"].get("aspect_ratio","adaptive"),
+                "duration":job["parameters"].get("duration",-1),
+                "audio":bool(job["parameters"].get("generate_audio",True)),
+                "output_format":job["parameters"].get("output_format","mp4"),
+                "watermark":bool(job["parameters"].get("watermark",False))}
+            payload={"model":model_id,"input":{"prompt":self._video_prompt(mode,job["parameters"]),
+                **({"media":media} if media else {})},"parameters":parameters}
+            headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json",
+                "X-DashScope-Async": "enable"}
             if not await self.store.update_media_job(job["id"], self.owner, job["generation"],
                     status="running", phase="requesting"):
                 return ProviderResult("failed", error="media_job_lease_lost")
@@ -712,23 +712,6 @@ class MediaWorker:
     async def _minimax_audio(self, job: dict[str, Any]) -> ProviderResult:
         base = self.settings.upstream_audio.rstrip("/")
         key = os.environ.get("SANDBOX_HARNESS_UPSTREAM_AUDIO_KEY", "")
-        p = job["parameters"]
-        voice_id = p.get("voice_id", "male-qn-qingse")
-        if job.get("references"):
-            try:
-                voice_id = await self.voice_clones.prepare(job)
-            except MiniMaxVoiceClonePending as exc:
-                return ProviderResult("pending", error=str(exc), error_code="provider_rate_limited"
-                    if "rate" in str(exc) else "provider_poll_deferred")
-            except MiniMaxVoiceCloneError as exc:
-                code = (str(exc) if str(exc) in {"voice_clone_input_invalid",
-                    "voice_clone_permission_denied", "provider_content_policy_rejected",
-                    "provider_authentication_failed", "provider_permission_denied"}
-                    else "voice_clone_failed")
-                return ProviderResult("failed", error=exc.detail or str(exc), error_code=code)
-        payload = {"model": job["model"], "text": p.get("text", ""),
-                   "voice_setting": {"voice_id": voice_id, "speed": p.get("speed", 1), "vol": 1, "pitch": 0},
-                   "audio_setting": {"format": p.get("audio_format", "mp3"), "audio_sample_rate": 32000, "bitrate": 128000, "channel": 2}}
         headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json"}
         task_id = str(job.get("provider_job_id") or "")
         provider_started_at = job.get("provider_started_at")
@@ -739,6 +722,23 @@ class MediaWorker:
         if task_id:
             event("media.provider.resumed", job_id=job["id"], provider="minimax", provider_job_id=task_id)
         if not task_id:
+            p = job["parameters"]
+            voice_id = p.get("voice_id", "male-qn-qingse")
+            if job.get("references"):
+                try:
+                    voice_id = await self.voice_clones.prepare(job)
+                except MiniMaxVoiceClonePending as exc:
+                    return ProviderResult("pending", error=str(exc), error_code="provider_rate_limited"
+                        if "rate" in str(exc) else "provider_poll_deferred")
+                except MiniMaxVoiceCloneError as exc:
+                    code = (str(exc) if str(exc) in {"voice_clone_input_invalid",
+                        "voice_clone_permission_denied", "provider_content_policy_rejected",
+                        "provider_authentication_failed", "provider_permission_denied"}
+                        else "voice_clone_failed")
+                    return ProviderResult("failed", error=exc.detail or str(exc), error_code=code)
+            payload = {"model": job["model"], "text": p.get("text", ""),
+                       "voice_setting": {"voice_id": voice_id, "speed": p.get("speed", 1), "vol": 1, "pitch": 0},
+                       "audio_setting": {"format": p.get("audio_format", "mp3"), "audio_sample_rate": 32000, "bitrate": 128000, "channel": 2}}
             if not await self.store.update_media_job(job['id'],self.owner,job['generation'],
                     status='running',phase='requesting'):
                 return ProviderResult('failed',error='media_job_lease_lost')
