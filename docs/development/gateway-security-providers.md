@@ -45,6 +45,17 @@ that accepts references exposes the binding rule alongside its parameter schema.
 For each input artifact, bind its ID to the role and usage from the selected mode
 in `parameters.reference_bindings`. The host must never guess a binding.
 
+For child delegation, the parent catalog projects `compatible_skill_sets`
+from the active provider and inherited Harness. Pick a subset of one entry
+per child. Combining individually allowed Skills can leave no compatible
+runtime. Return `delegation_guidance` before the rest of the catalog so
+the Primary sees it even with truncated tool output. Independent work
+can share a group as separate children. For dependent stages, wait for
+the continuation, verify the first output and pass a bound artifact to
+the next stage. Keep the final resolver check authoritative and report
+`job_incompatible_runtime_requirements` with a fixed correction hint.
+Never grant more capabilities or remove a Skill on the caller's behalf.
+
 Use stable public codes for invalid job adapters and preflight failures.
 Gateway prepare and edit may add a fixed correction hint. Never reflect request
 values or arbitrary exception text. Verify catalog visibility, owner scoping,

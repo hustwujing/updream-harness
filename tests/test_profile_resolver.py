@@ -163,3 +163,30 @@ def test_every_skill_resolves_for_every_declared_harness():
             resolved=value.resolve(harness,'child-general',(skill['id'],),ProfileRequirements(),
                 allow_fallback=True)
             assert skill['id'] in resolved.skill_ids
+
+
+@pytest.mark.parametrize("harness", ["codex","claude","deepseek"])
+def test_child_skill_combinations_are_resolvable_without_exposing_images(harness):
+    from sandbox_harness.common.catalog.profiles import NoCompatibleRuntime
+    raw=(ROOT/'deploy/profile-catalog.example.json').read_text()
+    profiles=ProfileResolver.from_json(raw, expected_digest=hashlib.sha256(raw.encode()).hexdigest(),
+        skill_manifest=json.loads((ROOT/'runtime/skills/manifest.json').read_text()), provider='opensandbox')
+    groups=profiles.compatible_skill_sets('child-general',harness)
+    pair=('frontend-design','media-processing')
+    for group in groups:
+        assert profiles.resolve(harness,'child-general',group,ProfileRequirements(),allow_fallback=True)
+        assert set(group) <= set(profiles.children['child-general'].allowed_skill_ids)
+    for skill in pair:
+        assert any(skill in group for group in groups)
+    assert not any(set(pair)<=set(group) for group in groups)
+    with pytest.raises(NoCompatibleRuntime):
+        profiles.resolve(harness,'child-general',pair,ProfileRequirements(),allow_fallback=True)
+    from itertools import combinations
+    for selection in combinations(profiles.children['child-general'].allowed_skill_ids,2):
+        compatible=any(set(selection)<=set(group) for group in groups)
+        try:
+            profiles.resolve(harness,'child-general',selection,ProfileRequirements(),allow_fallback=True)
+        except (ValueError,KeyError):
+            assert not compatible
+        else:
+            assert compatible

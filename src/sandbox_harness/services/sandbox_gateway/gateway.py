@@ -37,7 +37,7 @@ from sandbox_harness.common.contracts.job_contracts import (OutputDisposition)
 from sandbox_harness.common.catalog.job_catalog import (JobCatalog)
 from sandbox_harness.common.jobs.job_coordinator import (JobCoordinator, JobGroupDraftUpdate)
 from sandbox_harness.common.contracts.job_contracts import (JobGroupCreate)
-from sandbox_harness.common.catalog.profiles import (ProfileResolver)
+from sandbox_harness.common.catalog.profiles import NoCompatibleRuntime, ProfileResolver
 from sandbox_harness.common.sandbox.sandbox_factory import (release_provider)
 from sandbox_harness.common.catalog.catalog import (HarnessCatalog, REFERENCE_BINDING_RULE)
 from sandbox_harness.common.catalog.execution_readiness import (ExecutionReadiness)
@@ -102,8 +102,15 @@ async def forward_sandbox_metrics(settings: Settings, data: bytes) -> bytes:
 
 
 def job_validation_error(exc: ValueError) -> JSONResponse:
-    code = public_exception_code(exc, "request_invalid")
+    code = ("job_incompatible_runtime_requirements" if isinstance(exc, NoCompatibleRuntime)
+        else public_exception_code(exc, "request_invalid"))
     hints = {
+        "job_incompatible_runtime_requirements":
+            "No single sandbox supports the selected skills and dependencies together. "
+            "Check compatible_skill_sets in sandbox-job catalog. Select only the skills each child "
+            "requires, or split independent work into separate jobs. For dependent stages, "
+            "finish and verify the first output before passing it to the next stage. "
+            "Do not retry unchanged.",
         "job_adapter_must_match_descriptor_id":
             "For provider and operation jobs, omit adapter or copy descriptor_id exactly. "
             "Use the job_template from sandbox-job catalog.",
@@ -742,7 +749,21 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
             "sha256":item["artifact"].sha256,"size":item["artifact"].size,
             "mime":item["artifact"].mime} for item in inputs]
         if claims.scope!='job':
-            return {**metadata,"job_group_schema":JobGroupCreate.model_json_schema(),
+            for child in metadata.get("child_execution_profiles", []):
+                child["compatible_skill_sets"] = profile_resolver.compatible_skill_sets(
+                    child["id"], claims.harness.value)
+                child["skill_selection_rule"] = (
+                    "For each child, choose skill_ids from a single compatible_skill_sets entry. "
+                    "Additional resource and authorization checks still apply.")
+            return {"delegation_guidance":(
+                "Before delegation, check each child's complete skill_ids against compatible_skill_sets. "
+                "One entry must contain every selected skill. Split incompatible independent work "
+                "into distinct children in the same group. For dependent stages, delegate only ready "
+                "work, wait for the platform continuation, verify the result and pass its available "
+                "artifact ID to the next stage. Preserve user constraints in each objective. "
+                "Never drop required skills or resubmit a rejected combination unchanged."),
+                "child_execution_profiles":metadata.get("child_execution_profiles", []),
+                **metadata,"job_group_schema":JobGroupCreate.model_json_schema(),
                 "input_artifacts":artifacts,"media_models":media_catalog.public()}
         allowed_operations=set(claims.operation_ids)
         allowed_capabilities=set(claims.capability_ids)

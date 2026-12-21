@@ -394,6 +394,7 @@ async def test_job_execution_catalog_is_filtered_to_the_signed_grant(tmp_path,mo
     assert [row['artifact_id'] for row in value['input_artifacts']]==[artifact_id]
     assert value['child_execution_profiles']==[] and value['media_models']==[]
     assert 'job_group_schema' not in value
+    assert 'delegation_guidance' not in value
 
     denied_token,_=codec.issue(thread_id='a'*32,turn_id='b'*32,sandbox_id='sandbox-1',
         harness=Harness.CODEX,model='gpt-5.6',routes=['/v1/job-artifacts'],ttl_seconds=60,
@@ -762,3 +763,54 @@ async def test_job_prepare_returns_safe_actionable_errors_for_provider_inputs(tm
         assert b'private-test-input' not in response.body and b'f'*32 not in response.body
     assert json.loads(gateway.job_validation_error(ValueError('private test input')).body) == {
         'detail':'request_invalid'}
+
+
+async def test_parent_catalog_guides_incompatible_child_skills(tmp_path,monkeypatch):
+    import json
+    from starlette.requests import Request
+    from sandbox_harness.services.sandbox_gateway import gateway
+    from sandbox_harness.common.security.capability import CapabilityCodec
+    from sandbox_harness.common.configuration.config import Settings
+    from sandbox_harness.common.contracts.domain import Harness
+    from sandbox_harness.common.contracts.job_contracts import JobGroupCreate
+    from sandbox_runtime.job_cli import compile_delegation
+    from types import SimpleNamespace
+
+    class Store(CapabilityStoreStub):
+        async def owner_id_for_thread(self, thread_id):return 'owner'
+        async def turn_input_artifacts(self, turn_id, owner):return []
+        async def get_turn_for_owner(self, turn_id, owner):
+            return SimpleNamespace(thread_id='a'*32,harness=Harness.CODEX,
+                model='gpt-6',reasoning_effort='medium')
+    async def availability(self):return {}
+    monkeypatch.setattr(gateway,'gateway_repositories',lambda settings:Store())
+    monkeypatch.setattr(gateway.ExecutionReadiness,'snapshot',availability)
+    settings=Settings(backend='fake',data_root=tmp_path,
+        database_url='sqlite+aiosqlite:///'+str(tmp_path/'gateway.db'))
+    app=gateway.create_gateway(settings)
+    paths=['/v1/execution/catalog','/v1/job-group-drafts']
+    token,_=CapabilityCodec(settings.gateway_signing_key).issue(thread_id='a'*32,
+        turn_id='b'*32,sandbox_id='sandbox-1',harness=Harness.CODEX,model='gpt-6',
+        routes=paths,ttl_seconds=60,max_requests=10,max_public_requests=1,token_budget=100)
+    def endpoint(path):
+        return next(r.endpoint for r in app.routes if getattr(r,'path',None)==path)
+    headers=[(b'authorization',('Bearer '+token).encode())]
+    catalog=await endpoint(paths[0])(Request({'type':'http','method':'GET','path':paths[0],
+        'query_string':b'','headers':headers}))
+    child=next(row for row in catalog['child_execution_profiles'] if row['id']=='child-general')
+    assert list(catalog)[:2]==['delegation_guidance','child_execution_profiles']
+    assert 'distinct children' in catalog['delegation_guidance']
+    assert 'wait for the platform continuation' in catalog['delegation_guidance']
+    skills=['frontend-design','media-processing']
+    assert child['compatible_skill_sets']
+    assert not any(set(skills)<=set(group) for group in child['compatible_skill_sets'])
+    value=compile_delegation({'tasks':[{'id':'a','objective':'test','result_mode':'text',
+        'skill_ids':skills}]},catalog,{'HARNESS_THREAD_ID':'a'*32,'HARNESS_TURN_ID':'b'*32,
+        'HARNESS_KIND':'codex','HARNESS_MODEL':'gpt-6'})
+    group=JobGroupCreate.model_validate(value)
+    async def receive():return {'type':'http.request','body':group.model_dump_json().encode(),'more_body':False}
+    response=await endpoint(paths[1])(group,Request({'type':'http','method':'POST','path':paths[1],
+        'query_string':b'','headers':headers},receive))
+    assert response.status_code==422
+    assert json.loads(response.body)['detail']=='job_incompatible_runtime_requirements'
+    assert 'compatible_skill_sets' in json.loads(response.body)['hint']

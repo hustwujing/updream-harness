@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -98,6 +99,10 @@ class ResolvedExecutionProfile:
     provider_release:ProviderRelease
 
 
+class NoCompatibleRuntime(ValueError):
+    """Authorized dependencies do not fit any eligible execution profile."""
+
+
 class ProfileResolver:
     def __init__(self, *, children: list[ChildExecutionProfile],
                  runtimes: list[RuntimeDependencyProfile], skills: list[SkillDescriptor],
@@ -147,6 +152,34 @@ class ProfileResolver:
             and set(requirements.required_capability_ids) <= set(profile.dependency_capabilities)
             and set(requirements.network_origins) <= set(profile.network_origins)
         )
+
+    @lru_cache(maxsize=64)
+    def compatible_skill_sets(self, child_id: str, harness: str) -> tuple[tuple[str, ...], ...]:
+        """Maximal sets of allowed skills sharing at least one eligible runtime."""
+        child = self.children[child_id]
+        if harness not in child.supported_harnesses:
+            return ()
+        groups = set()
+        for runtime in self.runtimes.values():
+            if self.provider not in runtime.provider_releases:
+                continue
+            names = set()
+            for name in child.allowed_skill_ids:
+                skill = self.skills.get(name)
+                if not skill or harness not in skill.supported_harnesses:
+                    continue
+                if (not set(skill.required_capabilities) <= set(child.allowed_capability_ids)
+                        or not set(skill.network_origins) <= set(child.allowed_network_origins)):
+                    continue
+                if self._supports(runtime, harness, ProfileRequirements(commands=skill.commands,
+                        python_modules=skill.python_modules, node_modules=skill.node_modules,
+                        required_capability_ids=skill.required_capabilities,
+                        network_origins=skill.network_origins, requires_gpu=skill.requires_gpu)):
+                    names.add(name)
+            if names:
+                groups.add(frozenset(names))
+        return tuple(sorted(tuple(sorted(group)) for group in groups
+                            if not any(group < other for other in groups)))
 
     @staticmethod
     def probe(profile: RuntimeDependencyProfile, *, commands: set[str],
@@ -220,7 +253,7 @@ class ProfileResolver:
                 if profile_id in self.runtimes and self.provider in self.runtimes[profile_id].provider_releases
                 and self._supports(self.runtimes[profile_id], harness, combined)]
         if not candidates:
-            raise ValueError("No RuntimeDependencyProfile satisfies frozen requirements")
+            raise NoCompatibleRuntime("No RuntimeDependencyProfile satisfies frozen requirements")
         def score(profile: RuntimeDependencyProfile):
             extras = (len(set(profile.commands) - commands)
                 + len(set(profile.python_modules) - python_modules)
