@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {mergeTurnStateEvents,recordTurnStateEvent} from './turn-state';
+import {mergeTurnStateEvents,recordTurnStateEvent,shouldQueueNextTurn} from './turn-state';
 import {environmentStageLabel} from './environment-stage';
 
 describe('durable Turn state overlay',()=>{
@@ -52,5 +52,20 @@ describe('durable Turn state overlay',()=>{
   expect(merged[0]).toMatchObject({id:'first',model:'gpt',state:'STARTING',
    environment_phase:'configuring_runtime'});
   expect(merged[1]).toBe(turns[1]);
+ });
+});
+
+
+describe('chat delivery while finishing a Turn',()=>{
+ it.each(['DRAINING_INPUTS','CHECKPOINTING','CLEANING'])('queues during %s',state=>{
+  expect(shouldQueueNextTurn({state})).toBe(true);
+ });
+ it.each(['QUEUED','RESTORING','STARTING','RUNNING','AWAITING_USER'])('still appends during %s',state=>{
+  expect(shouldQueueNextTurn({state})).toBe(false);
+ });
+ it('preserves a terminal snapshot after losing the last SSE event',()=>{
+  const events=recordTurnStateEvent(new Map(),{turn_id:'turn',sequence:4,payload:{state:'CHECKPOINTING'}});
+  const turn={id:'turn',state:'COMPLETED'};
+  expect(mergeTurnStateEvents([turn],events)[0]).toBe(turn);
  });
 });

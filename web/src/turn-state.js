@@ -4,7 +4,14 @@ const environmentFields=['environment_phase','environment_current','environment_
  'environment_bytes_current','environment_bytes_total'];
 const sandboxWaitPhases=['allocating_sandbox','reconciling_sandbox','retiring_sandbox'];
 
+// A closing Turn remains visible until cleanup finishes. Only the server can
+// confirm that an apparently open Turn is still accepting appended input.
+export function shouldQueueNextTurn(turn){
+ return ['DRAINING_INPUTS','CHECKPOINTING','CLEANING'].includes(turn?.state);
+}
+
 function applyPayload(turn,payload){
+ if(Object.hasOwn(terminalStages,turn.state))return turn;
  let next={...turn};
  if(typeof payload?.environment_phase==='string'&&payload.environment_phase){
   next.environment_phase=payload.environment_phase;

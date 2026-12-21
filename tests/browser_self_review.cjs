@@ -24,7 +24,7 @@ const assert=require('node:assert/strict');
   assert.match(await page.locator('.input-status').innerText(),/未能确认/);
   assert.equal(await page.getByRole('button',{name:'允许',exact:true}).count(),0);
   assert.match(await page.locator('.interaction-receipt').innerText(),/正在确认送达.*允许/s);
-  assert(await page.getByText('等待 gpt-5.6-sol 响应',{exact:true}).isVisible());assert.equal(await page.locator('.activity-status[aria-label="执行中"]').count(),2);assert.equal(await page.locator('.activity-status[aria-label="执行错误"]').count(),1);const firstTime=await page.locator('.activity-duration').first().innerText();await page.waitForTimeout(2400);assert.notEqual(await page.locator('.activity-duration').first().innerText(),firstTime,'running duration must advance');
+  assert(await page.getByText('主任务 · 第 1 轮 · 等待 gpt-5.6-sol 响应',{exact:true}).isVisible());assert.equal(await page.locator('.activity-status[aria-label="执行中"]').count(),2);assert.equal(await page.locator('.activity-status[aria-label="执行错误"]').count(),1);const firstTime=await page.locator('.activity-duration').first().innerText();await page.waitForTimeout(2400);assert.notEqual(await page.locator('.activity-duration').first().innerText(),firstTime,'running duration must advance');
   assert.equal(await page.evaluate(()=>streams.length),1,'refresh must not reconnect SSE');
   await page.locator('textarea').fill('follow up');await page.getByRole('button',{name:'追加消息',exact:true}).click();
   await page.waitForSelector('[role=alert]');assert.equal(inputs,1);assert.equal(created,0,'delivery failure must not create a duplicate queued Turn');

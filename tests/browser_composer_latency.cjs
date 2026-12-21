@@ -8,7 +8,7 @@ const assert=require('node:assert/strict');
  const threadId='6'.repeat(32),oldTurn='7'.repeat(32),newTurn='8'.repeat(32),now=new Date().toISOString();
  const thread={id:threadId,title:'发送延迟测试',harness:'codex',model:'gpt-5.6',reasoning_level:'standard',latest_turn_id:oldTurn,latest_turn_state:'COMPLETED',updated_at:now};
  const uploaded=new Map(),sent=[];
- let requestStarted=0,submitted=false,appendAttempts=0;
+ let requestStarted=0,submitted=false,appendAttempts=0,closing=false,queued=[];
  await page.route('**/api/**',async route=>{const request=route.request(),pathname=new URL(request.url()).pathname,method=request.method(),json=(value,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(value)});
   if(pathname.endsWith('/api/uploads')){
    const name=new URL(request.url()).searchParams.get('name'),body=request.postDataBuffer();
@@ -20,10 +20,14 @@ const assert=require('node:assert/strict');
   if(pathname.endsWith('/api/catalog/harnesses'))return json([{id:'codex',label:'Codex',available:true,default_model:'gpt-5.6',models:[{id:'gpt-5.6',label:'GPT-5.6',available:true,reasoning:[{id:'standard',label:'标准'}]}]}]);
   if(pathname.endsWith('/api/user-skills'))return json({items:[]});
   if(pathname.endsWith(`/api/threads/${threadId}/turns`)&&method==='POST'){
+   if(closing){
+    queued.push(request.postDataJSON());
+    return json({id:'9'.repeat(32),thread_id:threadId,state:'QUEUED',harness:'codex',model:'gpt-5.6',reasoning_level:'standard',created_at:now,updated_at:now});
+   }
    requestStarted=Date.now();await new Promise(resolve=>setTimeout(resolve,600));submitted=true;
    return json({id:newTurn,thread_id:threadId,state:'QUEUED',harness:'codex',model:'gpt-5.6',reasoning_level:'standard',created_at:now,updated_at:now});
   }
-  if(pathname.endsWith(`/api/threads/${threadId}/turns`))return json([{id:oldTurn,thread_id:threadId,state:'COMPLETED',harness:'codex',model:'gpt-5.6',reasoning_level:'standard',created_at:now,updated_at:now},...(submitted?[{id:newTurn,thread_id:threadId,state:'QUEUED',harness:'codex',model:'gpt-5.6',reasoning_level:'standard',created_at:now,updated_at:now}]:[])]);
+  if(pathname.endsWith(`/api/threads/${threadId}/turns`))return json([{id:oldTurn,thread_id:threadId,state:'COMPLETED',harness:'codex',model:'gpt-5.6',reasoning_level:'standard',created_at:now,updated_at:now},...(submitted?[{id:newTurn,thread_id:threadId,state:closing?'CHECKPOINTING':'QUEUED',harness:'codex',model:'gpt-5.6',reasoning_level:'standard',created_at:now,updated_at:now}]:[])]);
   if(pathname.endsWith(`/api/turns/${newTurn}/inputs`)&&method==='POST'){appendAttempts+=1;sent.push(request.postDataJSON().attachments);await page.waitForTimeout(300);return json({detail:'input_delivery_failed'},409)}
   if(pathname.endsWith(`/api/threads/${threadId}/pause`))return json({state:'RUNNING'});
   if(pathname.endsWith(`/api/threads/${threadId}/read`))return json({read_turn_id:oldTurn});
@@ -60,6 +64,16 @@ const assert=require('node:assert/strict');
  await page.getByLabel('移除 image (2).png',{exact:true}).click();
  await paste(['f']);await uploadedCount(5);assert.equal(uploaded.get(names[1]),'f');
  assert.equal(await input.inputValue(),'下一条草稿');assert.equal(appendAttempts,1);
+ closing=true;
+ await page.reload();
+ const next=page.getByRole('button',{name:'发送到下一轮',exact:true});await next.waitFor();
+ await input.fill('保存期间发送');
+ const accepted=page.waitForResponse(response=>response.request().method()==='POST'&&response.url().endsWith('/turns'));
+ await next.click();await accepted;
+ assert.equal(queued.length,1);
+ assert.equal(queued[0].delivery_mode,'queue');
+ assert.equal(queued[0].message,'保存期间发送');
+ assert.equal(appendAttempts,1);
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({passed:true,optimistic_clear_ms:cleared,request_start_ms:requestStarted-pressed,next_draft_editable:true,failed_draft_restored:true,duplicate_attachments:true}));
+ console.log(JSON.stringify({passed:true,optimistic_clear_ms:cleared,request_start_ms:requestStarted-pressed,next_draft_editable:true,failed_draft_restored:true,duplicate_attachments:true,queue_during_checkpoint:true}));
 }finally{await browser?.close()}})().catch(error=>{console.error(error);process.exit(1)});

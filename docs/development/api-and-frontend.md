@@ -83,6 +83,11 @@ must not depend on Redis.
 - The composer remains available during active work for appended input. A
   Harness is fixed per Thread; model and reasoning behavior follows the current
   product controls and frozen Turn record.
+- During DRAINING_INPUTS, CHECKPOINTING and CLEANING send new messages directly
+  to the next queued Turn. Keep following the active Turn until it finishes.
+  When state races with submission, only an explicit turn_not_accepting_input
+  may switch an append to queue. Never resend an ambiguous delivery. A terminal
+  server snapshot supersedes an earlier nonterminal event for the same Turn.
 - Composer submission clears the accepted local draft before awaiting network
   admission, while preventing a second concurrent submit. The user may type the
   next draft during that wait. A failed request restores the original text,
