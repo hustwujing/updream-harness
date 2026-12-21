@@ -148,6 +148,11 @@ class HarnessJobAdapter(BaseJobAdapter):
         inputs='\n'.join(rows)
         if inputs:
             objective+='\n\nFrozen input bindings (use these exact authoritative filenames and materialized paths):\n'+inputs
+        if request.adapter=='child-harness' and 'media-processing' in request.skill_ids:
+            objective+=("\n\nBefore a long render, test a short sample with the actual filters and fonts. "
+                "Use leading zeros for fractional FFmpeg durations (fade=d=0.15). "
+                "For text, resolve an installed font with fc-match or fc-list and verify the exact "
+                "font file and glyphs with the renderer before processing the full timeline.")
         if request.adapter=='child-harness' and not request.network_origins:
             objective+=('\n\nThis child sandbox has no public HTTP grant. Work from the supplied '
                 'source and frozen inputs. Do not fetch external links or retry denied requests. '

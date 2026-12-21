@@ -1142,3 +1142,16 @@ async def test_pending_allocation_fences_cleanup_identity_and_provider_switch(tm
         assert await store.active_sandbox_allocations()==set()
         assert await store.active_sandbox_providers()==set()
     finally:await store.close()
+
+
+
+def test_media_child_checks_installed_fonts_and_ffmpeg_duration_before_long_render():
+    media=request(skill_ids=('media-processing',),runtime_profile_id='media-cpu')
+    prompt=HarnessJobAdapter.execution_prompt(media)
+    assert 'test a short sample' in prompt and 'fade=d=0.15' in prompt
+    assert 'fc-match' in prompt and 'font file and glyphs' in prompt
+    assert 'no public HTTP grant' in prompt
+    assert 'fc-match' not in HarnessJobAdapter.execution_prompt(request())
+    reviewer=media.model_copy(update={'adapter':'reviewer-harness',
+        'parameters':{'objective':'Check inputs','review_context':{}}})
+    assert 'fc-match' not in HarnessJobAdapter.execution_prompt(reviewer)
