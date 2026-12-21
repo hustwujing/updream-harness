@@ -16,6 +16,19 @@ def probe(harness:str,expected:str)->dict:
     if os.getuid()!=10001 or os.getgid()!=10001:
         raise RuntimeError("harness_probe_identity_invalid")
     output(["sandbox-fuse-probe","--import-only"])
+    if os.path.isfile("/usr/local/bin/chromium"):
+        subprocess.run(["node", "-e", """
+        const {chromium} = require('playwright');
+        (async () => {
+          const browser = await chromium.launch({executablePath:'/usr/local/bin/chromium',
+            headless:true, timeout:10000});
+          try {
+            const page = await browser.newPage();
+            await page.setContent('<p id="check">ready</p>');
+            if (await page.textContent('#check') !== 'ready') throw Error('browser_pipe_probe_failed');
+          } finally { await browser.close(); }
+        })().catch(() => { process.exitCode = 1; });
+        """],check=True,capture_output=True,timeout=30)
     if harness=="codex":
         version=output(["codex","--version"]).strip()
         help_text=output(["codex","app-server","--listen","stdio://","--help"])

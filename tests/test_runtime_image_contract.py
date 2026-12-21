@@ -74,6 +74,32 @@ def test_runtime_installs_supported_public_browser_helper():
     assert "for (const socket of sockets) socket.destroy()" in bridge
     patch = (ROOT / "runtime/playwright_proxy_patch.cjs").read_text()
     assert "patchBrowserType(exported?.chromium)" in patch
+    probe = (ROOT / "runtime/harness_client_probe.py").read_text()
+    assert "executablePath:'/usr/local/bin/chromium'" in probe and "page.setContent" in probe
+
+
+def test_chromium_wrapper_forwards_only_the_playwright_pipe(tmp_path):
+    import shutil
+    if not shutil.which("node"):
+        pytest.skip("Node.js required for Chromium wrapper")
+    # Supply the same two descriptors Playwright opens, and prove bidirectional
+    # communication through the wrapper without starting an external browser.
+    subprocess.run(["node", "-e", r"""
+        const fs = require('node:fs'), {spawn} = require('node:child_process');
+        const wrapper = process.argv[1], child = process.argv[2];
+        fs.writeFileSync(child, '#!/usr/bin/env node\n' +
+          "const fs=require('node:fs');const data=Buffer.alloc(4);" +
+          "fs.readSync(3,data,0,4,null);fs.writeSync(4,data);", {mode:0o700});
+        fs.writeFileSync(wrapper, fs.readFileSync('runtime/chromium_proxy.cjs','utf8')
+          .replace('/usr/bin/chromium',child)
+          .replace('/usr/local/lib/sandbox-proxy-bridge.cjs',require.resolve('./runtime/proxy_bridge.cjs')));
+        const proc=spawn(process.execPath,[wrapper,'--remote-debugging-pipe'],{
+          stdio:['ignore','ignore','inherit','pipe','pipe']});
+        let output='';
+        proc.stdio[4].on('data',data=>output+=data);
+        proc.stdio[3].end('ping');
+        proc.on('close',code=>{if(code!==0 || output!=='ping')process.exitCode=1});
+    """,str(tmp_path/'wrapper.cjs'),str(tmp_path/'test-browser')],cwd=ROOT,check=True,timeout=15)
 
 
 def test_runtime_installs_patch_helper_and_probes_recovered_dependencies():

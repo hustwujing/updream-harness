@@ -12,7 +12,10 @@ const {createProxyBridge} = require('/usr/local/lib/sandbox-proxy-bridge.cjs');
   if (bridge?.value && !args.some(value => value.startsWith('--proxy-server='))) {
     args.unshift(`--proxy-server=${bridge.value.server}`);
   }
-  const child = spawn('/usr/bin/chromium', args, {stdio: 'inherit', env: process.env});
+  // Playwright opens the DevTools pipe on descriptors 3 and 4. Node's
+  // stdio: 'inherit' only carries stdin/stdout/stderr across this wrapper.
+  const stdio = args.includes('--remote-debugging-pipe') ? [0, 1, 2, 3, 4] : 'inherit';
+  const child = spawn('/usr/bin/chromium', args, {stdio, env: process.env});
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
     process.on(signal, () => child.kill(signal));
   }

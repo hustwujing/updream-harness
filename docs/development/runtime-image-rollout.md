@@ -26,7 +26,10 @@ consumer and node inventory to report the same identity matrix.
 1. Build every affected `Profile x Harness` image from a clean revision using
    domestic mirrors and project-local caches. Never mutate an existing tag.
 2. Run image, toolchain, native Harness, UID 10001, FUSE and representative
-   artifact probes on every affected final image.
+   artifact probes on every affected final image. Browser profiles must launch
+   Playwright through the installed Chromium proxy wrapper and render a local
+   fixture. Check that descriptors 3 and 4 survive the DevTools pipe launch
+   and the proxy bridge remains enabled. A version check cannot exercise this.
 3. Publish all new Provider templates without deleting the selected or previous
    templates. Wait for Provider readiness and run one create/health/delete
    canary per affected Profile and Harness.
