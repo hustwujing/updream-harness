@@ -294,3 +294,23 @@ def test_thread_pause_and_resume_are_idempotent_and_visible(tmp_path):
         accepted=client.post(f"/api/threads/{thread['id']}/turns",json={
             'message':'continue','idempotency_key':'pause-api-resumed'})
         assert accepted.status_code==200
+
+
+@pytest.mark.parametrize("reason,expected", [("turn_already_terminal",200),("private upstream detail",409)])
+def test_stop_all_only_tolerates_a_terminal_race(tmp_path,monkeypatch,reason,expected):
+    app=create_app(settings(tmp_path))
+    async def failed_cancel(_):
+        raise RuntimeError(reason)
+    with TestClient(app) as client:
+        thread=client.post('/api/threads',json={'harness':'codex','model':'gpt-5.6',
+            'reasoning_level':'standard','title':'Stop race'}).json()
+        app.state.broker._schedule=lambda turn_id:None
+        created=client.post(f"/api/threads/{thread['id']}/turns",json={
+            'message':'fixture','idempotency_key':'stop-race-origin'})
+        assert created.is_success
+        monkeypatch.setattr(app.state.broker,"cancel",failed_cancel)
+        response=client.post(f"/api/threads/{thread['id']}/stop-all")
+        assert response.status_code==expected
+        if expected==409:
+            assert response.json()["detail"]=="turn_cancel_unconfirmed"
+            assert "private" not in response.text

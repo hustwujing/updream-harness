@@ -230,3 +230,38 @@ async def test_cancel_cannot_consume_another_video_receipt(catalog, monkeypatch)
     result = await provider.cancel({"provider_job_id":"123"})
     assert (result.status, result.provider_job_id, result.error_code) == (
         "pending", "123", "provider_cancel_outcome_unknown")
+
+
+async def test_second_reference_disconnect_preserves_no_partial_submission(catalog,monkeypatch):
+    references=[{"kind":"image","role":"reference_image"},{"kind":"video","role":"reference_video"}]
+    publisher=SimpleNamespace(prepare=AsyncMock(return_value=references))
+    provider=PixVerseV7Provider(SimpleNamespace(),catalog,publisher,
+        AsyncMock(return_value="https://fixture.invalid/file"),None)
+    paths=[]
+    def respond(request):
+        paths.append(request.url.path)
+        if len(paths)==1:
+            return httpx.Response(200,json={"ErrCode":0,"Resp":{"img_id":123}})
+        raise httpx.ReadError("fixture",request=request)
+    async def client():
+        return httpx.AsyncClient(base_url=provider.base_url,transport=httpx.MockTransport(respond))
+    monkeypatch.setenv("SANDBOX_HARNESS_PIXVERSE_API_KEY","fixture")
+    monkeypatch.setattr(provider,"_client",client)
+    job={"generation_mode":"multimodal_reference","references":references}
+    result=await provider.prepare(job)
+    assert result.status=="pending" and "_pixverse_refs" not in job
+    assert paths==["/openapi/v2/image/upload","/openapi/v2/media/upload"]
+
+
+@pytest.mark.parametrize("state,url,outcome",[(5,None,"unknown"),(1,"https://","failed"),
+    (1,"https://user:pwd@example.test/x","failed"),(1,"https://example.test:bad/x","failed")])
+async def test_expired_poll_or_unusable_result_is_not_published(catalog,monkeypatch,state,url,outcome):
+    provider=PixVerseV7Provider(SimpleNamespace(video_task_timeout_seconds=5),catalog,None,None,None)
+    def respond(request):
+        assert request.method=="GET"
+        return httpx.Response(200,json={"ErrCode":0,"Resp":{"id":123,"status":state,"url":url}})
+    async def client():
+        return httpx.AsyncClient(base_url=provider.base_url,transport=httpx.MockTransport(respond))
+    monkeypatch.setattr(provider,"_client",client)
+    result=await provider.poll({"provider_job_id":"123","provider_started_at":"2000-01-01T00:00:00+00:00"})
+    assert result.status==outcome and not result.url and result.provider_job_id=="123"

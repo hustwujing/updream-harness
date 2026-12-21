@@ -393,3 +393,20 @@ def test_account_field_errors_are_actionable_and_never_echo_credentials(tmp_path
         # Unrelated endpoints retain FastAPI's validation contract.
         invalid = client.post('/api/threads', json={'harness':'not-supported'})
         assert invalid.status_code == 422 and isinstance(invalid.json()['detail'], list)
+
+
+async def test_expired_session_cannot_recover_account_identity(tmp_path):
+    from sandbox_harness.common.db.models import AuthSessionRow
+    store=Store('sqlite+aiosqlite:///'+str(tmp_path/'expiry.db'))
+    await store.initialize()
+    try:
+        auth=AccountAuth(store,3600)
+        account=await store.create_user("expiry.user",await auth.hash_password("example888"))
+        token,digest=await auth.create_session(account.id)
+        assert (await auth.resolve(token))[0].id==account.id
+        async with store.connections.begin() as db:
+            row=await db.get(AuthSessionRow,digest)
+            row.expires_at=now()-timedelta(seconds=10)
+        assert (await auth.resolve(token))[0] is None
+    finally:
+        await store.close()

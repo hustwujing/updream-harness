@@ -792,3 +792,25 @@ def test_projection_updates_waiting_confirmation_and_cancel_states(tmp_path):
         cancelled=client.get(f"/api/tasks/{task_id}").json()
         assert cancelled["status"] in {"CANCELLING","CANCELLED"}
         assert cancelled["pending_actions"]==[]
+
+
+def test_cancel_task_with_uncancellable_media_still_stops_primary(tmp_path,monkeypatch):
+    from unittest.mock import AsyncMock
+    import importlib
+    api_module=importlib.import_module("sandbox_harness.services.api.app")
+    app=make_app(tmp_path)
+    with TestClient(app,raise_server_exceptions=False) as client:
+        client.get("/api/session")
+        response=client.post("/api/tasks",json={"message":"fixture","idempotency_key":"cancel-media-fixture"})
+        task_id=response.json()["task_id"]
+        monkeypatch.setattr(api_module,"internal_task_view",AsyncMock(return_value={"status":"RUNNING"}))
+        media=[SimpleNamespace(id="external",status="running",execution_mode="async",cancellation_mode="unsupported")]
+        monkeypatch.setattr(app.state.store,"list_media_jobs",AsyncMock(return_value=media))
+        cancel_media=AsyncMock(side_effect=RuntimeError("media_cancel_not_supported"))
+        monkeypatch.setattr(app.state.store,"request_media_cancel",cancel_media)
+        cancel_primary=AsyncMock()
+        monkeypatch.setattr(app.state.broker,"cancel",cancel_primary)
+        result=client.post(f"/api/tasks/{task_id}/cancel")
+        assert result.status_code==202 and result.json()["accepted"]
+        cancel_media.assert_not_awaited()
+        cancel_primary.assert_awaited_once()

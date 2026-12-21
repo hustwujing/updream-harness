@@ -100,3 +100,21 @@ async def test_nested_image_error_preserves_safe_provider_reason(provider):
     result=await value._ark_image(dict(job(),model="seedream-5.0",parameters={"prompt":"fixture"}))
     assert result.status=="failed" and result.error_code=="provider_input_invalid"
     assert public_error_reason(result.error)=="Unsupported width"
+
+
+@pytest.mark.parametrize("state,code", [("banned","provider_content_policy_rejected"),
+    ("expired","provider_job_expired")])
+async def test_tripo_terminal_reason_preserves_original_identity(provider,state,code):
+    value,client=provider
+    client.responses.append(Response({"data":{"task_id":"accepted","status":state}}))
+    result=await value._tripo(job("accepted"))
+    assert (result.status,result.error_code,result.provider_job_id)==("failed",code,"accepted")
+    assert not client.posts
+
+
+async def test_tripo_wait_budget_exhausted_on_explicit_limits(provider):
+    value,client=provider
+    client.responses.extend(Response({},429) for _ in range(6))
+    result=await value._tripo(dict(job(),generation_mode="text_to_model",model="v3.1-20260211"))
+    assert result.status=="failed" and result.error_code=="provider_rate_limit_exhausted"
+    assert len(client.posts)==6 and not client.gets

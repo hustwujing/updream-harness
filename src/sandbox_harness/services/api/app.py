@@ -1696,6 +1696,14 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         except RuntimeError as exc:
             raise HTTPException(409, public_exception_code(exc,"request_conflict"))
 
+    async def cancel_active_turn(turn_id: str):
+        try:
+            await broker.cancel(turn_id)
+        except RuntimeError as exc:
+            # Completion can win between the active snapshot and cancellation.
+            if str(exc) != "turn_already_terminal":
+                raise HTTPException(409, "turn_cancel_unconfirmed") from exc
+
     @app.post("/api/threads/{thread_id}/stop-all")
     async def stop_all_thread_work(thread_id: str, request: Request):
         thread = await store.get_visible_thread(thread_id, request.state.owner_id)
@@ -1705,10 +1713,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         if thread.active_turn_id:
             active = await store.get_turn(thread.active_turn_id)
             if active and active.state not in TERMINAL:
-                try:
-                    await broker.cancel(active.id)
-                except RuntimeError:
-                    pass
+                await cancel_active_turn(active.id)
         return {"accepted": True, "jobs": jobs}
 
     @app.post("/api/turns/{turn_id}/inputs")
@@ -2611,12 +2616,15 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             return {"accepted": True}
         await store.request_internal_task_cancel(task_id)
         await store.stop_all_jobs(task_id, owner_id)
-        for job in await store.list_media_jobs(task_id, owner_id):
-            if job.status not in {"succeeded", "failed", "cancelled", "unknown"}:
-                await store.request_media_cancel(job.id, owner_id)
         for turn in await store.list_turns(task_id, owner_id):
             if turn.state not in TERMINAL:
-                await broker.cancel(turn.id)
+                await cancel_active_turn(turn.id)
+        for job in await store.list_media_jobs(task_id, owner_id):
+            # A non-cancellable provider keeps its identity. The task stays
+            # CANCELLING until the outstanding work reaches a terminal state.
+            if (job.execution_mode == "async" and job.cancellation_mode == "supported"
+                    and job.status not in {"succeeded", "failed", "cancelled", "unknown"}):
+                await store.request_media_cancel(job.id, owner_id)
         return {"accepted": True}
 
     @app.delete("/api/tasks/{task_id}", status_code=202)

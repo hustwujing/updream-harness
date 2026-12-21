@@ -317,3 +317,9 @@ sending success headers downstream. A broken or missing creation receipt means
 task_delivery_unconfirmed. Keep the original request ID when present, avoid an
 automatic second POST and allow the user to check task history. Artifact reads
 must remain streamed. See tests/test_task_client.py.
+
+Thread stop-all and internal task cancellation tolerate a Turn that reached
+terminal state during the request. Any other RuntimeError from cancellation
+must surface as turn_cancel_unconfirmed. A task with uncancellable accepted
+media stops its primary Turn and waits for external completion. Do not report
+the provider as cancelled or send an unsupported cancellation command.

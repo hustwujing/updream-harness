@@ -8,6 +8,7 @@ Object.assign(errorLabels,{sandbox_active_turn_unavailable:'任务仍在执行�
 Object.assign(errorLabels,{user_skill_not_found:'这个个人 Skill 已删除或不属于当前账号。',user_skill_state_changed:'这个个人 Skill 已发生变化，请重新发起删除。'});
 
 Object.assign(errorLabels,{
+ turn_cancel_unconfirmed:'尚未确认当前执行是否停止，请刷新核对，部分后台任务可能已收到停止请求。',
  task_delivery_unconfirmed:'提交结果暂未确认，请先查看任务记录，避免重复提交。',
  invalid_username:'用户名格式不正确。'+usernameHint,invalid_password:passwordHint,
  invalid_login_password:'请输入密码，最多 256 个字符。',invalid_current_password:'请输入当前密码，最多 256 个字符。',

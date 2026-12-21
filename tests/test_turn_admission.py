@@ -233,3 +233,35 @@ async def test_account_priority_applies_to_queued_turn_and_thread_override_takes
         assert weights == [4, 1, 1]
     finally:
         await store.close()
+
+
+async def test_migration_fault_rolls_back_all_added_columns_and_digest(tmp_path,monkeypatch):
+    from sqlalchemy import inspect
+    from sandbox_harness.common.db.domain_database import DomainDatabase
+    url="sqlite+aiosqlite:///"+str(tmp_path/"partial.db")
+    store=CoreRepository(url,namespace="rollback")
+    columns=[("threads","priority"),("turns","admitted_at"),("owner_admission","priority")]
+    try:
+        await store.initialize()
+        old_digest=canonical_digest(previous_admission_shape(store))
+        async with store.engine.begin() as db:
+            for table,column in columns:
+                await db.exec_driver_sql(f"ALTER TABLE {table} DROP COLUMN {column}")
+            await db.execute(update(DomainIdentity.__table__).values(schema_digest=old_digest))
+        original=DomainDatabase._check_shape
+        def reject_final(database,connection,expected_shape=None):
+            if expected_shape is None:
+                raise RuntimeError("injected_after_ddl")
+            return original(database,connection,expected_shape)
+        with monkeypatch.context() as scoped:
+            scoped.setattr(DomainDatabase,"_check_shape",reject_final)
+            with pytest.raises(RuntimeError,match="injected_after_ddl"):
+                await migrate_turn_admission(url)
+        async with store.engine.connect() as db:
+            for table,column in columns:
+                names=await db.run_sync(lambda sync:[x["name"] for x in inspect(sync).get_columns(table)])
+                assert column not in names
+            assert await db.scalar(select(DomainIdentity.schema_digest))==old_digest
+        assert await migrate_turn_admission(url)
+    finally:
+        await store.close()
