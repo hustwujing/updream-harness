@@ -148,6 +148,10 @@ class HarnessJobAdapter(BaseJobAdapter):
         inputs='\n'.join(rows)
         if inputs:
             objective+='\n\nFrozen input bindings (use these exact authoritative filenames and materialized paths):\n'+inputs
+        if request.adapter=='child-harness' and not request.network_origins:
+            objective+=('\n\nThis child sandbox has no public HTTP grant. Work from the supplied '
+                'source and frozen inputs. Do not fetch external links or retry denied requests. '
+                'If a required file is missing, identify it for the Primary. Do not invent its contents.')
         if request.adapter=='reviewer-harness':
             context=request.parameters.get('review_context',{})
             return (objective+'\n\nYou are an independent read-only Reviewer. Inspect only the frozen input '

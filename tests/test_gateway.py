@@ -800,6 +800,8 @@ async def test_parent_catalog_guides_incompatible_child_skills(tmp_path,monkeypa
     child=next(row for row in catalog['child_execution_profiles'] if row['id']=='child-general')
     assert list(catalog)[:2]==['delegation_guidance','child_execution_profiles']
     assert 'distinct children' in catalog['delegation_guidance']
+    assert 'no general Internet access' in catalog['delegation_guidance']
+    assert 'registered artifact IDs in inputs' in catalog['delegation_guidance']
     assert 'wait for the platform continuation' in catalog['delegation_guidance']
     skills=['frontend-design','media-processing']
     assert child['compatible_skill_sets']
@@ -814,3 +816,9 @@ async def test_parent_catalog_guides_incompatible_child_skills(tmp_path,monkeypa
     assert response.status_code==422
     assert json.loads(response.body)['detail']=='job_incompatible_runtime_requirements'
     assert 'compatible_skill_sets' in json.loads(response.body)['hint']
+    value['jobs'][0].update(skill_ids=['frontend-design'],network_origins=['ungranted.invalid'])
+    group=JobGroupCreate.model_validate(value)
+    response=await endpoint(paths[1])(group,Request({'type':'http','method':'POST','path':paths[1],
+        'query_string':b'','headers':headers},receive))
+    assert response.status_code==422 and json.loads(response.body)['detail']=='job_child_network_denied'
+    assert b'frozen inputs' in response.body and b'ungranted.invalid' not in response.body

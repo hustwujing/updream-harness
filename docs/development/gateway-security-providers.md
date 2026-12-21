@@ -56,6 +56,13 @@ the next stage. Keep the final resolver check authoritative and report
 `job_incompatible_runtime_requirements` with a fixed correction hint.
 Never grant more capabilities or remove a Skill on the caller's behalf.
 
+Delegated work runs in an isolated workspace. A link or Primary-local path
+cannot supply an input file. Tell the Primary to obtain authorized external
+sources first and send frozen artifact IDs or a small non-secret excerpt.
+When the required source cannot be transferred, keep that dependent step
+in the Primary. The child prompt describes missing public HTTP grants based
+on the same frozen network origins used by `JobGrantFactory`.
+
 Use stable public codes for invalid job adapters and preflight failures.
 Gateway prepare and edit may add a fixed correction hint. Never reflect request
 values or arbitrary exception text. Verify catalog visibility, owner scoping,

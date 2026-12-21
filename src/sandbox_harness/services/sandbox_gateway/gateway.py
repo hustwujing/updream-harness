@@ -37,7 +37,7 @@ from sandbox_harness.common.contracts.job_contracts import (OutputDisposition)
 from sandbox_harness.common.catalog.job_catalog import (JobCatalog)
 from sandbox_harness.common.jobs.job_coordinator import (JobCoordinator, JobGroupDraftUpdate)
 from sandbox_harness.common.contracts.job_contracts import (JobGroupCreate)
-from sandbox_harness.common.catalog.profiles import NoCompatibleRuntime, ProfileResolver
+from sandbox_harness.common.catalog.profiles import ChildNetworkDenied, NoCompatibleRuntime, ProfileResolver
 from sandbox_harness.common.sandbox.sandbox_factory import (release_provider)
 from sandbox_harness.common.catalog.catalog import (HarnessCatalog, REFERENCE_BINDING_RULE)
 from sandbox_harness.common.catalog.execution_readiness import (ExecutionReadiness)
@@ -102,9 +102,17 @@ async def forward_sandbox_metrics(settings: Settings, data: bytes) -> bytes:
 
 
 def job_validation_error(exc: ValueError) -> JSONResponse:
-    code = ("job_incompatible_runtime_requirements" if isinstance(exc, NoCompatibleRuntime)
-        else public_exception_code(exc, "request_invalid"))
+    if isinstance(exc, NoCompatibleRuntime):
+        code = "job_incompatible_runtime_requirements"
+    elif isinstance(exc, ChildNetworkDenied):
+        code = "job_child_network_denied"
+    else:
+        code = public_exception_code(exc, "request_invalid")
     hints = {
+        "job_child_network_denied":
+            "The child cannot access the requested origin. Do not retry with other network settings. "
+            "Obtain the authorized source in the Primary and provide it through frozen inputs or "
+            "a small non-secret inline excerpt. Keep dependent work in the Primary if necessary.",
         "job_incompatible_runtime_requirements":
             "No single sandbox supports the selected skills and dependencies together. "
             "Check compatible_skill_sets in sandbox-job catalog. Select only the skills each child "
@@ -756,6 +764,13 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                     "For each child, choose skill_ids from a single compatible_skill_sets entry. "
                     "Additional resource and authorization checks still apply.")
             return {"delegation_guidance":(
+                "Children have isolated workspaces and no general Internet access. A URL, a repository "
+                "link or a path in your workspace does not give a child the source files. Before "
+                "delegating work that depends on external files, use your authorized access to obtain "
+                "and verify them. Pass registered artifact IDs in inputs, or include the exact "
+                "necessary non-secret source inline when small. If the source cannot be supplied, "
+                "keep that dependent step in the Primary. Never send credentials or substitute a "
+                "reconstruction for required source. "
                 "Before delegation, check each child's complete skill_ids against compatible_skill_sets. "
                 "One entry must contain every selected skill. Split incompatible independent work "
                 "into distinct children in the same group. For dependent stages, delegate only ready "

@@ -194,6 +194,10 @@ async def test_child_harness_grant_can_read_its_scoped_execution_catalog():
         SimpleNamespace(harness='codex'),'sandbox-1')
     assert '/v1/execution/catalog' in claims.routes
     assert 'check' in claims.operations
+    assert '/v1/public-http' not in claims.routes
+    assert 'no public HTTP grant' in HarnessJobAdapter.execution_prompt(frozen)
+    online=frozen.model_copy(update={'network_origins':('authorized-origin',)})
+    assert 'no public HTTP grant' not in HarnessJobAdapter.execution_prompt(online)
 
 
 @pytest.mark.parametrize('adapter',['child-harness','reviewer-harness'])

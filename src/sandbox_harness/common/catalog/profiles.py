@@ -103,6 +103,10 @@ class NoCompatibleRuntime(ValueError):
     """Authorized dependencies do not fit any eligible execution profile."""
 
 
+class ChildNetworkDenied(ValueError):
+    """Requested network origins exceed the frozen child grant."""
+
+
 class ProfileResolver:
     def __init__(self, *, children: list[ChildExecutionProfile],
                  runtimes: list[RuntimeDependencyProfile], skills: list[SkillDescriptor],
@@ -237,7 +241,7 @@ class ProfileResolver:
         if not capabilities <= set(child.allowed_capability_ids):
             raise ValueError("Capability is not authorized by ChildExecutionProfile")
         if not network <= set(child.allowed_network_origins):
-            raise ValueError("Network origin is not authorized by ChildExecutionProfile")
+            raise ChildNetworkDenied("Network origin is not authorized by ChildExecutionProfile")
         combined = ProfileRequirements(
             commands=tuple(sorted(commands)), python_modules=tuple(sorted(python_modules)),
             node_modules=tuple(sorted(node_modules)),
