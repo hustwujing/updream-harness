@@ -15,6 +15,18 @@ only to matching append-only generations on that route. Unlisted routes keep
 the full estimate. Reload Gateway after changing the list. Empty it to roll back.
 The token limit, cached-input weights and maximum output policy stay independent.
 
+## Model generation output defaults
+
+`SANDBOX_HARNESS_MODEL_DEFAULT_OUTPUT_TOKENS` maps exact signed
+`harness/model` routes to integer token counts from 1 to 262144. The default
+`{}` leaves the implicit output limit at 8192. For example,
+`{"codex/gpt-6":16384}` requests up to 16384 output tokens on that route
+only when the caller omits the output limit. Available grant tokens after
+estimated input can lower this value. Explicit limits, token counting,
+compaction and the aggregate grant budget are unchanged. A higher value
+reserves more capacity until settlement. Reload Gateway after changing the
+mapping. Reset to `{}` to restore all defaults.
+
 ## Model discovery
 
 PlatformWorker refreshes the model inventory independently of inference probes.

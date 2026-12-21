@@ -129,7 +129,7 @@ def failure_origin(code, status=None):
                 "sandbox_allocation_reconciliation_timeout"}:return "infrastructure"
     if code=="model_request_invalid":return "program"
     if status and status>=400 or code in {"model_service_overloaded","model_rate_limited"}:return "provider"
-    if code=="model_response_failed":return "model"
+    if code in {"model_response_failed","model_output_limit_reached"}:return "model"
     if code in {"AttributeError","NameError","AssertionError","TypeError"}:return "program"
     if code in {"RuntimeStreamInterrupted","ConnectError","ReadTimeout","ConnectTimeout","OSError","ConnectionError"}:return "infrastructure"
     return "unknown"

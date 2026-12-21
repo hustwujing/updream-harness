@@ -291,14 +291,14 @@ def estimate_model_input_tokens(payload:dict,raw_size:int)->int:
 
 
 def enforce_model_output_budget(payload: dict, suffix: str, remaining: int,
-                                input_token_ceiling: int = 0) -> int:
+                                input_token_ceiling: int = 0, *, default_output: int = 8192) -> int:
     field = "max_output_tokens" if suffix.rstrip("/") == "/responses" else "max_tokens"
     # The caller already subtracted estimated input from this limit.
     available=remaining
     if available<1:raise HTTPException(400,"model_token_budget_exhausted")
     value = payload.get(field)
     if value is None:
-        value = min(8192, available)
+        value = min(default_output, available)
         payload[field] = value
     if not isinstance(value,int) or isinstance(value,bool) or value < 1:
         raise HTTPException(422,"model_output_token_limit_invalid")
@@ -308,7 +308,8 @@ def enforce_model_output_budget(payload: dict, suffix: str, remaining: int,
 
 
 def model_token_reservation(payload:dict,suffix:str,kind:str,remaining:int,
-                            input_token_ceiling:int, *, unspent:int|None=None)->int:
+                            input_token_ceiling:int, *, unspent:int|None=None,
+                            default_output:int=8192)->int:
     if kind=="token_count":return 0
     estimate=max(0,input_token_ceiling)
     ceiling=(remaining if unspent is None else unspent)-estimate
@@ -318,7 +319,8 @@ def model_token_reservation(payload:dict,suffix:str,kind:str,remaining:int,
         field = "max_output_tokens" if suffix.rstrip("/") == "/responses" else "max_tokens"
         # Only implicit limits may shrink to fit the currently available budget.
         limit = available if payload.get(field) is None and available > 0 else ceiling
-        output = enforce_model_output_budget(payload,suffix,limit,input_token_ceiling)
+        output = enforce_model_output_budget(payload,suffix,limit,input_token_ceiling,
+                                             default_output=default_output)
     else:
         # Standalone compaction does not accept a generation output limit.
         output = min(8192, max(1, available))
@@ -1121,7 +1123,9 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                 estimated_input = candidate if apply else full_input
                 requested_output = model_token_reservation(payload,suffix,endpoint_kind,
                     int(security["token_remaining"]),estimated_input,
-                    unspent=security.get("token_unspent"))
+                    unspent=security.get("token_unspent"),
+                    default_output=settings.model_default_output_tokens.get(
+                        f"{harness.value}/{claims.model}",8192))
             except HTTPException as exc:
                 if activity:await activity.finish(exc.status_code,error_code=str(exc.detail))
                 raise
@@ -1202,11 +1206,14 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
         async def finalize_tokens(*, complete=False):
             nonlocal token_finalized, provisional
             if not reservation_id or (token_finalized and not provisional):return
-            usage=(activity.probe.token_usage.budget_charge(
-                    settings.model_cache_read_budget_percent,
-                    settings.model_cache_write_budget_percent)
-                if complete and activity and activity.probe.input_tokens is not None
-                and activity.probe.output_tokens is not None else None)
+            receipt=None
+            if activity and response.is_success:
+                if activity.probe.output_limit_reached:
+                    receipt=activity.probe.output_limit_usage
+                elif complete and activity.probe.input_tokens is not None and activity.probe.output_tokens is not None:
+                    receipt=activity.probe.token_usage
+            usage=(receipt.budget_charge(settings.model_cache_read_budget_percent,
+                    settings.model_cache_write_budget_percent) if receipt is not None else None)
             if token_finalized and usage is None:return
             await activity_store.finalize_model_tokens(reservation_id,usage)
             token_finalized=True

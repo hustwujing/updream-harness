@@ -41,8 +41,11 @@ submission. Preflight walks the bounded native request structure: ordinary
 text uses a conservative UTF-8 estimate, while inline images use decoded image
 dimensions instead of Base64 transport size. Malformed or unknown binary
 structures fall back to the raw request byte ceiling. Provider-reported total
-usage remains authoritative at settlement. An accepted request reserves the remaining grant budget so
-concurrent calls cannot spend it twice. Provider-reported input plus output
+usage remains authoritative at settlement. Each accepted generation reserves
+its estimated input and requested output together so concurrent calls cannot
+spend the same tokens twice. If the caller omits a limit, Gateway uses
+`SANDBOX_HARNESS_MODEL_DEFAULT_OUTPUT_TOKENS` for the exact signed route,
+falling back to 8192. The implicit limit is capped by the available budget. Provider-reported input plus output
 usage settles the reservation idempotently; missing, malformed, or
 out-of-range usage conservatively consumes the full reservation. Job grants
 carry their parent nonce and share the parent's aggregate token ceiling.

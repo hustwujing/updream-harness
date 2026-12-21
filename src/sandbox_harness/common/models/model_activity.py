@@ -34,6 +34,8 @@ class OutputProbe:
     def __init__(self):
         self.buffer = b''
         self.failed = False
+        self.output_limit_reached = False
+        self.output_limit_usage: ModelTokenUsage | None = None
         self.completed = False
         self.input_tokens = None
         self.output_tokens = None
@@ -44,6 +46,19 @@ class OutputProbe:
     @staticmethod
     def _count(value):
         return value if isinstance(value,int) and not isinstance(value,bool) and 0<=value<2**63 else None
+
+    def _incomplete(self,response)->None:
+        self.failed=True
+        details=response.get('incomplete_details') if isinstance(response,dict) else None
+        if isinstance(details,dict) and details.get('reason')=='max_output_tokens':
+            self.output_limit_reached=True
+            # Never combine partial counts from earlier events into a final receipt.
+            usage=response.get('usage')
+            if isinstance(usage,dict):
+                final=OutputProbe()
+                final._usage(usage)
+                if final.input_tokens is not None and final.output_tokens is not None:
+                    self.output_limit_usage=final.token_usage
 
     def _usage(self,usage:dict)->None:
         output=self._count(usage.get('output_tokens',usage.get('completion_tokens')))
@@ -94,7 +109,8 @@ class OutputProbe:
             kind = value.get('type', '')
             if not isinstance(kind, str):
                 continue
-            self.failed |= kind in {'error', 'response.failed', 'response.incomplete'}
+            self.failed |= kind in {'error', 'response.failed'}
+            if kind=='response.incomplete':self._incomplete(value.get('response'))
             self.completed |= kind in {'response.completed', 'message_stop'}
             text='';response_text=''
             if kind=='response.output_text.delta' and isinstance(value.get('delta'),str):
@@ -151,6 +167,7 @@ class OutputProbe:
             return
         if not isinstance(value, dict):
             return
+        if value.get('status')=='incomplete':self._incomplete(value)
         for candidate in (value,value.get('response'),value.get('message')):
             usage=candidate.get('usage') if isinstance(candidate,dict) else None
             if not isinstance(usage,dict):continue
@@ -284,6 +301,8 @@ class ModelActivity:
         self.probe.finish()
         self._queue_live_character_progress()
         usage=self.probe.token_usage
+        if not error_code and self.probe.output_limit_reached:
+            error_code='model_output_limit_reached'
         failed = bool(error_code or self.probe.failed or status_code is None or status_code >= 400)
         if self.span:
             self.span.set_attributes(obs.sanitize({'duration_ms':round((time.monotonic()-self.started)*1000,3),'header_ms':self.header_ms,'first_output_ms':self.first_output_ms,'outcome':'failed' if failed else 'success'}))

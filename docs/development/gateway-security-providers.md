@@ -118,6 +118,16 @@ amount against both ledgers and clamp available tokens to zero. Further
 admission remains fenced. No background request to a model is made to
 reconstruct missing usage.
 
+For implicit generation output limits, select the exact signed Harness/model
+from `SANDBOX_HARNESS_MODEL_DEFAULT_OUTPUT_TOKENS`. Check the forwarded limit
+against the reserved output amount. Preserve explicit limits and leave
+standalone compaction and token-count requests unchanged. A Responses
+`incomplete_details.reason` of `max_output_tokens` on an incomplete response
+marks the model activity as `model_output_limit_reached`. Settle the usage
+receipt and preserve the accepted execution. Never replay a tool call from
+an incomplete response. Check streaming and JSON responses, unknown reasons
+and cross-route isolation in the Gateway and model activity tests.
+
 When an identical request cannot fit even after releasing every outstanding
 reservation, return HTTP 400 with `model_token_budget_exhausted`. Use HTTP 429
 with `model_token_budget_busy` only for temporary reservation contention.

@@ -155,6 +155,7 @@ async def test_native_auxiliary_model_routes_preserve_payload_and_budget_semanti
     settings=Settings(backend="fake",data_root=tmp_path,
         database_url="sqlite+aiosqlite:///"+str(tmp_path/"native-routes.db"),
         model_input_calibration_routes=["codex/selected-model"] if enabled else [],
+        model_default_output_tokens={"codex/selected-model":16384,"codex/ignored":16385},
         upstream_codex="http://codex",upstream_claude="http://claude")
     app=gateway.create_gateway(settings)
     endpoint=next(route.endpoint for route in app.routes if getattr(route,"path",None)=="/{path:path}")
@@ -209,13 +210,19 @@ async def test_native_auxiliary_model_routes_preserve_payload_and_budget_semanti
     assert reservations[-1]["prefix_matched"]
     assert reservations[-1]["calibration_applied"] is enabled
     selected="calibrated_input_estimate" if enabled else "full_input_estimate"
-    assert store.reservations[-1][1]==reservations[-1][selected]+8192
+    assert store.reservations[-1][1]==reservations[-1][selected]+16384
+    assert json.loads(requests[-1].content)['max_output_tokens']==16384
     assert reservations[-1]["calibrated_input_estimate"] < reservations[-1]["full_input_estimate"]
     await invoke(Harness.CODEX,"/responses/compact",{"input":history})
     history.append({"role":"user","content":"next"})
     await invoke(Harness.CODEX,"/responses",{"input":history})
     assert not reservations[-1]["prefix_matched"]
     assert len(requests)==6
+    await invoke(Harness.CLAUDE,"/messages",{"messages":[]})
+    assert json.loads(requests[-1].content)["max_tokens"]==8192
+    await invoke(Harness.CODEX,"/responses",{"input":[],"max_output_tokens":256})
+    assert json.loads(requests[-1].content)["max_output_tokens"]==256
+    assert reservations[-1]["reserved_output_tokens"]==256
 
 
 @pytest.mark.parametrize("code,status", [("model_token_budget_exhausted",400),("model_token_budget_busy",429)])
@@ -643,3 +650,42 @@ async def test_budget_overrun_and_late_usage_settle_once_for_child_and_parent(tm
         assert await store.finalize_model_tokens("aborted",3)==dict(charged=0,reused=True)
     finally:
         await store.close()
+
+
+@pytest.mark.parametrize("route,amount",[
+    ("codex/model",0),("codex/model",True),("codex/model",262145),
+    ("model",100),("codex/",100),("codex/model name",100)])
+def test_default_output_requires_exact_route_and_positive_integer(route,amount):
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        Settings(model_default_output_tokens={route:amount})
+
+
+def test_default_output_clamps_to_available_without_expanding_grant():
+    payload={}
+    assert model_token_reservation(payload,'/responses','generation',600,100,
+        unspent=50_000,default_output=16384)==600
+    assert payload=={'max_output_tokens':500}
+    assert model_token_reservation({},'/responses/compact','compaction',50_000,100,
+        default_output=16384)==8292
+
+
+@pytest.mark.parametrize("streaming",[True,False])
+@pytest.mark.parametrize("full_receipt",[True,False])
+async def test_output_truncation_settles_only_a_complete_terminal_receipt(
+        tmp_path,monkeypatch,streaming,full_receipt):
+    import httpx
+    usage={"output_tokens":10}
+    if full_receipt:usage.update(input_tokens=20,input_tokens_details={"cached_tokens":10})
+    final={"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"usage":usage}
+    class Stream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            if streaming:
+                yield b'data: {"type":"response.created","response":{"usage":{"input_tokens":1}}}\n\n'
+                yield b'data: '+json.dumps({"type":"response.incomplete","response":final}).encode()+b'\n\n'
+            else:yield json.dumps(final).encode()
+    mime="text/event-stream" if streaming else "application/json"
+    endpoint,request,store=await model_gateway_fixture(tmp_path,monkeypatch,Stream(),mime)
+    response=await endpoint("v1/models/codex/responses",request)
+    assert [chunk async for chunk in response.body_iterator]
+    assert store.finalized==[("idle-request",21 if full_receipt else None)]

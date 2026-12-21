@@ -177,3 +177,24 @@ def test_usage_ignores_malformed_cache_breakdown_without_losing_valid_totals():
     assert probe.token_usage.cache_read_input_tokens==0
     probe.feed(b'data: {"usage":{"input_tokens":"secret","output_tokens":-1}}\n\n')
     assert probe.input_tokens==42 and probe.output_tokens==3
+
+
+@pytest.mark.parametrize("streaming",[True,False])
+@pytest.mark.parametrize("reason,expected",[("max_output_tokens","model_output_limit_reached"),
+    ("content_filter","model_response_failed")])
+async def test_incomplete_model_response_keeps_usage_and_bounded_error(streaming,reason,expected):
+    class Sink:
+        async def update_model_activity(self,item_id,**kwargs):self.last=kwargs
+    sink=Sink()
+    activity=ModelActivity(sink,SimpleNamespace(model='model',job_id='job',turn_id='turn'))
+    activity.item_id="item"
+    response={"status":"incomplete","incomplete_details":{"reason":reason},
+        "usage":{"input_tokens":123,"output_tokens":8192}}
+    data=(b'data: '+json.dumps({"type":"response.incomplete","response":response}).encode()+b'\n\n'
+         if streaming else json.dumps(response).encode())
+    activity.probe.feed(data[:20]);activity.probe.feed(data[20:])
+    await activity.finish(200)
+    assert sink.last['status']=='failed'
+    assert sink.last['payload']['error_code']==expected
+    assert sink.last['payload']['output_tokens']==8192
+    assert reason not in json.dumps(sink.last)
