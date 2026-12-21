@@ -15,7 +15,6 @@ from urllib.parse import quote_from_bytes, unquote_to_bytes, urlencode
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response,StreamingResponse,JSONResponse
-from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -173,10 +172,53 @@ def create_app(settings:ClientSettings|None=None,*,transport=None)->FastAPI:
 
     async def forward(request:Request,ali_path:str,*,body:bytes|None=None,query:dict|None=None,
                       buffer_response:bool=False):
-        spool=None
-        if body is None:
-            spool=tempfile.SpooledTemporaryFile(max_size=settings.task_client_spool_memory_bytes,
-                mode="w+b",dir=spool_root)
+        write = request.method in {"POST", "PUT", "PATCH", "DELETE"}
+        response = None
+        try:
+            response = await send_upstream(request, ali_path, body, query)
+            allowed = {key:value for key,value in response.headers.items() if key.lower() in {
+                "content-type","etag","x-request-id","x-trace-id","retry-after",
+                "x-task-poll-after-ms","content-disposition"}}
+            if write or buffer_response or response.is_stream_consumed:
+                try:
+                    payload = await response.aread()
+                    if response.is_success and response.status_code != 204 and (write or buffer_response):
+                        receipt = json.loads(payload)
+                        if not isinstance(receipt, dict):
+                            raise ValueError("task_reply_invalid")
+                        if request.method == "POST" and ali_path == "/internal/v1/tasks":
+                            identity = receipt.get("task_id")
+                            if not isinstance(identity, str) or not identity.strip():
+                                raise ValueError("task_identity_missing")
+                    return Response(payload,status_code=response.status_code,headers=allowed)
+                finally:
+                    await response.aclose()
+        except (httpx.HTTPError, ValueError) as exc:
+            # Only a connection failure before sending is safe to fail over.
+            connected = not isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout))
+            uncertain = write and (response is not None or connected)
+            headers = {key:value for key,value in response.headers.items()
+                       if key.lower() in {"x-request-id","x-trace-id"}} if response is not None else {}
+            return JSONResponse({"detail":"task_delivery_unconfirmed" if uncertain else
+                "service_temporarily_unavailable"}, status_code=502 if uncertain else 503, headers=headers)
+
+        async def stream():
+            try:
+                async for chunk in response.aiter_raw():
+                    yield chunk
+            finally:
+                await response.aclose()
+        return StreamingResponse(stream(),status_code=response.status_code,headers=allowed)
+
+    async def send_upstream(request, ali_path, body, query):
+        if body is not None:
+            return await send_signed(request, ali_path, body, query, None)
+        with tempfile.SpooledTemporaryFile(max_size=settings.task_client_spool_memory_bytes,
+                mode="w+b",dir=spool_root) as spool:
+            return await send_signed(request, ali_path, body, query, spool)
+
+    async def send_signed(request, ali_path, body, query, spool):
+        if spool is not None:
             digest=hashlib.sha256()
             async for chunk in request.stream():
                 digest.update(chunk);await asyncio.to_thread(spool.write,chunk)
@@ -211,23 +253,8 @@ def create_app(settings:ClientSettings|None=None,*,transport=None)->FastAPI:
             except (httpx.ConnectError,httpx.ConnectTimeout) as exc:
                 connect_error=exc
         if response is None:
-            if spool is not None:spool.close()
-            raise connect_error or RuntimeError("task_client_upstream_unavailable")
-        allowed={key:value for key,value in response.headers.items() if key.lower() in {
-            "content-type","etag","x-request-id","x-trace-id","retry-after","x-task-poll-after-ms","content-disposition"}}
-        if response.is_stream_consumed:
-            payload=response.content;await response.aclose()
-            if spool is not None:spool.close()
-            return Response(payload,status_code=response.status_code,headers=allowed,media_type=None)
-        if buffer_response:
-            payload=await response.aread();await response.aclose()
-            if spool is not None:spool.close()
-            return Response(payload,status_code=response.status_code,headers=allowed,media_type=None)
-        async def close():
-            await response.aclose()
-            if spool is not None:spool.close()
-        return StreamingResponse(response.aiter_raw(),status_code=response.status_code,
-            headers=allowed,media_type=None,background=BackgroundTask(close))
+            raise connect_error or httpx.ConnectError("task_client_upstream_unavailable")
+        return response
 
     @app.get("/api/session")
     async def session(request:Request):
@@ -246,6 +273,7 @@ def create_app(settings:ClientSettings|None=None,*,transport=None)->FastAPI:
         if request.method=="POST":
             try:value=json.loads(body or b"{}")
             except ValueError:raise HTTPException(422,"task_request_invalid")
+            if not isinstance(value,dict):raise HTTPException(422,"task_request_invalid")
             value["extern_user_id"]=extern_user(request,settings)
             body=json.dumps(value,ensure_ascii=False,separators=(",",":")).encode()
         return await forward(request,"/internal/v1/tasks",body=body)

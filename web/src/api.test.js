@@ -203,3 +203,13 @@ describe('admission rejection',()=>{
   await expect(api('auth/login')).rejects.toMatchObject({message:'尝试次数过多，请稍后再试。'});
  });
 });
+
+it('distinguishes an ambiguous task write from a gateway outage',async()=>{
+ globalThis.document={baseURI:'https://example.test/'};
+ globalThis.fetch=vi.fn(async()=>new Response(JSON.stringify({detail:'task_delivery_unconfirmed'}),
+  {status:502,headers:{'x-request-id':'probe'}}));
+ await expect(api('tasks',{method:'POST',body:'{}'})).rejects.toMatchObject({
+  code:'task_delivery_unconfirmed',message:'提交结果暂未确认，请先查看任务记录，避免重复提交。（排查编号：probe）'
+ });
+ expect(fetch).toHaveBeenCalledTimes(1);
+});

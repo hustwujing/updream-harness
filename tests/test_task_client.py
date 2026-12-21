@@ -115,3 +115,65 @@ def test_admission_rejection_keeps_wait_and_request_id_without_resubmitting():
     assert response.json() == {"detail": "request_capacity_exhausted"}
     assert response.headers["retry-after"] == "7"
     assert response.headers["x-request-id"] == "probe"
+
+
+def test_response_loss_after_post_is_not_a_connect_retry(tmp_path):
+    calls = []
+    async def handler(request):
+        calls.append(request.url.host)
+        await request.aread()
+        raise httpx.ReadError("fixture body", request=request)
+    settings=ClientSettings(task_client_appid="demo-app",task_client_appkey="x"*32,
+        task_client_ali_base_urls=["http://api-0","http://api-1"],data_root=tmp_path)
+    with TestClient(create_app(settings,transport=httpx.MockTransport(handler)),
+                    raise_server_exceptions=False) as client:
+        response=client.post("/api/tasks",json={"message":"fixture","idempotency_key":"abcdefgh"})
+    assert calls==["api-0"]
+    assert response.status_code==502 and response.json()=={"detail":"task_delivery_unconfirmed"}
+
+
+def test_broken_write_body_closes_stream_and_preserves_request_id(tmp_path):
+    closed=[]
+    class Stream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'{"task_id":'
+            raise httpx.ReadError("fixture")
+        async def aclose(self):
+            closed.append(True)
+    async def handler(request):
+        return httpx.Response(202,headers={"content-type":"application/json","x-request-id":"probe"},
+            stream=Stream())
+    settings=ClientSettings(task_client_appid="demo-app",task_client_appkey="x"*32,data_root=tmp_path)
+    with TestClient(create_app(settings,transport=httpx.MockTransport(handler)),
+                    raise_server_exceptions=False) as client:
+        response=client.post("/api/tasks",json={"message":"hello","idempotency_key":"abcdefgh"})
+    assert response.status_code==502 and response.json()["detail"]=="task_delivery_unconfirmed"
+    assert response.headers["x-request-id"]=="probe"
+    assert closed
+
+
+def test_malformed_task_envelope_never_reaches_upstream(tmp_path):
+    calls=[]
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200)
+    settings=ClientSettings(task_client_appid="demo-app",task_client_appkey="x"*32,data_root=tmp_path)
+    with TestClient(create_app(settings,transport=httpx.MockTransport(handler)),
+                    raise_server_exceptions=False) as client:
+        for value in ([], 7, "text"):
+            response=client.post("/api/tasks",json=value)
+            assert response.status_code==422 and response.json()["detail"]=="task_request_invalid"
+    assert not calls
+
+
+def test_empty_create_receipt_is_unconfirmed_without_replay(tmp_path):
+    calls=[]
+    def handler(request):
+        calls.append(request.url.host)
+        return httpx.Response(202,json={})
+    settings=ClientSettings(task_client_appid="demo-app",task_client_appkey="x"*32,
+        task_client_ali_base_urls=["http://api-0","http://api-1"],data_root=tmp_path)
+    with TestClient(create_app(settings,transport=httpx.MockTransport(handler))) as client:
+        response=client.post("/api/tasks",json={"message":"fixture","idempotency_key":"abcdefgh"})
+    assert response.status_code==502 and response.json()["detail"]=="task_delivery_unconfirmed"
+    assert calls==["api-0"]

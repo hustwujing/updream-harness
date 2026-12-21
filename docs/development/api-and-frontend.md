@@ -310,3 +310,10 @@ after receiving an actual snapshot of that generation. A terminal snapshot
 without a result still needs a separate read. Bound transient result retries,
 offer manual reread and ignore late actions after switching tasks.
 Check tests/test_request_admission.py and tests/browser_task_result_recovery.cjs.
+
+In the task proxy, only fail over before sending a request. Close the upload
+spool on every exit. Verify the complete JSON receipt for task mutations before
+sending success headers downstream. A broken or missing creation receipt means
+task_delivery_unconfirmed. Keep the original request ID when present, avoid an
+automatic second POST and allow the user to check task history. Artifact reads
+must remain streamed. See tests/test_task_client.py.
