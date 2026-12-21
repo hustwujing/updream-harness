@@ -164,3 +164,15 @@ def test_malformed_historical_failure_keeps_projection_available():
         "side_effect_state":"x", "retry_class":"private path"}, identity="a"*32, origin="job-worker")
     assert result["error_code"] == "worker_internal_error"
     assert result["troubleshooting_id"] and "private" not in str(result)
+
+
+def test_cleanup_failure_does_not_replace_primary_job_failure():
+    from sandbox_harness.services.api.app import public_cleanup
+    job_id = "b" * 32
+    primary = public_job_result({"error_code":"provider_result_unresolved"},
+        identity=job_id, origin="job-worker")
+    cleanup = public_cleanup({"state":"pending", "last_error":"private-path"}, job_id)
+    assert cleanup["state"] == "pending" and cleanup["error_code"] == "cleanup_failed"
+    assert primary["error_code"] == "provider_result_unresolved"
+    assert cleanup["troubleshooting_id"] != primary["troubleshooting_id"]
+    assert "private-path" not in str(cleanup)

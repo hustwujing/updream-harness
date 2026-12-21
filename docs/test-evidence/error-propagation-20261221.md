@@ -232,3 +232,109 @@ PYTHONPATH=src:tests .venv/bin/python tests/audit_error_propagation.py
 前端 93 项通过，构建成功。Chromium 模拟接口覆盖 composer_latency、task_mode、
 execution_graph、media_confirmation、tool_failure、recovery_autoclear。
 故障注入使用模拟服务，未发起新付费媒体生成。
+
+## 58 项可执行复核
+
+下表按修复后的代码逐项绑定 pytest 入口，编号对应前文的故障源、传递路径和边界。
+末列是该入口至少应通过的参数用例数。同一检查点对应的其他测试未计入。
+在项目根目录执行 `.venv/bin/python tests/run_error_checkpoints.py`。脚本检查编号完整性，
+逐项运行并核对 JUnit 结果，跳过项不计通过。常规运行不需要生产凭证。
+这些断言覆盖组件或隔离链路，不能据此推断所有生产故障均已实测。
+
+| 编号 | 已验证断言 | 可复跑入口 | 最少通过 |
+| --- | --- | --- | --- |
+| A01 | 注册会话写失败回滚账户和所有权 | `tests/test_auth.py::test_registration_session_insert_failure_rolls_back_account_and_owner_migration` | 1 |
+| A02 | 入口饱和不占用其他类别 | `tests/test_request_admission.py::test_saturated_category_fails_fast_without_consuming_other_category` | 1 |
+| A03 | 同请求仅保留原轮，另有真实浏览器丢包验证 | `tests/test_store.py::test_thread_turn_items_and_idempotency` | 1 |
+| A04 | 追加投递与应用边界，另有真实浏览器丢包验证 | `tests/test_broker.py::test_broker_delivers_live_input_and_marks_it_applied_at_turn_boundary` | 1 |
+| A05 | 交互投递断开返回可重试领域错误 | `tests/test_broker.py::test_interaction_transport_failure_is_retryable_and_returns_domain_error` | 1 |
+| A06 | 旧代次不能完成新代次暂停 | `tests/test_thread_pause.py::test_old_primary_generation_cannot_complete_new_owner_pause` | 1 |
+| A07 | 已承诺清理跨重启保留 | `tests/test_domain_lifecycle.py::test_committed_cleanup_decision_stays_pending_across_restart_until_confirmed` | 1 |
+| A08 | 私有删除校验所有者和重复请求 | `tests/test_user_skills.py::test_chat_skill_delete_approval_is_owner_scoped_and_retry_safe` | 1 |
+| B01 | 分配未决不得重建 | `tests/test_allocation_recovery.py::test_uncertain_creation_has_a_bounded_wait_without_reissuing` | 1 |
+| B02 | 等待方丢失不得重复创建 | `tests/test_allocation_dispatch.py::test_waiter_loss_does_not_cancel_provider_create_or_duplicate_on_recovery` | 1 |
+| B03 | 云端查询断连只重试原身份一次 | `tests/test_sandbox_aliyun.py::test_info_disconnect_retries_same_id_once_and_preserves_failure` | 2 |
+| B04 | 持久目录旧租约不得推进 | `tests/test_persistent_workspace_store.py::test_stale_operation_claim_cannot_advance_or_complete` | 1 |
+| B05 | 启动代理瞬时故障可重试 | `tests/test_runtime_client.py::test_runtime_configuration_retries_transient_proxy_startup_errors` | 1 |
+| B06 | 无效快照回退且未启动模型 | `tests/test_broker.py::test_invalid_checkpoint_rolls_back_without_starting_harness` | 1 |
+| B07 | 分片与提交丢回执后仍按摘要交付 | `tests/test_project_uploads.py::test_large_attachment_crosses_bounded_ingress_with_exact_commit` | 1 |
+| B08 | 无效下载不能进入缓存 | `tests/test_projectfs.py::test_invalid_download_never_enters_cache` | 1 |
+| B09 | 运行中不可接管，隔离所有者 | `tests/test_sandbox_inspector.py::test_sandbox_control_is_owner_scoped_and_blocks_active_turn` | 1 |
+| C01 | 原生模型预算生效 | `tests/test_gateway_security.py::test_native_model_protocols_enforce_output_budget` | 3 |
+| C02 | 恢复失败保留受理状态 | `tests/test_codex_runner.py::test_codex_runner_reports_accepted_input_when_post_turn_resume_fails` | 1 |
+| C03 | Claude 等终态错误不得投影为成功，仅协议层 | `tests/test_adapters.py::test_terminal_protocol_events_preserve_failure_instead_of_claiming_success` | 1 |
+| C04 | 退出前发布失败终态 | `tests/test_deepseek_runner.py::test_deepseek_runner_emits_explicit_failed_completion_before_exit` | 1 |
+| C05 | 校验提示包含字段路径且不回显输入 | `tests/test_gateway.py::test_gateway_media_validation_reports_field_path_without_echoing_input` | 1 |
+| C06 | 完整但损坏的记录不得跳过 | `tests/test_runtime_event_journal.py::test_execution_journal_fails_closed_on_a_complete_corrupt_record` | 1 |
+| D01 | 预检拒绝时不持久化确认 | `tests/test_job_coordinator.py::test_provider_preflight_rejects_before_confirmation_persistence` | 1 |
+| D02 | 分阶段故障下不盲目重放 | `tests/test_async_fault_injection_matrix.py::test_external_execution_fault_matrix_never_blindly_replays` | 3 |
+| D03 | 已受理执行接管不再提交 | `tests/test_job_worker.py::test_full_worker_recovers_accepted_execution_without_resubmission` | 1 |
+| D04 | 业务事实缺失进入阻塞 | `tests/test_harness_job.py::test_child_missing_business_fact_returns_blocked_not_failed` | 1 |
+| D05 | 拒绝缺少校验及摘要变化 | `tests/test_reviewer_workflow_review15.py::test_review_rejects_missing_validation_and_changed_digest` | 1 |
+| D06 | 缺音轨不能归因为基础设施 | `tests/test_controlled_media_adapter.py::test_transcribe_exposes_missing_audio_as_non_infrastructure_input_failure` | 1 |
+| D07 | 租约过期等待进程消失，未操作物理卡 | `tests/test_gpu_scheduler.py::test_expired_gpu_lease_waits_for_process_absence_before_reuse` | 1 |
+| D08 | 收集耗尽保留结构化失败 | `tests/test_job_worker.py::test_collection_retry_exhaustion_is_structured_without_resubmission` | 1 |
+| D09 | 旧超时不取消已受理工作 | `tests/test_job_worker.py::test_stale_job_timeout_does_not_cancel_accepted_external_execution` | 1 |
+| D10 | 续轮保留安全原因和建议 | `tests/test_job_continuation.py::test_failed_async_job_continuation_carries_safe_reason_and_guidance` | 1 |
+| E01 | 一个草稿过期则整批拒绝 | `tests/test_media_jobs.py::test_media_batch_confirm_rejects_entire_batch_when_one_draft_expired` | 1 |
+| E02 | 限流轮询跨进程恢复 | `tests/test_media_reference_publisher.py::test_rate_limited_asset_poll_survives_worker_replacement` | 1 |
+| E03 | 图像业务错误与 HTTP 分类 | `tests/test_media_worker.py::test_image_provider_failure_preserves_safe_http_and_business_code` | 1 |
+| E04 | 查询不可用保留原任务 | `tests/test_media_worker.py::test_video_poll_service_unavailable_releases_existing_provider_job` | 1 |
+| E05 | 提交断连保持未知 | `tests/test_media_worker.py::test_happywan_video_submit_transport_failure_is_unknown` | 1 |
+| E06 | 上传断连、无效 ID、限流，覆盖三种素材 | `tests/test_pixverse_v7_provider.py::test_reference_upload_failure_cannot_start_generation` | 9 |
+| E07 | 二次领取不重放未决生成 | `tests/test_pixverse_v7_provider.py::test_submission_reclaim_does_not_replay` | 5 |
+| E08 | 取消不接受其他任务结果，另有真实只读查询 | `tests/test_pixverse_v7_provider.py::test_cancel_cannot_consume_another_video_receipt` | 1 |
+| E09 | 通过原声音身份核对 | `tests/test_minimax_voice.py::test_uncertain_clone_reconciles_by_deterministic_voice_id` | 1 |
+| E10 | 缺任务号进入未知 | `tests/test_media_worker.py::test_tripo_success_without_task_id_is_unknown_not_rejected` | 1 |
+| E11 | 明确拒绝后不得接管其他任务 | `tests/test_image_decompose_media.py::test_definitive_rejection_retries_without_adopting_other_task` | 3 |
+| E12 | 下载失败只重试下载 | `tests/test_media_worker.py::test_provider_output_http_failure_schedules_safe_download_retry` | 1 |
+| E13 | 直接续轮与公开回执对照 | `tests/test_media_repository.py::test_direct_failure_continuation_matches_public_media_receipt` | 1 |
+| E14 | 缺来源或来源未终态不确认 | `tests/test_media_repository.py::test_media_authority_delivers_source_terminal_outbox_only_after_core_terminal` | 1 |
+| E15 | 迟到成功只重开一次 | `tests/test_media_repository.py::test_late_success_reopens_batch_once_and_preserves_revision_on_retry` | 1 |
+| G01 | 核对中与失败分开 | `tests/test_internal_tasks.py::test_unresolved_work_is_distinct_from_failed_and_running` | 1 |
+| G02 | 仅连接失败切换副本 | `tests/test_task_client.py::test_task_client_fails_over_only_connect_failure_to_api_peer` | 1 |
+| G03 | 续轮边与错误清洗 | `tests/test_execution_graph.py::test_execution_graph_connects_job_group_to_internal_continuation_and_sanitizes_errors` | 1 |
+| G04 | 嵌套诊断不进入公开面 | `tests/test_public_error_projection.py::test_public_projection_removes_nested_diagnostics_and_keeps_one_job_identity` | 1 |
+| G05 | Redis 静默回退数据库 | `tests/test_event_bus_boundaries.py::test_redis_connected_but_silent_has_bounded_database_fallback` | 1 |
+| G06 | 迁移保留会话，另有 PostgreSQL 补跑 | `tests/test_turn_admission.py::test_admission_migration_preserves_existing_conversations` | 1 |
+| H01 | 拦截路径及伪造错误码 | `tests/test_site_durability_review12.py::test_site_validation_failure_never_publishes_exception_text` | 3 |
+| H02 | 预览转换超时清除暂存并保留原件 | `tests/test_document_preview.py::test_preview_timeout_does_not_cache_partial_pdf_or_remove_original` | 1 |
+| H03 | 回执丢失重启后不重复生效 | `tests/test_domain_handoff.py::test_lost_reply_and_process_restart_deduplicate_committed_effect` | 1 |
+| H04 | 主错误与清理失败各自保留排查编号 | `tests/test_public_error_projection.py::test_cleanup_failure_does_not_replace_primary_job_failure` | 1 |
+
+### 第二轮修复与发布记录
+
+应用提交 `e588837`，基线 `f0ea115`。本节更新前文的待验证状态。
+
+- **A03、A04**。同一标签页先保存请求指纹、幂等键和目标，最多保留 16 个未决请求。
+  使用会话存储，禁用时仅保留内存。消息正文、附件内容及凭证均未写入该记录。
+  Chromium 对线上已提交的创建和追加请求各丢弃一次响应，刷新后重新输入原消息。
+  两次重试都复用原键，前后响应身份一致，创建只查到一个 Turn，追加只查到一个输入，
+  两次真实 Ali Codex 执行均进入 COMPLETED。未覆盖关闭标签页、跨设备或编辑后重发。
+- **A07**。创建测试清理首次返回 409。Core 原删除操作记录为
+  `refused / remote_obligations_pending`。媒体完成通知获确认后，校验该合成会话的
+  标题、创建时间、唯一终态轮次、所有者和原操作身份，使用同一协调器重试，
+  状态从 pending 变为 completed。追加测试的清理返回 202，两个测试 Thread 均已消失。
+- **B07、F09**。按 12 月 15 日故障的 Turn 和时间回查 PlatformWorker，
+  `input.materialize.failed` 的调用栈为 `_materialize_attachments → put_attachment →
+  _request_with_startup_retry`。四次 sandbox-runtime PUT 读断连，Runtime 执行 ID 为空。
+  与[原事故及发布记录](ali-large-attachment-transfer-report.md)相符。单次整包 PUT
+  的问题已由 `09c0219` 改为超过 4 MiB 分片提交。本次使用相同大小的独立合成附件
+  35,719,156 字节在实际 Ali 沙箱完成执行，未读取原附件或重放用户任务。
+  分片和提交丢回执、传输耗尽映射 `attachment_transfer_failed` 由隔离测试分别验证。
+- **E06–E08**。三类素材分别注入读断连、布尔 ID 和 429。查询身份不匹配时取消仍待核对。
+  用生产适配器只读回查已有的四个 PixVerse 任务，文生、图生、融合、组合均成功，
+  返回 ID 匹配。没有新建付费媒体任务，错误注入使用模拟 HTTP。
+- **H01、H02、H04**。站点验证错误只允许已登记的码，未知异常统一映射
+  `site_archive_invalid`，同时覆盖持久化前和历史读取。测试注入私有路径、伪造码和已知码。
+  补测预览超时无缓存残留、主错误与清理失败各自保留排查编号。
+- **回归范围**。Python 主回归 969 通过、3 跳过，三个跳过项均已在独立 PostgreSQL
+  补跑通过。隔离库还验证任务投影、跨域媒体交接、Job 和续轮并发，合计 11 项。
+  补充回归分批通过 56、89、90、20 项，范围有交集。前端 95 项通过，构建成功。
+  API、TaskClient 各两副本经 Nginx 验证，SiteWorker、TaskProjector 更新完成。
+  6 个进程的发布摘要均与选择记录一致，四个 HTTP 健康入口均返回 200。
+- **边界**。矩阵不等价于 58 项生产破坏性注入。没有中断用户执行、强制断开线上 Redis、
+  停止 GPU 进程或在真实供应商制造重复扣费。已知异常、合成输入和实际在线结果分开记录。
+
+统一入口复跑结果为 58/58 个检查点。默认环境 79 项通过、1 项 PostgreSQL 迁移跳过；
+设置 `PARALLEL_TEST_TURN_MIGRATION_POSTGRES_URL` 为一次性空库后，80 项通过、0 跳过。

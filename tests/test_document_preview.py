@@ -70,3 +70,21 @@ def test_ali_start_reasserts_private_service_directory_ownership():
             "tmp/site-stages"):
         assert f'"$root/.data/{path}"' in start
     assert "install -d -o sandbox-harness -g sandbox-harness -m 0700" in start
+
+
+def test_preview_timeout_does_not_cache_partial_pdf_or_remove_original(tmp_path, monkeypatch):
+    import subprocess
+    original = tmp_path / "original.pptx"
+    original.write_bytes(b"fixture")
+    digest = sha256(original.read_bytes()).hexdigest()
+    cache = tmp_path / "preview-cache"
+
+    def timeout(argv, **kwargs):
+        raise subprocess.TimeoutExpired(["private-path"], kwargs["timeout"])
+
+    monkeypatch.setattr("sandbox_harness.services.api.document_preview.subprocess.run", timeout)
+    with pytest.raises(RuntimeError, match="^document_preview_conversion_failed$"):
+        presentation_pdf(original.read_bytes(), filename=original.name, mime="application/octet-stream",
+            digest=digest, cache_root=cache, maximum=1024)
+    assert original.read_bytes() == b"fixture"
+    assert not list(cache.iterdir())

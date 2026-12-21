@@ -4,6 +4,8 @@
 [执行错误契约](external-error-contracts.md)和[恢复规则](recovery-and-observability.md)。
 [首轮逐项台账](../test-evidence/error-propagation-20261221.md)记录实际差距。
 本标准描述验收目标，不能据此推定旧实现已满足。
+更新错误传播逻辑时，在项目根目录运行 `.venv/bin/python tests/run_error_checkpoints.py`。
+新增或更换检查点应同步更新台账、可复跑入口及最少通过数。仅在独立空库配置迁移测试。
 
 ## 审计单位
 
