@@ -94,8 +94,13 @@ must not depend on Redis.
   uploaded-file receipts and selected private Skills without overwriting text
   typed meanwhile. IME protection covers only the same composition event chain;
   it must not impose a perceptible post-composition Enter delay.
-- Stream follow occurs only near the bottom. User scrolling must not be pulled
-  back by new output.
+- Keep the transcript at the newest edge by using a bottom scroll origin
+  with one chronological content block. Preserve that position through
+  backgrounding, the first foreground paint, viewport changes and streaming
+  into an existing message. When the reader has scrolled up, preserve the
+  reading position instead. The latest button must not change content height.
+  Verify phone touch scrolling, desktop scrolling and the fallback without
+  native scroll anchoring in `tests/browser_transcript_follow.cjs`.
 - Live transcript overlays deduplicate by execution and Runtime sequence. A
   durable refresh may replace their base text but may not duplicate or regress
   higher uncommitted fragments. Overlays bind to the server-provided Item ID so
