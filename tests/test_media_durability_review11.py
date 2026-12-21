@@ -307,3 +307,49 @@ async def test_reference_completion_and_archive_share_one_thread_fence(tmp_path)
         final=await store.get_media_reference_upload(upload.id,owner)
         assert final and final.status=="completed"
     finally:await store.close()
+
+
+@pytest.mark.parametrize("fault", ["drop", "etag", "offset", "ignore", "cancel"])
+async def test_output_ranges_resume_only_exact_version_and_span(tmp_path,monkeypatch,fault):
+    import hashlib
+    import re
+    settings=Settings(backend="fake",data_root=tmp_path,provider_output_allowlist=["cdn.test"])
+    worker=MediaWorker(settings,SimpleNamespace(),ObjectStore(tmp_path/"objects"),MediaCatalog())
+    data=b"\x89PNG\r\n\x1a\n"+bytes(range(256))*32768
+    calls=[]
+    async def resolve(host,port):
+        assert host=="cdn.test" and port==443
+        return "8.8.8.8"
+    class Client(DownloadClient):
+        async def send(self,request,stream=True):
+            assert request.url.host=="8.8.8.8" and request.headers["host"]=="cdn.test"
+            assert request.extensions["sni_hostname"]=="cdn.test"
+            headers={"content-type":"image/png","etag":'"same"',"accept-ranges":"bytes"}
+            if "range" not in request.headers:
+                return httpx.Response(200,request=request,headers={**headers,"content-length":str(len(data))},
+                    stream=ChunkStream([data] if calls else []))
+            assert request.headers["if-match"]=='"same"'
+            start,end=map(int,re.fullmatch(r"bytes=(\d+)-(\d+)",request.headers["range"]).groups())
+            calls.append((start,end))
+            headers["content-range"]=f"bytes {start}-{end}/{len(data)}"
+            if fault=="etag":headers["etag"]='"changed"'
+            if fault=="offset":headers["content-range"]=f"bytes {start+1}-{end}/{len(data)}"
+            if fault=="cancel":raise asyncio.CancelledError
+            chunks=[data[start:end+1]]
+            if fault=="drop" and start==0:chunks=[data[:417]]
+            return httpx.Response(200 if fault=="ignore" else 206,request=request,headers=headers,
+                stream=ChunkStream(chunks))
+    monkeypatch.setattr(worker,"_resolve_output",resolve)
+    monkeypatch.setattr(worker,"_client",lambda:asyncio.sleep(0,result=Client([])))
+    work=worker._download("https://cdn.test/file",expected_kind="image")
+    if fault in {"drop","ignore"}:
+        result=await work
+        try:
+            if fault=="drop":
+                assert len(calls)==5 and any(offset==417 for offset,_ in calls)
+            assert result.path.read_bytes()==data and result.sha256==hashlib.sha256(data).hexdigest()
+        finally:result.remove()
+    else:
+        with pytest.raises(asyncio.CancelledError if fault=="cancel" else httpx.RemoteProtocolError):
+            await work
+    assert not list(worker.staging_root.glob(worker.stage_prefix+"*"))

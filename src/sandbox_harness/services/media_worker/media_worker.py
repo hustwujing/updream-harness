@@ -40,6 +40,10 @@ from sandbox_harness.common.process.identity import (_process_start)
 from sandbox_harness.common.storage.directories import (ensure_private_directory)
 
 
+class RangeNotSupported(Exception):
+    """The output server advertised ranges but returned the complete entity."""
+
+
 class MediaWorker:
     """Durable media executor for the real, probed Provider protocols."""
 
@@ -59,6 +63,7 @@ class MediaWorker:
         self.voice_clones = MiniMaxVoiceClones(settings, store, objects, self.owner)
         self.stop_event = asyncio.Event()
         self.concurrency = getattr(settings, "media_worker_concurrency", 6)
+        self.output_connections = asyncio.Semaphore(min(12, max(1, self.concurrency)))
         self.tripo_concurrency = getattr(settings, "tripo_worker_concurrency", 2)
         self.audio_concurrency = getattr(settings, "audio_worker_concurrency", 6)
         self.lease_seconds=getattr(settings,"media_job_lease_seconds",60)
@@ -194,7 +199,7 @@ class MediaWorker:
             stage = "provider_request" if not job.get("provider_job_id") else "provider_poll"
             if job['status']!='unknown':
                 await self.store.update_media_job(job["id"], self.owner, job["generation"], status="running",
-                    phase="provider_polling" if job.get("provider_job_id") else (
+                    phase="response_received" if job.get("provider_result") else "provider_polling" if job.get("provider_job_id") else (
                     "preparing_voice_clone" if job.get("references") and job.get("adapter") == "minimax_t2a"
                     else "preparing_references" if job.get("references") else "requesting"))
             provider_started=time.monotonic()
@@ -1182,11 +1187,72 @@ class MediaWorker:
             if isinstance(exc,tarfile.TarError):raise ValueError("provider_audio_archive_invalid") from exc
             raise
 
+    async def _output_request(self, client, parsed, headers):
+        host = normalize_host(parsed.hostname)
+        address = await self._resolve_output(host, 443)
+        request = client.build_request("GET", self._pinned_url(parsed, address),
+            headers={"Host":host, "Accept-Encoding":"identity", **headers},
+            extensions={"sni_hostname":host})
+        return await client.send(request, stream=True)
+
+    async def _download_ranges(self, client, parsed, stream, total, etag):
+        # Each lane owns a disjoint span. A dropped stream resumes at the
+        # first unwritten byte, only for the same strong entity tag.
+        async def lane(offset, end):
+            stalled = 0
+            while offset < end:
+                before = offset
+                try:
+                    async with self.output_connections:
+                        async with asyncio.timeout(90):
+                            response = await self._output_request(client, parsed, {
+                                "Range": f"bytes={offset}-{end-1}", "If-Match": etag})
+                            try:
+                                headers = response.headers
+                                if response.status_code == 200 and headers.get("etag") == etag:
+                                    raise RangeNotSupported
+                                if (response.status_code != 206 or headers.get("etag") != etag
+                                        or headers.get("content-range") != f"bytes {offset}-{end-1}/{total}"
+                                        or headers.get("content-encoding","identity") != "identity"
+                                        or headers.get("content-length",str(end-offset)) != str(end-offset)):
+                                    raise httpx.RemoteProtocolError("provider_output_range_mismatch")
+                                async for chunk in response.aiter_raw():
+                                    if offset + len(chunk) > end:
+                                        raise ValueError("provider_output_range_overflow")
+                                    if os.pwrite(stream.fileno(), chunk, offset) != len(chunk):
+                                        raise OSError("provider_output_short_write")
+                                    offset += len(chunk)
+                            finally:
+                                await response.aclose()
+                    if offset < end:
+                        raise httpx.ReadError("provider_output_incomplete")
+                except (httpx.NetworkError, httpx.TimeoutException, TimeoutError):
+                    stalled = stalled + 1 if before == offset else 0
+                    if stalled >= 16:
+                        raise
+                    if offset < end:
+                        await asyncio.sleep(random.uniform(.5, min(8, 1 + stalled)))
+        width = (total + 3) // 4
+        tasks = [asyncio.create_task(lane(start, min(start+width,total)))
+            for start in range(0, total, width)]
+        try:
+            async with asyncio.timeout(7200):
+                await asyncio.gather(*tasks)
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+        if os.fstat(stream.fileno()).st_size != total:
+            raise httpx.ReadError("provider_output_incomplete")
+        stream.seek(0)
+        return await asyncio.to_thread(hashlib.file_digest, stream, "sha256")
+
     async def _download(self, url: str, *, expected_kind: str) -> DownloadedMedia:
         self._prepare_staging()
         maximum=(getattr(self.settings,"tripo_max_output_bytes",512*1024*1024)
             if expected_kind.startswith("model3d") else getattr(self.settings,"max_artifact_bytes",2*1024*1024*1024))
         current=url;temporary=None
+        allow_ranges=True
         try:
             async with await self._client() as client:
                 for _ in range(6):
@@ -1195,27 +1261,44 @@ class MediaWorker:
                             or parsed.fragment or (parsed.port or 443)!=443
                             or not self._output_host_allowed(parsed.hostname)):
                         raise ValueError("invalid_provider_result_url")
-                    host=normalize_host(parsed.hostname);address=await self._resolve_output(host,443)
-                    request=client.build_request("GET",self._pinned_url(parsed,address),headers={"Host":host},
-                        extensions={"sni_hostname":host})
-                    response=await client.send(request,stream=True)
+                    response=await self._output_request(client, parsed, {})
                     if response.is_redirect:
                         location=response.headers.get("location","");await response.aclose()
                         if not location:raise ValueError("provider_output_redirect_invalid")
                         current=urljoin(current,location);continue
-                    response.raise_for_status();raw=response.headers.get("content-length")
-                    if raw and int(raw)>maximum:
-                        await response.aclose();raise ValueError("provider_result_too_large")
-                    digest=hashlib.sha256();size=0
                     try:
+                        response.raise_for_status()
+                        headers=response.headers
+                        raw=headers.get("content-length")
+                        total=int(raw) if raw else None
+                        if total is not None and total>maximum:
+                            raise ValueError("provider_result_too_large")
+                        reported=headers.get("content-type","application/octet-stream")
+                        etag=headers.get("etag","")
+                        ranged=(allow_ranges and response.status_code==200 and total is not None and total>=8*1024**2
+                            and headers.get("accept-ranges","").lower()=="bytes"
+                            and headers.get("content-encoding","identity")=="identity"
+                            and re.fullmatch(r'"[!#-~]{1,200}"',etag))
+                        digest=hashlib.sha256();size=0
                         with NamedTemporaryFile(dir=self.staging_root,prefix=self.stage_prefix,delete=False) as stream:
                             temporary=Path(stream.name)
-                            async for chunk in response.aiter_raw():
-                                size+=len(chunk)
-                                if size>maximum:raise ValueError("provider_result_too_large")
-                                stream.write(chunk);digest.update(chunk)
+                            if ranged:
+                                await response.aclose()
+                                try:
+                                    digest=await self._download_ranges(client,parsed,stream,total,etag)
+                                except RangeNotSupported:
+                                    allow_ranges=False
+                                    temporary.unlink(missing_ok=True)
+                                    continue
+                                size=total
+                            else:
+                                async for chunk in response.aiter_raw():
+                                    size+=len(chunk)
+                                    if size>maximum:raise ValueError("provider_result_too_large")
+                                    stream.write(chunk);digest.update(chunk)
+                                if total is not None and size!=total:
+                                    raise httpx.ReadError("provider_output_incomplete")
                             stream.flush();os.fsync(stream.fileno())
-                        reported=response.headers.get("content-type","application/octet-stream")
                     finally:await response.aclose()
                     if expected_kind=="audio" and reported.split(";",1)[0].lower() in {
                             "application/x-tar","application/tar"}:

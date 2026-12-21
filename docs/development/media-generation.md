@@ -598,7 +598,16 @@ preserving Host/TLS SNI, preventing DNS rebinding. Credentials, fragments,
 loopback/private/link-local/reserved addresses and alternate ports are rejected
 before a request is sent. Responses stream into process-owned bounded staging
 files; Content-Length and chunk limits are enforced before object binding, and
-SHA-256 is computed during transfer. Reference publication streams from the
+SHA-256 is computed before staging the result. For identity-encoded files
+of at least 8 MiB with a strong ETag and byte ranges, each download uses four
+disjoint spans under a per-worker semaphore capped at 12 and the configured
+worker concurrency. Resume only within the current lease and use If-Match.
+Validate every range response, including total length, bounds and ETag.
+A server that ignores Range must restart the full stream with a fresh file.
+Each span request has a 90-second deadline. After 16 consecutive no-progress
+attempts or two hours for the transfer, discard temporary data and defer to
+the durable receipt retry. On process loss discard partial files, reuse the
+accepted result, and skip generation. Reference publication streams from the
 object store under the same bounded identity contract.
 
 Catalog entries may advertise cancellation only when a real Provider cancel
