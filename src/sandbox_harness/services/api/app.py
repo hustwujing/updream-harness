@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import time
+import unicodedata
 from botocore.exceptions import ClientError
 from datetime import datetime,timedelta
 from collections import defaultdict, deque
@@ -91,6 +92,42 @@ def decode_task_list_cursor(value):
         return timestamp,identity
     except (ValueError,TypeError,json.JSONDecodeError,UnicodeDecodeError):
         raise ValueError("task_list_cursor_invalid") from None
+
+
+def distinct_chat_attachments(items: list[Attachment]) -> list[Attachment]:
+    """Resolve browser upload names before the strict Turn path validator runs."""
+    if any(not valid_attachment_name(item.name) for item in items):
+        raise ValueError("Invalid attachment filename")
+    def key(name: str) -> str:
+        return unicodedata.normalize("NFC", name)
+    reserved = {key(item.name) for item in items}
+    if len(reserved) == len(items):
+        return items
+    used = set()
+    result = []
+    for item in items:
+        if key(item.name) in used:
+            dot = item.name.rfind(".")
+            stem, extension = (item.name[:dot], item.name[dot:]) if dot > 0 else (item.name, "")
+            for number in range(2, len(items) + 2):
+                suffix = f" ({number})"
+                ext = extension.encode()[:255 - len(suffix) - 4].decode(errors="ignore")
+                available = 255 - len(suffix) - len(ext.encode())
+                name = stem.encode()[:available].decode(errors="ignore") + suffix + ext
+                if key(name) not in used and key(name) not in reserved:
+                    item = item.model_copy(update={"name": name})
+                    break
+        used.add(key(item.name))
+        result.append(item)
+    return result
+
+
+class ChatTurnCreate(TurnCreate):
+    _number_names = field_validator("attachments")(distinct_chat_attachments)
+
+
+class ChatTurnInputCreate(TurnInputCreate):
+    _number_names = field_validator("attachments")(distinct_chat_attachments)
 
 
 class InternalTaskCreate(TurnCreate):
@@ -1492,7 +1529,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         return payload
 
     @app.post("/api/threads/{thread_id}/turns")
-    async def create_turn(thread_id: str, value: TurnCreate, request: Request):
+    async def create_turn(thread_id: str, value: ChatTurnCreate, request: Request):
         if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
         if not await store.attachments_owned(request.state.owner_id, value.attachments):
@@ -1675,7 +1712,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         return {"accepted": True, "jobs": jobs}
 
     @app.post("/api/turns/{turn_id}/inputs")
-    async def append_turn_input(turn_id: str, value: TurnInputCreate, request: Request):
+    async def append_turn_input(turn_id: str, value: ChatTurnInputCreate, request: Request):
         turn = await store.get_turn_for_owner(turn_id, request.state.owner_id)
         if not turn:
             raise HTTPException(404, "Turn not found")

@@ -16,6 +16,12 @@ inline previews and document conversion. The source entries are
   collisions. Reserve names from the current draft and any in-flight submission
   that could be restored. Display and retry the exact assigned name. Never
   mutate an upload receipt or relax server-side duplicate path validation.
+  Existing chat drafts may carry same-name upload receipts. At the browser
+  API boundary, assign distinct local names on copies for both new Turns and
+  appended inputs, preserving order, object references, sizes, digests and MIME.
+  Verify ownership for every object. Keep the strict domain path validator
+  and signed task role mapping unchanged. Test retry with the original receipts
+  and a forged digest in `tests/test_user_isolation.py`.
 - For browser, signed task and direct project uploads, use the bounded ISO
   file type box to recognize HEIC, HEIF and AVIF even under a JPEG filename.
   Keep the original filename, bytes and digest. An image brand is a type hint,

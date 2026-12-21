@@ -224,3 +224,44 @@ def test_slow_model_probe_does_not_block_api_startup(tmp_path, monkeypatch):
     with TestClient(create_app(settings)) as client:
         assert client.get('/api/health').status_code==200
         assert client.get('/api/catalog/harnesses').status_code==200
+
+
+def test_browser_chat_numbers_existing_receipts_for_start_and_append():
+    import pytest
+    from pydantic import ValidationError
+    from sandbox_harness.services.api.app import ChatTurnCreate, ChatTurnInputCreate
+    from sandbox_harness.common.contracts.domain import Attachment
+    names = ['image.png'] * 4 + ['image (2).png', 'é.txt', 'e\u0301.txt', '图' * 83 + '.jpg']
+    names.append(names[-1])
+    uploads = [Attachment(name=name, object_ref=f"ref-{i}", sha256=f"{i:064x}", size=i)
+               for i, name in enumerate(names)]
+    for model in (ChatTurnCreate, ChatTurnInputCreate):
+        params = dict(message="check", idempotency_key="browser-old-uploads")
+        files = model(attachments=uploads, **params).attachments
+        assert [item.name for item in files[:7]] == [
+            'image.png', 'image (3).png', 'image (4).png', 'image (5).png',
+            'image (2).png', 'é.txt', 'e\u0301 (2).txt']
+        assert len(files[-1].name.encode()) <= 255 and files[-1].name.endswith(' (2).jpg')
+        assert [item.name for item in uploads] == names
+        assert [item.object_ref for item in files] == [item.object_ref for item in uploads]
+        assert files == model(attachments=files, **params).attachments
+        with pytest.raises(ValidationError):
+            model(attachments=[uploads[0].model_copy(update={'name':'../bad.png'})] * 2, **params)
+
+
+def test_chat_existing_same_name_uploads_keep_owner_and_idempotency(tmp_path):
+    settings = Settings(data_root=tmp_path, database_url="sqlite+aiosqlite:///" + str(tmp_path / "names.db"),
+        redis_url="", backend="fake", object_backend="local", model_catalog_discovery=False)
+    with TestClient(create_app(settings)) as client:
+        thread = client.post('/api/threads', json={'harness':'codex','model':'gpt-5.6'}).json()
+        path = f"/api/threads/{thread['id']}/turns"
+        receipts = [client.post('/api/uploads?name=image.png&mime=image/png',content=bytes([i])).json()
+                    for i in range(4)]
+        payload = dict(message="check",idempotency_key="old-browser-draft",attachments=receipts)
+        bad = [*receipts[:3],dict(receipts[-1],sha256='0'*64)]
+        assert client.post(path,json=dict(payload,attachments=bad)).status_code==404
+        first = client.post(path,json=payload)
+        assert first.status_code==200
+        assert client.post(path,json=payload).json()['id']==first.json()['id']
+        assert [item['name'] for item in first.json()['attachments']]==[
+            'image.png','image (2).png','image (3).png','image (4).png']
