@@ -36,6 +36,21 @@ Use [Gateway capability guidance](add-gateway-capability.md) when the new route
 is not an existing model protocol. A generic route prefix is not a substitute
 for operation-specific ownership, budget and idempotency rules.
 
+## Job preparation
+
+Keep `HarnessCatalog.public_execution_metadata` aligned with `JobCoordinator`.
+Durable operations and providers expose `job_template` with the registered
+descriptor identity. Inline operations cannot be submitted as jobs. A provider
+that accepts references exposes the binding rule alongside its parameter schema.
+For each input artifact, bind its ID to the role and usage from the selected mode
+in `parameters.reference_bindings`. The host must never guess a binding.
+
+Use stable public codes for invalid job adapters and preflight failures.
+Gateway prepare and edit may add a fixed correction hint. Never reflect request
+values or arbitrary exception text. Verify catalog visibility, owner scoping,
+failure before draft creation and successful correction with the original key
+in `test_job_catalog.py`, `test_gateway.py` and `test_job_api.py`.
+
 ## Model usage and compaction
 
 Do not treat model protocols as sharing one usage shape. Normalize every model
@@ -49,9 +64,9 @@ response into ordinary input, cache-read input, cache-write input and output:
 
 Logical input is the sum of all input dimensions. The durable Turn budget uses
 configured cache-read/write policy percentages; these are not a pricing claim.
-Missing usage consumes the full reservation. Preflight reserves requested
-output only because cache outcome is unknowable before the response, while the
-full remaining reservation still fences concurrent calls.
+Missing usage consumes the full reservation. Gateway preflight checks estimated
+input plus requested output against the remaining budget. PostgreSQL fences
+concurrent reservations. Settlement applies the cache weights to actual usage.
 
 Compaction remains Harness-native. Codex freezes an explicit local auto-compact
 threshold and marks remote compaction unsupported because the current upstream

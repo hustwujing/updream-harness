@@ -66,6 +66,7 @@ def test_execution_catalog_exposes_dynamic_availability_without_probe_details():
     exposed=public['operations'][0]
     assert exposed['available'] is False and exposed['availability']['generation']==3
     assert 'availability_probe' not in exposed
+    assert 'job_template' not in exposed
 
 
 def test_durable_descriptor_requires_explicit_recovery_policies():
@@ -122,6 +123,10 @@ def test_example_job_catalog_is_parseable_and_digest_verified():
     exposed=next(row for row in public['operations'] if row['id']=='audio.process')
     assert exposed['parameter_schema']==audio.parameter_schema
     exposed_capabilities={row['id']:row for row in public['capabilities']}
+    for row,kind in [(exposed,'operation'),(exposed_capabilities['image.generate'],'provider')]:
+        assert row['job_template']==dict(kind=kind,adapter=row['id'],descriptor_id=row['id'],
+            descriptor_version=row['version'],descriptor_digest=row['digest'])
+    assert 'parameters.reference_bindings' in exposed_capabilities['image.generate']['reference_binding_rule']
     assert all(exposed_capabilities[identity]['guidance']==capability_by_id[identity].guidance
         and exposed_capabilities[identity]['guidance'] for identity in capability_ids)
     concat=value.operation('media.concat_sequence','1','e'*64)

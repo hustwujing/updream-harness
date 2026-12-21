@@ -12,6 +12,11 @@ from sandbox_harness.common.contracts.job_contracts import (CHILD_HARNESS_DESCRI
 from sandbox_harness.common.catalog.profiles import (ProfileResolver)
 
 
+REFERENCE_BINDING_RULE = (
+    "Set parameters.reference_bindings to an object keyed by every input_artifacts[].artifact_id "
+    "and no other IDs. Each value supplies role and usage for the selected media mode.")
+
+
 class ModelUnavailableError(ValueError):
     """The configured model exists but its current route is unavailable."""
 
@@ -125,8 +130,18 @@ class HarnessCatalog:
         def health(identity):
             state=availability.get(identity,{'available':True,'reason':'','generation':0,'checked_at':''})
             return {'available':bool(state.get('available',True)),'availability':dict(state)}
+        def job_template(kind, row):
+            return {"kind":kind, "adapter":row.id, "descriptor_id":row.id,
+                "descriptor_version":row.version, "descriptor_digest":row.digest}
+
+        def reference_contract(row):
+            if "reference_bindings" not in row.parameter_schema.get("properties", {}):
+                return {}
+            return {"reference_binding_rule": REFERENCE_BINDING_RULE}
+
         return {
             "operations": [{"id": row.id, "version": row.version,
+                **({"job_template":job_template("operation", row)} if row.execution_mode=="durable" else {}),
                 "digest": row.digest, "execution_mode": row.execution_mode,
                 "parameter_schema":row.parameter_schema,
                 "input_roles": list(row.input_roles), "output_roles": list(row.output_roles),
@@ -135,6 +150,7 @@ class HarnessCatalog:
                 "guidance":row.guidance,**health(row.id)}
                 for row in self.job_catalog.payload.operations],
             "capabilities": [{"id": row.id, "version": row.version,
+                "job_template":job_template("provider", row), **reference_contract(row),
                 "digest": row.digest, "operations": list(row.operations),
                 "parameter_schema":row.parameter_schema,
                 "input_roles": list(row.input_roles), "output_roles": list(row.output_roles),

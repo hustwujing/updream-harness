@@ -710,3 +710,55 @@ async def test_terminal_model_step_is_saved_before_last_frame_is_forwarded(tmp_p
     await anext(stream);assert not observations[0].finished
     last=await anext(stream);assert b'response.completed' in last and observations[0].finished
     await stream.aclose()
+
+
+async def test_job_prepare_returns_safe_actionable_errors_for_provider_inputs(tmp_path, monkeypatch):
+    import json
+    from starlette.requests import Request
+    from sandbox_harness.services.sandbox_gateway import gateway
+    from sandbox_harness.common.security.capability import CapabilityCodec
+    from sandbox_harness.common.configuration.config import Settings
+    from sandbox_harness.common.contracts.domain import Harness
+    from sandbox_harness.common.contracts.job_contracts import JobGroupCreate
+
+    class Store(CapabilityStoreStub):
+        async def owner_id_for_thread(self, thread_id):
+            return 'owner'
+
+        async def validate_job_input_artifacts(self, *args):
+            pass
+
+    async def available(*args):
+        pass
+
+    monkeypatch.setattr(gateway, 'gateway_repositories', lambda settings: Store())
+    monkeypatch.setattr(gateway.ExecutionReadiness, 'require_available', available)
+    settings = Settings(backend='fake', data_root=tmp_path,
+        database_url='sqlite+aiosqlite:///'+str(tmp_path/'gateway.db'))
+    app = gateway.create_gateway(settings)
+    path = '/v1/job-group-drafts'
+    token, _ = CapabilityCodec(settings.gateway_signing_key).issue(thread_id='a'*32,
+        turn_id='b'*32, sandbox_id='sandbox-1', harness=Harness.CODEX, model='gpt-5.6',
+        routes=[path], ttl_seconds=60, max_requests=10, max_public_requests=1, token_budget=100)
+    endpoint = next(r.endpoint for r in app.routes if getattr(r, 'path', None) == path)
+    for extras, code, hint in [
+        ({}, 'provider_preflight_invalid_reference_bindings_mismatch', 'parameters.reference_bindings'),
+        ({'adapter':'incorrect'}, 'job_adapter_must_match_descriptor_id', 'omit adapter'),
+    ]:
+        group = JobGroupCreate(thread_id='a'*32, origin_turn_id='b'*32, idempotency_key='prepare-key',
+            jobs=[dict(local_job_id='image',kind='provider',descriptor_id='image.generate',
+                descriptor_digest='c'*64,descriptor_version='1',idempotency_key='image-key',
+                parameters={'kind':'image','model':'seedream-5.0','generation_mode':'reference_image',
+                    'parameters':{'prompt':'private-test-input'}},
+                input_artifacts=[{'artifact_id':'f'*32,'artifact_role':'reference'}],
+                expected_outputs=[{'artifact_role':'generated_images'}], **extras)])
+        async def receive():
+            return {'type':'http.request', 'body':group.model_dump_json().encode(), 'more_body':False}
+        request = Request({'type':'http', 'method':'POST', 'path':path, 'query_string':b'',
+            'headers':[(b'authorization', ('Bearer '+token).encode())]}, receive)
+        response = await endpoint(group, request)
+        body = json.loads(response.body)
+        assert response.status_code == 422 and body['detail'] == code and hint in body['hint']
+        assert b'private-test-input' not in response.body and b'f'*32 not in response.body
+    assert json.loads(gateway.job_validation_error(ValueError('private test input')).body) == {
+        'detail':'request_invalid'}

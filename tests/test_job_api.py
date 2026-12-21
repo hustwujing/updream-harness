@@ -42,6 +42,16 @@ def test_job_group_api_edits_confirms_once_and_enforces_owner(tmp_path):
         jobs=[request('generate','provider','image.generate','c'*64,IMAGE_PARAMETERS),
             request('render','operation','media.render','b'*64,{'recipe':{'operation':'image.resize',
                 'input_role':'source','width':64,'height':64,'output_filename':'rendered.png'}})]
+        for change,code in [
+            ({'adapter':'wrong-adapter'},'job_adapter_must_match_descriptor_id'),
+            ({'parameters':{**IMAGE_PARAMETERS,'reference_bindings':{'f'*32:{}}}},
+             'provider_preflight_invalid_reference_bindings_mismatch'),
+        ]:
+            invalid=client.post('/api/job-group-drafts',json={'thread_id':thread['id'],
+                'origin_turn_id':turn['id'],'idempotency_key':'job-api-group-key',
+                'jobs':[{**jobs[0],**change},jobs[1]]})
+            assert invalid.status_code==422 and invalid.json()=={'detail':code}
+        assert client.get(f"/api/threads/{thread['id']}/job-group-drafts").json()==[]
         prepared=client.post('/api/job-group-drafts',json={'thread_id':thread['id'],
             'origin_turn_id':turn['id'],'idempotency_key':'job-api-group-key','jobs':jobs})
         assert prepared.status_code==200 and prepared.json()['mode']=='draft'

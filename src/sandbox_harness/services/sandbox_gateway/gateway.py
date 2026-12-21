@@ -38,7 +38,7 @@ from sandbox_harness.common.jobs.job_coordinator import (JobCoordinator, JobGrou
 from sandbox_harness.common.contracts.job_contracts import (JobGroupCreate)
 from sandbox_harness.common.catalog.profiles import (ProfileResolver)
 from sandbox_harness.common.sandbox.sandbox_factory import (release_provider)
-from sandbox_harness.common.catalog.catalog import (HarnessCatalog)
+from sandbox_harness.common.catalog.catalog import (HarnessCatalog, REFERENCE_BINDING_RULE)
 from sandbox_harness.common.catalog.execution_readiness import (ExecutionReadiness)
 from sandbox_harness.common.jobs.review import (ReviewSubmission, ReviewerCoordinator)
 from sandbox_harness.common.configuration.config import (Settings, load_settings, validate_service_settings)
@@ -98,6 +98,21 @@ async def forward_sandbox_metrics(settings: Settings, data: bytes) -> bytes:
         response=await client.post(endpoint,headers=headers,content=data)
         response.raise_for_status()
         return response.content
+
+
+def job_validation_error(exc: ValueError) -> JSONResponse:
+    code = public_exception_code(exc, "request_invalid")
+    hints = {
+        "job_adapter_must_match_descriptor_id":
+            "For provider and operation jobs, omit adapter or copy descriptor_id exactly. "
+            "Use the job_template from sandbox-job catalog.",
+        "provider_preflight_invalid_reference_bindings_mismatch":
+            REFERENCE_BINDING_RULE,
+    }
+    body = {"detail": code}
+    if code in hints:
+        body["hint"] = hints[code]
+    return JSONResponse(body, status_code=422)
 
 
 def validation_detail(error: ValidationError) -> dict:
@@ -703,7 +718,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
         except KeyError as exc:
             raise HTTPException(404, public_exception_code(exc,"resource_not_found")) from exc
         except ValueError as exc:
-            raise HTTPException(422, public_exception_code(exc,"request_invalid")) from exc
+            return job_validation_error(exc)
         except RuntimeError as exc:
             raise HTTPException(409, public_exception_code(exc,"request_conflict")) from exc
 
@@ -777,7 +792,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
         try:
             return await job_coordinator.edit_group(draft_id, owner_id, value)
         except ValueError as exc:
-            raise HTTPException(422, public_exception_code(exc,"request_invalid")) from exc
+            return job_validation_error(exc)
         except RuntimeError as exc:
             raise HTTPException(409, public_exception_code(exc,"request_conflict")) from exc
 

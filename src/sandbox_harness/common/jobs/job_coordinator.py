@@ -91,7 +91,8 @@ class JobCoordinator:
                         request.descriptor_digest))
                 if request.kind==JobKind.OPERATION and descriptor.execution_mode=='inline':
                     raise ValueError("inline Operation cannot be submitted as a Durable Job")
-                if request.adapter!=descriptor.id:raise ValueError('Job adapter must match Descriptor identity')
+                if request.adapter != descriptor.id:
+                    raise ValueError('job_adapter_must_match_descriptor_id')
                 if request.reconciles_job_id and descriptor.reconciliation_policy.get('supported') is not True:
                     raise ValueError('Descriptor does not support reconciliation')
                 try:Draft202012Validator(descriptor.parameter_schema).validate(request.parameters)

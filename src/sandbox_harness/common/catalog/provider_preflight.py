@@ -22,7 +22,9 @@ CAPABILITY_SCOPES={
 
 
 class ProviderPreflightError(ValueError):
-    def __init__(self,code:str):self.code=code;super().__init__('provider_preflight_invalid:'+code)
+    def __init__(self, code: str):
+        self.code = code
+        super().__init__('provider_preflight_invalid_' + code)
 
 
 @dataclass(frozen=True)
