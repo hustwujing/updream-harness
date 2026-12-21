@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 
-import {groupTranscriptItems,applyModelCharacterProgress,mergeLiveTranscript,mergeModelCharacterProgress,
+import {jobWaitCounts,groupTranscriptItems,applyModelCharacterProgress,mergeLiveTranscript,mergeModelCharacterProgress,
  recordLiveTranscript,recordModelCharacterProgress} from './live-transcript';
 
 
@@ -73,5 +73,21 @@ describe('parallel child steps in chat',()=>{
   expect(groupTranscriptItems([...items,{turn_id:'c',sequence:31},{turn_id:'a',sequence:32}])
    .map(g=>g.items.length)).toEqual([16,15,1]);
   expect(groupTranscriptItems([])).toEqual([]);
+ });
+});
+
+
+describe('job wait counts',()=>{
+ it('separates unclaimed work from dispatched video generation',()=>{
+  const remaining_jobs=Array.from({length:8},(_,i)=>({state:i<4?'CREATED':'WAITING_EXTERNAL'}));
+  expect(jobWaitCounts({progress:{total:8,terminal:0},remaining_jobs}))
+   .toEqual({executing:4,queued:4,capacity:0});
+ });
+ it('does not double count paused, terminal or capacity waits',()=>{
+  const progress={total:8,terminal:3,paused:1,capacity_waiting:1};
+  expect(jobWaitCounts({progress,remaining_jobs:[{state:'QUEUED'},{state:'CREATED'}]}))
+   .toEqual({executing:1,queued:2,capacity:1});
+  expect(jobWaitCounts({progress:{total:1,terminal:1},remaining_jobs:[{state:'QUEUED'}]}))
+   .toEqual({executing:0,queued:0,capacity:0});
  });
 });

@@ -18,7 +18,7 @@ import {activityTiming,formatDuration} from './activity-time';
 import {indexModelActivityRounds,modelActivityTitle,modelCharacterTotals} from './harness-model-rounds';
 import {previewKind,previewable} from './file-preview';
 import {visibleNetworkAccess} from './network-access';
-import {groupTranscriptItems,mergeLiveTranscript,mergeModelCharacterProgress,recordLiveTranscript,recordModelCharacterProgress} from './live-transcript';
+import {jobWaitCounts,groupTranscriptItems,mergeLiveTranscript,mergeModelCharacterProgress,recordLiveTranscript,recordModelCharacterProgress} from './live-transcript';
 import {ModelCharacterCount,unicodeCharacterCount} from './animated-number';
 import {environmentStageLabel,preModelStageLabel,queuedStageLabel} from './environment-stage';
 import {mergeTurnStateEvents,recordTurnStateEvent,shouldQueueNextTurn} from './turn-state';
@@ -131,8 +131,22 @@ function Activity({items,active,endedAt}){
 
 function JobWaitSteps({waits}){
  if(!waits.length)return null;
- const detail=progress=>{const values=[];if(progress.succeeded)values.push(`${progress.succeeded} 成功`);if(progress.failed)values.push(`${progress.failed} 失败`);if(progress.cancelled)values.push(`${progress.cancelled} 已取消`);if(progress.blocked)values.push(`${progress.blocked} 受阻`);if(progress.unknown)values.push(`${progress.unknown} 待对账`);if(progress.paused)values.push(`${progress.paused} 已暂停`);const remaining=Math.max(0,progress.total-progress.terminal-(progress.paused||0)),capacity=Math.min(remaining,progress.capacity_waiting||0);if(capacity)values.push(`${capacity} 等待执行环境`);if(remaining-capacity)values.push(`${remaining-capacity} 执行中`);return values.join(' · ')||'等待子任务开始'};
- return <div className="job-wait-steps" aria-label="子任务等待进度">{waits.map(wait=>{const running=wait.state==='RUNNING',paused=wait.state==='PAUSED',progress=wait.progress||{terminal:0,total:0},remaining=Math.max(0,progress.total-progress.terminal-(progress.paused||0)),capacity=remaining>0&&(progress.capacity_waiting||0)>=remaining;return <div className={`job-wait-step ${running?'running':paused?'paused':'completed'}`} key={wait.id}>{running?<LoaderCircle className="job-wait-spinner" size={14} aria-label="正在等待"/>:paused?<Pause size={14} aria-label="等待已暂停"/>:<CircleCheck size={14} aria-label="等待完成"/>}<span><b>{running?(capacity?'等待可用执行环境':'正在等待全部子任务返回'):paused?'子任务已暂停':'全部子任务已返回'} · {progress.terminal}/{progress.total}</b><small>{detail(progress)}</small></span></div>})}</div>;
+ return <div className="job-wait-steps" aria-label="子任务等待进度">{waits.map(wait=>{
+  const running=wait.state==='RUNNING',paused=wait.state==='PAUSED';
+  const progress=wait.progress||{terminal:0,total:0};
+  const {capacity,queued,executing}=jobWaitCounts(wait);
+  const counts=[[progress.succeeded,'成功'],[progress.failed,'失败'],[progress.cancelled,'已取消'],
+   [progress.blocked,'受阻'],[progress.unknown,'待对账'],[progress.paused,'已暂停'],
+   [executing,'执行中'],[queued,'排队中'],[capacity,'等待执行环境']];
+  const detail=counts.filter(([n])=>n>0).map(([n,label])=>`${n} ${label}`).join(' · ');
+  const title=paused?'子任务已暂停':!running?'全部子任务已返回':
+   !executing&&queued&&!capacity?'子任务排队中':!executing&&capacity&&!queued?'等待可用执行环境':'正在等待全部子任务返回';
+  return <div className={`job-wait-step ${running?'running':paused?'paused':'completed'}`} key={wait.id}>
+   {running?<LoaderCircle className="job-wait-spinner" size={14} aria-label="正在等待"/>:
+    paused?<Pause size={14} aria-label="等待已暂停"/>:<CircleCheck size={14} aria-label="等待完成"/>}
+   <span><b>{title} · {progress.terminal}/{progress.total}</b><small>{detail||'等待子任务开始'}</small></span>
+  </div>;
+ })}</div>;
 }
 
 function mediaArtifact(item){const value={name:item.summary,mime:item.payload?.mime||''},kind=previewKind(value);return ['image','video','model3d','site','pdf','presentation','document','spreadsheet'].includes(kind)}

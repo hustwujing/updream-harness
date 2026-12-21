@@ -27,6 +27,8 @@ const assert=require('node:assert/strict');
       created_at:now,updated_at:now,payload:i<2?{}:{job_id:'job-'+(i%2),model_request_id:'request-'+i,phase:'completed'}})));
     }
     if(path.endsWith('/job-waits'))return json(turns.map((turn,i)=>{
+     if(i===0)return {id:'wait-0',turn_id:turn.id,state:'RUNNING',progress:{total:8,terminal:0},
+      remaining_jobs:Array.from({length:8},(_,index)=>({state:index<4?'CREATED':'WAITING_EXTERNAL'}))};
      const done=finished&&i===1;
      return {id:'wait-'+i,turn_id:turn.id,state:done?'COMPLETED':'RUNNING',progress:{total:1,terminal:+done,succeeded:+done}};
     }));
@@ -37,6 +39,7 @@ const assert=require('node:assert/strict');
    const check=async running=>{
     assert.equal(await page.locator('.transcript .turn').count(),2);
     assert.equal(await page.locator('.job-wait-step').count(),2);
+    assert.equal(await page.locator('.job-wait-step small').first().innerText(),'4 执行中 · 4 排队中');
     assert.equal(await page.locator('.job-wait-step.running').count(),running);
     assert.deepEqual(await page.locator('.user-message').allTextContents(),['message-0','message-1']);
    };

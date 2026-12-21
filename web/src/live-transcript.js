@@ -72,3 +72,15 @@ export function mergeLiveTranscript(items,overlays){
  });
  return {items:values,overlays:retained};
 }
+
+
+// The API includes CREATED and QUEUED in remaining_jobs, even before a Worker
+// claims them. Keep capacity waits separate and cap all buckets at the total.
+export function jobWaitCounts(wait){
+ const progress=wait.progress||{};
+ const remaining=Math.max(0,(progress.total||0)-(progress.terminal||0)-(progress.paused||0));
+ const capacity=Math.min(remaining,Math.max(0,progress.capacity_waiting||0));
+ const queued=Math.min(remaining-capacity,(wait.remaining_jobs||[])
+  .filter(job=>job.state==='CREATED'||job.state==='QUEUED').length);
+ return {capacity,queued,executing:remaining-capacity-queued};
+}
