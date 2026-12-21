@@ -26,8 +26,11 @@ async function responseError(response){
  const validation=Array.isArray(detail)?detail.map(item=>item?.msg||'').find(Boolean):'';
  if(validation.includes('Duplicate attachment filename'))detail='duplicate_attachment_filename';
  const unavailable=[502,503,504].includes(response.status)&&!(typeof detail==='string'&&Object.hasOwn(errorLabels,detail)),code=unavailable?'service_temporarily_unavailable':typeof detail==='string'&&detail?detail:'request_failed';
- const message=unavailable?'服务暂时不可用，正在恢复。':(Object.hasOwn(errorLabels,code)&&errorLabels[code])||(detail&&typeof detail==='string'?'请求暂时无法完成，请重试。':`请求失败（HTTP ${response.status}）。`);
- const error=new Error(message);error.code=code;error.status=response.status;error.requestId=response.headers.get('x-request-id');error.traceId=response.headers.get('x-trace-id');if(error.requestId)error.message+=`（排查编号：${error.requestId}）`;return error;
+ const retryHeader=response.headers.get('retry-after')||'';
+ const capacity=response.status===429&&code==='request_capacity_exhausted';
+ const retrySeconds=capacity&&/^[1-9]\d?$/.test(retryHeader)&&Number(retryHeader)<=60?Number(retryHeader):null;
+ const message=capacity?(retrySeconds?'当前请求过多，请在 '+retrySeconds+' 秒后重试。':'当前请求过多，请稍后重试。'):unavailable?'服务暂时不可用，正在恢复。':(Object.hasOwn(errorLabels,code)&&errorLabels[code])||(detail&&typeof detail==='string'?'请求暂时无法完成，请重试。':`请求失败（HTTP ${response.status}）。`);
+ const error=new Error(message);if(retrySeconds)error.retryAfterSeconds=retrySeconds;error.code=code;error.status=response.status;error.requestId=response.headers.get('x-request-id');error.traceId=response.headers.get('x-trace-id');if(error.requestId)error.message+=`（排查编号：${error.requestId}）`;return error;
 }
 
 export async function api(path,options={}){

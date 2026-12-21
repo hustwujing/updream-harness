@@ -96,3 +96,22 @@ def test_task_client_fails_over_only_connect_failure_to_api_peer(tmp_path,monkey
     with TestClient(create_app(settings,transport=httpx.MockTransport(handler))) as client:
         assert client.get("/api/tasks").status_code==200
     assert hosts==["api-0","api-1"]
+
+
+def test_admission_rejection_keeps_wait_and_request_id_without_resubmitting():
+    calls = []
+
+    async def reject(request):
+        calls.append(request.method)
+        return httpx.Response(429, json={"detail": "request_capacity_exhausted"},
+            headers={"Retry-After": "7", "X-Request-Id": "probe"})
+
+    settings = ClientSettings(task_client_appid="demo-app", task_client_appkey="x" * 32,
+        task_client_default_extern_user_id="default-user")
+    with TestClient(create_app(settings, transport=httpx.MockTransport(reject))) as client:
+        response = client.post("/api/tasks", json={"message": "fixture", "idempotency_key": "abcdefgh"})
+    assert calls == ["POST"]
+    assert response.status_code == 429
+    assert response.json() == {"detail": "request_capacity_exhausted"}
+    assert response.headers["retry-after"] == "7"
+    assert response.headers["x-request-id"] == "probe"

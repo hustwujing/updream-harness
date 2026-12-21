@@ -182,3 +182,24 @@ describe('activity timing',()=>{
    Date.parse('2026-11-16T00:00:03Z'),'')).toEqual({running:true,label:'执行中 3 秒'});
  });
 });
+
+describe('admission rejection',()=>{
+ it.each(['7','60','0','61','bad',null])('bounds Retry-After %s and never resends',async header=>{
+  globalThis.document={baseURI:'https://example.test/'};
+  globalThis.fetch=vi.fn(async()=>new Response(JSON.stringify({detail:'request_capacity_exhausted'}),
+   {status:429,headers:{'x-request-id':'probe',...(header?{'retry-after':header}:{})}}));
+  const valid=['7','60'].includes(header);
+  await expect(api('tasks',{method:'POST',body:'{}'})).rejects.toMatchObject({
+   code:'request_capacity_exhausted',status:429,requestId:'probe',
+   message:(valid?'当前请求过多，请在 '+header+' 秒后重试。':'当前请求过多，请稍后重试。')+'（排查编号：probe）',
+   ...(valid?{retryAfterSeconds:Number(header)}:{})
+  });
+  expect(fetch).toHaveBeenCalledTimes(1);
+ });
+ it('keeps login throttling separate',async()=>{
+  globalThis.document={baseURI:'https://example.test/'};
+  globalThis.fetch=vi.fn(async()=>new Response(JSON.stringify({detail:'login_rate_limited'}),
+   {status:429,headers:{'retry-after':'7'}}));
+  await expect(api('auth/login')).rejects.toMatchObject({message:'尝试次数过多，请稍后再试。'});
+ });
+});

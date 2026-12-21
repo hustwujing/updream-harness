@@ -1,0 +1,55 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const path=require('node:path');
+const dist=path.resolve(__dirname,'../web/dist');
+
+async function check(browser,width,mode){
+ const page=await browser.newPage({viewport:{width,height:840}});
+ const id='a'.repeat(32),errors=[];
+ let reads=0,posts=0;
+ page.on('pageerror',err=>errors.push(err.message));
+ await page.addInitScript(()=>{globalThis.__TASK_CLIENT_MODE__=true;globalThis.__ALI_CHAT_URL__='../'});
+ await page.route('**/*',async route=>{
+  const request=route.request(),url=new URL(request.url());
+  if(!url.pathname.startsWith('/api/')){
+   const file=path.resolve(dist,url.pathname==='/'?'index.html':'.'+url.pathname);
+   if(!file.startsWith(dist+path.sep))return route.abort();
+   return route.fulfill({path:file});
+  }
+  if(request.method()==='POST')posts++;
+  const send=(json,status=200)=>route.fulfill({json,status});
+  if(url.pathname.endsWith('/session'))return send({ready:true});
+  if(url.pathname.endsWith('/catalog/harnesses'))return send([{id:'codex',available:true,models:[]}]);
+  if(url.pathname.endsWith('/tasks/catalog'))return send({max_priority:3,operations:[]});
+  if(url.pathname.endsWith('/result')){
+   reads++;
+   if(reads<=(mode==='bounded'?4:1))return send({detail:'service_temporarily_unavailable'},503);
+   return send({text:'PROBE_RECOVERED',artifacts:[]});
+  }
+  if(url.pathname.endsWith('/'+id)){
+   if(request.headers()['if-none-match'])return route.fulfill({status:304});
+   return send({task_id:id,status:'SUCCEEDED',generation:4,poll_after_ms:mode==='bounded'?600:2000,pending_actions:[]});
+  }
+  return send({items:[]});
+ });
+ await page.goto('http://127.0.0.1:24986/?mode=tasks&task='+id);
+ await page.getByRole('alert').filter({hasText:'任务结果读取失败'}).waitFor({timeout:5000});
+ if(mode==='bounded'){
+  await page.waitForFunction(()=>!document.querySelector('[role=alert]')?.textContent.includes('自动重试读取'));
+  await page.waitForTimeout(750);
+  assert.equal(reads,4);
+  await page.getByRole('button',{name:'重新读取结果'}).click();
+ }
+ await page.getByText('PROBE_RECOVERED').waitFor({timeout:8000});
+ assert.equal(reads,mode==='bounded'?5:2);
+ assert.equal(posts,0);
+ assert.equal(await page.getByRole('alert').count(),0);
+ assert.deepEqual(errors,[]);
+ console.log(width,mode,'passed');
+ await page.close();
+}
+(async()=>{
+ const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+ try{await Promise.all([check(browser,1280,'automatic'),check(browser,390,'bounded')]);}
+ finally{await browser.close()}
+})().catch(error=>{console.error(error);process.exitCode=1});

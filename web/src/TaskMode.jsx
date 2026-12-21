@@ -386,7 +386,7 @@ export default function TaskMode(){
  },[selected,tasks.map(row=>row.task_id+':'+row.status).join('|'),polling]);
  useEffect(()=>{
   if(!selected)return;
-  let active=true,timer,controller,loadVersion=0,failures=0;
+  let active=true,timer,controller,loadVersion=0,failures=0,resultFailures=0;
   const schedule=(minimum,maximum=minimum)=>{clearTimeout(timer);if(active)timer=setTimeout(load,
    document.hidden?jitter(polling.hidden_min_ms,polling.hidden_max_ms):jitter(minimum,maximum))};
   async function load(){
@@ -394,7 +394,9 @@ export default function TaskMode(){
    controller?.abort();controller=new AbortController();
    const epoch=mutationEpoch.current;
    try{
-    const generation=taskRef.current?.generation;
+    // A 304 only confirms the status projection. It cannot restore a missing result.
+    const snapshot=taskRef.current;
+    const generation=complete.has(snapshot?.status)&&!snapshot.result?null:snapshot?.generation;
     const value=await api(`tasks/${selected}`,{signal:controller.signal,
      headers:generation!=null?{'If-None-Match':`"task-generation-${generation}"`}:{}});
     if(!active||version!==loadVersion)return;
@@ -409,9 +411,21 @@ export default function TaskMode(){
     }
     let next=value;
     if(complete.has(value.status)&&!value.result){
-     try{next={...value,result:await api(`tasks/${selected}/result`)};}catch{}
+     try{
+      const result=await api(`tasks/${selected}/result`,{signal:controller.signal});
+      if(!active||version!==loadVersion||epoch!==mutationEpoch.current)return;
+      next={...value,result};
+     }catch(err){
+      if(!active||version!==loadVersion||epoch!==mutationEpoch.current||err.name==='AbortError')return;
+      taskRef.current=value;setTask(value);
+      const retryable=!err.status||err.status>=500||err.status===429||err.code==='task_not_terminal';
+      const retry=retryable&&++resultFailures<=3;
+      setError('任务结果读取失败。'+err.message+(retry?' 将自动重试读取。':''));
+      if(retry)schedule(err.retryAfterSeconds*1000||value.poll_after_ms||5000);
+      return;
+     }
     }
-    taskRef.current=next;setTask(next);
+    resultFailures=0;taskRef.current=next;setTask(next);
     if(!complete.has(next.status))schedule(next.poll_after_ms||5000,next.poll_after_max_ms||10000);
    }catch(error){
     if(!active||version!==loadVersion||error.name==='AbortError')return;
@@ -638,6 +652,8 @@ export default function TaskMode(){
        onClick={()=>act('resume',{pause_generation:task.pause_generation})}>继续任务</button>}
       {task.controls?.can_cancel&&<button disabled={busy} onClick={()=>act('cancel')}>取消任务</button>}
      </div>}
+     {complete.has(task.status)&&!task.result&&error&&<button type="button" disabled={busy}
+      onClick={()=>setRefresh(value=>value+1)}>重新读取结果</button>}
      {complete.has(task.status)&&<div className="task-control-bar"><button disabled={busy} onClick={async()=>{
       setBusy(true);setError('');
       try{

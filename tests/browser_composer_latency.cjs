@@ -20,6 +20,10 @@ const assert=require('node:assert/strict');
   if(pathname.endsWith('/api/catalog/harnesses'))return json([{id:'codex',label:'Codex',available:true,default_model:'gpt-5.6',models:[{id:'gpt-5.6',label:'GPT-5.6',available:true,reasoning:[{id:'standard',label:'标准'}]}]}]);
   if(pathname.endsWith('/api/user-skills'))return json({items:[]});
   if(pathname.endsWith(`/api/threads/${threadId}/turns`)&&method==='POST'){
+   if(request.postDataJSON().message==='入口容量测试'){
+    return route.fulfill({status:429,headers:{'Retry-After':'7','X-Request-Id':'probe'},
+     json:{detail:'request_capacity_exhausted'}});
+   }
    if(closing){
     queued.push(request.postDataJSON());
     if(queued.length===1)return route.abort('failed');
@@ -85,6 +89,9 @@ const assert=require('node:assert/strict');
  closing=true;
  await page.reload();
  const next=page.getByRole('button',{name:'发送到下一轮',exact:true});await next.waitFor();
+ await input.fill('入口容量测试');await next.click();
+ await page.getByText('当前请求过多，请在 7 秒后重试。（排查编号：probe）',{exact:true}).waitFor();
+ assert.equal(await input.inputValue(),'入口容量测试');
  await input.fill('保存期间发送');
  await next.click();
  await page.waitForFunction(()=>document.querySelector('.composer textarea')?.value==='保存期间发送');

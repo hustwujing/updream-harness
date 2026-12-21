@@ -10,7 +10,7 @@ const assert=require('node:assert/strict');
   page.on('pageerror',error=>errors.push(error.message));
   const id='saved-task';
   const olderRunning='1'.repeat(32),olderDone='2'.repeat(32);
-  let stage=0, submits=0, actionResponses=0, actionReads=0, staleAfterResponseReads=0;
+  let rejected=0,stage=0, submits=0, actionResponses=0, actionReads=0, staleAfterResponseReads=0;
   let responseAccepted=false,failedRead=false,failForegroundRead=false,streamRequests=0,listReads=0,statusReads=0,graphReads=0,detailReads=0;
   const catalog=[{id:'codex',label:'Codex',available:true,default_model:'gpt-5.6',models:[{id:'gpt-5.6',label:'GPT-5.6',available:true,reasoning:[{id:'standard',label:'标准'}]}]}];
   const media=[{id:'uncertain',kind:'video',status:'unknown',error_code:'provider_result_unresolved',
@@ -34,6 +34,11 @@ const assert=require('node:assert/strict');
     edges:[{id:'edge-1',from:'turn-node',to:'primary-node',kind:'submitted_by'}],
     metadata:{has_older_turns:false,next_history_before:''}});}
    if(path.endsWith('/tasks')&&request.method()==='POST'){
+    if(!rejected){
+     rejected++;
+     return route.fulfill({status:429,headers:{'Retry-After':'7','X-Request-Id':'probe'},
+      json:{detail:'request_capacity_exhausted'}});
+    }
     submits++;
     const value=request.postDataJSON();
     if(submits===1){assert.equal(value.attachments[0].name,'orders.csv');assert.equal(value.title,'经营数据审计');assert.equal(value.priority,3);}
@@ -127,6 +132,9 @@ const assert=require('node:assert/strict');
   assert.equal(submits,0);
   await page.getByRole('button',{name:'提交任务'}).click();
   await page.getByText(/上传中 \d+%/).waitFor();
+  await page.getByText('当前请求过多，请在 7 秒后重试。（排查编号：probe）',{exact:true}).waitFor();
+  assert.equal(submits,0);
+  await page.getByRole('button',{name:'提交任务'}).click();
   await page.getByText('服务暂时不可用，正在恢复。',{exact:true}).waitFor();
   await page.getByText('同级队列第 3 位',{exact:true}).first().waitFor();
   assert.equal(await page.getByText('服务暂时不可用，正在恢复。',{exact:true}).count(),0);
