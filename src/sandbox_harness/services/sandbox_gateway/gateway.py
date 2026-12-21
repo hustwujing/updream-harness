@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from sandbox_harness.common.configuration.resources import resource_path
 from sandbox_harness.common.contracts.errors import public_exception_code
+from sandbox_harness.services.sandbox_gateway.input_estimate import InputCalibration
 
 import asyncio
 import base64
@@ -355,6 +356,8 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
     public_connections: dict[str, set[asyncio.Task]] = defaultdict(set)
     timing_finalizers: set[asyncio.Task] = set()
     clients: dict[str, httpx.AsyncClient] = {}
+    calibration = InputCalibration()
+    calibrated_routes = frozenset(settings.model_input_calibration_routes)
     telemetry_fallback: OrderedDict[str, tuple[int,int]] = OrderedDict()
     model_routes = ModelRoutes(settings)
     activity_store = gateway_repositories(settings)
@@ -1038,6 +1041,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
             settings.stream_persist_seconds,settings.stream_live_publish_seconds)
             if observe_model else None)
         reservation_id = ""
+        ticket = None
         if activity:await activity.start()
         try:
             body = await bounded_request_body(request,
@@ -1065,7 +1069,20 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
         if prefix.startswith("/v1/models/"):
             try:
                 security=request.state.capability_security
-                estimated_input=estimate_model_input_tokens(payload,len(body))
+                full_input=estimate_model_input_tokens(payload,len(body))
+                if activity:
+                    with suppress(ValueError, TypeError, OverflowError, RecursionError):
+                        ticket = await calibration.begin(
+                            (claims.nonce, claims.turn_id, harness.value, claims.model,
+                             model_routes.health_context(harness, claims.model)),
+                            payload, full_input, len(body), generation=endpoint_kind=="generation",
+                            protocol=(suffix,request.url.query,request.headers.get("anthropic-beta",""),
+                                      request.headers.get("anthropic-version","")))
+                matched = bool(ticket and ticket.matched)
+                candidate = ticket.candidate if matched else full_input
+                apply = (matched and f"{harness.value}/{claims.model}" in calibrated_routes
+                         and candidate < full_input)
+                estimated_input = candidate if apply else full_input
                 requested_output = model_token_reservation(payload,suffix,endpoint_kind,
                     int(security["token_remaining"]),estimated_input,
                     unspent=security.get("token_unspent"))
@@ -1091,6 +1108,8 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                 with suppress(Exception):
                     event("model.budget.reserved",turn_id=claims.turn_id,model_request_id=reservation_id,
                         estimated_input_tokens=estimated_input,
+                        full_input_estimate=full_input,calibrated_input_estimate=candidate,
+                        prefix_matched=matched,calibration_applied=apply,
                         reserved_output_tokens=requested_output-estimated_input,
                         reserved_tokens=requested_output)
             body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode()
@@ -1142,16 +1161,23 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
         active[claims.nonce].add(response)
 
         token_finalized=False
-        async def finalize_tokens():
-            nonlocal token_finalized
-            if token_finalized or not reservation_id:return
-            token_finalized=True
+        provisional=False
+        async def finalize_tokens(*, complete=False):
+            nonlocal token_finalized, provisional
+            if not reservation_id or (token_finalized and not provisional):return
             usage=(activity.probe.token_usage.budget_charge(
                     settings.model_cache_read_budget_percent,
                     settings.model_cache_write_budget_percent)
-                if activity and activity.probe.input_tokens is not None
+                if complete and activity and activity.probe.input_tokens is not None
                 and activity.probe.output_tokens is not None else None)
+            if token_finalized and usage is None:return
             await activity_store.finalize_model_tokens(reservation_id,usage)
+            token_finalized=True
+            provisional=usage is None
+            if ticket is not None and not provisional:
+                calibration.finish(ticket, activity.probe.input_tokens if (
+                    response.is_success and not activity.probe.failed
+                ) else None)
 
         async def observe_chunk(chunk):
             if activity:
@@ -1162,7 +1188,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                     if observation is not None and activity.probe.completed:
                         observation["terminal_success"]=True
                     await activity.finish(response.status_code)
-                    await finalize_tokens()
+                    await finalize_tokens(complete=activity.probe.completed)
 
         async def content():
             stream_error = ""
@@ -1196,7 +1222,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                             active.pop(claims.nonce, None)
                         if activity:
                             await activity.finish(response.status_code, stream_error)
-                        await finalize_tokens()
+                            await finalize_tokens(complete=not stream_error and not activity.probe.failed)
                 # ASGI disconnect cancellation must not cancel the durable receipt.
                 finalizer = asyncio.create_task(finalize())
                 timing_finalizers.add(finalizer)

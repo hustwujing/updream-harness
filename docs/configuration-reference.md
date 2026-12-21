@@ -6,6 +6,15 @@ service loads. Run `python tools/configuration_reference.py` for Markdown or add
 type, default, constraints and purpose; `tests/test_configuration_reference.py`
 prevents an undocumented field from disappearing from the inventory.
 
+## Model input calibration
+
+`SANDBOX_HARNESS_MODEL_INPUT_CALIBRATION_ROUTES` is a JSON list of exact
+`harness/model` names. The default `[]` measures candidate estimates without
+changing reservations. For example, `["codex/gpt-6"]` applies a lower candidate
+only to matching append-only generations on that route. Unlisted routes keep
+the full estimate. Reload Gateway after changing the list. Empty it to roll back.
+The token limit, cached-input weights and maximum output policy stay independent.
+
 ## Model discovery
 
 PlatformWorker refreshes the model inventory independently of inference probes.

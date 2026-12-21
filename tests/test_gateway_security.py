@@ -116,7 +116,8 @@ def test_native_model_endpoint_policy_rejects_cross_protocol_and_unneeded_routes
     assert model_endpoint_kind(harness,suffix) is None
 
 
-async def test_native_auxiliary_model_routes_preserve_payload_and_budget_semantics(tmp_path,monkeypatch):
+@pytest.mark.parametrize("enabled",[False,True])
+async def test_native_auxiliary_model_routes_preserve_payload_and_budget_semantics(tmp_path,monkeypatch,enabled):
     import httpx
     import sandbox_harness.services.sandbox_gateway.gateway as gateway
     from sandbox_harness.common.models.model_activity import (OutputProbe)
@@ -153,15 +154,18 @@ async def test_native_auxiliary_model_routes_preserve_payload_and_budget_semanti
     monkeypatch.setattr(gateway,"send_with_start_timeout",respond)
     settings=Settings(backend="fake",data_root=tmp_path,
         database_url="sqlite+aiosqlite:///"+str(tmp_path/"native-routes.db"),
+        model_input_calibration_routes=["codex/selected-model"] if enabled else [],
         upstream_codex="http://codex",upstream_claude="http://claude")
     app=gateway.create_gateway(settings)
     endpoint=next(route.endpoint for route in app.routes if getattr(route,"path",None)=="/{path:path}")
 
+    grants={}
     async def invoke(harness,suffix,payload,query=b""):
         token,_=CapabilityCodec(settings.gateway_signing_key).issue(thread_id="thread",turn_id="turn",
             sandbox_id="sandbox",harness=harness,model="selected-model",
             routes=["/v1/models/"+harness.value],ttl_seconds=60,max_requests=10,
             max_public_requests=1,token_budget=100_000)
+        token=grants.setdefault(harness,token)
         body=json.dumps(payload).encode();sent=False
         async def receive():
             nonlocal sent
@@ -194,8 +198,24 @@ async def test_native_auxiliary_model_routes_preserve_payload_and_budget_semanti
     assert fields['estimated_input_tokens']+fields['reserved_output_tokens']==fields['reserved_tokens']
     assert fields['reserved_tokens']==store.reservations[0][1]
     assert set(fields)=={'estimated_input_tokens','reserved_output_tokens','reserved_tokens',
+                         'full_input_estimate','calibrated_input_estimate','prefix_matched','calibration_applied',
                          'turn_id','model_request_id'}
     assert store.finalized==[("request-0",6)]
+    history=[{"role":"user","content":"synthetic "*500}]
+    await invoke(Harness.CODEX,"/responses",{"input":history})
+    history.append({"role":"assistant","content":"reply"})
+    await invoke(Harness.CODEX,"/responses",{"input":history})
+    assert not reservations[-2]["prefix_matched"]
+    assert reservations[-1]["prefix_matched"]
+    assert reservations[-1]["calibration_applied"] is enabled
+    selected="calibrated_input_estimate" if enabled else "full_input_estimate"
+    assert store.reservations[-1][1]==reservations[-1][selected]+8192
+    assert reservations[-1]["calibrated_input_estimate"] < reservations[-1]["full_input_estimate"]
+    await invoke(Harness.CODEX,"/responses/compact",{"input":history})
+    history.append({"role":"user","content":"next"})
+    await invoke(Harness.CODEX,"/responses",{"input":history})
+    assert not reservations[-1]["prefix_matched"]
+    assert len(requests)==6
 
 
 @pytest.mark.parametrize("code,status", [("model_token_budget_exhausted",400),("model_token_budget_busy",429)])
@@ -570,3 +590,56 @@ async def test_terminal_frame_then_idle_remains_successful(tmp_path,monkeypatch)
     assert b'response.completed' in await iterator.__anext__()
     with pytest.raises(StopAsyncIteration):await iterator.__anext__()
     assert store.finalized==[("idle-request",5)]
+
+
+async def test_interrupted_stream_never_settles_an_initial_partial_usage(tmp_path,monkeypatch):
+    import httpx
+    class Stream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'data: {"type":"message_start","message":{"usage":{"input_tokens":2,"output_tokens":1}}}\n\n'
+    endpoint,request,store=await model_gateway_fixture(tmp_path,monkeypatch,Stream(),"text/event-stream")
+    response=await endpoint("v1/models/codex/responses",request)
+    assert [chunk async for chunk in response.body_iterator]
+    assert store.finalized==[("idle-request",None)]
+
+
+async def test_late_usage_after_terminal_frame_replaces_estimate_once(tmp_path,monkeypatch):
+    import httpx
+    class Stream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'data: {"type":"response.completed"}\n\n'
+            yield b'data: {"usage":{"input_tokens":5,"output_tokens":3}}\n\n'
+            yield b'data: [DONE]\n\n'
+    endpoint,request,store=await model_gateway_fixture(tmp_path,monkeypatch,Stream(),"text/event-stream")
+    response=await endpoint("v1/models/codex/responses",request)
+    assert len([chunk async for chunk in response.body_iterator])==3
+    assert store.finalized==[("idle-request",None),("idle-request",8)]
+
+
+async def test_budget_overrun_and_late_usage_settle_once_for_child_and_parent(tmp_path):
+    settings=Settings(backend='fake',data_root=tmp_path,
+        database_url='sqlite+aiosqlite:///'+str(tmp_path/'settle.db'))
+    store=Store(settings.database_url)
+    await store.initialize()
+    child=claims(settings,nonce="child",token_budget=10,parent_nonce="parent",parent_token_budget=12)
+    sibling=claims(settings,nonce="sibling",token_budget=12,parent_nonce="parent",parent_token_budget=12)
+    try:
+        await store.authorize_capability(child)
+        await store.reserve_model_tokens(child,"first",8)
+        assert (await store.finalize_model_tokens("first",None))["charged"]==8
+        assert (await store.finalize_model_tokens("first",None))["reused"]
+        assert (await store.authorize_capability(child,"check"))["token_remaining"]==2
+        assert await store.finalize_model_tokens("first",3)==dict(charged=3,reused=False)
+        assert await store.finalize_model_tokens("first",1)==dict(charged=3,reused=True)
+        assert (await store.authorize_capability(sibling,"check"))["token_remaining"]==9
+        await store.reserve_model_tokens(child,"second",4)
+        assert (await store.finalize_model_tokens("second",8))["charged"]==8
+        assert (await store.authorize_capability(child,"check"))["token_remaining"]==0
+        assert (await store.authorize_capability(sibling,"check"))["token_remaining"]==1
+        with pytest.raises(ValueError,match="model_token_budget_exhausted"):
+            await store.reserve_model_tokens(child,"third",1)
+        await store.reserve_model_tokens(sibling,"aborted",1)
+        await store.revoke_capability(sibling.nonce,sibling.expires_at)
+        assert await store.finalize_model_tokens("aborted",3)==dict(charged=0,reused=True)
+    finally:
+        await store.close()

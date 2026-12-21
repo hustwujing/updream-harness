@@ -64,9 +64,37 @@ response into ordinary input, cache-read input, cache-write input and output:
 
 Logical input is the sum of all input dimensions. The durable Turn budget uses
 configured cache-read/write policy percentages; these are not a pricing claim.
-Missing usage consumes the full reservation. Gateway preflight checks estimated
+Missing usage provisionally consumes the full reservation. Gateway preflight checks estimated
 input plus requested output against the remaining budget. PostgreSQL fences
 concurrent reservations. Settlement applies the cache weights to actual usage.
+
+Gateway compares the full input estimate with the previous successful logical
+input count plus 5% rounded up, 512 tokens and the increase in the full estimate.
+Use `services/sandbox_gateway/input_estimate.py` only on an exact history prefix
+with new items, identical options and the same grant, route and model. A process
+keeps up to 4096 digest records for 15 minutes. The records contain counts and
+keyed digests only. Compaction, changed history, missing usage, overlapping
+calls without a completed predecessor, process restart, inputs above 16 MiB
+or more than 4096 history items use the full estimate. Requests of 128 KiB
+or larger or with over 128 items compute digests off the event loop with
+two slots per process. Saturation skips calibration without waiting.
+Never use the cache
+read discount to guess a future cache hit.
+
+Before enabling a route, compare `model.budget.reserved` with
+`model.request.finished` by request ID. Measure underestimates separately
+for each model and check history rewrites, images and interrupted streams.
+Run `tests/test_gateway_input_estimate.py` and `tests/test_gateway_security.py`.
+Check both observation and enabled modes, including no additional upstream
+calls and identical forwarded input.
+
+The existing Core reservation row records an unconfirmed charge as `estimated`.
+Only a trusted usage receipt for that exact request can replace it with
+`finalized`. Never release tokens twice or revive a `released` reservation.
+When actual weighted usage exceeds the reservation, charge the reported
+amount against both ledgers and clamp available tokens to zero. Further
+admission remains fenced. No background request to a model is made to
+reconstruct missing usage.
 
 When an identical request cannot fit even after releasing every outstanding
 reservation, return HTTP 400 with `model_token_budget_exhausted`. Use HTTP 429

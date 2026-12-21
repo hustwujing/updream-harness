@@ -333,6 +333,8 @@ class Settings(BaseSettings):
     capability_request_limit: int = Field(default=200, ge=1, le=10000)
     capability_public_request_limit: int = Field(default=5000, ge=1, le=100000)
     model_token_budget: int = Field(default=2_000_000, ge=1)
+    model_input_calibration_routes: list[str] = Field(default_factory=list, max_length=256,
+        description="允许按上次实际输入和新增内容预留的 harness/model 精确列表。默认空列表只记录对比。按模型验证后启用，任一请求不满足历史前缀检查时使用全量估算。")
     model_cache_read_budget_percent: int = Field(default=10,ge=0,le=100)
     model_cache_write_budget_percent: int = Field(default=125,ge=0,le=500)
     gateway_request_max_bytes: int = Field(default=16 * 1024 * 1024, ge=1024, le=64 * 1024 * 1024)

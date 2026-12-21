@@ -1,0 +1,62 @@
+import pytest
+from sandbox_harness.services.sandbox_gateway.input_estimate import InputCalibration
+
+
+@pytest.mark.parametrize("field", ["messages", "input"])
+async def test_incremental_input_needs_exact_prefix_and_complete_receipt(field):
+    cache = InputCalibration()
+    scope = ("grant","turn","harness","model","route")
+    history = [{"role":"user","content":"private content"}]
+    config = {"tools":[{"name":"test"}], "instructions":"private system"}
+    first = await cache.begin(scope, {field:history,**config}, 135777, 500000)
+    assert not first.matched
+    cache.finish(first,65434)
+    second = await cache.begin(scope, {**config,field:history+[{"role":"assistant","content":"answer"}]},
+                         147945,520000)
+    assert second.matched and second.candidate == 81386
+    assert "private" not in repr(cache._entries)
+    cache.finish(second,None)
+    assert not (await cache.begin(scope,{**config,field:history*3},155000,560000)).matched
+
+
+@pytest.mark.parametrize("change", ["model","turn","route","grant","instructions","tools","rewrite",
+                                    "shrink","same","oversize","compact","previous_response","expired"])
+async def test_change_drops_calibration(change):
+    cache = InputCalibration()
+    scope = dict(model="m",turn="t",route="r",grant="g")
+    config = dict(instructions="a", tools=[],input=[1,2])
+    base = await cache.begin(scope,config,10000,20000)
+    cache.finish(base,5000)
+    config["input"] = [1,2,3]
+    if change in scope:scope[change]="new"
+    elif change in {"instructions","tools"}:config[change]="new"
+    elif change=="rewrite":config["input"]=[1,3,4]
+    elif change=="shrink":config["input"]=[1]
+    elif change=="same":config["input"]=[1,2]
+    elif change=="previous_response":config["previous_response_id"]="ref"
+    elif change=="expired":cache.ttl=0
+    ticket=await cache.begin(scope,config,11000,20000000 if change=="oversize" else 25000,
+                       generation=change!="compact")
+    assert ticket is None or not ticket.matched
+
+
+async def test_overlapping_calls_cannot_reinstall_stale_calibration():
+    cache = InputCalibration(capacity=1)
+    first = await cache.begin("s",{"input":[1]},10000,20000)
+    later = await cache.begin("s",{"input":[1,2]},11000,21000)
+    cache.finish(first,50)
+    cache.finish(later,5000)
+    cache.finish(later,1)
+    assert (await cache.begin("s",{"input":[1,2,3]},12000,22000)).candidate==6762
+    await cache.begin("another",{"input":[1]},9000,16000)
+    assert len(cache._entries)==1
+
+
+async def test_saturation_drops_baseline_instead_of_queueing():
+    cache = InputCalibration()
+    first = await cache.begin("s", {"input":[1]}, 10000, 20000)
+    cache.finish(first, 5000)
+    async with cache._slots, cache._slots:
+        assert await cache.begin("s", {"input":[1,2]}, 12000, 200000) is None
+    after = await cache.begin("s", {"input":[1,2,3]}, 13000, 200000)
+    assert not after.matched

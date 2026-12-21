@@ -66,8 +66,8 @@ class CapabilitiesTransactions:
                 row.public_request_count += 1
             return {"request_count":row.request_count,
                 "public_request_count":row.public_request_count,
-                "token_remaining":min(b.token_budget-b.token_reserved-b.token_consumed for b in budgets),
-                "token_unspent":min(b.token_budget-b.token_consumed for b in budgets)}
+                "token_remaining":max(0,min(b.token_budget-b.token_reserved-b.token_consumed for b in budgets)),
+                "token_unspent":max(0,min(b.token_budget-b.token_consumed for b in budgets))}
 
 
     async def revoke_capability(self, nonce: str, expires_at: int) -> None:
@@ -140,16 +140,24 @@ class CapabilitiesTransactions:
             reservation = await db.get(ModelTokenReservationRow, request_id, with_for_update=True)
             if not reservation:
                 raise KeyError("model_token_reservation_not_found")
-            if reservation.state == "finalized":
+            reported = type(usage_tokens) is int and 0 <= usage_tokens <= 2**31-1
+            if reservation.state in {"finalized", "released"} or (
+                    reservation.state == "estimated" and not reported):
                 return {"charged":reservation.charged,"reused":True}
             row = await db.get(CapabilityLedgerRow, reservation.nonce, with_for_update=True)
             parent = (await db.get(CapabilityLedgerRow, reservation.parent_nonce,
                 with_for_update=True)) if reservation.parent_nonce else None
-            charge = (usage_tokens if isinstance(usage_tokens,int) and not isinstance(usage_tokens,bool)
-                and 0 <= usage_tokens <= reservation.reserved else reservation.reserved)
-            row.token_reserved -= reservation.reserved; row.token_consumed += charge; row.updated_at = now()
-            if parent:
-                parent.token_reserved -= reservation.reserved
-                parent.token_consumed += charge; parent.updated_at = now()
-            reservation.charged = charge; reservation.state = "finalized"; reservation.updated_at = now()
+            charge = usage_tokens if reported else reservation.reserved
+            # A missing receipt is provisionally charged in full. A verified
+            # later receipt replaces that charge exactly once, without releasing
+            # the original reservation a second time.
+            for ledger in (row, parent):
+                if ledger is None:continue
+                if reservation.state == "reserved":
+                    ledger.token_reserved -= reservation.reserved
+                ledger.token_consumed = min(2**31-1, ledger.token_consumed + charge - reservation.charged)
+                ledger.updated_at = now()
+            reservation.charged = charge
+            reservation.state = "finalized" if reported else "estimated"
+            reservation.updated_at = now()
             return {"charged":charge,"reused":False}

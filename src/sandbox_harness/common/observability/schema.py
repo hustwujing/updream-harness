@@ -13,6 +13,7 @@ BUSINESS_FIELDS = frozenset({
     "cancelled", "capture_mode", "capture_session", "checkpointed", "count",
     "discovered_count", "disk_errors", "dropped_count", "duration_ms", "elapsed_seconds",
     "estimated_input_tokens", "reserved_output_tokens", "reserved_tokens",
+    "full_input_estimate", "calibrated_input_estimate", "prefix_matched", "calibration_applied",
     "error_code", "execution_id", "exit_code", "expired", "expired_checkpoint_count", "export_failures", "external_execution_id",
     "failed_families", "failure_origin", "failure_stage", "failures", "file_count", "file_id", "files", "final_state",
     "first_output_ms", "generation", "gap_count", "group_count", "group_id", "harness",
