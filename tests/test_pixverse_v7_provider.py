@@ -187,3 +187,46 @@ async def test_mismatched_or_malformed_poll_is_never_published(catalog,monkeypat
     receipt=await provider.poll({"provider_job_id":"123"})
     assert (receipt.status,receipt.provider_job_id,receipt.url)==("unknown","123","")
     assert receipt.error_code=="provider_result_unresolved"
+
+
+@pytest.mark.parametrize("kind", ["image", "video", "audio"])
+@pytest.mark.parametrize("failure", ["disconnected", "malformed", "rate_limited"])
+async def test_reference_upload_failure_cannot_start_generation(catalog, monkeypatch, kind, failure):
+    paths = []
+    def respond(request):
+        paths.append(request.url.path)
+        if failure == "disconnected":
+            raise httpx.ReadError("fixture", request=request)
+        if failure == "rate_limited":
+            return httpx.Response(429, json={})
+        return httpx.Response(200, json={"ErrCode": 0, "Resp": {"img_id": True, "media_id": True}})
+
+    monkeypatch.setenv("SANDBOX_HARNESS_PIXVERSE_API_KEY", "fixture")
+    publisher = SimpleNamespace(prepare=AsyncMock(return_value=[{"kind":kind, "role":"reference"}]))
+    provider = PixVerseV7Provider(SimpleNamespace(), catalog, publisher,
+        AsyncMock(return_value="https://fixture.invalid/ref"), AsyncMock())
+    async def client():
+        return httpx.AsyncClient(base_url=provider.base_url, transport=httpx.MockTransport(respond))
+    monkeypatch.setattr(provider, "_client", client)
+    job = {"references":[{"kind":kind}], "generation_mode":"multimodal_reference"}
+    result = await provider.prepare(job)
+    assert paths == ["/openapi/v2/image/upload" if kind == "image" else "/openapi/v2/media/upload"]
+    assert "_pixverse_refs" not in job
+    assert (result.status, result.error_code) == {
+        "disconnected": ("pending", "provider_service_unavailable"),
+        "rate_limited": ("pending", "provider_rate_limited"),
+        "malformed": ("failed", "provider_result_invalid"),
+    }[failure]
+
+
+async def test_cancel_cannot_consume_another_video_receipt(catalog, monkeypatch):
+    provider = PixVerseV7Provider(SimpleNamespace(), catalog, None, None, None)
+    def respond(request):
+        assert request.method == "GET" and request.url.path.endswith("/123")
+        return httpx.Response(200, json={"ErrCode":0,"Resp":{"id":999,"status":7}})
+    async def client():
+        return httpx.AsyncClient(base_url=provider.base_url, transport=httpx.MockTransport(respond))
+    monkeypatch.setattr(provider, "_client", client)
+    result = await provider.cancel({"provider_job_id":"123"})
+    assert (result.status, result.provider_job_id, result.error_code) == (
+        "pending", "123", "provider_cancel_outcome_unknown")

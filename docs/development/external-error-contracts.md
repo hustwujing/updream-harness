@@ -203,4 +203,6 @@ A missing Core Job cannot acknowledge a Media terminal outbox event.
 Treat ambiguous creation receipts as unresolved. Validate status type and
 identity before accepting PixVerse results. For a chat write with an ambiguous
 response, reuse the original key and target for an unchanged retry in the same
-page. A subsequent failed read must not undo an acknowledged write.
+tab across reloads when session storage is available. Keep at most 16 entries,
+with a SHA-256 fingerprint, target and idempotency key. Never store the message
+or attachments. Fall back to memory if storage is unavailable. A subsequent failed read must not undo an acknowledged write.

@@ -89,6 +89,28 @@ def public_job_result(value: dict | None, *, identity: str, origin: str) -> dict
     return safe
 
 
+_SITE_BUNDLE_ERRORS = frozenset({
+    "invalid_site_path", "invalid_site_slug", "site_archive_duplicate_path",
+    "site_archive_invalid", "site_archive_member_overflow", "site_archive_size_invalid",
+    "site_archive_special_file", "site_archive_truncated", "site_bundle_identity_mismatch",
+    "site_bundle_manifest_mismatch", "site_file_count_invalid", "site_file_identity_mismatch",
+    "site_file_size_invalid", "site_index_invalid", "site_index_missing",
+    "site_job_contract_invalid", "site_job_generation_required", "site_source_empty",
+    "site_source_not_directory", "site_source_special_file", "site_source_symlink",
+    "site_staged_files_mismatch", "site_total_size_invalid",
+})
+
+
+def site_bundle_error_code(value: str) -> str:
+    return value if value in _SITE_BUNDLE_ERRORS else "site_archive_invalid"
+
+
+def public_site_error_code(value: str) -> str:
+    if not value or value in {"site_draft_missing", "site_staging_unwritable", "site_dependency_unavailable"}:
+        return value or ""
+    return site_bundle_error_code(value)
+
+
 def public_media_failure(row):
     """Project the same receipt for details, graph and direct continuation."""
     if not row or not row.error_code:

@@ -6,7 +6,7 @@ from datetime import (datetime, timedelta)
 from pathlib import (PurePosixPath)
 from sqlalchemy import (or_, func, select, text, update)
 from sandbox_harness.common.contracts.domain import (identifier, now, SiteDeployJobView, SiteDraftView, SiteProjectView, SiteVersionView)
-from sandbox_harness.common.contracts.public_errors import public_job_result
+from sandbox_harness.common.contracts.public_errors import public_job_result, public_site_error_code
 from .models import (ArtifactRow, SiteDeployJobRow, SiteDraftFileRow, SiteDraftRow, SiteFileRow, SiteProjectRow, SiteVersionRow, ThreadRow, TurnRow, canonical_digest, utc_datetime)
 
 
@@ -24,12 +24,13 @@ class SitesTransactions:
 
     @staticmethod
     def _site_job_view(row: SiteDeployJobRow, public_url: str = "") -> SiteDeployJobView:
-        error=public_job_result({"error_code":row.error_code,"error_detail":row.error_detail},
+        code = public_site_error_code(row.error_code)
+        error=public_job_result({"error_code":code,"error_detail":row.error_detail},
             identity=row.id,origin="site-worker") if row.error_code else {}
         return SiteDeployJobView(id=row.id, thread_id=row.thread_id, turn_id=row.turn_id,
             project_id=row.project_id, draft_id=row.draft_id, name=row.name, slug=row.slug,
             status=row.status, phase=row.phase or "", progress=row.progress,
-            error_code=row.error_code or "", error_detail=row.error_detail or "",
+            error_code=code, error_detail=row.error_detail or "",
             error_message=error.get("error_message",""),
             error_reason=error.get("error_reason",""),
             error_action=error.get("error_guidance",""),

@@ -233,3 +233,25 @@ async def test_site_schema_upgrade_is_idempotent(tmp_path):
         draft_columns={row[1] for row in connection.execute("PRAGMA table_info(site_drafts)")}
     assert {"generation","attempt_count","next_attempt_at"}<=job_columns
     assert "request_digest" in draft_columns
+
+
+@pytest.mark.parametrize("message,code", [
+    ("site_index_missing", "site_index_missing"),
+    ("/workspace/private/fixture token=hidden", "site_archive_invalid"),
+    ("site_secret_fixture", "site_archive_invalid"),
+])
+async def test_site_validation_failure_never_publishes_exception_text(tmp_path,monkeypatch,message,code):
+    settings,store,objects,owner,thread,draft,job=await prepared(tmp_path,"validation")
+    worker=SiteWorker(settings,store,objects)
+    def invalid(*args,**kwargs):
+        raise ValueError(message)
+    monkeypatch.setattr("sandbox_harness.services.site_worker.site_worker.stage_site_archive",invalid)
+    try:
+        claimed=(await store.claim_site_jobs(worker.owner,1,lease_seconds=10))[0]
+        await worker.process(claimed)
+        failed=await store.get_site_job(job.id,owner)
+        assert failed.status=="failed" and failed.error_code==code
+        assert failed.troubleshooting_id and failed.error_reason
+        assert "fixture" not in failed.model_dump_json()+failed.error_detail
+    finally:
+        await store.close()

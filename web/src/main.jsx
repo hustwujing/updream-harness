@@ -1,3 +1,4 @@
+import {pendingChatWrites,writeSignature} from './pending-writes';
 import {distinctAttachments} from './attachment-names';
 import ToolFailure, {laterSuccessfulCommands} from './ToolFailure';
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
@@ -654,7 +655,7 @@ function App(){
  const toggleArchive=async()=>{await runSidebar('toggle-archive',async()=>{const next=!archiveMode,rows=await listThreads(next);newThread('replace');setArchiveMode(next);setThreads(rows);setSidebar(true)})};
  const beginNew=async()=>{const pending=String(sidebarBusy.current||'');if(pending&&!pending.startsWith('select-'))return;const fromArchive=archiveMode;sidebarBusy.current='';setSidebarAction({busy:'',error:''});newThread();if(!fromArchive)return;const busyId='new-thread';sidebarBusy.current=busyId;setSidebarAction({busy:busyId,error:''});setArchiveMode(false);setThreads([]);try{const rows=await listThreads(false);if(sidebarBusy.current===busyId)setThreads(rows)}catch(value){if(sidebarBusy.current===busyId)setSidebarAction({busy:'',error:sidebarMessage(value)})}finally{if(sidebarBusy.current===busyId){sidebarBusy.current='';setSidebarAction(current=>({...current,busy:''}))}}};
  const changeArchive=async value=>{await runSidebar(`archive-${value.id}`,async()=>{await setThreadArchived(value.id,!archiveMode);setThreads(current=>current.filter(item=>item.id!==value.id));if(value.id===selectedThread.current)newThread('replace')})};
- const pendingWrites=useRef(new Map());
+ const [pendingWrites]=useState(pendingChatWrites);
  const send=async(message,attachments,userSkillIds=[])=>{
   let selected=thread;
   if(!selected){
@@ -664,15 +665,13 @@ function App(){
   }
   if(threadControl?.state==='PAUSING'||threadControl?.state==='RESUMING')throw new Error('暂停状态正在切换，请稍后发送');
   if(threadControl?.state==='PAUSED')setThreadControl(await resumeThread(selected.id));
-  const signature=JSON.stringify([selected.id,message,attachments,userSkillIds,settings]);
-  const pending=pendingWrites.current;
+  const signature=writeSignature(selected.id,message,attachments,userSkillIds,settings);
+  const pending=pendingWrites;
   let attempt=pending.get(signature)??{
    turnId:activeTurn&&!shouldQueueNextTurn(activeTurn)?activeTurn.id:null,key:idempotencyKey()
   };
-  const remember=()=>{
-   pending.set(signature,attempt);
-   if(pending.size>16)pending.delete(pending.keys().next().value);
-  };
+  // Commit the key before dispatch so a reload during the request is safe.
+  pending.set(signature,attempt);
   const refreshAfterWrite=()=>refresh(selected).catch(()=>{}); // refresh publishes its own stale state
   let turn;
   try{
@@ -688,6 +687,7 @@ function App(){
     }catch(error){
      if(error.code!=='turn_not_accepting_input')throw error;
      attempt={turnId:null,key:idempotencyKey()};
+     pending.set(signature,attempt);
     }
    }
    turn=await createTurn(selected.id,{message,attachments,idempotency_key:attempt.key,...settings,
@@ -697,8 +697,7 @@ function App(){
    if(selectedThread.current!==selected.id)return;
    setTurns(current=>current.some(item=>item.id===turn.id)?current:[...current,turn]);
   }catch(error){
-   if(!error.status||error.status>=500||error.status===408)remember();
-   else pending.delete(signature);
+   if(error.status>=400&&error.status<500&&error.status!==408)pending.delete(signature);
    void refreshAfterWrite();
    throw error;
   }

@@ -8,7 +8,7 @@ from tempfile import NamedTemporaryFile
 import uuid
 
 from sandbox_harness.common.observability.observability import (add_link, event, operation)
-from sandbox_harness.common.contracts.public_errors import (external_error_detail)
+from sandbox_harness.common.contracts.public_errors import external_error_detail, site_bundle_error_code
 from sandbox_harness.common.storage.directories import (ensure_private_directory)
 from sandbox_harness.common.sites.site_bundle import (MAX_SITE_ARCHIVE_BYTES, stage_site_archive)
 
@@ -160,10 +160,11 @@ class SiteWorker:
             event("site.job.staging_unwritable",level=40,job_id=job["id"],
                 error_code="site_staging_unwritable")
         except ValueError as exc:
+            code = site_bundle_error_code(str(exc))
             await self.store.fail_site_job(job["id"],self.owner,generation,
-                error_code=str(exc)[:100],error_detail=external_error_detail(str(exc)[:100],
+                error_code=code,error_detail=external_error_detail(code,
                     "站点包内容无效，请修正文件后重新准备部署。"))
-            event("site.job.invalid",level=30,job_id=job["id"],error_code=str(exc)[:100])
+            event("site.job.invalid",level=30,job_id=job["id"],error_code=code)
         except Exception as exc:
             delay=min(300,self.retry_base*(2**max(0,job.get("attempt_count",1)-1)))
             await self.store.defer_site_job(job["id"],self.owner,generation,
