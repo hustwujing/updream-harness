@@ -105,7 +105,12 @@ must not depend on Redis.
   product does not interpolate message-body characters between envelopes. While
   a Turn is active, its transcript exposes stable cumulative received-response
   and public-text character counters. Both remain mounted across tool boundaries
-  and animate only toward observed values; only public text is rendered.
+  and animate only toward observed values. Render only public text.
+  Use one animation-frame clock for start and elapsed time. Clamp the
+  interpolation fraction to [0, 1] and preserve the largest observed cumulative
+  count for the same identity. Never use estimated or billed tokens for
+  character display. Verify delayed frames, rapid updates, tab resume and
+  reduced motion with `tests/browser_character_progress.cjs`.
 - Gateway model-round progress publishes content-free response and public-text
   character totals to the
   owner-scoped Redis live stream at the configured live interval. Execution

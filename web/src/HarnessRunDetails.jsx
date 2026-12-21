@@ -15,7 +15,7 @@ const tokenMetrics=[['ordinary','普通输入','ordinary_input_tokens'],['cache-
  ['cache-write','缓存写入','cache_write_input_tokens'],['output','输出','output_tokens']];
 export function tokenUsageTotal(usage={}){return tokenMetrics.reduce((total,value)=>total+Math.max(0,Number(usage[value[2]]||0)),0)}
 export function formatCompactTokens(value){const amount=Math.max(0,Number(value||0));if(amount>=1_000_000)return `${Number((amount/1_000_000).toFixed(amount>=10_000_000?0:1))}M`;if(amount>=1000)return `${Number((amount/1000).toFixed(amount>=100_000?0:1))}k`;return Math.round(amount).toLocaleString()}
-function AnimatedToken({nodeId,kind,value}){const characters=kind.endsWith('characters'),display=useAnimatedNumber(nodeId,value,characters?350:600);return <strong data-token-kind={kind} data-token-value={Math.round(display)} title={`${Math.round(Number(value||0)).toLocaleString()} ${characters?'字符':'tokens'}`}>{formatCompactTokens(display)}</strong>}
+function AnimatedToken({nodeId,kind,value}){const characters=kind.endsWith('characters'),display=useAnimatedNumber(nodeId,value,characters?350:600,null,characters);return <strong data-token-kind={kind} data-token-value={Math.round(display)} title={`${Math.round(Number(value||0)).toLocaleString()} ${characters?'字符':'tokens'}`}>{formatCompactTokens(display)}</strong>}
 function ActivityDetail({activity}){
  if(activity.status==='failed' && (activity.kind||activity.type)==='tool')return <ToolFailure item={activity}/>;
  const value=executionActivityDetail(activity,{limit:120});

@@ -6,6 +6,21 @@ const fs=require('node:fs');
  browser=await chromium.launch({headless:true,args:['--no-sandbox'],ignoreDefaultArgs:['--disable-dev-shm-usage']});
  const page=await browser.newPage({viewport:{width:390,height:844}}),errors=[];
  page.on('pageerror',error=>errors.push(error.message));
+ // A frame's timestamp can predate the effect that scheduled its callback.
+ await page.addInitScript(()=>{
+  const frame=window.requestAnimationFrame.bind(window);
+  window.requestAnimationFrame=callback=>frame(time=>callback(time-32));
+  window.counterSamples=[];
+  const Source=window.EventSource;
+  window.EventSource=class extends Source{
+   constructor(...args){super(...args);window.characterSource=this}
+  };
+  const observer=new MutationObserver(()=>{
+   const node=document.querySelector('.agent-character-progress[data-response-character-count]');
+   if(node)window.counterSamples.push([Number(node.dataset.responseCharacterCount),Number(node.dataset.characterCount)]);
+  });
+  observer.observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['data-response-character-count','data-character-count']});
+ });
  const now=new Date().toISOString(),started=new Date(Date.now()-10000).toISOString();
  const thread={id:'character-thread',title:'字符进度测试',harness:'codex',model:'gpt-5.6',reasoning_level:'standard',
   updated_at:now,latest_turn_id:'turn',latest_turn_state:'RUNNING',unread_completion:false};
@@ -62,6 +77,32 @@ const fs=require('node:fs');
  await page.waitForFunction(()=>Number(document.querySelector('.agent-character-progress')?.dataset.responseCharacterCount)===200);
  assert.match(await chat.textContent(),new RegExp(`已接收.*200.*字符.*正文.*${finalChat}.*字符`));
  await page.screenshot({path:`${evidenceRoot}/character-progress-chat-mobile.png`,fullPage:true});
+ // Burst of live events during an unfinished animation, then a stale count.
+ await page.evaluate(async()=>{
+  const send=n=>window.characterSource.dispatchEvent(new MessageEvent('model_character_progress',{data:
+   JSON.stringify({model_request_id:'request',output_characters:34,response_characters:n})}));
+  for(let n=210;n<=800;n+=10){send(n);await new Promise(resolve=>setTimeout(resolve,5))}
+  send(400);
+ });
+ const mid=Number(await chat.getAttribute('data-response-character-count'));
+ assert.ok(mid>200&&mid<800,'progress must animate while events keep arriving');
+ const session=await page.context().newCDPSession(page);
+ await session.send('Page.setWebLifecycleState',{state:'frozen'});
+ await new Promise(resolve=>setTimeout(resolve,150));
+ await session.send('Page.setWebLifecycleState',{state:'active'});
+ await page.waitForFunction(()=>Number(document.querySelector('.agent-character-progress')?.dataset.responseCharacterCount)===800);
+ const samples=await page.evaluate(()=>window.counterSamples);
+ assert.ok(new Set(samples.map(([n])=>n)).size>=4,'expected intermediate frames');
+ for(const [i,[received,output]] of samples.entries()){
+  const [previousReceived,previousOutput]=samples[i-1]||[0,0];
+  assert.ok(received>=previousReceived&&output>=previousOutput&&received>=output&&received<=800,
+   'counters must stay non-negative, ordered and within observed totals');
+ }
+ await page.emulateMedia({reducedMotion:"reduce"});
+ await page.evaluate(()=>window.characterSource.dispatchEvent(new MessageEvent("model_character_progress",{data:JSON.stringify({model_request_id:"request",output_characters:34,response_characters:900})})));
+ await page.waitForFunction(()=>Number(document.querySelector(".agent-character-progress")?.dataset.responseCharacterCount)===900);
+ assert.equal(await page.evaluate(()=>window.counterSamples.some(([n])=>n>800&&n<900)),false);
+ await page.emulateMedia({reducedMotion:"no-preference"});
 
  await page.locator('.execution-graph-trigger').click();
  await page.locator('[data-node-id="turn:primary"]').click();
@@ -85,6 +126,6 @@ const fs=require('node:fs');
  await page.screenshot({path:`${evidenceRoot}/character-progress-desktop.png`,fullPage:true});
  assert.deepEqual(errors,[]);
  console.log(JSON.stringify({passed:true,chat_start:[...initialText].length,chat_final:finalChat,
-  chat_response_final:200,graph_start:0,graph_final:160,graph_response_final:260,
+  chat_response_final:900,burst_intermediate:mid,minimum:Math.min(...samples.map(([n])=>n)),resume_verified:true,graph_start:0,graph_final:160,graph_response_final:260,
   animated_intermediate:true,page_errors:0}));
 }finally{await browser?.close()}})().catch(error=>{console.error(error);process.exit(1)});
