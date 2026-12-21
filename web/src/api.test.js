@@ -113,6 +113,12 @@ describe('API boundary',()=>{
    code:'media_confirmation_not_ready',
    message:'确认单正在准备中，请稍候；系统不会提交生成任务。'});
  });
+ it('retains a recognized upstream code during a proxy outage',async()=>{
+  globalThis.document={baseURI:'https://example.test/app/'};
+  globalThis.fetch=vi.fn(async()=>new Response(JSON.stringify({detail:'background_runtime_unavailable'}),{
+   status:502,headers:{'x-request-id':'fixture'}}));
+  await expect(api('background')).rejects.toMatchObject({code:'background_runtime_unavailable',requestId:'fixture'});
+ });
  it('never exposes an HTML proxy error body',async()=>{
   globalThis.document={baseURI:'https://example.test/sandbox-harness-platform-parallel/'};
   globalThis.fetch=vi.fn(async()=>new Response('<!doctype html><title>502 Bad Gateway</title>',{

@@ -214,7 +214,7 @@ def create_app(settings:ClientSettings|None=None,*,transport=None)->FastAPI:
             if spool is not None:spool.close()
             raise connect_error or RuntimeError("task_client_upstream_unavailable")
         allowed={key:value for key,value in response.headers.items() if key.lower() in {
-            "content-type","etag","retry-after","x-task-poll-after-ms","content-disposition"}}
+            "content-type","etag","x-request-id","x-trace-id","retry-after","x-task-poll-after-ms","content-disposition"}}
         if response.is_stream_consumed:
             payload=response.content;await response.aclose()
             if spool is not None:spool.close()

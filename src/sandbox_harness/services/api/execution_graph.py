@@ -11,7 +11,7 @@ from sqlalchemy import case,func,or_,select
 
 from sandbox_harness.common.contracts.domain import (TERMINAL, TurnState)
 from sandbox_harness.common.contracts.job_errors import (JOB_ERROR_CONTRACTS)
-from sandbox_harness.common.contracts.public_errors import (public_error_reason)
+from sandbox_harness.common.contracts.public_errors import (public_media_failure, public_job_result)
 from sandbox_harness.common.db.models import (InteractionRow, JobDisplayActivityRow, JobArtifactRow,
     JobAttemptRow, JobGroupDraftRow, ItemRow, JobGroupRow, JobOutboxRow, JobRow, MediaBatchRow,
     MediaDraftRow, MediaJobRow, ResourceReservationRow, ReviewGateRow, ThreadRow, TurnOrderRow,
@@ -465,9 +465,10 @@ class ExecutionGraphProjector:
             location_label=labels[location]+((' · '+runtime_profile) if location=='sandbox' and runtime_profile else '')
             try:result=json.loads(job.result_json or '{}')
             except (TypeError,ValueError):result={}
+            if not isinstance(result,dict):result={}
             error_code=(str(result.get('error_code') or '')
                 if job.state in {'FAILED','BLOCKED','UNKNOWN'} else '')
-            contract=JOB_ERROR_CONTRACTS.get(error_code)
+            failure=public_job_result(result,identity=job.id,origin='job-worker') if error_code else {}
             activity=model_activity.get((job.origin_turn_id,job.id),{
                 'token_usage':{field:0 for field in TOKEN_USAGE_FIELDS},'model_rounds':[]})
             capacity_waiting=(job.state in RUNNING_JOB_STATES and latest_attempt.get(job.id) is not None
@@ -494,15 +495,14 @@ class ExecutionGraphProjector:
                 'external_execution_count':attempt_counts.get(job.id,(0,0))[1],
                 'activity_count':activity_count.get(job.id,0),'job_id':job.id,'turn_id':job.origin_turn_id,
                 'capacity_waiting':capacity_waiting,
-                'error_code':error_code,
-                'error_summary':str(result.get('error_message') or public_error_summary(error_code)),
-                'error_reason':public_error_reason(result.get('error_detail')),
-                'error_guidance':str(result.get('error_guidance') or (
-                    contract.guidance if contract else '')),
-                'failed_phase':str(result.get('failed_phase') or ''),
-                'retryable':bool(result.get('retryable',False)),
-                'retry_class':str(result.get('retry_class') or ''),
-                'side_effect_state':str(result.get('side_effect_state') or ''),
+                'error_code':failure.get('error_code',''),'error_summary':failure.get('error_message',''),
+                'error_reason':failure.get('error_reason',''),
+                'error_guidance':failure.get('error_guidance',''),
+                'troubleshooting_id':failure.get('troubleshooting_id',''),
+                'failed_phase':failure.get('failed_phase',''),
+                'retryable':failure.get('retryable',False),
+                'retry_class':failure.get('retry_class',''),
+                'side_effect_state':failure.get('side_effect_state',''),
                 'artifacts':artifacts_by_job.get(job.id,[]),
                 'artifact_count':artifact_counts.get(job.id,0),
                 'artifacts_truncated':artifact_counts.get(job.id,0)>len(artifacts_by_job.get(job.id,[])),
@@ -546,7 +546,7 @@ class ExecutionGraphProjector:
             media=media_jobs_by_draft.get(draft.id)
             if not media:continue
             state=media_job_state(media.status);error_code=media.error_code if state in {'FAILED','UNKNOWN'} else ''
-            contract=JOB_ERROR_CONTRACTS.get(error_code)
+            failure=public_media_failure(media) if error_code else {}
             nodes.append({'id':'media-job:'+media.id,'type':'media_job','role':'媒体生成任务',
                 'title':f'{media.kind} · {media.model}','state':state,'visual_role':'media_generation','location':'external_provider',
                 'location_label':'外部服务','started_at':iso(media.created_at),'ended_at':iso(media.finished_at),
@@ -557,13 +557,14 @@ class ExecutionGraphProjector:
                 'provider_recovered':bool(media.provider_job_id and int(media.generation or 0)>1),
                 'activity_count':0,'turn_id':media.turn_id,
                 'media_job_id':media.id,'progress':media.progress,'phase':media.phase,
-                'error_code':error_code,'error_summary':public_error_summary(error_code),
-                'error_reason':public_error_reason(media.error_detail),
-                'error_guidance':contract.guidance if contract else '',
-                'failed_phase':contract.phase if contract else '',
-                'retryable':contract.retryable if contract else False,
-                'retry_class':contract.retry_class if contract else '',
-                'side_effect_state':contract.side_effect_state if contract else ''})
+                'error_code':failure.get('error_code',''),'error_summary':failure.get('error_message',''),
+                'error_reason':failure.get('error_reason',''),
+                'error_guidance':failure.get('error_guidance',''),
+                'troubleshooting_id':failure.get('troubleshooting_id',''),
+                'failed_phase':failure.get('failed_phase',''),
+                'retryable':failure.get('retryable',False),
+                'retry_class':failure.get('retry_class',''),
+                'side_effect_state':failure.get('side_effect_state','')})
             edges.append({'from':draft_id,'to':'media-job:'+media.id,'kind':'contains'})
         for gate in gates:
             identity='review-gate:'+gate.reviewer_job_id

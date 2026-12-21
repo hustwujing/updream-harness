@@ -2,6 +2,7 @@
 from sqlalchemy import select, text, update
 
 from sandbox_harness.common.contracts.domain import TERMINAL
+from .schema_conventions import CHECK_EXPRESSIONS
 from .domain_database import DomainDatabase, DomainIdentity
 from .models import SCHEMA_INITIALIZATION_LOCK_ID, TurnRow, canonical_digest
 
@@ -11,6 +12,9 @@ def previous_admission_shape(database):
     for table, name in (("threads", "priority"), ("turns", "admitted_at"), ("owner_admission", "priority")):
         shape[table] = {**shape[table], "columns": {
             key: value for key, value in shape[table]["columns"].items() if key != name}}
+        if "checks" in shape[table]:
+            shape[table]["checks"] = [check for check in shape[table]["checks"]
+                                      if check != f"ck_{table}_{name}"]
     return shape
 
 
@@ -47,6 +51,12 @@ async def migrate_turn_admission(database_url: str) -> bool:
             timestamp = ("TIMESTAMP WITH TIME ZONE" if connection.dialect.name == "postgresql"
                          else "DATETIME")
             await connection.exec_driver_sql("ALTER TABLE turns ADD COLUMN admitted_at " + timestamp)
+            if connection.dialect.name == "postgresql":
+                for table in ("threads", "owner_admission"):
+                    for expression, suffix in CHECK_EXPRESSIONS[table]:
+                        if suffix == "priority":
+                            await connection.exec_driver_sql(
+                                f"ALTER TABLE {table} ADD CONSTRAINT ck_{table}_priority CHECK ({expression})")
             await connection.run_sync(database._check_shape)
             await connection.execute(update(DomainIdentity.__table__).where(DomainIdentity.id == 1)
                                      .values(schema_digest=database.schema_digest))

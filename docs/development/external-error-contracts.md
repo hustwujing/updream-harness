@@ -191,3 +191,16 @@ alone does not prove that the upstream accepted execution.
 rejected submission and the canonical side-effect state through the Media
 adapter and generic Job error normalization. Endpoint recovery itself requires
 separate live Provider evidence; static model preflight does not establish it.
+
+## Receipt and projection checks
+
+Use public_media_failure for media details, graph nodes and direct or late
+continuations. Preserve the accepted provider identity when determining side
+effects. Use job-worker for the same Core Job in all views. Count unknown
+members separately and direct users to reconcile the existing request.
+A missing Core Job cannot acknowledge a Media terminal outbox event.
+
+Treat ambiguous creation receipts as unresolved. Validate status type and
+identity before accepting PixVerse results. For a chat write with an ambiguous
+response, reuse the original key and target for an unchanged retry in the same
+page. A subsequent failed read must not undo an acknowledged write.

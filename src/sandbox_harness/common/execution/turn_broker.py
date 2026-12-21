@@ -1915,6 +1915,9 @@ class Broker:
                     generation=generation,error_code="sandbox_creation_outcome_unknown")
             else:
                 error_code = getattr(exc, "error_code", type(exc).__name__)
+                if not getattr(exc, "error_code", None) and isinstance(exc, (
+                        httpx.ReadError, httpx.ReadTimeout, httpx.RemoteProtocolError)):
+                    error_code = "runtime_transport_interrupted"
                 error_detail = str(exc)
                 event("turn.execution.failed",level=logging.ERROR,exc=exc,turn_id=turn.id,execution_id=turn.runtime_execution_id)
                 if sandbox and not lost_lease and workspace_restore_confirmed:

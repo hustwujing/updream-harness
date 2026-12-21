@@ -258,7 +258,13 @@ class DomainDatabase:
                 actual["checks"]=sorted(value["name"] for value in
                     inspector.get_check_constraints(name))
             if actual != expected:
-                raise RuntimeError("database_schema_mismatch")
+                mismatch = RuntimeError("database_schema_mismatch")
+                fields = sorted(k for k in expected if actual.get(k) != expected[k])
+                mismatch.add_note(f"table={name} fields={','.join(fields)}")
+                if "checks" in fields:
+                    missing = sorted(set(expected["checks"]) - set(actual["checks"]))
+                    mismatch.add_note(f"missing_checks={','.join(missing[:10])}")
+                raise mismatch
 
     async def initialize(self):
         async with self.engine.begin() as connection:

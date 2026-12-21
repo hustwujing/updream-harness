@@ -52,7 +52,7 @@ const detailLabels={
  item_count:'内容数量',image_count:'图片',video_count:'视频',audio_count:'音频',model3d_count:'三维模型',
 };
 const mediaActionLabels={image:'生成图片',video:'生成视频',audio:'生成配音',model3d:'生成三维模型'};
-const workStateLabels={preparing:'准备中',waiting_confirmation:'等待确认',queued:'排队中',
+const workStateLabels={unknown:'结果待核对',preparing:'准备中',waiting_confirmation:'等待确认',queued:'排队中',
  running:'执行中',collecting:'正在收集结果',completed:'已完成',failed:'失败',cancelled:'已取消',
  cancelling:'正在取消',paused:'已暂停'};
 const workItemLabels={image:'图片',video:'视频',audio:'音频',model3d:'三维模型',operation:'固定任务',
@@ -148,6 +148,7 @@ function WorkSummary({work}){
   <div className="task-work-facts">
    {work.active>0&&<span>{work.active} 项执行中</span>}
    {work.waiting_confirmation>0&&<span>{work.waiting_confirmation} 项等待确认</span>}
+   {work.unknown>0&&<span>{work.unknown} 项结果待核对，请勿重复提交</span>}
    {work.failed>0&&<span className="failed">{work.failed} 项失败</span>}
   </div>
   <div className="task-work-groups">{groups.slice(0,3).map(renderGroup)}</div>
@@ -615,9 +616,19 @@ export default function TaskMode(){
      {task.error&&<details className="task-diagnostic">
       <summary>查看排查信息</summary>
       <p>{task.error.message||'任务未能完成。'}</p>
+      {task.error.reason&&<p>{task.error.reason}</p>}
+      {task.error.action&&<p>{task.error.action}</p>}
       <small>{task.error.code&&'错误代码 '+task.error.code}
        {task.error.troubleshooting_id&&' · 排查编号 '+task.error.troubleshooting_id}</small>
      </details>}
+     {task.result?.media?.filter(item=>item.error_code&&['failed','unknown'].includes(item.status)).map(item=>
+      <details className="task-diagnostic" key={item.id}>
+       <summary>{item.status==='unknown'?'媒体结果待核对，请勿重复提交':'媒体生成失败'} · {item.kind}</summary>
+       <p>{item.error_message}</p>
+       {item.error_reason&&<p>{item.error_reason}</p>}
+       {item.error_guidance&&<p>{item.error_guidance}</p>}
+       <small>错误代码 {item.error_code}{item.troubleshooting_id&&' · 排查编号 '+item.troubleshooting_id}</small>
+      </details>)}
      {task.result?.text&&<section className="task-result"><h3>任务结果</h3>
       <AgentMarkdown text={task.result.text} artifacts={[]} files={[]}/></section>}
      <TaskDeliverables task={task} onPreview={setPreview}/>

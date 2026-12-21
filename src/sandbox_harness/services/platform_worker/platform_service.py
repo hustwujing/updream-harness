@@ -357,7 +357,10 @@ class PlatformWorker:
                 "inspect_command":f"sandbox-media fetch --job-id {item['job_id']} --output /workspace/outputs/{item['job_id']}"
                     if candidate else "","error":item["error_code"] or "",
                 "error_reason":item.get("error_reason") or "",
-                "error_guidance":item.get("error_guidance") or ""})
+                "error_guidance":item.get("error_guidance") or "",
+                **{key:item[key] for key in ("error_code","error_message","failed_phase",
+                    "retryable","retry_class","side_effect_state","troubleshooting_id")
+                    if item.get("error_code") and key in item}})
         expired_only=bool(results) and all(item["status"]=="expired" for item in results)
         if expired_only:
             message=("[media_group_expired] The media drafts expired before confirmation. "

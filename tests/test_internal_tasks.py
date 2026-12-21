@@ -33,6 +33,16 @@ def test_task_signature_query_is_canonical():
         b"a=%2B&extern_user_id=user%20one&z=1")
 
 
+def test_unresolved_work_is_distinct_from_failed_and_running():
+    draft=SimpleNamespace(id="draft",kind="video",turn_id="turn")
+    media=SimpleNamespace(draft_id="draft",status="unknown")
+    job=SimpleNamespace(group_id="group",kind=SimpleNamespace(value="provider"),
+        state=SimpleNamespace(value="UNKNOWN"),group_public_title="")
+    work=task_work_summary([draft],{},[media],[job],[],[],[])
+    assert work["unknown"]==2 and work["failed"]==work["active"]==0
+    assert [group["state"] for group in work["groups"]]==["unknown","unknown"]
+
+
 def test_task_work_summary_projects_site_confirmation_and_progress():
     draft=SimpleNamespace(project_id="site-project",status="awaiting_confirmation")
     waiting=task_work_summary([],{},[],[],[draft],[],[])

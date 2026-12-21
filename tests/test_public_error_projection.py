@@ -10,6 +10,18 @@ from sandbox_harness.common.contracts.job_contracts import JobView
 from sandbox_harness.services.api.app import public_job_view
 
 
+def test_public_projection_removes_nested_diagnostics_and_keeps_one_job_identity():
+    for suffix in ("Bearer fixture", "token=fixture", "/workspace/tmp/fixture",
+                   'extra "access_token": "fixture"', "https://fixture.test", "api_key=fixture"):
+        source = {"error_code":"provider_input_invalid",
+            "error_detail":external_error_detail("invalid", "Unsupported size " + suffix),
+            "outputs":[{"role":"output", "error_detail":"fixture", "raw_error":"fixture"}]}
+        api = public_job_result(source, identity="a"*32, origin="job-worker")
+        assert "fixture" not in str(api)
+        assert api["outputs"] == [{"role":"output"}]
+        assert api == public_job_result(source, identity="a"*32, origin="job")
+
+
 def test_public_job_result_removes_internal_diagnostics_and_has_stable_reference():
     internal = {
         "error_code": "provider_service_unavailable",
@@ -145,3 +157,10 @@ def test_public_exception_code_only_preserves_stable_business_codes():
         "request_conflict",
     )=="request_conflict"
     assert public_exception_code(KeyError("thread_not_found"),"resource_not_found")=="resource_not_found"
+
+
+def test_malformed_historical_failure_keeps_projection_available():
+    result = public_job_result({"error_code":"ReadError /private/path", "failed_phase":[],
+        "side_effect_state":"x", "retry_class":"private path"}, identity="a"*32, origin="job-worker")
+    assert result["error_code"] == "worker_internal_error"
+    assert result["troubleshooting_id"] and "private" not in str(result)

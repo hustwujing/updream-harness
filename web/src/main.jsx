@@ -654,7 +654,59 @@ function App(){
  const toggleArchive=async()=>{await runSidebar('toggle-archive',async()=>{const next=!archiveMode,rows=await listThreads(next);newThread('replace');setArchiveMode(next);setThreads(rows);setSidebar(true)})};
  const beginNew=async()=>{const pending=String(sidebarBusy.current||'');if(pending&&!pending.startsWith('select-'))return;const fromArchive=archiveMode;sidebarBusy.current='';setSidebarAction({busy:'',error:''});newThread();if(!fromArchive)return;const busyId='new-thread';sidebarBusy.current=busyId;setSidebarAction({busy:busyId,error:''});setArchiveMode(false);setThreads([]);try{const rows=await listThreads(false);if(sidebarBusy.current===busyId)setThreads(rows)}catch(value){if(sidebarBusy.current===busyId)setSidebarAction({busy:'',error:sidebarMessage(value)})}finally{if(sidebarBusy.current===busyId){sidebarBusy.current='';setSidebarAction(current=>({...current,busy:''}))}}};
  const changeArchive=async value=>{await runSidebar(`archive-${value.id}`,async()=>{await setThreadArchived(value.id,!archiveMode);setThreads(current=>current.filter(item=>item.id!==value.id));if(value.id===selectedThread.current)newThread('replace')})};
- const send=async(message,attachments,userSkillIds=[])=>{let selected=thread;if(!selected){selected=await createThread({...settings,title:message.slice(0,72)});viewEpoch.current+=1;selectedThread.current=selected.id;setThreads(current=>[selected,...current]);setThread(selected);writeThreadUrl(selected.id)}if(threadControl?.state==='PAUSING'||threadControl?.state==='RESUMING')throw new Error('暂停状态正在切换，请稍后发送');if(threadControl?.state==='PAUSED')setThreadControl(await resumeThread(selected.id));if(activeTurn&&!shouldQueueNextTurn(activeTurn)){try{await appendTurnInput(activeTurn.id,{message,attachments,idempotency_key:idempotencyKey()});await refresh(selected);return}catch(error){await refresh(selected);if(error.code!=='turn_not_accepting_input')throw error}}const turn=await createTurn(selected.id,{message,attachments,idempotency_key:idempotencyKey(),...settings,delivery_mode:'queue',...(userSkillIds.length?{user_skill_ids:userSkillIds}:{})});setTurns(current=>[...current,turn]);if(!activeTurn)connect(turn,selected);await refresh(selected)};
+ const pendingWrites=useRef(new Map());
+ const send=async(message,attachments,userSkillIds=[])=>{
+  let selected=thread;
+  if(!selected){
+   selected=await createThread({...settings,title:message.slice(0,72)});
+   viewEpoch.current+=1;selectedThread.current=selected.id;
+   setThreads(current=>[selected,...current]);setThread(selected);writeThreadUrl(selected.id);
+  }
+  if(threadControl?.state==='PAUSING'||threadControl?.state==='RESUMING')throw new Error('暂停状态正在切换，请稍后发送');
+  if(threadControl?.state==='PAUSED')setThreadControl(await resumeThread(selected.id));
+  const signature=JSON.stringify([selected.id,message,attachments,userSkillIds,settings]);
+  const pending=pendingWrites.current;
+  let attempt=pending.get(signature)??{
+   turnId:activeTurn&&!shouldQueueNextTurn(activeTurn)?activeTurn.id:null,key:idempotencyKey()
+  };
+  const remember=()=>{
+   pending.set(signature,attempt);
+   if(pending.size>16)pending.delete(pending.keys().next().value);
+  };
+  const refreshAfterWrite=()=>refresh(selected).catch(()=>{}); // refresh publishes its own stale state
+  let turn;
+  try{
+   if(attempt.turnId){
+    try{
+     const receipt=await appendTurnInput(attempt.turnId,{message,attachments,idempotency_key:attempt.key});
+     if(!receipt?.id)throw new Error('追加消息的回执不完整，请刷新核对。');
+     if(receipt.status==='unknown')throw new Error('追加消息送达情况待核对，请勿重复提交。');
+     if(receipt.status==='failed')throw Object.assign(new Error('追加消息未送达。'),{status:409});
+     pending.delete(signature);
+     await refreshAfterWrite();
+     return;
+    }catch(error){
+     if(error.code!=='turn_not_accepting_input')throw error;
+     attempt={turnId:null,key:idempotencyKey()};
+    }
+   }
+   turn=await createTurn(selected.id,{message,attachments,idempotency_key:attempt.key,...settings,
+    delivery_mode:'queue',...(userSkillIds.length?{user_skill_ids:userSkillIds}:{})});
+   if(!turn?.id||turn.thread_id!==selected.id)throw new Error('发送回执不完整，请刷新核对。');
+   pending.delete(signature);
+   if(selectedThread.current!==selected.id)return;
+   setTurns(current=>current.some(item=>item.id===turn.id)?current:[...current,turn]);
+  }catch(error){
+   if(!error.status||error.status>=500||error.status===408)remember();
+   else pending.delete(signature);
+   void refreshAfterWrite();
+   throw error;
+  }
+  if(!activeTurn&&!terminalStates.has(turn.state)){
+   try{connect(turn,selected)}catch{/* Refresh also reconciles the active stream. */}
+  }
+  await refreshAfterWrite();
+ };
  const stop=async()=>{if(thread){setThreadControl(await pauseThread(thread.id));await refresh(thread)}};
  const togglePause=async()=>{if(!thread||controlBusy.current)return;controlBusy.current=thread.id;setControlAction({busy:true,error:''});try{if(threadControl?.state==='PAUSED')setThreadControl(await resumeThread(thread.id));else setThreadControl(await pauseThread(thread.id));await refresh(thread)}catch(value){setControlAction({busy:false,error:value.message||'暂停状态切换失败，请重试'})}finally{controlBusy.current='';setControlAction(current=>({...current,busy:false}))}};
  const answerInteraction=useCallback(async(interaction,value)=>{

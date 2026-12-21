@@ -99,7 +99,11 @@ class MediaAuthorityClient:
                 await self.media.finish_media_outbox(row['outbox_id'],owner,delivered=False,
                     error=type(exc).__name__,retry_after_seconds=30)
                 continue
-            terminal=source is None or JobState(source.state) in TERMINAL_JOB_STATES
+            if source is None:
+                await self.media.finish_media_outbox(row['outbox_id'],owner,delivered=False,
+                    error='source_job_missing',retry_after_seconds=30)
+                continue
+            terminal=JobState(source.state) in TERMINAL_JOB_STATES
             await self.media.finish_media_outbox(row['outbox_id'],owner,delivered=terminal,
                 error='' if terminal else 'source_job_pending',
                 retry_after_seconds=0 if terminal else 5)

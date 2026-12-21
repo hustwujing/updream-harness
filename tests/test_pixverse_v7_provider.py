@@ -83,7 +83,7 @@ async def test_pixverse_v7_text_submission_poll_and_error(catalog, monkeypatch):
             assert json.loads(request.content) == {"model": "v7", "prompt": "scene",
                 "duration": 5, "quality": "720p", "aspect_ratio": "16:9"}
             return httpx.Response(200, json={"ErrCode": 0, "Resp": {"video_id": 123456789}})
-        return httpx.Response(200, json={"ErrCode": 0, "Resp": {"status": 1,
+        return httpx.Response(200, json={"ErrCode": 0, "Resp": {"id": 123456789, "status": 1,
             "url": "https://media.pixverseai.cn/video.mp4"}})
 
     async def client():
@@ -158,3 +158,32 @@ async def test_pixverse_v7_reference_upload_and_payload(catalog, monkeypatch, mo
         "duration": 5, "quality": "720p", **({"aspect_ratio": "16:9"} if mode != "first_frame" else {}),
         **expected_fields}
     assert len({request.headers["ai-trace-id"] for request in requests}) == len(requests)
+
+
+@pytest.mark.parametrize("status,body,expected", [
+    (503, {"ErrCode":500100}, "provider_submission_outcome_unknown"),
+    (503, {}, "provider_submission_outcome_unknown"),
+    (200, {}, "provider_submission_outcome_unknown"),
+    (200, {"ErrCode":500090}, "provider_balance_insufficient"),
+    (200, {"ErrCode":400017}, "provider_input_invalid"),
+])
+async def test_submission_reclaim_does_not_replay(tmp_path,monkeypatch,status,body,expected):
+    from audit_error_propagation import isolated, submission
+    monkeypatch.setenv("SANDBOX_HARNESS_PIXVERSE_API_KEY","fixture")
+    result=await isolated(submission,status,body)
+    assert result["calls"]==["POST"]
+    assert result["outcomes"][0][2]==expected
+    assert (result["outcomes"][0][0]=="unknown")==expected.endswith("_unknown")
+
+
+@pytest.mark.parametrize("identity,state", [(999,1),(None,1),(123,True),(123,"1"),(123,[])])
+async def test_mismatched_or_malformed_poll_is_never_published(catalog,monkeypatch,identity,state):
+    provider=PixVerseV7Provider(SimpleNamespace(),catalog,None,None,None)
+    response={"ErrCode":0,"Resp":{"id":identity,"status":state,"url":"https://media.pixverseai.cn/fixture.mp4"}}
+    if identity is None:
+        del response["Resp"]["id"]
+    monkeypatch.setattr(provider,"_client",AsyncMock(side_effect=lambda:httpx.AsyncClient(
+        base_url=provider.base_url,transport=httpx.MockTransport(lambda _:httpx.Response(200,json=response)))))
+    receipt=await provider.poll({"provider_job_id":"123"})
+    assert (receipt.status,receipt.provider_job_id,receipt.url)==("unknown","123","")
+    assert receipt.error_code=="provider_result_unresolved"

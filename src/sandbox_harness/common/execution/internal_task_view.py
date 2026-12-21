@@ -175,11 +175,12 @@ async def task_action_detail(store,task_id,owner_id,action_id,version):
 
 
 def _work_group(group_id, kind, label, state, *, total, completed=0, failed=0,
-                cancelled=0, waiting_confirmation=0, active=0, items=None, progress=None):
+                unknown=0, cancelled=0, waiting_confirmation=0, active=0, items=None, progress=None):
     value = {"id": group_id, "type": kind, "label": label, "state": state,
         "total": total, "completed": completed, "failed": failed,
         "cancelled": cancelled, "waiting_confirmation": waiting_confirmation,
         "active": active, "items": items or {}}
+    if unknown:value["unknown"]=unknown
     if type(progress) is int:
         value["progress"] = max(0, min(100, progress))
     return value
@@ -197,7 +198,7 @@ def task_work_summary(media_drafts, media_batches, media_jobs, jobs, site_drafts
         batch = media_batches.get(turn_id) or {}
         counts = {kind: sum(value.kind == kind for value in drafts)
                   for kind in ("image", "video", "audio", "model3d")}
-        completed = failed = cancelled = waiting = active = 0
+        completed = failed = cancelled = waiting = active = unknown = 0
         collecting = running = False
         progress_values = []
         for draft in drafts:
@@ -205,7 +206,9 @@ def task_work_summary(media_drafts, media_batches, media_jobs, jobs, site_drafts
             if job:
                 if job.status == "succeeded":
                     completed += 1; progress_values.append(100)
-                elif job.status in {"failed", "unknown"}:
+                elif job.status == "unknown":
+                    unknown += 1
+                elif job.status == "failed":
                     failed += 1
                 elif job.status == "cancelled":
                     cancelled += 1
@@ -227,6 +230,8 @@ def task_work_summary(media_drafts, media_batches, media_jobs, jobs, site_drafts
         elif active:
             state = ("preparing" if batch.get("status") == "open" else
                      "collecting" if collecting else "running" if running else "queued")
+        elif unknown:
+            state = "unknown"
         elif failed:
             state = "failed"
         elif completed:
@@ -237,7 +242,7 @@ def task_work_summary(media_drafts, media_batches, media_jobs, jobs, site_drafts
                     if len(progress_values) == len(drafts) else None)
         groups.append(_work_group("media:" + turn_id, "media", "内容生成", state,
             total=len(drafts), completed=completed, failed=failed, cancelled=cancelled,
-            waiting_confirmation=waiting, active=active,
+            waiting_confirmation=waiting, active=active, unknown=unknown,
             items={key:value for key,value in counts.items() if value}, progress=progress))
 
     jobs_by_group = {}
@@ -249,14 +254,16 @@ def task_work_summary(media_drafts, media_batches, media_jobs, jobs, site_drafts
         states = [value.state.value for value in rows]
         kinds = [value.kind.value for value in rows]
         completed = states.count("SUCCEEDED")
-        failed = sum(value in {"FAILED", "BLOCKED", "UNKNOWN"} for value in states)
+        failed = sum(value in {"FAILED", "BLOCKED"} for value in states)
+        unknown = states.count("UNKNOWN")
         cancelled = states.count("CANCELLED")
-        active = len(rows) - completed - failed - cancelled
+        active = len(rows) - completed - failed - cancelled - unknown
         if active:
             state = ("cancelling" if "CANCELLING" in states else "paused" if all(
                 value == "PAUSED" for value in states if value not in {"SUCCEEDED", "FAILED", "CANCELLED"})
                 else "running" if any(value in {"RUNNING", "WAITING_EXTERNAL", "PAUSING"}
                     for value in states) else "queued")
+        elif unknown:state = "unknown"
         elif failed:state = "failed"
         elif completed:state = "completed"
         else:state = "cancelled"
@@ -267,7 +274,7 @@ def task_work_summary(media_drafts, media_batches, media_jobs, jobs, site_drafts
         groups.append(_work_group("jobs:" + group_id,
             next(iter(distinct)) if len(distinct) == 1 else "subtask", label, state,
             total=len(rows), completed=completed, failed=failed, cancelled=cancelled,
-            active=active, items={key:kinds.count(key) for key in sorted(distinct)}))
+            active=active, unknown=unknown, items={key:kinds.count(key) for key in sorted(distinct)}))
 
     confirmed_groups = set(jobs_by_group)
     for draft in job_drafts:
@@ -316,15 +323,17 @@ def task_work_summary(media_drafts, media_batches, media_jobs, jobs, site_drafts
             total=1, completed=completed, failed=failed, cancelled=cancelled,
             waiting_confirmation=waiting, active=active, items={"site":1}, progress=progress))
 
-    order = {"waiting_confirmation":0, "failed":1, "running":2, "collecting":2,
+    order = {"unknown":0, "waiting_confirmation":0, "failed":1, "running":2, "collecting":2,
              "queued":3, "preparing":3, "cancelling":3, "paused":4,
              "completed":5, "cancelled":6}
     groups.sort(key=lambda value:(order.get(value["state"], 9), value["id"]))
+    unknown_total=sum(value.get("unknown",0) for value in groups)
     return {"total":sum(value["total"] for value in groups),
         "completed":sum(value["completed"] for value in groups),
         "active":sum(value["active"] for value in groups),
         "waiting_confirmation":sum(value["waiting_confirmation"] for value in groups),
         "failed":sum(value["failed"] for value in groups),
+        **({"unknown":unknown_total} if unknown_total else {}),
         "cancelled":sum(value["cancelled"] for value in groups), "groups":groups}
 
 
@@ -475,12 +484,14 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
         response["pause_degraded"] = control.degraded
     if status == "FAILED" and task.execution_kind == "operation" and jobs:
         job = next(job for job in jobs if job.state.value != "SUCCEEDED")
-        result = public_job_result(job.result, identity=job.id, origin="job")
+        result = public_job_result(job.result, identity=job.id, origin="job-worker")
         response["error"] = {"code": result.get("error_code", "task_operation_failed"),
                              "message": result.get("error_message", ""),
+                             "reason": result.get("error_reason", ""),
+                             "action": result.get("error_guidance", ""),
                              "troubleshooting_id": result.get("troubleshooting_id", "")}
     elif status == "FAILED" and turn:
-        response["error"] = {"code": turn.error_code, "message": turn.error_message,
+        response["error"] = {"code": turn.error_code, "message": turn.error_message, "action": turn.error_action,
                              "troubleshooting_id": turn.troubleshooting_id}
     if include_result and status in {"SUCCEEDED", "FAILED", "CANCELLED"}:
         messages = await store.internal_task_items(task_id, [ItemType.AGENT_MESSAGE.value], 100)
@@ -491,6 +502,10 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
             "completion":json.loads(task.completion_receipt_json or "{}")}
         response["result"]["media"] = [{"id": value.id, "kind": value.kind,
             "status": value.status, "progress": value.progress, "error_code": value.error_code,
+            "error_message": value.error_message, "error_reason": value.error_reason,
+            "error_guidance": value.error_guidance, "troubleshooting_id": value.troubleshooting_id,
+            "side_effect_state": value.side_effect_state, "retry_class": value.retry_class,
+            "failed_phase": value.failed_phase, "retryable": value.retryable,
             "artifacts": [{"id": output.artifact_id, "path": output.filename,
                 "mime": output.mime, "size": output.size} for output in value.outputs if output.artifact_id]}
             for value in media]

@@ -1,5 +1,6 @@
 """Media authority used by MediaWorker without core database access."""
 from __future__ import annotations
+from sandbox_harness.common.contracts.public_errors import public_media_failure
 
 import json
 import re
@@ -357,9 +358,9 @@ class MediaRepository(DomainDatabase, MediaReferencesTransactions,
                 "output_object_ref": row.output_object_ref if row else "",
                 "output_mime": row.output_mime if row else "",
                 "output_size": row.output_size if row else 0,
-                "error_code": row.error_code if row else "",
-                "error_detail": row.error_detail if row else "",
-                "error_guidance": "", "output_role": draft.output_role,
+                "error_code": "", "error_reason": "", "error_guidance": "",
+                **public_media_failure(row),
+                "output_role": draft.output_role,
                 "project_path": self._media_project_path(row.id, row.output_mime)
                     if row and output and output.project_file_id
                     and row.output_role in {"workspace", "delivery"} else "",

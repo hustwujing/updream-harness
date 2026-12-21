@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from sandbox_harness.common.contracts.job_errors import (JOB_ERROR_CONTRACTS)
 
-MEDIA_ERROR_CODES=("provider_input_invalid","provider_content_policy_rejected",
+MEDIA_ERROR_CODES=("provider_balance_insufficient","provider_rate_limit_exhausted",
+    "provider_input_invalid","provider_content_policy_rejected",
     "provider_authentication_failed","provider_permission_denied","provider_rate_limited",
     "provider_endpoint_unavailable",
     "provider_service_unavailable","provider_submission_outcome_unknown",

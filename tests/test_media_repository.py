@@ -293,6 +293,7 @@ async def test_media_authority_delivers_source_terminal_outbox_only_after_core_t
     class Core:
         state=JobState.WAITING_EXTERNAL
         async def get_job(self,job_id):
+            if self.state is None:return None
             return SimpleNamespace(id=job_id,state=self.state)
 
     class Media:
@@ -307,6 +308,9 @@ async def test_media_authority_delivers_source_terminal_outbox_only_after_core_t
     core=Core();media=Media();authority=MediaAuthorityClient(core,media)
     assert await authority.deliver_terminal_outbox_once("relay")==0
     assert media.finished==[(False,"source_job_pending",5)]
+    core.state=None
+    assert await authority.deliver_terminal_outbox_once("relay")==0
+    assert media.finished[-1]==(False,"source_job_missing",30)
     core.state=JobState.SUCCEEDED
     assert await authority.deliver_terminal_outbox_once("relay")==1
     assert media.finished[-1]==(True,"",0)
@@ -422,3 +426,9 @@ async def test_media_worker_executes_authorized_source_job_with_media_database_o
         assert len(value.outputs) == 1 and value.outputs[0].artifact_id == ""
     finally:
         await repository.close()
+
+
+async def test_direct_failure_continuation_matches_public_media_receipt():
+    from audit_error_propagation import continuation, isolated
+    fields=await isolated(continuation)
+    assert all(fields.values()),fields

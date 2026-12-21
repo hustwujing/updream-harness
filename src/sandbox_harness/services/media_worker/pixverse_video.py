@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import re
 import uuid
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 import httpx
@@ -29,7 +30,7 @@ class PixVerseV7Provider:
         self.downloader = downloader
         base = str(getattr(settings, "pixverse_base_url", "https://app-api.pixverseai.cn")).rstrip("/")
         parsed = urlsplit(base)
-        if parsed.scheme != "https" or parsed.netloc != "app-api.pixverseai.cn" or parsed.path:
+        if parsed.scheme != "https" or parsed.netloc != "app-api.pixverseai.cn" or parsed.path or parsed.query or parsed.fragment:
             raise ValueError("pixverse_base_url_invalid")
         self.base_url = base
 
@@ -52,6 +53,8 @@ class PixVerseV7Provider:
     def _error(status, code):
         if code in {10001, 10002, 10003, 10004, 10005} or status in {401, 403}:
             return "provider_authentication_failed"
+        if code == 500090:
+            return "provider_balance_insufficient"
         if code == 500020:
             return "provider_permission_denied"
         if code in {500052, 500054, 500063}:
@@ -120,34 +123,57 @@ class PixVerseV7Provider:
             return ProviderResult("unknown", error_code="provider_submission_outcome_unknown")
         code, data = self._decode(response)
         identity = data.get("video_id") if data else None
-        if code == 0 and response.is_success and type(identity) is int and identity > 0:
+        if (response.is_success and code == 0 and type(identity) is int
+                and 0 < identity < 10**20):
             return ProviderResult("accepted", provider_job_id=str(identity))
-        if code == 0 or response.status_code >= 500 and code is None:
-            return ProviderResult("unknown", error_code="provider_submission_outcome_unknown")
+        # An internal error or a contradictory receipt cannot prove rejection.
         error = self._error(response.status_code, code)
-        return ProviderResult("pending" if error in {"provider_rate_limited", "provider_service_unavailable"}
-            else "failed", error_code=error)
+        if (identity is not None or response.status_code >= 500 or code == 0
+                or error in {"provider_service_unavailable", "provider_result_invalid"}):
+            return ProviderResult("unknown", error_code="provider_submission_outcome_unknown")
+        if error == "provider_rate_limited":
+            if job.get("generation", 1) >= 6:
+                return ProviderResult("failed", error_code="provider_rate_limit_exhausted")
+            return ProviderResult("pending", error_code=error)
+        return ProviderResult("failed", error_code=error)
 
     async def poll(self, job):
         identity = str(job["provider_job_id"])
         if not re.fullmatch(r"[1-9][0-9]{0,19}", identity):
             return ProviderResult("failed", error_code="provider_result_invalid")
+        def deferred(code):
+            started = job.get("provider_started_at")
+            if isinstance(started, str):
+                started = datetime.fromisoformat(started)
+            if isinstance(started, datetime):
+                if started.tzinfo is None:
+                    started = started.replace(tzinfo=timezone.utc)
+                if (datetime.now(timezone.utc)-started).total_seconds() >= self.settings.video_task_timeout_seconds:
+                    return ProviderResult("unknown", provider_job_id=identity,
+                        error_code="provider_result_unresolved")
+            return ProviderResult("pending", provider_job_id=identity, error_code=code)
+
         try:
             async with await self._client() as client:
                 response = await client.get("/openapi/v2/video/result/" + identity,
                     headers=self._headers())
         except httpx.HTTPError:
-            return ProviderResult("pending", provider_job_id=identity,
-                error_code="provider_poll_unavailable")
+            return deferred("provider_poll_unavailable")
         code, data = self._decode(response)
         if code != 0 or not response.is_success or data is None:
             error = self._error(response.status_code, code)
-            return ProviderResult("pending" if error in {"provider_rate_limited", "provider_service_unavailable"}
-                else "unknown", provider_job_id=identity, error_code=error)
+            if error in {"provider_rate_limited", "provider_service_unavailable"}:
+                return deferred("provider_poll_unavailable")
+            return ProviderResult("unknown", provider_job_id=identity,
+                error_code="provider_result_unresolved")
         state = data.get("status")
+        returned_ids = [data[k] for k in ("id", "video_id") if k in data]
+        if (type(state) is not int or not returned_ids or any(type(value) is not int or str(value) != identity
+                                         for value in returned_ids)):
+            return ProviderResult("unknown", provider_job_id=identity,
+                error_code="provider_result_unresolved")
         if state in {3, 4, 5, 9, 10}:
-            return ProviderResult("pending", provider_job_id=identity,
-                error_code="provider_poll_deferred")
+            return deferred("provider_poll_deferred")
         if state == 7:
             return ProviderResult("failed", provider_job_id=identity,
                 error_code="provider_content_policy_rejected")
@@ -159,7 +185,13 @@ class PixVerseV7Provider:
                 error_code="provider_job_expired")
         if state == 1:
             video = data.get("url")
-            valid = isinstance(video, str) and video.startswith("https://")
+            try:
+                parsed = urlsplit(video) if isinstance(video, str) else None
+                valid = bool(parsed and parsed.scheme == "https" and parsed.hostname
+                    and parsed.username is None and parsed.port in (None,443) and parsed.path
+                    and not any(char.isspace() for char in video))
+            except ValueError:
+                valid = False
             return ProviderResult("success" if valid else "failed", url=video if valid else "",
                 provider_job_id=identity, error_code="" if valid else "provider_result_invalid")
         return ProviderResult("unknown", provider_job_id=identity,

@@ -5,9 +5,7 @@ from datetime import (datetime,timedelta)
 from sqlalchemy import (func, select, update)
 from sqlalchemy.ext.asyncio import (AsyncSession)
 from sandbox_harness.common.contracts.domain import (TurnState, TERMINAL, identifier, now, MediaDraftView, MediaJobView, MediaJobOutputView)
-from sandbox_harness.common.contracts.job_errors import (job_error_payload)
-from sandbox_harness.common.contracts.public_errors import (public_error_reason)
-from sandbox_harness.common.contracts.errors import error_reference
+from sandbox_harness.common.contracts.public_errors import public_media_failure
 from .models import (ArtifactRow, MediaBatchRow, MediaDraftRow, MediaJobOutputRow, MediaJobRow, ThreadRow, TurnRow, utc_datetime)
 
 
@@ -31,10 +29,7 @@ class MediaDraftsTransactions:
             credits = float(row.credits_consumed) if row.credits_consumed else None
         except ValueError:
             credits = None
-        error=(job_error_payload(row.error_code,detail=row.error_detail)
-            if row.error_code else {})
-        if row.provider_job_id and error.get('side_effect_state') in {'none','possible'}:
-            error['side_effect_state']='accepted'
+        error=public_media_failure(row)
         polling=bool(row.provider_job_id and row.status in {'submitted','running','unknown'})
         last_checked=utc_datetime(row.updated_at) if polling else None
         return MediaJobView(id=row.id, draft_id=row.draft_id or "", thread_id=row.thread_id,
@@ -51,10 +46,9 @@ class MediaDraftsTransactions:
             provider_job_short_id=(row.provider_job_id[:8] if row.provider_job_id else ""),
             error_code=row.error_code or "", error_detail=row.error_detail or "",
             error_message=error.get('error_message',''),
-            error_reason=public_error_reason(row.error_detail),
+            error_reason=error.get("error_reason",""),
             error_guidance=error.get('error_guidance',''),failed_phase=error.get('failed_phase',''),
-            troubleshooting_id=(error_reference("media-worker",row.id,row.error_code)
-                if row.error_code else ""),
+            troubleshooting_id=error.get("troubleshooting_id",""),
             retryable=bool(error.get('retryable',False)),retry_class=error.get('retry_class',''),
             side_effect_state=error.get('side_effect_state',''),
             cancelable=row.execution_mode == "async" and row.cancellation_mode == "supported",

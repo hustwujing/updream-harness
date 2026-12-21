@@ -13,6 +13,8 @@ const assert=require('node:assert/strict');
   let stage=0, submits=0, actionResponses=0, actionReads=0, staleAfterResponseReads=0;
   let responseAccepted=false,failedRead=false,failForegroundRead=false,streamRequests=0,listReads=0,statusReads=0,graphReads=0,detailReads=0;
   const catalog=[{id:'codex',label:'Codex',available:true,default_model:'gpt-5.6',models:[{id:'gpt-5.6',label:'GPT-5.6',available:true,reasoning:[{id:'standard',label:'标准'}]}]}];
+  const media=[{id:'uncertain',kind:'video',status:'unknown',error_code:'provider_result_unresolved',
+   error_message:'生成结果待核对',error_reason:'示例原因',error_guidance:'请核对原订单',troubleshooting_id:'test-ref'}];
   const workSummary={total:5,completed:2,active:2,waiting_confirmation:0,failed:0,cancelled:1,groups:[
    {id:'media',type:'media',label:'内容生成',state:'running',total:3,completed:1,active:2,failed:0,cancelled:0,waiting_confirmation:0,items:{video:1,audio:2}},
    {id:'operation',type:'harness',label:'脚本事实核验',state:'completed',total:1,completed:1,active:0,failed:0,cancelled:0,waiting_confirmation:0,items:{harness:1}},
@@ -82,7 +84,7 @@ const assert=require('node:assert/strict');
       recent_steps:[{id:'model',kind:'model',status:'in_progress',response_characters:240,output_characters:35,updated_at:new Date().toISOString()}]}});}
     if(stage===4){
      if(responseAccepted&&++staleAfterResponseReads>1){stage=5;return respond({task_id:id,status:'SUCCEEDED',
-      pending_actions:[],result:{text:'审计完成',artifacts:[
+      pending_actions:[],result:{text:'审计完成',media,artifacts:[
        {id:'report',path:'outputs/audit-report.md',mime:'text/markdown',size:1536}]}});}
      actionReads++;if(actionReads>1)await new Promise(resolve=>setTimeout(resolve,200));
      return respond({task_id:id,status:'ACTION_REQUIRED',generation:5,poll_after_ms:10,
@@ -91,7 +93,7 @@ const assert=require('node:assert/strict');
       {action_id:'action-1',version:'b'.repeat(64),kind:'media_batch',summary:'确认生成 3 项内容',
        details:{item_count:3,video_count:1,audio_count:2},
        decisions:['approve','reject'],questions:[]}]});}
-    return respond({task_id:id,status:'SUCCEEDED',pending_actions:[],result:{text:'审计完成',artifacts:[
+    return respond({task_id:id,status:'SUCCEEDED',pending_actions:[],result:{text:'审计完成',media,artifacts:[
      {id:'report',path:'outputs/audit-report.md',mime:'text/markdown',size:1536}]}});
    }
    if(path.endsWith('/events'))streamRequests++;
@@ -193,6 +195,10 @@ const assert=require('node:assert/strict');
   await page.getByText('已提交确认，正在等待任务继续。',{exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'确认',exact:true}).count(),0);
   await page.getByText('审计完成',{exact:true}).waitFor();
+  await page.getByText('媒体结果待核对，请勿重复提交 · video',{exact:true}).click();
+  await page.getByText('示例原因',{exact:true}).waitFor();
+  await page.getByText('请核对原订单',{exact:true}).waitFor();
+  await page.getByText(/排查编号 test-ref/).waitFor();
   const artifact=page.locator('.task-artifact-card',{hasText:'audit-report.md'});
   await artifact.getByRole('button',{name:'预览'}).click();
   await page.getByRole('dialog').waitFor();

@@ -626,6 +626,7 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
             <b>{selected.error_summary}</b>
             {selected.error_reason && <span>{selected.error_reason}</span>}
             {selected.error_guidance && <small>{selected.error_guidance}</small>}
+            {selected.troubleshooting_id && <small>排查编号 {selected.troubleshooting_id}</small>}
           </p>
         )}
         {activityError && (

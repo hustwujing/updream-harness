@@ -948,7 +948,8 @@ class MediaWorker:
                 if response.status_code != 429:
                     break
                 if attempt >= maximum_retries:
-                    return ProviderResult("failed", error="tripo_submit_rate_limited")
+                    return ProviderResult("failed", error="tripo_submit_rate_limited",
+                        error_code="provider_rate_limit_exhausted")
                 delay = self._tripo_retry_delay(response, attempt)
                 await self.store.update_media_job(job["id"], self.owner, job["generation"], status="running",
                     phase="provider_rate_limited")
@@ -1023,7 +1024,9 @@ class MediaWorker:
             if status in {"failed", "cancelled", "canceled", "banned", "expired"}:
                 code = re.sub(r"[^A-Za-z0-9_.-]", "_", str(data.get("error_code") or "unknown"))[:80]
                 return ProviderResult("failed", provider_job_id=task_id,
-                    error="tripo_provider_failed:" + code)
+                    error="tripo_provider_failed:" + code,
+                    error_code={"expired":"provider_job_expired","banned":"provider_content_policy_rejected"
+                        }.get(status,"provider_processing_failed"))
             if status == "unknown" or not status:
                 unknown_count += 1
             await self.store.update_media_job(job["id"], self.owner, job["generation"], status="running",

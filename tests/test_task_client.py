@@ -25,7 +25,7 @@ def test_task_client_injects_external_user_and_signs_without_exposing_key(tmp_pa
         value=json.loads(body)
         assert value["extern_user_id"].startswith("anon_")
         assert value["extern_user_id"]!="business-user"
-        return httpx.Response(202,json={"task_id":"task-1"})
+        return httpx.Response(202,json={"task_id":"task-1"},headers={"x-request-id":"upstream-id","x-trace-id":"trace-id"})
     settings=ClientSettings(task_client_appid="demo-app",task_client_appkey=secret,
         task_client_default_extern_user_id="default-user")
     app=create_app(settings,transport=httpx.MockTransport(handler))
@@ -35,6 +35,8 @@ def test_task_client_injects_external_user_and_signs_without_exposing_key(tmp_pa
         response=client.post("/api/tasks",headers={"x-extern-user-id":"business-user"},
             json={"message":"hello","idempotency_key":"abcdefgh"})
         assert response.status_code==202 and response.json()=={"task_id":"task-1"}
+        assert response.headers["x-request-id"]=="upstream-id"
+        assert response.headers["x-trace-id"]=="trace-id"
     assert len(seen)==1
 
 
