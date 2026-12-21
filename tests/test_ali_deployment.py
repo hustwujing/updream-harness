@@ -334,3 +334,47 @@ def test_ali_gateway_lifecycle_uses_two_exact_provider_hosts():
     assert "Aliyun sandbox routes are not explicitly configured" in start
     assert "selected sandbox backend" in status
     assert "0.0.0.0" not in start+stop+status
+
+
+def test_http_roll_waits_for_proxy_reentry_after_continuous_direct_health(monkeypatch):
+    roll = load("ali_roll", ROOT/"deploy/ali/roll-replicas.py")
+    config = (ROOT/"deploy/nginx-upstreams-ali.conf").read_text()
+    assert roll.quarantine_seconds(config,24767)==roll.quarantine_seconds(config,24768)==6
+    with pytest.raises(RuntimeError):
+        roll.quarantine_seconds(config.replace("24769","29999"),24767)
+    clock = [0]
+    probes = []
+    monkeypatch.setattr(roll.time,"monotonic",lambda:clock[0])
+    monkeypatch.setattr(roll.time,"sleep",lambda seconds:clock.__setitem__(0,clock[0]+seconds))
+    monkeypatch.setattr(roll,"pid",lambda _:123)
+    def health(port,path):
+        if port==80:
+            probes.append(clock[0])
+            return 0 if len(probes)>1 else 1
+        return None if clock[0]==3 else 0
+    monkeypatch.setattr(roll,"health",health)
+    roll.wait_ready("api",0,None,6)
+    assert probes==[10,11]
+
+
+def test_http_roll_stops_before_second_kill_when_proxy_not_ready(monkeypatch,tmp_path):
+    roll = load("ali_roll", ROOT/"deploy/ali/roll-replicas.py")
+    monkeypatch.setattr(roll,"ROOT",tmp_path)
+    config=ROOT/"deploy/nginx-upstreams-ali.conf"
+    (tmp_path/"deploy").mkdir()
+    (tmp_path/"deploy/nginx-upstreams-ali.conf").write_bytes(config.read_bytes())
+    monkeypatch.setattr(roll,"Path",lambda _: config)
+    current=tmp_path/".data/service-current"
+    current.mkdir(parents=True)
+    (current/"api.json").write_text('{"digest":"selected"}')
+    waits=[];kills=[]
+    def wait(service,index,digest,grace,old_pid=None):
+        waits.append((index,digest,grace,old_pid))
+        if index==0:raise RuntimeError("nginx not ready")
+    monkeypatch.setattr(roll,"wait_ready",wait)
+    monkeypatch.setattr(roll,"health",lambda port,path:1)
+    monkeypatch.setattr(roll,"pid",lambda _:123)
+    monkeypatch.setattr(roll.subprocess,"run",lambda argv,check:kills.append(argv[-1]))
+    with pytest.raises(RuntimeError,match="nginx not ready"):roll.roll("api")
+    assert waits==[(1,None,6,None),(0,"selected",6,123)]
+    assert kills==["sandbox-harness-parallel-ali-api-0.service"]

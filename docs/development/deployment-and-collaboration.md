@@ -34,8 +34,16 @@ it readable by the `sandbox-harness` account.
    external image-inference release with `tools/image_inference_release.py`.
 5. Atomically select the manifest under `.data/service-current/`.
 6. Check active Turns, leases and reconciliations.
-7. SIGKILL the affected service and start it through `deploy/ali/start.sh` so
-   recovery is exercised rather than assumed.
+7. For API and TaskClient, run `python3 deploy/ali/roll-replicas.py api`
+   or `python3 deploy/ali/roll-replicas.py task-client` after selecting the
+   release. Each replica restarts under systemd after SIGKILL. Check its PID,
+   selected digest and direct health continuously for the Nginx upstream
+   failure window plus one second. Require the local Nginx health route to
+   return that replica's index before restarting its peer. Direct health
+   alone can precede proxy reentry by several seconds. Use `--check-only`
+   to verify both replicas without restarting them. On failure, investigate
+   the failed check before proceeding. For other services use SIGKILL and
+   recover through systemd or `deploy/ali/start.sh`.
 8. Verify service health and rerun the failed or affected real cases. Record
    actual revision and evidence separately for unit, browser and real execution.
 
