@@ -1,0 +1,58 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+
+(async()=>{
+ const browser=await chromium.launch({headless:true,args:['--no-sandbox'],ignoreDefaultArgs:['--disable-dev-shm-usage']});
+ try{
+  for(const width of [390,1280]){
+   const page=await browser.newPage({viewport:{width,height:844},isMobile:width<700,hasTouch:width<700});
+   const errors=[];page.on('pageerror',error=>errors.push(error.name));
+   await page.addInitScript(()=>{
+     window.EventSource=class{
+     constructor(){this.events={};window.stream=this}
+     addEventListener(name,fn){this.events[name]=fn}
+     close(){}
+    };
+   });
+   const now=new Date().toISOString(),thread={id:'follow',title:'长会话',harness:'codex',model:'gpt-6',
+    reasoning_level:'standard',updated_at:now,latest_turn_id:'t69',latest_turn_state:'RUNNING'};
+   const turns=Array.from({length:70},(_,i)=>({...thread,id:'t'+i,thread_id:thread.id,state:i===69?'RUNNING':'COMPLETED'}));
+   const items=turns.map((t,i)=>({id:'m'+i,turn_id:t.id,thread_id:thread.id,sequence:i+1,type:'agent_message',
+    status:i===69?'in_progress':'completed',summary:'第'+i+'轮。'+'长会话的历史内容。'.repeat(22),
+    payload:{_execution_id:'e'+i,_runtime_sequence:1},created_at:now,updated_at:now}));
+   items.forEach(item=>item.summary=('### 测试段落\n\n- **项目** 内容 [链接](https://example.org)\n- 参数 `value`\n\n').repeat(16));
+   items.push({...items.at(-1),id:'round',type:'plan',sequence:71,payload:{model_request_id:'active',phase:'streaming',model:'gpt-6',response_characters:0,output_characters:0}});
+   await page.route('**/api/**',route=>{
+    const path=new URL(route.request().url()).pathname;
+    const json=data=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
+    if(path.endsWith('/session'))return json({ready:true,authentication_required:false,authenticated:false,user:null});
+    if(path.endsWith('/catalog/harnesses'))return json([{id:'codex',label:'Codex',default_model:'gpt-6',models:[
+     {id:'gpt-6',available:true,label:'GPT 6',reasoning:[{id:'standard',label:'标准'}]}]}]);
+    if(path.endsWith('/threads'))return json([thread]);
+    if(path.endsWith('/turns'))return json(turns);
+    if(path.endsWith('/items'))return json(items);
+    return json([]);
+   });
+   await page.goto((process.env.TEST_BASE_URL||'http://127.0.0.1:24767/')+'?thread=follow');
+
+   await page.waitForFunction(()=>window.stream?.events.model_character_progress);
+   await page.waitForTimeout(750);
+   const stats=await page.evaluate(async()=>{
+    const intervals=[];let last=0,done=false;
+    function tick(t){if(last)intervals.push(t-last);last=t;if(!done)requestAnimationFrame(tick)}
+    requestAnimationFrame(tick);
+    for(let i=1;i<=20;i++){
+     window.stream.events.model_character_progress({data:JSON.stringify({model_request_id:'active',response_characters:100*i,output_characters:0})});
+     await new Promise(r=>setTimeout(r,80));
+    }
+    await new Promise(r=>setTimeout(r,600));done=true;
+    return {frames:intervals.length,long:intervals.filter(t=>t>50).length,max:Math.round(Math.max(...intervals)),total:document.querySelector('.agent-character-progress')?.dataset.responseCharacterCount};
+   });
+   console.log({width,...stats});
+   assert.equal(stats.total,'2000');
+   assert.ok(stats.long<10,'most updates must not block animation for 50ms');
+   assert.deepEqual(errors,[]);
+   await page.close();
+  }
+ }finally{await browser.close()}
+})().catch(error=>{console.error(error);process.exitCode=1});

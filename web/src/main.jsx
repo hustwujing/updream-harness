@@ -22,7 +22,7 @@ import {jobWaitCounts,groupTranscriptItems,mergeLiveTranscript,mergeModelCharact
 import {ModelCharacterCount,unicodeCharacterCount} from './animated-number';
 import {environmentStageLabel,preModelStageLabel,queuedStageLabel} from './environment-stage';
 import {mergeTurnStateEvents,recordTurnStateEvent,shouldQueueNextTurn} from './turn-state';
-import {preserveEqualRows} from './polling-state';
+import {preserveEqualRows,reuseSnapshotRows} from './polling-state';
 import {useAutomaticRecovery,usePersistentFailure} from './recovery-refresh';
 import './styles.css';
 import './mobile.css';
@@ -189,6 +189,20 @@ function InteractionCard({interaction,onRespond}){
  </section>;
 }
 
+const sameRows=(a,b)=>a===b||(a.length===b.length&&a.every((row,index)=>row===b[index]));
+const TranscriptMarkdown=React.memo(AgentMarkdown,(a,b)=>a.text===b.text&&a.files===b.files&&
+ a.onPreview===b.onPreview&&sameRows(a.artifacts,b.artifacts));
+
+// Live counts change a single request. Keep all other turns and markdown trees mounted.
+const TranscriptTurn=React.memo(function TranscriptTurn({group,turn,preModelLabel,projectFiles,
+ turnWaits,turnInteractions,onInteraction,onArtifact}){
+ const agentMessages=group.items.filter(item=>item.type==='agent_message') ,
+  activity=group.items.filter(item=>activityTypes.has(item.type)).map(item=>displayItem(item,turn)),active=turn&&!terminalStates.has(turn.state),generatedCharacters=agentMessages.reduce((total,item)=>total+unicodeCharacterCount(item.summary),0),modelCharacters=modelCharacterTotals(group.items),receivedCharacters=Math.max(modelCharacters.response,generatedCharacters),artifacts=group.items.filter(item=>item.type==='artifact'),userMessages=group.items.filter(item=>item.type==='user_message'&&!item.payload?.internal&&!item.summary.startsWith('[media_group_completed]'));
+ return <section className="turn" >{userMessages.map(item=>{const inputStatus=item.payload?.input_status||(item.status==='failed'?'failed':item.status==='completed'?'applied':'pending'),laterFailure=inputStatus==='applied'&&item.payload?.input_id&&turn?.state==='FAILED',label=inputStatus==='failed'?'未能确认处理，请核对后重试':inputStatus==='unknown'?'送达状态待确认，请稍后检查':inputStatus==='pending'?'消息已记录，等待处理':laterFailure?(turn?.error_code==='model_rate_limited'?'消息已处理，但本轮后续执行因限流失败':'消息已处理，但本轮后续执行失败'):'';return <div className="user-message" key={item.id}>{item.summary}{label&&<small className={`input-status ${laterFailure?'applied-warning':inputStatus}`}>{label}</small>}</div>})}{agentMessages.map((item,index)=><div className={`agent-message ${item.status==='in_progress'?'streaming':''}`} key={item.id}>{index===0?<div className="agent-avatar"><HarnessIcon harness={turn?.harness}/></div>:<div className="agent-avatar-spacer" aria-hidden="true"/>}<div className="agent-copy markdown-copy"><TranscriptMarkdown text={item.summary} artifacts={artifacts} files={projectFiles||[]} onPreview={onArtifact}/></div></div>)}{active&&(receivedCharacters>0?<ModelCharacterCount identity={group.turnId} responseCount={modelCharacters.response} outputCount={generatedCharacters} label="正在生成" className="agent-character-progress" animateFromZero/>:<small className="agent-character-progress agent-environment-progress"><LoaderCircle size={12}/>{preModelLabel}</small>)}<Activity items={activity} active={active} endedAt={turn?.updated_at} failed={turn?.state==='FAILED'}/><JobWaitSteps waits={turnWaits}/>{turnInteractions.map(interaction=><InteractionCard key={interaction.id} interaction={interaction} onRespond={onInteraction}/>)}<ArtifactCollection items={artifacts} onOpen={onArtifact}/></section>;
+},(a,b)=>a.turn===b.turn&&a.preModelLabel===b.preModelLabel&&a.projectFiles===b.projectFiles&&
+ a.onInteraction===b.onInteraction&&a.onArtifact===b.onArtifact&&sameRows(a.group.items,b.group.items)&&
+ sameRows(a.turnWaits,b.turnWaits)&&sameRows(a.turnInteractions,b.turnInteractions));
+
 const Transcript=React.memo(function Transcript({items,turns,interactions,projectFiles,jobWaits,onInteraction,onArtifact}){
  const root=useRef(null),[readingHistory,setReadingHistory]=useState(false);
  const turnById=useMemo(()=>new Map(turns.map(turn=>[turn.id,turn])),[turns]);
@@ -215,7 +229,14 @@ const Transcript=React.memo(function Transcript({items,turns,interactions,projec
  const groups=useMemo(()=>groupTranscriptItems(items),[items]);
  return <div className="transcript" data-reading-history={readingHistory} ref={root} onScroll={onScroll}>
   {readingHistory&&<div className="latest-anchor"><button className="latest" onClick={latest}><ArrowDown size={14}/>回到最新</button></div>}
-  <div className="transcript-inner">{!items.length?<div className="welcome"><div className="welcome-mark"><img src={brandMark} alt=""/></div><h1>今天想做什么？</h1></div>:groups.map(group=>{const turn=turnById.get(group.turnId),agentMessages=group.items.filter(item=>item.type==='agent_message'),activity=group.items.filter(item=>activityTypes.has(item.type)).map(item=>displayItem(item,turn)),active=turn&&!terminalStates.has(turn.state),generatedCharacters=agentMessages.reduce((total,item)=>total+unicodeCharacterCount(item.summary),0),modelCharacters=modelCharacterTotals(group.items),receivedCharacters=Math.max(modelCharacters.response,generatedCharacters),preModelLabel=preModelStageLabel(turn,preparationTurn),turnInteractions=interactions.filter(item=>item.turn_id===group.turnId),turnWaits=jobWaits.filter(wait=>wait.turn_id===group.turnId),artifacts=group.items.filter(item=>item.type==='artifact'),userMessages=group.items.filter(item=>item.type==='user_message'&&!item.payload?.internal&&!item.summary.startsWith('[media_group_completed]'));return <section className="turn" key={group.turnId}>{userMessages.map(item=>{const inputStatus=item.payload?.input_status||(item.status==='failed'?'failed':item.status==='completed'?'applied':'pending'),laterFailure=inputStatus==='applied'&&item.payload?.input_id&&turn?.state==='FAILED',label=inputStatus==='failed'?'未能确认处理，请核对后重试':inputStatus==='unknown'?'送达状态待确认，请稍后检查':inputStatus==='pending'?'消息已记录，等待处理':laterFailure?(turn?.error_code==='model_rate_limited'?'消息已处理，但本轮后续执行因限流失败':'消息已处理，但本轮后续执行失败'):'';return <div className="user-message" key={item.id}>{item.summary}{label&&<small className={`input-status ${laterFailure?'applied-warning':inputStatus}`}>{label}</small>}</div>})}{agentMessages.map((item,index)=><div className={`agent-message ${item.status==='in_progress'?'streaming':''}`} key={item.id}>{index===0?<div className="agent-avatar"><HarnessIcon harness={turn?.harness}/></div>:<div className="agent-avatar-spacer" aria-hidden="true"/>}<div className="agent-copy markdown-copy"><AgentMarkdown text={item.summary} artifacts={artifacts} files={projectFiles||[]} onPreview={onArtifact}/></div></div>)}{active&&(receivedCharacters>0?<ModelCharacterCount identity={group.turnId} responseCount={modelCharacters.response} outputCount={generatedCharacters} label="正在生成" className="agent-character-progress" animateFromZero/>:<small className="agent-character-progress agent-environment-progress"><LoaderCircle size={12}/>{preModelLabel}</small>)}<Activity items={activity} active={active} endedAt={turn?.updated_at} failed={turn?.state==='FAILED'}/><JobWaitSteps waits={turnWaits}/>{turnInteractions.map(interaction=><InteractionCard key={interaction.id} interaction={interaction} onRespond={onInteraction}/>)}<ArtifactCollection items={artifacts} onOpen={onArtifact}/></section>})}</div></div>;
+  <div className="transcript-inner">{!items.length?<div className="welcome"><div className="welcome-mark"><img src={brandMark} alt=""/></div><h1>今天想做什么？</h1></div>:groups.map(group=>{
+   const turn=turnById.get(group.turnId);
+   return <TranscriptTurn key={group.turnId} group={group} turn={turn}
+    preModelLabel={preModelStageLabel(turn,preparationTurn)} projectFiles={projectFiles}
+    turnInteractions={interactions.filter(item=>item.turn_id===group.turnId)}
+    turnWaits={jobWaits.filter(wait=>wait.turn_id===group.turnId)}
+    onInteraction={onInteraction} onArtifact={onArtifact}/>;
+  })}</div></div>;
 });
 
 function Composer({disabled,running,queueNext,harnessLocked,settings,setSettings,catalog,onSend,onStop,stopping}){
@@ -614,10 +635,12 @@ function App(){
    const results=await Promise.allSettled([listItems(selected.id),listInteractions(selected.id),listProjectFiles(selected.id),listJobGroupDrafts(selected.id),listJobWaits(selected.id),listMediaDrafts(selected.id),listMediaJobs(selected.id),listSiteDrafts(selected.id),listSiteJobs(selected.id),listSiteProjects(selected.id),getThreadPause(selected.id)]);
    if(epoch!==viewEpoch.current||selectedThread.current!==selected.id)return;
    const labels=['消息','用户确认','项目文件','任务组确认','子任务进度','媒体确认','媒体任务','站点确认','站点任务','已部署站点','暂停状态'],setters=[setItems,setInteractions,setProjectFiles,setJobGroupDrafts,setJobWaits,setMediaDrafts,setMediaJobs,setSiteDrafts,setSiteJobs,setSiteProjects,setThreadControl],failed=[];
-   const blocking=[];results.forEach((result,index)=>{const valid=result.status==='fulfilled'&&(index===10?result.value&&typeof result.value==='object':Array.isArray(result.value));if(valid){if(index===0){const transcript=mergeLiveTranscript(result.value,liveTranscript.current);liveTranscript.current=transcript.overlays;const model=mergeModelCharacterProgress(transcript.items,modelProgress.current);modelProgress.current=model.overlays;setItems(model.items)}else setters[index](result.value)}else{failed.push(labels[index]);if([0,1,2,10].includes(index))blocking.push(labels[index])}});
+   const blocking=[];results.forEach((result,index)=>{const valid=result.status==='fulfilled'&&(index===10?result.value&&typeof result.value==='object':Array.isArray(result.value));if(valid){if(index===0){const transcript=mergeLiveTranscript(result.value,liveTranscript.current);liveTranscript.current=transcript.overlays;const model=mergeModelCharacterProgress(transcript.items,modelProgress.current);modelProgress.current=model.overlays;setItems(current=>reuseSnapshotRows(current,model.items))}else if([1,2,4].includes(index)){
+     setters[index](current=>reuseSnapshotRows(current,result.value));
+    }else setters[index](result.value)}else{failed.push(labels[index]);if([0,1,2,10].includes(index))blocking.push(labels[index])}});
    const projectedTurns=mergeTurnStateEvents(nextTurns,turnStateEvents.current);
    const active=projectedTurns.find(turn=>!terminalStates.has(turn.state));
-   const latest=projectedTurns.at(-1);selectedRevision.current=latest?`${latest.id}:${latest.state}`:'';setTurns(projectedTurns);setRefreshState({stale:Boolean(failed.length),blocking:Boolean(blocking.length),error:failed.length?`部分数据暂时无法刷新：${failed.join('、')}`:'',slices:failed,lastSuccess:Date.now()});
+   const latest=projectedTurns.at(-1);selectedRevision.current=latest?`${latest.id}:${latest.state}`:'';setTurns(current=>reuseSnapshotRows(current,projectedTurns));setRefreshState({stale:Boolean(failed.length),blocking:Boolean(blocking.length),error:failed.length?`部分数据暂时无法刷新：${failed.join('、')}`:'',slices:failed,lastSuccess:Date.now()});
    if(active)connect(active,selected);else closeStream();
    void refreshBackgroundJobs(active,selected,epoch);
    return healthCheck?!failed.length:true;

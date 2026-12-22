@@ -6,3 +6,16 @@ export function preserveEqualRows(current,next){
  }
  return current;
 }
+
+
+// Preserve unchanged rows even when a snapshot appends items or updates one of them.
+export function reuseSnapshotRows(current,next){
+ let changed=current.length!==next.length;
+ const rows=next.map((row,index)=>{
+  const previous=current[index];
+  if(previous===row||(previous&&previous.id===row.id&&JSON.stringify(previous)===JSON.stringify(row)))return previous;
+  changed=true;
+  return row;
+ });
+ return changed?rows:current;
+}
