@@ -676,7 +676,7 @@ class RequestLoggingMiddleware:
         response_body=diagnostic.accumulator() if diagnostic else None
         quiet=scope['method']=='GET' and not scope['path'].endswith('/events')
         ctx=scope.setdefault('state',{}).setdefault('log_context',{})
-        if headers.get('x-updream-ingress') in {'direct','frpc'}:ctx['ingress']=headers['x-updream-ingress']
+        if headers.get('x-updream-ingress') in {'direct','wj'}:ctx['ingress']=headers['x-updream-ingress']
         if self.service=='runtime':ctx.update(getattr(getattr(scope.get('app'),'state',None),'log_context',{}))
         with bind(request_id=request_id,**ctx),_PROVIDER.get_tracer('updream-harness').start_as_current_span(
             'HTTP '+scope['method'],context=remote_context(headers),kind=SpanKind.SERVER,

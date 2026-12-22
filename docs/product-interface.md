@@ -121,7 +121,7 @@ title, Harness, model and current status. Matching is case-insensitive and uses
 Unicode compatibility normalization; an empty query restores the Today/Previous
 grouping and a query with no matches shows an explicit empty result.
 
-FRPC ingress shows the account login surface before loading user data. Direct
+WJ ingress shows the account login surface before loading user data. Direct
 ingress remains anonymous by default and exposes optional login from the top
 bar. Authenticated users can change username/password or log out from the same
 account dialog. Username changes preserve all account-owned conversations.

@@ -4,15 +4,19 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 
 
-def test_shared_frpc_location_preserves_ali_prefix_and_isolated_upstream():
-    source=(ROOT/"deploy/nginx-frpc-ali-shared-location.conf").read_text()
+def test_shared_wj_location_preserves_ali_prefix_and_isolated_upstream():
+    source=(ROOT/"deploy/nginx-wj-ali-shared-location.conf").read_text()
+    assert source.count("gzip_proxied any;") == 2
+    for part, pool in (("", "api"), ("task-client/", "task_client")):
+        assert f"location ^~ /sandbox-harness-platform-parallel-ali/{part}assets/" in source
+        assert f"proxy_pass http://sandbox_harness_parallel_ali_{pool}/assets/;" in source
     assert "absolute_redirect off" in source
     assert "location ^~ /sandbox-harness-platform-parallel-ali/" in source
     assert "proxy_pass http://sandbox_harness_parallel_ali_api/;" in source
     assert "location ^~ /sandbox-harness-platform-parallel-ali/task-client/" in source
     assert "proxy_pass http://sandbox_harness_parallel_ali_task_client/;" in source
     assert "X-Forwarded-Prefix /sandbox-harness-platform-parallel-ali" in source
-    assert "X-Updream-Ingress frpc" in source
+    assert "X-Updream-Ingress wj" in source
     assert "X-Real-IP $proxy_protocol_addr" in source
     assert "X-Forwarded-For $proxy_protocol_addr" in source
     assert "proxy_request_buffering off" in source
@@ -44,7 +48,7 @@ def test_direct_ali_nginx_preserves_prefix_and_isolated_upstream():
 
 def test_ingress_does_not_expose_gateway_or_database_ports():
     source="".join((ROOT/path).read_text() for path in (
-        "deploy/nginx-frpc-ali-shared-location.conf","deploy/nginx-ali.conf"))
+        "deploy/nginx-wj-ali-shared-location.conf","deploy/nginx-ali.conf"))
     for value in ("28433","29882","29883","6379"):
         assert value not in source
 
@@ -57,7 +61,7 @@ def test_ali_upstreams_balance_two_independent_instances():
 
 
 def test_login_stays_on_one_process_local_rate_limit_bucket():
-    for name in ("nginx-ali.conf","nginx-frpc-ali-shared-location.conf"):
+    for name in ("nginx-ali.conf","nginx-wj-ali-shared-location.conf"):
         source=(ROOT/"deploy"/name).read_text()
         assert "location = /sandbox-harness-platform-parallel-ali/api/auth/login" in source
         assert "proxy_pass http://127.0.0.1:24767/api/auth/login;" in source

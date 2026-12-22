@@ -55,7 +55,7 @@ API memory.
   proxy resolution revalidates the Sandbox's current Thread metadata; browser
   close/unmount revokes the grant.
 - Preview grants return an application-base-relative URL. Browser links resolve
-  from the grant ID under the current app base so a prefixed nginx/FRPC ingress
+  from the grant ID under the current app base so a prefixed nginx/WJ ingress
   cannot redirect the preview to the domain root.
 - An active Turn with a durable Sandbox handle may retry a transient provider
   lookup during grant creation. Final errors distinguish missing ownership,

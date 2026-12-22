@@ -444,7 +444,7 @@ function AccountField({label,autoComplete,value,onChange,problem,hint,submitted,
 
 function AccountPanel({session,required=false,onClose,onSession}){
  const [mode,setMode]=useState('login'),[section,setSection]=useState('profile'),[username,setUsername]=useState(session?.user?.username||''),[loginPassword,setLoginPassword]=useState(''),[registerPassword,setRegisterPassword]=useState(''),[registerRepeat,setRegisterRepeat]=useState(''),[nextUsername,setNextUsername]=useState(session?.user?.username||''),[currentPassword,setCurrentPassword]=useState(''),[newPassword,setNewPassword]=useState(''),[repeatPassword,setRepeatPassword]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const avatarInput=useRef(null),authenticated=Boolean(session?.authenticated),direct=session?.ingress!=='frpc';
+ const avatarInput=useRef(null),authenticated=Boolean(session?.authenticated),direct=session?.ingress==='direct';
  const submit=async action=>{setBusy(true);setError('');setNotice('');try{await action()}catch(value){setError(value.message||'操作失败')}finally{setBusy(false)}};
  const [submitted,setSubmitted]=useState(false);
  const registering=mode==='register';
@@ -512,7 +512,7 @@ function AccountPanel({session,required=false,onClose,onSession}){
   <header className="account-workspace-header">
    <button type="button" className="avatar-control" disabled={!direct||busy} onClick={()=>direct&&avatarInput.current?.click()} aria-label={direct?'更换头像':'当前头像'}><AccountAvatar user={session.user}/>{direct&&<span className="avatar-edit-badge"><Upload size={12}/></span>}</button>
    <input ref={avatarInput} hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={event=>{setAvatar(event.target.files?.[0]);event.target.value=''}}/>
-   <div><h1>{session.user.username}</h1><p>{session.ingress==='frpc'?'企业接入账号':'浏览器账号'} · 个人工作区</p></div>
+   <div><h1>{session.user.username}</h1><p>{session.ingress==='wj'?'企业接入账号':'浏览器账号'} · 个人工作区</p></div>
   </header>
   <div className="account-workspace-body">
    <nav className="account-nav" aria-label="个人中心导航">

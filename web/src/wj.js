@@ -1,6 +1,6 @@
 // The optional SDK is served beside this application by the HTTPS ingress.
 export function attachWJ(session, page = window, load = url => import(/* @vite-ignore */ url)) {
-  if (session?.ingress !== 'frpc' || !session.authenticated || session.authentication_required ||
+  if (session?.ingress !== 'wj' || !session.authenticated || session.authentication_required ||
       page.location.protocol !== 'https:') return;
 
   const url = new URL('_p2p/sdk.js', page.location.href);

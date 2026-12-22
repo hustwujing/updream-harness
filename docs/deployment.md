@@ -60,7 +60,7 @@ services never receive the administrator URL.
 ## Ingress
 
 - `deploy/nginx-ali.conf` is the direct ingress location.
-- `deploy/nginx-frpc-ali-shared-location.conf` is the PROXY v2/FRPC location.
+- `deploy/nginx-wj-ali-shared-location.conf` is the PROXY v2/WJ location.
 
 `deploy/nginx-upstreams-ali.conf` defines `least_conn` upstreams for both API
 ports and both TaskClient ports. The main path uses the API upstream and the

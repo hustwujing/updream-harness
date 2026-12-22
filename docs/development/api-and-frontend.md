@@ -278,7 +278,7 @@ code points and preserve password whitespace. Show actionable field errors
 on submission, focus the first invalid field and clear stale messages on edit.
 Keep the API authoritative. Map validation errors under `/api/auth/` to bounded
 codes before sending a response. Never return validation inputs or distinguish
-a missing login account from an incorrect password. Cover the direct and FRPC
+a missing login account from an incorrect password. Cover the direct and WJ
 paths in `tests/test_auth.py` and `tests/browser_auth.cjs`, including phone widths.
 
 Public errors are stable and actionable. The browser includes the API request ID

@@ -349,7 +349,7 @@ polling, resumes that task after restart and atomically publishes the model and
 preview. GLB files open in an interactive Three.js preview; every output remains
 available for download and later Harness work.
 
-Direct browser access keeps the existing signed anonymous identity. The FRPC
+Direct browser access keeps the existing signed anonymous identity. The WJ
 entry is identified through PROXY Protocol/nginx and requires an account; an
 account Cookie resolves to the same stable owner from either entry. Users can
 change username/password from the UI, while account creation/reset/disable uses

@@ -496,12 +496,13 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             response.headers["Cache-Control"] = "no-store"
             return response
         ingress = request.headers.get("x-updream-ingress", "direct").strip().lower()
-        if ingress not in {"direct", "frpc"}:ingress = "direct"
+        # Only the trusted direct listener permits anonymous sessions.
+        if ingress != "direct": ingress = "wj"
         account, auth_token_hash = await account_auth.resolve(request.cookies.get(AUTH_COOKIE))
         if request.url.path == "/api/health" or request.url.path.startswith("/sites/"):
             owner_id, token, new_session = "", "", False
         elif account:owner_id, token, new_session = account.owner_id, "", False
-        elif ingress == "frpc":owner_id, token, new_session = "", "", False
+        elif ingress == "wj":owner_id, token, new_session = "", "", False
         else:
             owner_id, token, new_session = sessions.resolve(request.cookies.get(COOKIE))
             if not await store.accounts.guest_owner_available(owner_id):
@@ -517,7 +518,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
                 and not request.url.path.startswith("/api/auth/registrations/")):
             return JSONResponse({"detail":"anonymous_principal_claimed"}, status_code=401,
                 headers={"Cache-Control":"no-store"})
-        if ingress == "frpc" and not account and request.url.path.startswith("/api/") and not public_auth:
+        if ingress == "wj" and not account and request.url.path.startswith("/api/") and not public_auth:
             return JSONResponse({"detail":"authentication_required"},status_code=401,
                 headers={"Cache-Control":"no-store"})
         response = await call_next(request)
@@ -990,13 +991,13 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     async def session_ready(request: Request):
         account = request.state.account
         return {"ready": True, "ingress": request.state.ingress,
-            "authentication_required": request.state.ingress == "frpc" and not account,
+            "authentication_required": request.state.ingress == "wj" and not account,
             "authenticated": bool(account),
             "user": account.model_dump(mode="json") if account else None}
 
     @app.post("/api/auth/login")
     async def login(value: LoginRequest, request: Request):
-        source = request.headers.get("x-real-ip", "") if request.state.ingress == "frpc" else ""
+        source = request.headers.get("x-real-ip", "") if request.state.ingress == "wj" else ""
         source = source or (request.client.host if request.client else "unknown")
         try: canonical_username = normalize_username(value.username)
         except ValueError: canonical_username = "invalid-user"
@@ -1022,7 +1023,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
 
     @app.post("/api/auth/register")
     async def register(value: RegisterRequest, request: Request):
-        if request.state.ingress == "frpc":
+        if request.state.ingress == "wj":
             raise HTTPException(403, "registration_not_available")
         if request.state.account:
             raise HTTPException(409, "already_authenticated")
@@ -1103,7 +1104,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
 
     @app.post("/api/auth/change-username")
     async def change_username(value: ChangeUsernameRequest, request: Request):
-        if request.state.ingress == "frpc":
+        if request.state.ingress == "wj":
             raise HTTPException(403, "account_action_not_available")
         account = request.state.account
         if not account:raise HTTPException(401,"authentication_required")
@@ -1129,7 +1130,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     async def update_profile(value: UpdateAccountRequest, request: Request):
         account = request.state.account
         if not account: raise HTTPException(401, "authentication_required")
-        if request.state.ingress == "frpc" and value.username is not None:
+        if request.state.ingress == "wj" and value.username is not None:
             raise HTTPException(403, "account_action_not_available")
         if not await account_auth.verify_account(account, value.current_password):
             raise HTTPException(401, "current_password_incorrect")
@@ -1428,7 +1429,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     async def set_avatar(request: Request):
         account = request.state.account
         if not account: raise HTTPException(401, "authentication_required")
-        if request.state.ingress == "frpc": raise HTTPException(403, "account_action_not_available")
+        if request.state.ingress == "wj": raise HTTPException(403, "account_action_not_available")
         data = await limited_body(request, MAX_AVATAR_BYTES)
         try: mime = avatar_mime(data)
         except ValueError as exc: raise HTTPException(422, "invalid_avatar_format") from exc
@@ -1440,7 +1441,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     async def delete_avatar(request: Request):
         account = request.state.account
         if not account: raise HTTPException(401, "authentication_required")
-        if request.state.ingress == "frpc": raise HTTPException(403, "account_action_not_available")
+        if request.state.ingress == "wj": raise HTTPException(403, "account_action_not_available")
         updated = await store.set_user_avatar(account.id)
         return {"authenticated": True, "user": updated.model_dump(mode="json")}
 
@@ -2025,7 +2026,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         account, _ = await account_auth.resolve(websocket.cookies.get(AUTH_COOKIE))
         if account:
             return account.owner_id
-        if ingress == "frpc":
+        if ingress != "direct":
             raise ValueError("authentication_required")
         owner_id, _, new_session = sessions.resolve(websocket.cookies.get(COOKIE))
         if new_session:

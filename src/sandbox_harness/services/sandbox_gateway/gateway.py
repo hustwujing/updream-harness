@@ -477,7 +477,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                 "error":app.state.redis_last_error},
             "observability":telemetry().status() if telemetry() else {"enabled":False},
             "public_proxy_policy":{"restricted_mode":"allowlist" if public_policy.allowlist else "public",
-                "frpc_mode":"public", "allowlist_rules":len(public_policy.allowlist),
+                "wj_mode":"public", "allowlist_rules":len(public_policy.allowlist),
                 "denylist_rules":len(public_policy.denylist)}}
         return JSONResponse(payload,status_code=200 if database["available"] else 503)
 

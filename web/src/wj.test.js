@@ -1,7 +1,7 @@
 import {expect, test, vi} from 'vitest';
 import {attachWJ} from './wj';
 
-const session = {ingress:'frpc', authenticated:true, authentication_required:false};
+const session = {ingress:'wj', authenticated:true, authentication_required:false};
 function fixture() {
   const page = Object.assign(new EventTarget(), {location:new URL('https://example.test/demo/?thread=a#id')});
   const sdk = {installWJ:vi.fn(), closeWJ:vi.fn()};

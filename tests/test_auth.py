@@ -125,13 +125,13 @@ async def test_registration_session_insert_failure_rolls_back_account_and_owner_
     finally:await store.close()
 
 
-def test_frpc_requires_account_while_direct_ingress_remains_anonymous(tmp_path):
+def test_wj_requires_account_while_direct_ingress_remains_anonymous(tmp_path):
     database='sqlite+aiosqlite:///'+str(tmp_path/'auth-api.db')
     async def seed():
         from sandbox_harness.common.db.accounts import AccountsRepository
         store=AccountsRepository('sqlite+aiosqlite:///'+str(tmp_path/'api-accounts.db'))
         await store.initialize()
-        try:await store.create_user('frpc.user',PasswordHasher(time_cost=3,memory_cost=65536,parallelism=2).hash('initial account password'))
+        try:await store.create_user('wj.user',PasswordHasher(time_cost=3,memory_cost=65536,parallelism=2).hash('initial account password'))
         finally:await store.close()
     asyncio.run(seed())
     settings=Settings(data_root=tmp_path,database_url=database,redis_url='',backend='fake',object_backend='local',
@@ -141,25 +141,27 @@ def test_frpc_requires_account_while_direct_ingress_remains_anonymous(tmp_path):
         assert direct.json()['authentication_required'] is False
         assert COOKIE in direct.cookies
         client.cookies.clear()
-        required=client.get('/api/session',headers={'X-Updream-Ingress':'frpc'})
-        assert required.json()=={'ready':True,'ingress':'frpc','authentication_required':True,'authenticated':False,'user':None}
+        required=client.get('/api/session',headers={'X-Updream-Ingress':'wj'})
+        assert required.json()=={'ready':True,'ingress':'wj','authentication_required':True,'authenticated':False,'user':None}
         assert COOKIE not in required.cookies
-        unavailable=client.post('/api/auth/register',headers={'X-Updream-Ingress':'frpc'},json={
-            'username':'new.frpc.user','password':'new account password'})
+        unknown=client.get('/api/threads',headers={'X-Updream-Ingress':'unknown'})
+        assert unknown.status_code==401 and COOKIE not in unknown.cookies
+        unavailable=client.post('/api/auth/register',headers={'X-Updream-Ingress':'wj'},json={
+            'username':'new.wj.user','password':'new account password'})
         assert unavailable.status_code==403 and unavailable.json()['detail']=='registration_not_available'
-        blocked=client.get('/api/threads',headers={'X-Updream-Ingress':'frpc'})
+        blocked=client.get('/api/threads',headers={'X-Updream-Ingress':'wj'})
         assert blocked.status_code==401 and blocked.json()['detail']=='authentication_required'
-        failed=client.post('/api/auth/login',headers={'X-Updream-Ingress':'frpc'},json={'username':'frpc.user','password':'wrong'})
+        failed=client.post('/api/auth/login',headers={'X-Updream-Ingress':'wj'},json={'username':'wj.user','password':'wrong'})
         assert failed.status_code==401 and AUTH_COOKIE not in failed.cookies
-        login=client.post('/api/auth/login',headers={'X-Updream-Ingress':'frpc'},json={'username':'FRPC.USER','password':'initial account password'})
-        assert login.status_code==200 and login.json()['user']['username']=='frpc.user' and AUTH_COOKIE in login.cookies
-        authenticated=client.get('/api/session',headers={'X-Updream-Ingress':'frpc'}).json()
+        login=client.post('/api/auth/login',headers={'X-Updream-Ingress':'wj'},json={'username':'WJ.USER','password':'initial account password'})
+        assert login.status_code==200 and login.json()['user']['username']=='wj.user' and AUTH_COOKIE in login.cookies
+        authenticated=client.get('/api/session',headers={'X-Updream-Ingress':'wj'}).json()
         assert authenticated['authenticated'] and not authenticated['authentication_required']
-        thread=client.post('/api/threads',headers={'X-Updream-Ingress':'frpc'},json={
+        thread=client.post('/api/threads',headers={'X-Updream-Ingress':'wj'},json={
             'harness':'codex','model':'gpt-5.6','reasoning_level':'standard','title':'Account thread'}).json()
         client.app.state.broker._schedule=lambda turn_id: None
-        public_turn=client.post(f"/api/threads/{thread['id']}/turns",headers={'X-Updream-Ingress':'frpc'},json={
-            'message':'public network','idempotency_key':'frpc-public-network'}).json()
+        public_turn=client.post(f"/api/threads/{thread['id']}/turns",headers={'X-Updream-Ingress':'wj'},json={
+            'message':'public network','idempotency_key':'wj-public-network'}).json()
         assert public_turn['network_access']=='public'
         # The same account cookie resolves to the same owner on the direct ingress.
         assert [row['id'] for row in client.get('/api/threads',headers={'X-Updream-Ingress':'direct'}).json()]==[thread['id']]
@@ -168,23 +170,23 @@ def test_frpc_requires_account_while_direct_ingress_remains_anonymous(tmp_path):
         direct_public_turn=client.post(f"/api/threads/{direct_thread['id']}/turns",headers={'X-Updream-Ingress':'direct'},json={
             'message':'account public network','idempotency_key':'direct-account-public-network'}).json()
         assert direct_public_turn['network_access']=='public'
-        changed=client.post('/api/auth/change-username',headers={'X-Updream-Ingress':'frpc'},json={
+        changed=client.post('/api/auth/change-username',headers={'X-Updream-Ingress':'wj'},json={
             'username':'renamed.user','current_password':'initial account password'})
         assert changed.status_code==403 and changed.json()['detail']=='account_action_not_available'
-        changed=client.post('/api/auth/profile',headers={'X-Updream-Ingress':'frpc'},json={
+        changed=client.post('/api/auth/profile',headers={'X-Updream-Ingress':'wj'},json={
             'current_password':'initial account password','new_password':'newpass8'})
-        assert changed.status_code==200 and changed.json()['user']['username']=='frpc.user'
-        avatar=client.post('/api/auth/avatar',headers={'X-Updream-Ingress':'frpc'},content=b'not allowed')
+        assert changed.status_code==200 and changed.json()['user']['username']=='wj.user'
+        avatar=client.post('/api/auth/avatar',headers={'X-Updream-Ingress':'wj'},content=b'not allowed')
         assert avatar.status_code==403 and avatar.json()['detail']=='account_action_not_available'
-        logout=client.post('/api/auth/logout',headers={'X-Updream-Ingress':'frpc'});assert logout.status_code==200
-        assert client.get('/api/threads',headers={'X-Updream-Ingress':'frpc'}).status_code==401
+        logout=client.post('/api/auth/logout',headers={'X-Updream-Ingress':'wj'});assert logout.status_code==200
+        assert client.get('/api/threads',headers={'X-Updream-Ingress':'wj'}).status_code==401
         anonymous_thread=client.post('/api/threads',headers={'X-Updream-Ingress':'direct'},json={
             'harness':'codex','model':'gpt-5.6','reasoning_level':'standard','title':'Anonymous direct'}).json()
         anonymous_turn=client.post(f"/api/threads/{anonymous_thread['id']}/turns",headers={'X-Updream-Ingress':'direct'},json={
             'message':'anonymous restricted network','idempotency_key':'direct-anonymous-restricted'}).json()
         assert anonymous_turn['network_access']=='restricted'
-        relogin=client.post('/api/auth/login',headers={'X-Updream-Ingress':'frpc'},json={
-            'username':'frpc.user','password':'newpass8'})
+        relogin=client.post('/api/auth/login',headers={'X-Updream-Ingress':'wj'},json={
+            'username':'wj.user','password':'newpass8'})
         assert relogin.status_code==200
 
 
@@ -246,7 +248,7 @@ def test_account_turn_priority_is_private_persistent_and_bounded(tmp_path):
         assert client.get(path).json() == {"priority": 1, "max_priority": 4}
         for value in ({"priority": 5}, {"priority": "3"}, {"priority": 3, "owner_id": "other"}):
             assert client.put(path, json=value).status_code == 422
-        response = client.put(path, json={"priority": 4}, headers={"X-Updream-Ingress": "frpc"})
+        response = client.put(path, json={"priority": 4}, headers={"X-Updream-Ingress": "wj"})
         assert response.json() == {"priority": 4, "max_priority": 4}
         assert client.post("/api/auth/logout").status_code == 200
         assert client.post("/api/auth/register", json={
@@ -353,13 +355,13 @@ def test_login_rate_limit_is_scoped_to_source_and_username(tmp_path):
         backend='fake',object_backend='local',model_catalog_discovery=False,session_signing_key='rate-limit-secret')
     with TestClient(create_app(settings)) as client:
         for _ in range(5):
-            assert client.post('/api/auth/login',headers={'X-Updream-Ingress':'frpc','X-Real-IP':'203.0.113.8'},
+            assert client.post('/api/auth/login',headers={'X-Updream-Ingress':'wj','X-Real-IP':'203.0.113.8'},
                 json={'username':'missing.user','password':'wrong'}).status_code==401
-        assert client.post('/api/auth/login',headers={'X-Updream-Ingress':'frpc','X-Real-IP':'203.0.113.8'},
+        assert client.post('/api/auth/login',headers={'X-Updream-Ingress':'wj','X-Real-IP':'203.0.113.8'},
             json={'username':'ｍｉｓｓｉｎｇ．ｕｓｅｒ','password':'wrong'}).status_code==429
-        assert client.post('/api/auth/login',headers={'X-Updream-Ingress':'frpc','X-Real-IP':'203.0.113.8'},
+        assert client.post('/api/auth/login',headers={'X-Updream-Ingress':'wj','X-Real-IP':'203.0.113.8'},
             json={'username':'missing.user','password':'wrong'}).status_code==429
-        assert client.post('/api/auth/login',headers={'X-Updream-Ingress':'frpc','X-Real-IP':'203.0.113.9'},
+        assert client.post('/api/auth/login',headers={'X-Updream-Ingress':'wj','X-Real-IP':'203.0.113.9'},
             json={'username':'missing.user','password':'wrong'}).status_code==401
 
 

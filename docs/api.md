@@ -37,7 +37,7 @@ GET /api/catalog/harnesses
 ```
 
 `GET /api/session` reports ingress, whether account authentication is required,
-and the current account when present. FRPC ingress requires login; direct
+and the current account when present. WJ ingress requires login; direct
 ingress may continue with its signed anonymous browser owner.
 
 ## Account authentication
@@ -51,7 +51,7 @@ POST /api/auth/change-username
 POST /api/auth/change-password
 ```
 
-Direct ingress supports registration and migration of anonymous work. FRPC
+Direct ingress supports registration and migration of anonymous work. WJ
 requires an existing account and forbids registration and username changes.
 Usernames are 3–64 characters and start with an ASCII letter or digit. After
 normalization, only ASCII letters, digits, dot, underscore and hyphen are
