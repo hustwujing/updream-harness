@@ -250,7 +250,7 @@ def main()->None:
     staging_paths=tuple(DATA_ROOT/"tmp"/name for name in (
         "job-artifacts","child-job-artifacts",
         "operation-job-artifacts","provider-job-artifacts","provider-outputs",
-        "runtime-downloads","site-stages"))
+        "runtime-downloads","site-stages","task-client-spool","browser-transfers"))
     controlled_paths=(DATA_ROOT/"controlled-operations",DATA_ROOT/"controlled-gpu-probes",
         DATA_ROOT/"tmp"/"controlled-job-artifacts")
     service_paths=(DATA_ROOT/"logs",DATA_ROOT/"cache",DATA_ROOT/"pip-cache",

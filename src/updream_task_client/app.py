@@ -116,7 +116,17 @@ def create_app(settings:ClientSettings|None=None,*,transport=None)->FastAPI:
     clients=[httpx.AsyncClient(base_url=base,timeout=30,follow_redirects=False,trust_env=False,
         limits=httpx.Limits(max_connections=upstream_share,
             max_keepalive_connections=min(upstream_share,64)),transport=transport) for base in bases]
-    spool_root=settings.data_root/"tmp"/"task-client-spool";spool_root.mkdir(parents=True,exist_ok=True)
+    spool_root=settings.data_root/"tmp"/"task-client-spool"
+
+    def validate_spool():
+        if spool_root.parent.is_symlink() or spool_root.is_symlink():
+            raise PermissionError("task_client_spool_invalid")
+        spool_root.mkdir(mode=0o700,parents=True,exist_ok=True)
+        if (not spool_root.is_dir() or spool_root.stat().st_uid != os.geteuid()
+                or not os.access(spool_root, os.W_OK | os.X_OK)):
+            raise PermissionError("task_client_spool_unwritable")
+
+    validate_spool()
     admission=RequestAdmission({name:process_share(limit,settings.service_instance_count,
         settings.service_instance_index) for name,limit in {
             "upstream":settings.task_client_upstream_global_concurrency,
@@ -215,6 +225,10 @@ def create_app(settings:ClientSettings|None=None,*,transport=None)->FastAPI:
     async def send_upstream(request, ali_path, body, query):
         if body is not None:
             return await send_signed(request, ali_path, body, query, None)
+        try:
+            validate_spool()
+        except OSError:
+            raise HTTPException(503,"task_client_spool_unavailable") from None
         with tempfile.SpooledTemporaryFile(max_size=settings.task_client_spool_memory_bytes,
                 mode="w+b",dir=spool_root) as spool:
             return await send_signed(request, ali_path, body, query, spool)

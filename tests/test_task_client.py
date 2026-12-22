@@ -26,7 +26,7 @@ def test_task_client_injects_external_user_and_signs_without_exposing_key(tmp_pa
         assert value["extern_user_id"].startswith("anon_")
         assert value["extern_user_id"]!="business-user"
         return httpx.Response(202,json={"task_id":"task-1"},headers={"x-request-id":"upstream-id","x-trace-id":"trace-id"})
-    settings=ClientSettings(task_client_appid="demo-app",task_client_appkey=secret,
+    settings=ClientSettings(task_client_appid="demo-app",task_client_appkey=secret,data_root=tmp_path,
         task_client_default_extern_user_id="default-user")
     app=create_app(settings,transport=httpx.MockTransport(handler))
     with TestClient(app) as client:
@@ -98,7 +98,7 @@ def test_task_client_fails_over_only_connect_failure_to_api_peer(tmp_path,monkey
     assert hosts==["api-0","api-1"]
 
 
-def test_admission_rejection_keeps_wait_and_request_id_without_resubmitting():
+def test_admission_rejection_keeps_wait_and_request_id_without_resubmitting(tmp_path):
     calls = []
 
     async def reject(request):
@@ -106,7 +106,7 @@ def test_admission_rejection_keeps_wait_and_request_id_without_resubmitting():
         return httpx.Response(429, json={"detail": "request_capacity_exhausted"},
             headers={"Retry-After": "7", "X-Request-Id": "probe"})
 
-    settings = ClientSettings(task_client_appid="demo-app", task_client_appkey="x" * 32,
+    settings = ClientSettings(task_client_appid="demo-app", task_client_appkey="x" * 32,data_root=tmp_path,
         task_client_default_extern_user_id="default-user")
     with TestClient(create_app(settings, transport=httpx.MockTransport(reject))) as client:
         response = client.post("/api/tasks", json={"message": "fixture", "idempotency_key": "abcdefgh"})
@@ -177,3 +177,12 @@ def test_empty_create_receipt_is_unconfirmed_without_replay(tmp_path):
         response=client.post("/api/tasks",json={"message":"fixture","idempotency_key":"abcdefgh"})
     assert response.status_code==502 and response.json()["detail"]=="task_delivery_unconfirmed"
     assert calls==["api-0"]
+
+
+def test_task_spool_rejects_symlink(tmp_path):
+    import pytest
+    root = tmp_path / "tmp"
+    root.mkdir()
+    (root / "task-client-spool").symlink_to(tmp_path, target_is_directory=True)
+    with pytest.raises(PermissionError,match="task_client_spool_invalid"):
+        create_app(ClientSettings(task_client_appid="demo-app",task_client_appkey="x"*32,data_root=tmp_path))
