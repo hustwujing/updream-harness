@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {previewKind,previewable} from './file-preview';
+import {mediaSource,previewKind,previewable} from './file-preview';
 
 describe('layered image artifacts',()=>{
  it.each([
@@ -14,4 +14,14 @@ describe('layered image artifacts',()=>{
   expect(previewKind({name:'composite.png',mime:'image/png'})).toBe('image');
   expect(previewable({name:'composite.png',mime:'image/png'})).toBe(true);
  });
+});
+
+it('keeps media eligible for object storage after an HTTP fallback',()=>{
+ const src='/app/api/artifacts/item?inline=true';
+ expect(mediaSource(src)).toBe(src+'&direct=1');
+ expect(mediaSource(mediaSource(src))).toBe(src+'&direct=1');
+ expect(mediaSource('/app/api/project-files/item?inline=true')).toContain('direct=1');
+ for(const url of ['blob:example','/app/api/artifacts/item','/other?inline=true','/file?proxy=1']){
+  expect(mediaSource(url)).toBe(url);
+ }
 });

@@ -3,7 +3,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {Download} from 'lucide-react';
 import {apiUrl} from './api';
-import {previewable} from './file-preview';
+import {mediaSource,previewable} from './file-preview';
 
 const internalPreviewPattern=String.raw`https?:\/\/(?:localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[?::1\]?)(?::\d+)?(?:\/[^\s)\]}>"']*)?`;
 export function internalPreviewUrl(value){
@@ -46,7 +46,7 @@ export default function AgentMarkdown({text,artifacts,files,onPreview}){
   img:({src,alt})=>{
    const file=workspaceFile(src,artifacts,files);
    if(!file)return <span>{alt||'图片尚未保存'}</span>;
-   return <button className="message-image" onClick={()=>onPreview({...file,url:`${file.download}?inline=true`})}><img src={`${file.download}?inline=true`} alt={alt||file.name}/></button>;
+   return <button className="message-image" onClick={()=>onPreview({...file,url:`${file.download}?inline=true`})}><img src={mediaSource(`${file.download}?inline=true`)} alt={alt||file.name}/></button>;
   },
  };
  return <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={components}>{publicAgentText(text)}</ReactMarkdown>;

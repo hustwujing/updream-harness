@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {Download,File,X} from 'lucide-react';
-import {previewKind} from './file-preview';
+import {mediaSource,previewKind} from './file-preview';
 
 const DocumentPreview=React.lazy(()=>import('./DocumentPreview'));
 const Model3DPreview=React.lazy(()=>import('./Model3DPreview'));
@@ -20,9 +20,9 @@ export default function MediaPreview({value,onClose}){
   <div className={wide?'document-preview-shell':''} onClick={event=>event.stopPropagation()}>
    <header><b>{value.name}</b><a href={value.download} download><Download size={15}/>下载</a>
     <button onClick={onClose} aria-label="关闭预览"><X size={18}/></button></header>
-   {kind==='image'?<img src={value.url} alt={value.name}/>:
-    kind==='video'?<video src={value.url} controls autoPlay/>:
-    kind==='audio'?<audio src={value.url} controls autoPlay/>:
+   {kind==='image'?<img src={mediaSource(value.url)} alt={value.name}/>:
+    kind==='video'?<video src={mediaSource(value.url)} controls autoPlay/>:
+    kind==='audio'?<audio src={mediaSource(value.url)} controls autoPlay/>:
     kind==='model3d'?<React.Suspense fallback={<div className="preview-loading">正在加载 3D 查看器…</div>}><Model3DPreview value={value}/></React.Suspense>:
     kind==='site'?<iframe className="site-preview-frame" src={value.url} title={value.name} sandbox="allow-scripts allow-forms allow-modals allow-pointer-lock allow-downloads"/>:
     kind==='text'?<pre>{text||'正在加载…'}</pre>:

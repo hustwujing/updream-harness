@@ -17,3 +17,10 @@ export function previewKind(value){
 }
 
 export const previewable=value=>Boolean(previewKind(value));
+
+// Only native media tags can follow cross-origin storage redirects without CORS.
+// A Service Worker retry can lose the original Sec-Fetch-Dest header.
+export function mediaSource(url){
+ return /\/api\/(?:artifacts|project-files)\/[a-zA-Z0-9_-]+\?inline=true$/.test(url)
+   ? url+'&direct=1' : url;
+}
