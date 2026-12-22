@@ -5,8 +5,7 @@ It holds one provisioned app credential, signs every upstream request, injects t
 required external user ID and serves the shared task-mode web bundle.
 The page loads task history in bounded cursor pages and refreshes loaded active
 statuses through one Redis-backed batch endpoint while it is visible.
-Artifact preview stays on the signed task API path; the browser receives no
-object-store URL or Ali browser Session.
+Artifact preview stays on the signed task API path; the browser receives no Ali Session. Enabled file transfers may return signed part URLs and redirects to bearer-readable BOSS copies.
 Task attachments expose per-file upload state and use bounded three-way
 concurrency; validation and request failures remain visible beside submission.
 The browser identity is a signed HttpOnly anonymous Cookie. TaskClient ignores

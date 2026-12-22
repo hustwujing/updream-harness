@@ -48,3 +48,16 @@ Redis live deltas. Browser overlays deduplicate by Runtime execution and sequenc
 Execution Graph snapshots additionally overlay request-matched character totals
 from the isolated `model-turn` and `model-job` Redis streams; PostgreSQL remains
 the durable five-second model-progress baseline.
+
+### Browser transfers
+
+Enable SANDBOX_HARNESS_BROWSER_TRANSFER_ENABLED only for deployments allowing
+bearer-readable BOSS copies. Authorize before redirecting. Use proxy=1 for
+authenticated byte streaming and Range. Direct downloads create random copies
+for 24 hours by default (BROWSER_TRANSFER_TTL_SECONDS, cleanup every 10 minutes).
+A copied URL works without login until removal. Private Skill archives stay on
+the proxy. All API replicas must share the same service-owned tmp directory.
+Use POST uploads/prepare, part, complete with digest, size, name and mime under
+the browser or signed task prefix. A new prepare for the same owner and SHA-256
+resumes after file reselection. Verify hashes on completed storage bytes before
+recording the attachment. Test browser CORS and the proxy fallback independently.

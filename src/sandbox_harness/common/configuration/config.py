@@ -218,6 +218,10 @@ class Settings(BaseSettings):
     profile_catalog_digest: str = Field(default="", pattern=r"^$|^[0-9a-f]{64}$")
     object_backend: Literal["local", "s3"] = "local"
     object_endpoint: str = ""
+    browser_transfer_enabled: bool = Field(default=False, description="允许浏览器分片上传和临时公开下载副本，限明确允许持链接访问的 BOSS 部署。")
+    browser_transfer_ttl_seconds: int = Field(default=86400,ge=600,le=604800,description="未完成分片和公开下载副本保留秒数，后台每十分钟清理。")
+    browser_part_mib: int = Field(default=8,ge=5,le=32,description="浏览器分片大小（MiB），代理回退使用相同分片。")
+    browser_download_global_concurrency: int = Field(default=16,ge=1,description="所有 API 实例共享的文件下载及预览请求并发预算。")
     object_bucket: str = ""
     object_prefix: str = "sandbox-harness-platform-parallel-ali/"
     object_region: str = "updream"

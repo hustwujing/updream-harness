@@ -136,7 +136,7 @@ def create_app(settings:ClientSettings|None=None,*,transport=None)->FastAPI:
     def admission_category(scope):
         path=scope.get("path","");method=scope.get("method","")
         if not path.startswith("/api/"):return None
-        if path=="/api/uploads" and method=="POST":return "upload"
+        if (path=="/api/uploads" or path.startswith("/api/uploads/")) and method=="POST":return "upload"
         if path.startswith("/api/tasks/") and method in {"POST","DELETE","PATCH"}:
             return "control"
         return "upstream"
@@ -178,7 +178,9 @@ def create_app(settings:ClientSettings|None=None,*,transport=None)->FastAPI:
             response = await send_upstream(request, ali_path, body, query)
             allowed = {key:value for key,value in response.headers.items() if key.lower() in {
                 "content-type","etag","x-request-id","x-trace-id","retry-after",
-                "x-task-poll-after-ms","content-disposition"}}
+                "x-task-poll-after-ms","content-disposition","content-range","accept-ranges","cache-control","referrer-policy"}}
+            if response.status_code==302 and "/artifacts/" in ali_path and response.headers.get("location","").startswith("https://"):
+                allowed["location"]=response.headers["location"]
             if write or buffer_response or response.is_stream_consumed:
                 try:
                     payload = await response.aread()
@@ -237,6 +239,10 @@ def create_app(settings:ClientSettings|None=None,*,transport=None)->FastAPI:
         headers=signed_headers(settings,request.method,ali_path,raw_query,body or b"",content_type,
             body_sha256=body_digest)
         if etag:=request.headers.get("if-none-match"):headers["if-none-match"]=etag
+        if "/artifacts/" in ali_path and request.method=="GET":
+            headers["sec-fetch-dest"]=request.headers.get("sec-fetch-dest") or "document"
+            for key in ("range",):
+                if key in request.headers:headers[key]=request.headers[key]
         async def content():
             while True:
                 chunk=await asyncio.to_thread(spool.read,1024*1024)
@@ -281,6 +287,12 @@ def create_app(settings:ClientSettings|None=None,*,transport=None)->FastAPI:
     @app.get("/api/tasks/catalog")
     async def task_catalog(request:Request):
         return await forward(request,"/internal/v1/tasks/catalog")
+
+    @app.post("/api/uploads/{action}")
+    async def transfer_part(action:str,request:Request):
+        if action not in {"prepare","part","complete"}:
+            raise HTTPException(404,"unknown_transfer")
+        return await forward(request,"/internal/v1/tasks/uploads/"+action)
 
     @app.post("/api/uploads")
     async def upload(request:Request,name:str,mime:str="application/octet-stream"):

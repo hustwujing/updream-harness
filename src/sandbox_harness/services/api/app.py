@@ -73,6 +73,7 @@ from sandbox_harness.common.user_skill_import import (unpack_user_skill,validate
     validate_user_skill_file)
 from sandbox_harness.common.contracts.sandbox_contracts import (SandboxProviderError)
 from sandbox_harness.common.sites.site_bundle import (safe_site_path)
+from sandbox_harness.services.api.transfers import Transfers
 from sandbox_harness.services.api.sessions import (COOKIE, Sessions)
 
 logger = logging.getLogger(__name__)
@@ -386,12 +387,14 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         if settings.task_projection_enabled and projection_redis_url else None)
     nonce_redis_url=settings.internal_task_nonce_redis_url or settings.redis_event_url or settings.redis_url
     task_nonce_cache=InternalTaskNonceCache(nonce_redis_url,settings.redis_prefix) if nonce_redis_url else None
+    transfers=Transfers(settings,objects)
     admission=RequestAdmission({name:process_share(limit,settings.service_instance_count,
         settings.service_instance_index) for name,limit in {
             "read":settings.api_read_global_concurrency,
             "create":settings.api_task_create_global_concurrency,
             "control":settings.api_control_global_concurrency,
             "upload":settings.api_upload_global_concurrency,
+            "download":settings.browser_download_global_concurrency,
             "debug":settings.api_debug_global_concurrency}.items()},
         wait_milliseconds=settings.request_admission_wait_milliseconds,
         retry_after_seconds=settings.request_admission_retry_after_seconds)
@@ -419,7 +422,12 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             try:await task_nonce_cache.initialize()
             except InternalTaskNonceUnavailable as exc:
                 event("task.nonce.cache_unavailable",level=30,exc=exc)
+        cleanup = asyncio.create_task(transfers.sweeper()) if transfers.available() else None
         yield
+        if cleanup:
+            cleanup.cancel()
+            with suppress(asyncio.CancelledError):
+                await cleanup
         if task_nonce_cache:await task_nonce_cache.close()
         if task_projection_cache:
             await task_projection_cache.close()
@@ -437,7 +445,8 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         if "/user-skills/" in path and ("/draft/files/" in path
                 or path.endswith("/draft/import")) and method in {"POST","PUT"}:return "upload"
         if path.endswith("/install-user-skill") and method=="POST":return "upload"
-        if path.endswith("/uploads") and method=="POST":return "upload"
+        if method=="GET" and ("/artifacts/" in path or path.startswith("/api/project-files/")):return "download"
+        if method=="POST" and (path.endswith(("/uploads","/project-files")) or "/uploads/" in path):return "upload"
         if path in {"/api/tasks","/internal/v1/tasks"} and method=="POST":return "create"
         if method=="DELETE" or any(token in path for token in (
                 "/cancel","/pause","/resume","/respond","/stop-all","/release",
@@ -2142,6 +2151,21 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         start, end = selected or (0, max(0, size - 1))
         safe_inline = inline and (value.mime in SAFE_INLINE_MIMES or
             value.mime.startswith(("video/", "audio/")))
+        destination = request.headers.get("sec-fetch-dest","")
+        # Cross-origin fetch/document renderers require CORS. Keep these on the proxy.
+        if (transfers.available() and size >= 1024**2 and request.query_params.get("proxy")!="1"
+                and (destination in {"document","image","audio","video"}
+                     or (not inline and not destination and request.url.path.startswith("/api/"))
+                     or request.query_params.get("direct")=="1")
+                and (not inline or safe_inline) and not filename.lower().endswith(".skill.zip")):
+            try:
+                url = await asyncio.to_thread(transfers.download,request.state.owner_id,value,
+                    content_disposition(filename,inline=safe_inline),
+                    value.mime if safe_inline else "application/octet-stream")
+                return Response(status_code=302,headers={"Location":url,"Cache-Control":"private, no-store",
+                    "Referrer-Policy":"no-referrer"})
+            except Exception:
+                event("object.download.proxy_fallback",level=30)
         if size == 0:
             headers = {**cache_headers,
                 "Content-Disposition":content_disposition(filename, inline=safe_inline),
@@ -2531,6 +2555,39 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             raise HTTPException(409, public_exception_code(exc, "task_conflict")) from exc
         return {"task_id": task_id}
 
+    @app.post("/api/uploads/{action}")
+    @app.post("/internal/v1/tasks/uploads/{action}")
+    async def transfer_part(action:str, request:Request, digest:str, size:int, name:str,
+                            mime:str="application/octet-stream", number:int=0, thread_id:str=""):
+        if action not in {"prepare","part","complete"} or not valid_filename(name) or len(mime)>200:
+            raise HTTPException(422,"invalid_upload")
+        data = await limited_body(request, transfers.part if action=="part" else 0)
+        internal = request.url.path.startswith("/internal/")
+        if internal and (thread_id or not hmac.compare_digest(hashlib.sha256(data).hexdigest(),request.state.task_body_digest)):
+            raise HTTPException(401,"task_content_digest_invalid")
+        owner,_ = await task_principal(request,create=True,upload_body=True)
+        if thread_id and not await store.get_visible_thread(thread_id,owner):
+            raise HTTPException(404,"Thread not found")
+        try:
+            result = await asyncio.to_thread(transfers.exchange,owner,digest,size,action,number,data,
+                request.query_params.get("direct")=="1")
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(503,"transfer_temporarily_unavailable") from None
+        if action!="complete":
+            return JSONResponse(result,headers={"Cache-Control":"no-store"})
+        mime = MimeRegistry.iso_image_mime(result) or mime
+        reference = "sha256:"+digest
+        if thread_id:
+            await ensure_project_files_mutable(thread_id,owner)
+            value,_ = await store.register_project_file(thread_id,path=managed_project_path("assets/"+name,upload=True),
+                source_type="upload",source_turn_id="",sha256=digest,size=size,mime=mime,object_ref=reference)
+            return value
+        attachment=Attachment(name=name,object_ref=reference,sha256=digest,size=size,mime=mime)
+        await store.record_upload(owner,attachment)
+        return attachment
+
     @app.post("/internal/v1/tasks/uploads", status_code=201)
     async def upload_internal_task_file(request: Request, name: str, mime: str = "application/octet-stream"):
         await task_principal(request, create=True, upload_body=True)
@@ -2792,6 +2849,6 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         value,filename=await resolve_internal_task_artifact(task_id,artifact_id,owner_id)
         if value is None:raise HTTPException(404,"artifact_not_found")
         return await immutable_object_response(value, maximum=settings.max_artifact_bytes,
-            request=request, filename=filename, inline=False)
+            request=request, filename=filename, inline=request.headers.get("sec-fetch-dest") in {"image","audio","video"})
 
     return app
