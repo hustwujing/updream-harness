@@ -13,6 +13,7 @@ import re
 import time
 import uuid
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -70,6 +71,21 @@ def _reap_stale_downloads(root: Path) -> None:
             continue
         if _process_start(pid) != started:
             path.unlink(missing_ok=True)
+
+
+async def _ndjson_lines(chunks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
+    # HTTPX aiter_lines also splits on Unicode separators legal inside JSON strings.
+    pending = bytearray()
+    async for chunk in chunks:
+        start = 0
+        while (end := chunk.find(b"\n", start)) >= 0:
+            pending.extend(chunk[start:end])
+            yield bytes(pending).removesuffix(b"\r")
+            pending.clear()
+            start = end + 1
+        pending.extend(chunk[start:])
+    if pending:
+        yield bytes(pending)
 
 
 class RuntimeClient:
@@ -813,13 +829,17 @@ class RuntimeClient:
                     method = "POST" if attempt == 0 and body is not None else "GET"
                     path = "/v1/turns" if method == "POST" else f"/v1/executions/{execution_id}/events"
                     kwargs = {"json": body} if method == "POST" else {"params": {"after": cursor}}
-                    async with client.stream(method, path, **kwargs) as response:
+                    async with (
+                        client.stream(method, path, **kwargs) as response,
+                        aclosing(response.aiter_bytes()) as chunks,
+                        aclosing(_ndjson_lines(chunks)) as lines,
+                    ):
                         self._raise_for_status(sandbox,response)
-                        async for line in response.aiter_lines():
+                        async for line in lines:
                             if not line:
                                 continue
                             try:
-                                value = json.loads(line)
+                                value = json.loads(line.decode("utf-8"))
                                 if not isinstance(value, dict):
                                     raise ValueError
                                 if value.get("type") == "heartbeat":

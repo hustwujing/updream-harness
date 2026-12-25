@@ -896,3 +896,21 @@ async def test_unrecoverable_gap_fails_closed_without_terminal_or_post_replay(mo
                 reasoning_effort="high",execution_id="gap-test"):
             pytest.fail("out-of-order completion must not enter the consumer")
     assert methods==["POST","GET"]
+
+
+async def test_runtime_ndjson_preserves_unicode_separators_across_chunks():
+    text = "甲\u2028乙\u2029丙\x85丁"
+    event = {"kind":"tool_output","payload":{"text":text},"runtime_sequence":320}
+    result = {"type":"result","runtime_sequence":321,"result":{"status":"completed"}}
+    wire = (json.dumps(event,ensure_ascii=False)+"\r\n"+json.dumps(result)).encode()
+    async def chunks():
+        for byte in wire:
+            yield bytes([byte])
+    def respond(request):
+        assert request.method == "GET" and request.url.params["after"] == "319"
+        return httpx.Response(200,content=chunks())
+    client = RuntimeClient(transport=httpx.MockTransport(respond),reattach_attempts=1)
+    sandbox = Sandbox(id="s",harness=Harness.CODEX,image="i",runtime_url="http://runtime",metadata={})
+    rows = [x async for x in client._execution_stream(sandbox,"execution",319)]
+    assert rows[0].payload["text"] == text
+    assert rows[1].status == "completed"

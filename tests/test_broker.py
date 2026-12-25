@@ -2063,11 +2063,12 @@ async def test_stale_broker_cleanup_does_not_publish_a_false_failure(tmp_path, m
 
 
 @pytest.mark.parametrize('native_code',['other','harness_failed'])
-async def test_local_model_ingress_error_uses_durable_evidence(native_code):
+@pytest.mark.parametrize('observed',['model_request_too_large','model_output_limit_reached'])
+async def test_local_model_ingress_error_uses_durable_evidence(native_code,observed):
     class StoreStub:
-        async def latest_model_activity_error(self,turn_id):return 'model_request_too_large'
+        async def latest_model_activity_error(self,turn_id):return observed
     assert await reconcile_native_model_error(StoreStub(),'turn',native_code,'native failed')==(
-        'model_request_too_large','model_request_too_large')
+        observed,observed)
 
 
 async def test_genuine_upstream_error_is_not_rewritten_as_local_ingress_failure():

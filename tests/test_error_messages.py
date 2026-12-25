@@ -66,3 +66,9 @@ def test_sandbox_reconciliation_timeout_explains_new_thread_option():
     code,message=public_failure('sandbox_allocation_reconciliation_timeout','private provider detail')
     assert code=='sandbox_allocation_reconciliation_timeout'
     assert '新建会话' in message and '当前会话需等待' in message
+
+
+def test_output_limit_has_actionable_message_without_native_details():
+    code, message = public_failure('model_output_limit_reached', 'private details')
+    assert code == 'model_output_limit_reached'
+    assert '分段继续' in message and 'private' not in message

@@ -105,6 +105,8 @@ _PUBLIC_ERRORS = {
         "infrastructure_capacity_wait", "执行资源暂时不足。", "无需重复提交；系统会在资源恢复后继续。"),
     "model_token_budget_exhausted": (
         "model_token_budget_exhausted", "本轮模型预算已达到上限。", "请减少长工具输出或图片预览后继续。"),
+    "model_output_limit_reached": (
+        "model_output_limit_reached", "模型单次输出达到上限，回复未完成。", "请让模型分段继续，或分批生成文件。"),
     "model_request_too_large": (
         "model_request_too_large", "本轮发送给模型的内容超过大小上限。", "请减少图片预览或长工具输出后继续。"),
     "required_user_skill_not_used": (
@@ -141,6 +143,8 @@ def public_failure(code: str, detail: str) -> tuple[str, str]:
         return code, '沙箱容量暂时不足，本轮未能启动执行环境。请稍后继续；这不是模型限流。'
     if code == 'model_token_budget_exhausted':
         return code, '本轮模型上下文与输出预算已达到上限。请精简长工具输出或图片预览后继续；这是本地预算限制，并非上游 429。'
+    if code == 'model_output_limit_reached':
+        return code, '模型单次输出达到上限，回复未完成。请让模型分段继续，或分批生成文件。'
     if code == 'model_request_too_large':
         return code, '本轮发送给模型的内容超过大小上限。请减少图片预览或长工具输出后继续；已保存的成果仍可在工作区查看。'
     if code == 'sandbox_workspace_restore_unavailable':
