@@ -27,7 +27,14 @@ class JobGroupsTransactions:
                     JobGroupDraftRow.idempotency_key == value.idempotency_key,
                 ).with_for_update())).scalar_one_or_none()
                 if existing:
-                    if existing.owner_id != owner_id or existing.request_digest != value.request_digest:
+                    # The coordinator supplies a fresh deadline on every call.
+                    # Compare against the original *serialized* deadline (including
+                    # its timezone), without mutating or extending the stored draft.
+                    if existing.owner_id != owner_id:
+                        raise RuntimeError("idempotency_conflict")
+                    frozen=JobGroupDraftCreate.model_validate_json(existing.request_json)
+                    replay=value.model_copy(update={"expires_at":frozen.expires_at})
+                    if existing.request_digest != replay.request_digest:
                         raise RuntimeError("idempotency_conflict")
                     return self.job_group_draft_view(existing), False
                 timestamp = now()

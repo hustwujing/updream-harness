@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import sys
@@ -15,14 +16,72 @@ from urllib.error import HTTPError, URLError
 
 import httpx
 
+from sandbox_harness.common.contracts.tool_registry import COMMANDS, READS, ERRORS
+
 
 _LIMIT = 8192
 _CODE = re.compile(r"[a-z][a-z0-9_]{0,79}")
 _write = ContextVar("tool_write", default=False)
 
 
+_active=ContextVar("active_cli",default="")
+_command=ContextVar("cli_command",default="")
+
+
+def preflight(args):
+    tool=_active.get()
+    command=({"progress":"publish","review":"submit"}.get(tool)
+             or getattr(args,"command",None) or getattr(args,"decision",None) or getattr(args,"kind",None))
+    if not tool:
+        return
+    if command not in COMMANDS[tool]:
+        raise ToolFailure("tool_input_invalid",phase="input_validation")
+    _command.set(command)
+    def require(condition,field):
+        if not condition:
+            raise ToolFailure("tool_input_invalid",phase="input_validation",
+                              guidance="Check "+field+" with --help before submitting.")
+    for key in ("job_id","draft_id","group_id","artifact_id","skill_id"):
+        value=getattr(args,key,None)
+        if value is not None:
+            require(re.fullmatch(r"[A-Za-z0-9_-]{1,160}",value),key)
+    if getattr(args,"idempotency_key",""):
+        require(8<=len(args.idempotency_key)<=160,"idempotency-key")
+    if tool in ("background","preview"):
+        timeout=getattr(args,"timeout",None)
+        if timeout is not None:
+            require(math.isfinite(timeout) and (timeout>0 if command=="wait" else .1<=timeout<=86400),"timeout")
+        grace=getattr(args,"terminate_grace",None)
+        if grace is not None:require(.01<=grace<=10,"terminate-grace")
+        if command=="start":require(0<len(args.name.strip())<=120 and len(args.argv)<=257,"name or argv")
+    if tool=="progress":
+        require(re.fullmatch(r"[a-z][a-z0-9_.-]{0,63}",args.code),"code")
+        require(0<len(args.title.strip())<=120 and len(args.detail)<=500 and
+                not re.search(r"[\x00-\x1f\x7f]",args.title+args.detail),"title or detail")
+    if tool=="task":
+        for key in ("reason","summary","next_step"):
+            if hasattr(args,key):require(0<len(getattr(args,key).strip())<=1000,key)
+        for key in ("deliverable","validation"):
+            require(len(getattr(args,key,[]))<=64,key)
+    if tool=="interact":
+        require(0<len(args.prompt.strip())<=4000 and len(args.question)<=20 and len(args.option)<=50,"prompt, questions or options")
+    if tool=="file":
+        if hasattr(args,"name"):
+            require(0<len(args.name.strip())<=1000 and not Path(args.name).is_absolute()
+                    and ".." not in Path(args.name).parts,"name")
+        if command=="deliver":require(Path(args.source).is_absolute() and len(args.source)<=2000,"source")
+    if tool=="artifact" and command=="emit":
+        require(args.generation>=1 and args.position>=0,"generation or position")
+        require(re.fullmatch(r"[a-z][a-z0-9_-]*",args.role) and 0<len(args.item_key)<=160,"role or item-key")
+
+
 class Parser(argparse.ArgumentParser):
     """Usage failures keep exit 2. Never include the original command line."""
+    def parse_args(self,*args,**kwargs):
+        value=super().parse_args(*args,**kwargs)
+        preflight(value)
+        return value
+
     def error(self,message):
         hint="Check the command arguments with --help."
         if message.startswith(("invalid media draft: ","invalid media parameters: ","request_invalid: check ",
@@ -75,7 +134,9 @@ class ToolFailure(Exception):
         super().__init__(code)
 
 
-def writing(value=True):
+def writing(value=None):
+    if value is None:
+        value=f"{_active.get()}.{_command.get()}" not in READS
     _write.set(value)
 
 
@@ -93,10 +154,13 @@ def reject(status, headers, raw):
     transient = status in (408, 429) or status >= 500
     fallback = {401:"tool_access_denied",403:"tool_access_denied",404:"tool_not_found",
                 409:"tool_state_conflict",422:"request_invalid",429:"tool_rate_limited"}
+    uncertain=code.endswith(("_unknown","_pending","_unconfirmed"))
     code = code or fallback.get(status,"tool_service_unavailable" if transient else "tool_request_failed")
+    if code not in ERRORS:
+        code="tool_unknown_failure"
     raise ToolFailure(code, phase="submission" if _write.get() else "status",
         status=status, request_id=headers.get("x-request-id","") if headers else "",
-        unknown=_write.get() and (transient or code.endswith(("_unknown","_pending","_unconfirmed"))),
+        unknown=_write.get() and (transient or uncertain),
         retryable=transient and not _write.get() and code!="public_activity_limit_exceeded")
 
 
@@ -114,8 +178,28 @@ def decode(raw, *, headers=None, allow_list=False, allow_null=False):
         return value
     if allow_list and isinstance(value,list):
         return value
-    if not isinstance(value,dict) or not value or value.get("ok") is False:
+    if (not isinstance(value,dict) or not value or
+            any(value[key] is not True for key in ("ok","success") if key in value)):
         invalid_receipt(headers)
+    return value
+
+
+def receipt(raw, *, headers=None, operation=None):
+    value=decode(raw,headers=headers)
+    tool,command=operation or (_active.get(),_command.get())
+    fields=COMMANDS[tool][command].split()
+    for key in fields:
+        item=value.get(key)
+        if key in {"skills","items","models","capabilities","jobs"}:
+            valid=isinstance(item,list) and all(isinstance(row,dict) for row in item)
+        elif key in {"accepted","requires_confirmation"}:valid=item is True
+        elif key in {"replayed","cleanup_source","staged"}:valid=type(item) is bool
+        elif key in {"size","draft_count","generation"}:valid=type(item) is int and item>=0
+        elif key=="sha256":valid=isinstance(item,str) and re.fullmatch("[a-f0-9]{64}",item)
+        elif key=="interaction_id" and value.get("blocked") is True:valid=item==""
+        elif key=="group":valid=isinstance(item,dict) and bool(item.get("id"))
+        else:valid=isinstance(item,str) and bool(item.strip())
+        if not valid:invalid_receipt(headers)
     return value
 
 
@@ -133,7 +217,9 @@ def prepared_group(value):
 
 
 def checked_output(response, *, validate=None, **kwargs):
-    value=checked(response,**kwargs)
+    if not response.is_success:
+        reject(response.status_code,getattr(response,"headers",{}),response.text)
+    value=receipt(response.text,headers=getattr(response,"headers",{}))
     if validate and not validate(value):
         invalid_receipt(getattr(response,"headers",{}))
     print(response.text)
@@ -144,6 +230,8 @@ def guarded(tool):
     def decorate(fn):
         @wraps(fn)
         def run(*args,**kwargs):
+            active=_active.set(tool)
+            command=_command.set("")
             token=_write.set(False)
             try:
                 try:
@@ -168,6 +256,8 @@ def guarded(tool):
                 return 1
             finally:
                 _write.reset(token)
+                _command.reset(command)
+                _active.reset(active)
         return run
     return decorate
 

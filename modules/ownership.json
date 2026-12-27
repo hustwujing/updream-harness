@@ -178,6 +178,10 @@
       "owner": "common/contracts",
       "target": "src/sandbox_harness/common/contracts/persistent_workspace.py"
     },
+    "src/sandbox_harness/common/contracts/tool_registry.py": {
+      "owner": "common/contracts",
+      "target": "src/sandbox_harness/common/contracts/tool_registry.py"
+    },
     "src/sandbox_harness/common/contracts/projectfs.py": {
       "owner": "common/contracts",
       "target": "src/sandbox_harness/common/contracts/projectfs.py"

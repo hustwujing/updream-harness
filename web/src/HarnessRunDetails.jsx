@@ -1,3 +1,4 @@
+import ToolTimeline from './ToolTimeline';
 import ToolFailure from './ToolFailure';
 import React from 'react';
 import {CircleAlert,CircleCheck,Clock3,LoaderCircle,MapPin,MessagesSquare} from 'lucide-react';
@@ -73,6 +74,7 @@ export default function HarnessRunDetails({node,activities=[],progress=null,now=
    <small>{progress.succeeded||0} 成功 · {progress.failed||0} 失败 · {Math.max(0,progress.total-progress.terminal)} 进行中</small>
   </section>}
   {node.error_summary&&<p className="execution-node-error" role="alert"><b>{node.error_summary}</b>{node.error_reason&&<span>{node.error_reason}</span>}{node.error_guidance&&<small>{node.error_guidance}</small>}{node.troubleshooting_id&&<small>排查编号 {node.troubleshooting_id}</small>}</p>}
+  <ToolTimeline key={node.id} activities={activities}/>
   {activityError&&<p className="interaction-error" role="alert">{activityError}</p>}
   <section className="harness-run-timeline"><h3>执行过程</h3>
    {waitingCapacity?<p>子沙箱资源暂不可用，任务尚未调用模型。</p>:timeline.length?timeline.map(stage=>stage.kind==='activity_group'?<details className="harness-timeline-group" key={stage.id}>

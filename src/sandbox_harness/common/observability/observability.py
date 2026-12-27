@@ -1,12 +1,14 @@
 """Payload-free structured logs, OTel context and bounded asynchronous persistence."""
 from __future__ import annotations
 import asyncio
+from sandbox_harness.common.contracts.tool_registry import ERRORS as _CLI_ERRORS, TOOLS as _CLI_TOOLS, PHASES
 import atexit
 from collections import deque
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
 import functools
+import hashlib
 import inspect
 import json
 import logging
@@ -235,38 +237,18 @@ def observed(name, *, new_trace=False):
         return wrapped
     return decorate
 
-_CLI_TOOLS = {
-    "artifact","background","file","interact","job","media","preview","progress","review",
-    "site","skill","task","browser-screenshot","browser-render","transcribe",
-}
-_CLI_ERRORS = frozenset("""
-    tool_timeout tool_connection_failed tool_local_io_failed tool_receipt_invalid
-    tool_input_invalid tool_request_failed tool_access_denied tool_service_unavailable
-    tool_state_conflict tool_not_found tool_rate_limited request_invalid
-    artifact_digest_mismatch artifact_size_mismatch artifact_stage_failed
-    background_job_not_found background_wait_incomplete background_runtime_unavailable
-    preview_readiness_failed preview_not_externally_bound file_source_missing
-    file_source_absolute_required file_source_outside_workspace file_cleanup_source_invalid
-    file_link_not_allowed file_source_not_regular file_source_changed file_permission_denied
-    file_storage_full file_io_failed file_path_invalid projectfs_not_configured
-    projectfs_file_not_found projectfs_access_denied projectfs_cache_capacity_exceeded
-    media_draft_idempotency_conflict media_draft_delivery_pending media_batch_empty
-    media_batch_sealed media_output_unavailable site_draft_idempotency_conflict
-    site_draft_delivery_pending task_decision_conflict task_decision_reason_required
-    public_activity_limit_exceeded user_skill_script_timeout user_skill_not_found
-    job_child_network_denied job_incompatible_runtime_requirements
-    job_adapter_must_match_descriptor_id provider_preflight_invalid_reference_bindings_mismatch
-""".split())
-
-
-def _tool_operation(payload):
+def _tool_identity(payload):
     # Classify only a direct executable, never arguments, snippets or free text.
     detail=payload.get("detail")
-    if not isinstance(detail,dict):return "native"
+    if not isinstance(detail,dict):return "native",None
     command=detail.get("command") or detail.get("cmd")
-    if not isinstance(command,str):return "native"
+    if not isinstance(command,str):return "native",None
     match=re.match(r"""^\s*(?:(?:/bin/)?(?:bash|sh)\s+-l?c\s+['"]?)?(?:/usr/local/bin/)?sandbox-([a-z-]+)(?:\s|$)""",command[:256])
-    return match[1] if match and match[1] in _CLI_TOOLS else "native"
+    if not match or match[1] not in _CLI_TOOLS:return "native",None
+    # Equality only, scoped to this execution. Never persist the command or fingerprint.
+    if len(command)>65536 or detail.get("truncated"):return match[1],None
+    identity=json.dumps([command,str(detail.get("cwd") or "")[:4096]]).encode()
+    return match[1],hashlib.sha256(identity).digest()
 
 
 def tool_diagnostic(payload):
@@ -280,8 +262,13 @@ def tool_diagnostic(payload):
     if not isinstance(result,dict):return {}
     code=result.get("error_code") or result.get("code") or result.get("detail") or result.get("error")
     if isinstance(code,dict):code=code.get("code")
-    if not isinstance(code,str) or code not in _CLI_ERRORS:return {}
-    fields={"error_code":code}
+    if not isinstance(code,str) or not code:return {}
+    registered=code in _CLI_ERRORS
+    if not registered and not any(key in result for key in ("side_effect_state","phase","cleanup_confirmed","request_id","error_code")):
+        return {}
+    fields={"error_code":code if registered else "tool_unknown_failure"}
+    phase=result.get("phase")
+    if isinstance(phase,str) and phase in PHASES:fields["tool_phase"]=phase
     ref=result.get("request_id")
     if isinstance(ref,str) and re.fullmatch("[a-f0-9]{32}",ref):fields["tool_request_id"]=ref
     if result.get("side_effect_state")=="unknown":fields["tool_outcome_unknown"]=True
@@ -291,7 +278,10 @@ def tool_diagnostic(payload):
 
 class ToolObservations:
     """Source-side timing survives stream replay; holds only bounded active spans."""
-    def __init__(self):self.active={}
+    def __init__(self):
+        self.active={}
+        self.previous=None
+        self.consecutive=0
     def observe(self,kind,payload,execution_id):
         tool_id=payload.get('tool_use_id')
         if not isinstance(tool_id,str) or not tool_id:
@@ -305,18 +295,22 @@ class ToolObservations:
             if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,64}',name):name='tool'
             attrs={**_CONTEXT.get(),**sanitize({'execution_id':execution_id,'tool_id':tool_id,'tool_name':name})}
             span=_PROVIDER.get_tracer('updream-harness').start_span('harness.tool',attributes=attrs)
-            operation=_tool_operation(payload)
-            self.active[tool_id]=(span,time.monotonic(),execution_id,name,operation)
+            operation,fingerprint=_tool_identity(payload)
+            self.active[tool_id]=(span,time.monotonic(),execution_id,name,operation,fingerprint)
             with trace.use_span(span,end_on_exit=False):event('runtime.tool.started',execution_id=execution_id,tool_id=tool_id,tool_name=name)
         elif kind=='tool_finished':
             failed=bool(payload.get('is_error'))
             code=payload.get("error_code")
-            self._finish(tool_id,'failed' if failed else 'success',
+            fields=self._finish(tool_id,'failed' if failed else 'success',
                          code if failed and isinstance(code,str) and code in _CLI_ERRORS else "")
+            if fields:payload.update(fields)
     def _finish(self,tool_id,outcome,code=""):
         value=self.active.pop(tool_id,None)
         if not value:return
-        span,start,execution_id,name,operation=value
+        span,start,execution_id,name,operation,fingerprint=value
+        identity=(execution_id,fingerprint,code) if fingerprint and code and outcome=="failed" else None
+        self.consecutive=(self.consecutive+1 if identity==self.previous else 1) if identity else 0
+        self.previous=identity
         duration=round((time.monotonic()-start)*1000,3)
         span.set_attribute('updream.operation',operation)
         if code:span.set_attribute('updream.error_code',code)
@@ -327,8 +321,11 @@ class ToolObservations:
         span.set_attribute('updream.duration_ms',duration)
         if outcome=='failed':span.set_status(Status(StatusCode.ERROR))
         with trace.use_span(span,end_on_exit=False):event('runtime.tool.finished',execution_id=execution_id,
-            tool_id=tool_id,tool_name=name,operation=operation,outcome=outcome,error_code=code,duration_ms=duration)
+            tool_id=tool_id,tool_name=name,operation=operation,outcome=outcome,error_code=code,duration_ms=duration,
+            tool_failure_streak=self.consecutive)
         span.end()
+        return {"tool_operation":operation,"tool_duration_ms":duration,
+                "tool_failure_streak":self.consecutive}
     def close(self):
         for tool_id in list(self.active):self._finish(tool_id,'interrupted')
 

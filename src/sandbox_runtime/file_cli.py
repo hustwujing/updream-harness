@@ -14,7 +14,13 @@ def call(path:str,value:dict)->dict:
     request=urllib.request.Request(BASE+path,data=json.dumps(value).encode(),method="POST",
         headers={"Content-Type":"application/json"})
     with urllib.request.urlopen(request,timeout=300) as response:
-        return tool_io.decode(response.read(),headers=getattr(response,"headers",{}))
+        headers=getattr(response,"headers",{})
+        result=tool_io.receipt(response.read(),headers=headers)
+        if path=="/allocate" and result["role"]!=value["role"]:
+            tool_io.invalid_receipt(headers)
+        if path=="/checkout" and result["source_path"]!=value["source"]:
+            tool_io.invalid_receipt(headers)
+        return result
 
 
 @tool_io.guarded("file")

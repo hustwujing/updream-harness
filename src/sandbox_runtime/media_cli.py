@@ -98,11 +98,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"error_code":"tool_access_denied","error":"HARNESS_GATEWAY_URL is not configured"}))
         return 2
     token = capability_token_file().read_text(encoding="utf-8").strip()
-    tool_io.writing(args.command in {"prepare","commit","promote","cancel"})
+    tool_io.writing()
     if args.command == "catalog":
         response = httpx.get(base + "/v1/media/catalog", headers={"Authorization": "Bearer " + token},
             params={"kind": args.kind} if args.kind else None, timeout=20)
-        return tool_io.checked_output(response,allow_list=True)
+        return tool_io.checked_output(response)
     if args.command == "commit":
         response = httpx.post(base + "/v1/media/batch/commit",
             headers={"Authorization": "Bearer " + token}, timeout=20)

@@ -27,7 +27,7 @@ def main(argv:list[str]|None=None)->int:
     with urllib.request.urlopen(request,timeout=20) as response:
         raw=response.read()
         headers=getattr(response,"headers",{})
-        value=tool_io.decode(raw,headers=headers)
+        value=tool_io.receipt(raw,headers=headers)
         if value.get("accepted") is not True or type(value.get("replayed")) is not bool:
             tool_io.invalid_receipt(headers)
         print(raw.decode())

@@ -42,7 +42,11 @@ def call(method: str, path: str = "", value: dict | None = None):
         headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
-            return tool_io.decode(response.read(),headers=getattr(response,"headers",{}))
+            operation="list" if method=="GET" and not path else "status" if method=="GET" else (
+                "start" if not path else path.rsplit("/",1)[-1])
+            row=tool_io.receipt(response.read(),headers=getattr(response,"headers",{}),operation=("background",operation))
+            if path and row.get("id")!=path.split("/")[1]:tool_io.invalid_receipt()
+            return row
     except HTTPError as exc:raise api_error(exc) from None
 
 
@@ -96,6 +100,9 @@ def main() -> None:
             query=("?"+urlencode({"timeout_seconds":args.timeout}) if args.timeout is not None else "")
             result=None
             for row in stream("/"+args.job_id+"/wait"+query):
+                job=row.get("job")
+                if not isinstance(job,dict) or job.get("id")!=args.job_id or not job.get("status"):
+                    tool_io.invalid_receipt()
                 if row.get("type")=="heartbeat":
                     print("background job "+args.job_id+" is "+str(row.get("job",{}).get("status","running")),
                         file=sys.stderr,flush=True)

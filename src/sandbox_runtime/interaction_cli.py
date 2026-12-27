@@ -27,7 +27,7 @@ def main() -> None:
     tool_io.writing()
     with urllib.request.urlopen(request, timeout=86400) as response:
         raw=response.read()
-        value=tool_io.decode(raw,headers=getattr(response,"headers",{}))
+        value=tool_io.receipt(raw,headers=getattr(response,"headers",{}))
         if "interaction_id" not in value or not value.get("action"):
             tool_io.invalid_receipt(getattr(response,"headers",{}))
         print(raw.decode())

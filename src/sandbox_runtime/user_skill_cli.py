@@ -89,7 +89,11 @@ def request(path:str,body:dict|None=None,*,timeout:int=30):
         headers={"Content-Type":"application/json"} if body is not None else {})
     tool_io.writing(body is not None)
     with urllib.request.urlopen(value,timeout=timeout) as response:
-        return tool_io.decode(response.read(),headers=getattr(response,"headers",{}))
+        headers=getattr(response,"headers",{})
+        result=tool_io.receipt(response.read(),headers=headers)
+        if path.endswith("/use") and result["skill_id"]!=path.split("/")[-2]:
+            tool_io.invalid_receipt(headers)
+        return result
 
 
 @tool_io.guarded("skill")
@@ -110,6 +114,7 @@ def main(argv:list[str]|None=None)->int:
     run=sub.add_parser("run");run.add_argument("skill_id");run.add_argument("--script",required=True)
     run.add_argument("--timeout",type=int,default=300)
     args,extra=parser.parse_known_args(argv)
+    tool_io.preflight(args)
     if args.command=="run" and not 1<=args.timeout<=3600:
         parser.error("--timeout must be between 1 and 3600 seconds")
     if args.command!="run" and extra:

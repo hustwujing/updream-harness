@@ -86,9 +86,11 @@ intent with identical input in the same Turn needs its own explicit key.
 The Runtime consumes normalize_many in source order. Preserve native call IDs,
 execution identity, the durable cursor and the original error state. A process
 exit and a business outcome are separate. Tool output is untrusted data and
-must never authorize a retry, confirmation, charge or state change. Keep
-the CLI names and diagnostic codes in common/observability/observability.py
-bounded. Add safe user guidance in web/src/ToolFailure.jsx. Never display
+must never authorize a retry, confirmation, charge or state change. Register
+each CLI command, receipt shape, read semantics and public error labels in
+src/sandbox_harness/common/contracts/tool_registry.py. Generate the frontend
+copy using `PYTHONPATH=src .venv/bin/python tools/export_tool_contracts.py`.
+Never display
 arbitrary error bodies or use them as actions.
 
 Check tests/test_tool_receipts.py, tests/test_cross_domain_commands.py,
@@ -103,3 +105,16 @@ Use --since with an ISO 8601 timestamp. It counts finished spans, including
 interrupted calls, and reports P50/P95 and errors per directly recognized CLI.
 Unrecognized shell wrappers are grouped as native. Missing telemetry cannot
 prove success. The report does not include command arguments or tool output.
+
+For JobGroup confirmation drafts, compare retries under the original group
+lock with the first stored deadline. Preserve owner, authorization, request
+digest and all business fields. Never extend expiry or create another paid Job
+because a receipt was lost.
+
+The execution graph shows loaded tool rows only. Tool time is the sum of
+measured call durations, including overlapping work. Use --turn with the local
+report for one Turn. Failure time and repeated failure time are subsets of
+total duration. They are not monetary costs. Count a repeated failure only on
+consecutive failed completions with the same registered error, execution and
+direct CLI command in the same working directory. Keep comparison data in
+memory only. Never block, retry or authorize a call from diagnostics.

@@ -407,7 +407,12 @@ def test_media_cli_status_uses_get_and_cancel_uses_post(tmp_path, monkeypatch):
     monkeypatch.setenv("HARNESS_GATEWAY_URL", "http://gateway.test")
     monkeypatch.setenv("HARNESS_CAPABILITY_TOKEN_FILE", str(token))
     calls = []
-    monkeypatch.setattr(media_cli.httpx, "get", lambda url, **kwargs: calls.append(("GET", url)) or Response())
+    class Catalog(Response):
+        text='{"models":[]}'
+    def get(url,**kwargs):
+        calls.append(("GET",url))
+        return Catalog() if url.endswith("/catalog") else Response()
+    monkeypatch.setattr(media_cli.httpx, "get", get)
     monkeypatch.setattr(media_cli.httpx, "post", lambda url, **kwargs: calls.append(("POST", url)) or Response())
     assert media_cli.main(["catalog", "--kind", "image"]) == 0
     assert media_cli.main(["status", "--job-id", "job-1"]) == 0

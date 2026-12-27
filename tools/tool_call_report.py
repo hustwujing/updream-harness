@@ -6,10 +6,10 @@ import json
 import math
 from pathlib import Path
 
-from sandbox_harness.common.observability.observability import _CLI_ERRORS, _CLI_TOOLS
+from sandbox_harness.common.contracts.tool_registry import ERRORS as _CLI_ERRORS, TOOLS as _CLI_TOOLS
 
 
-def report(paths,since=None):
+def report(paths,since=None,*,turn_id=None):
     groups=defaultdict(Counter)
     errors=defaultdict(Counter)
     samples=defaultdict(list)
@@ -26,6 +26,8 @@ def report(paths,since=None):
                     if since and datetime.fromisoformat(row["timestamp"])<since:
                         continue
                     attrs=row["attributes"]
+                    if turn_id and attrs.get("updream.turn_id")!=turn_id:
+                        continue
                     identity=attrs.get("updream.source_event_id") or row.get("event_id")
                     if identity:
                         if identity in seen:continue
@@ -42,12 +44,21 @@ def report(paths,since=None):
                     continue
                 groups[op][state]+=1
                 samples[op].append(duration)
-                if state=="failed":errors[op][code]+=1
+                groups[op]["duration_ms"]+=duration
+                if state=="failed":
+                    errors[op][code]+=1
+                    groups[op]["failed_ms"]+=duration
+                    streak=attrs.get("updream.tool_failure_streak")
+                    if type(streak) is int and streak>=2:
+                        groups[op]["repeated_failures"]+=1
+                        groups[op]["repeated_failure_ms"]+=duration
     result={}
     for op,counts in groups.items():
         values=sorted(samples[op])
         total=len(values)
-        result[op]=dict(calls=total,failed=counts["failed"],interrupted=counts["interrupted"],
+        result[op]=dict(duration_ms=round(counts["duration_ms"],3),failed_ms=round(counts["failed_ms"],3),
+            repeated_failures=counts["repeated_failures"],repeated_failure_ms=round(counts["repeated_failure_ms"],3),
+            calls=total,failed=counts["failed"],interrupted=counts["interrupted"],
             failure_percent=round(100*counts["failed"]/total,2),
             p50_ms=values[math.ceil(total*.5)-1],p95_ms=values[math.ceil(total*.95)-1],
             errors=dict(errors[op]))
@@ -58,7 +69,8 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--logs",type=Path,default=Path(".data/logs"))
     parser.add_argument("--since",type=datetime.fromisoformat,help="Start time in ISO 8601, default UTC")
+    parser.add_argument("--turn",help="Limit to one Turn without printing identifiers")
     args=parser.parse_args()
     since=args.since
     if since and not since.tzinfo:since=since.replace(tzinfo=timezone.utc)
-    print(json.dumps(report(args.logs.glob("*.jsonl"),since),sort_keys=True))
+    print(json.dumps(report(args.logs.glob("*.jsonl"),since,turn_id=args.turn),sort_keys=True))

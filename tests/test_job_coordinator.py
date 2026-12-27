@@ -458,3 +458,32 @@ async def test_operation_dependency_rechecked_before_paid_group_commit(tmp_path)
         assert await store.list_jobs_for_thread('a'*32) == []
     finally:
         await store.close()
+
+
+async def test_paid_group_retry_reuses_original_deadline_and_rejects_changed_input(tmp_path,monkeypatch):
+    from datetime import timedelta
+    from sandbox_harness.common.jobs import job_coordinator
+    from sandbox_harness.common.contracts.domain import now
+    store,coordinator=await setup(tmp_path)
+    try:
+        original=JobGroupCreate(thread_id="a"*32,origin_turn_id="b"*32,
+            idempotency_key="same-paid-intent",jobs=[job("paid","image.generate")])
+        start=now()
+        monkeypatch.setattr(job_coordinator,"now",lambda:start)
+        first=await coordinator.prepare_group("owner",original)
+        monkeypatch.setattr(job_coordinator,"now",lambda:start+timedelta(seconds=10))
+        again=await coordinator.prepare_group("owner",original)
+        assert first.draft.id==again.draft.id
+        assert first.draft.expires_at==again.draft.expires_at
+        assert first.draft.request_digest==again.draft.request_digest
+        changed=original.jobs[0].model_copy(update={"parameters":{"prompt":"different"}})
+        with pytest.raises(RuntimeError,match="idempotency_conflict"):
+            await coordinator.prepare_group("owner",original.model_copy(update={"jobs":(changed,)}))
+        assert await store.list_jobs_for_thread("a"*32)==[]
+        confirmed=await coordinator.confirm_group(first.draft.id,"owner")
+        recorded=await coordinator.prepare_group("owner",original)
+        assert recorded.draft.id==first.draft.id
+        assert recorded.draft.confirmed_group_id==confirmed.group.id
+        assert len(await store.list_jobs_for_thread("a"*32))==1
+    finally:
+        await store.close()

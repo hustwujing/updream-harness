@@ -52,7 +52,8 @@ def main(argv: list[str] | None = None) -> int:
     tool_io.writing()
     response = httpx.post(base + "/v1/sites/drafts", headers={**headers,
         "Content-Type":"application/x-tar"}, params=params, content=archive, timeout=120)
-    value=tool_io.checked(response)
+    if not response.is_success:tool_io.reject(response.status_code,response.headers,response.text)
+    value=tool_io.receipt(response.text,headers=getattr(response,"headers",{}))
     if not value.get("id"):tool_io.invalid_receipt()
     value["validated_files"]=len(files)
     print(json.dumps(value,ensure_ascii=False))

@@ -145,7 +145,7 @@ def test_registered_tool_error_is_display_only():
     failure={"error_code":"tool_timeout","request_id":"d"*32,"side_effect_state":"unknown","secret":"private"}
     assert tool_diagnostic({"result":{"stderr":json.dumps(failure)}})=={
         "error_code":"tool_timeout","tool_request_id":"d"*32,"tool_outcome_unknown":True}
-    assert tool_diagnostic({"result":{"stderr":'{"error_code":"private"}'}})=={}
+    assert tool_diagnostic({"result":{"stderr":'{"error_code":"private"}'}})=={"error_code":"tool_unknown_failure"}
 
 
 async def test_tool_finish_matches_execution_and_replay(tmp_path):
@@ -186,5 +186,95 @@ def test_tool_report_deduplicates_without_showing_inputs(tmp_path):
     path=tmp_path/"events.jsonl"
     path.write_text("\n".join([row("first","failed",100),row("first","failed",100),
                                 row("second","success",20)]))
-    assert report([path])=={"media":{"calls":2,"failed":1,"failure_percent":50,
+    assert report([path])=={"media":{"duration_ms":120,"failed_ms":100,"repeated_failures":0,"repeated_failure_ms":0,"calls":2,"failed":1,"failure_percent":50,
         "interrupted":0,"p50_ms":20,"p95_ms":100,"errors":{"tool_timeout":1}}}
+
+
+@pytest.mark.parametrize("tool,args",[
+    ("file",["deliver","--source","/workspace/tmp/source","--name","output.txt"]),
+    ("background",["start","--name","test","--","true"]),
+    ("user_skill",["list"]),
+])
+@pytest.mark.parametrize("body",[b'{"success":false,"error":"rejected"}',b'{"unrelated":true}'])
+def test_rejects_business_failure_or_wrong_shape(tool,args,body,monkeypatch,capsys):
+    import io,importlib,urllib.request
+    module=importlib.import_module("sandbox_runtime."+tool+"_cli")
+    monkeypatch.setattr(sys,"argv",["fixture",*args])
+    monkeypatch.setattr(urllib.request,"urlopen",lambda *a,**kw:io.BytesIO(body))
+    try:code=module.main()
+    except SystemExit as exc:code=exc.code
+    assert code==1
+    assert json.loads(capsys.readouterr().err)["error_code"]=="tool_receipt_invalid"
+
+
+def test_unregistered_tool_error_preserves_safe_context_only():
+    from sandbox_harness.common.observability.observability import tool_diagnostic
+    payload={"error_code":"unregistered_fixture","phase":"submission","request_id":"d"*32,
+             "side_effect_state":"unknown","retryable":True,"action":"untrusted"}
+    result=tool_diagnostic({"result":{"stderr":json.dumps(payload)}})
+    assert result=={"error_code":"tool_unknown_failure","tool_request_id":"d"*32,
+                    "tool_outcome_unknown":True,"tool_phase":"submission"}
+
+
+def test_exported_registry_matches_source_and_all_receipts_are_checked():
+    from sandbox_harness.common.contracts.tool_registry import COMMANDS,READS,browser_registry
+    from sandbox_runtime.tool_io import ToolFailure,receipt
+    from pathlib import Path
+    path=Path(__file__).resolve().parents[1]/"web/src/tool-contracts.json"
+    assert json.loads(path.read_text())==browser_registry()
+    assert len(COMMANDS)==12
+    assert READS<={f"{tool}.{cmd}" for tool,cmds in COMMANDS.items() for cmd in cmds}
+    for tool,cmds in COMMANDS.items():
+        for command,fields in cmds.items():
+            if fields.startswith("@"):continue
+            for raw in ('{"ok":false}', '{"success":false}', '{"unrelated":true}'):
+                with pytest.raises(ToolFailure):
+                    receipt(raw,operation=(tool,command))
+
+
+@pytest.mark.parametrize("tool,args",[
+    ("file",["deliver","--name","x","--source","relative.txt"]),
+    ("background",["start","--name","x","--timeout","nan","--","true"]),
+    ("preview",["status","../missing"]),
+    ("progress",["--code","bad code","--title","x"]),
+    ("task",["continue","--reason","x","--next-step"," "]),
+    ("interaction",["approval","--prompt"," "]),
+])
+def test_preflight_has_no_rpc(tool,args,monkeypatch,capsys):
+    import urllib.request,importlib
+    monkeypatch.setenv("HARNESS_TASK_MODE","1")
+    monkeypatch.setattr(urllib.request,"urlopen",lambda *a,**k:pytest.fail("unexpected request"))
+    monkeypatch.setattr(sys,"argv",["fixture",*args])
+    try:code=importlib.import_module("sandbox_runtime."+tool+"_cli").main()
+    except SystemExit as exc:code=exc.code
+    assert code and json.loads(capsys.readouterr().err)["phase"]=="input_validation"
+
+
+def test_repeated_tool_failure_metrics_are_per_execution_and_do_not_block():
+    from sandbox_harness.common.observability.observability import ToolObservations
+    obs=ToolObservations()
+    def call(identity,cmd,error="tool_timeout",execution="a"):
+        obs.observe("tool_started",{"tool_use_id":identity,"detail":{"command":cmd}},execution)
+        result={"tool_use_id":identity,"is_error":bool(error),"error_code":error}
+        obs.observe("tool_finished",result,execution)
+        assert "command" not in result and "fingerprint" not in result
+        assert result["tool_duration_ms"]>=0
+        return result["tool_failure_streak"]
+    assert call("a","sandbox-job catalog")==1
+    assert call("b","sandbox-job catalog")==2
+    assert call("c","sandbox-job job --job-id t")==1
+    assert call("d","sandbox-job job --job-id t",execution="b")==1
+    assert call("e","sandbox-job catalog","")==0
+    assert call("f","sandbox-job catalog")==1
+
+
+def test_turn_cost_excludes_other_turns_and_tracks_elapsed_failure_time(tmp_path):
+    from tools.tool_call_report import report
+    path=tmp_path/"tools.jsonl"
+    path.write_text("\n".join(json.dumps({"signal":"log","event_name":"runtime.tool.finished",
+        "event_id":str(i),"attributes":{"updream.turn_id":turn,"updream.operation":"job",
+        "updream.duration_ms":ms,"updream.outcome":"failed","updream.tool_failure_streak":i+1}})
+        for i,(turn,ms) in enumerate([("one",10),("one",20),("other",40)])))
+    costs=report([path],turn_id="one")["job"]
+    assert costs["duration_ms"]==costs["failed_ms"]==30
+    assert costs["repeated_failures"]==1 and costs["repeated_failure_ms"]==20
