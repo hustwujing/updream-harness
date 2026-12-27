@@ -274,6 +274,8 @@ class Settings(ConnectionPoolSettings):
     session_signing_key: str = Field(default="development-session-change-me", min_length=16)
     auth_session_ttl_seconds: int = Field(default=30 * 86400, ge=300, le=365 * 86400)
     gateway_model_start_timeout_seconds: float = Field(default=120, ge=5, le=600)
+    gateway_model_total_timeout_seconds: float = Field(default=1200, ge=10, le=7200,
+        description="单次模型上游请求总时限（秒），受授权剩余时间限制，心跳不续期")
     gateway_model_idle_timeout_seconds: float = Field(default=300, ge=10, le=1800)
     stream_live_publish_seconds: float = Field(default=.3, ge=.05, le=5)
     stream_persist_seconds: float = Field(default=5, ge=.5, le=60)

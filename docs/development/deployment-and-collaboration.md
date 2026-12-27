@@ -25,6 +25,14 @@ it readable by the `sandbox-harness` account.
 
 ## Releases
 
+For scaling and overlapping releases, inventory child processes as well as
+systemd main PIDs. Match established PostgreSQL client sockets to the service
+tree, including idle children and pools with no current connection. Verify
+pool overflow per engine and cluster-wide connection reserve. Check the
+proposed overlap using [capacity review](coding-standards.md) with a current
+inventory. The [December 27 snapshot](../test-evidence/engineering-followup-20261227.md)
+shows why overlapping a whole Task Projector group can exhaust the database.
+
 1. Inspect the working tree and preserve concurrent edits.
 2. Run focused tests and the broader checks required by the changed contract.
 3. Commit and push the tested source; verify the remote revision before

@@ -1581,10 +1581,12 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         return await store.project_turn_stages(thread_id, request.state.owner_id)
 
     @app.get("/api/threads/{thread_id}/items")
-    async def list_items(thread_id: str, request: Request, after: int = 0, limit: int = 200):
+    async def list_items(thread_id: str, request: Request, after: int = 0, limit: int = 200,
+                         latest: bool = False, before: int | None = None, compact: bool = False):
         if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
-        return await store.items_after(thread_id, after, min(max(limit, 1), 500), request.state.owner_id)
+        return await store.items_after(thread_id, after, min(max(limit, 1), 500), request.state.owner_id,
+            latest=latest, before=before, compact=compact)
 
     @app.get("/api/threads/{thread_id}/execution-graph")
     async def thread_execution_graph(thread_id: str, request: Request, cursor: str = "",

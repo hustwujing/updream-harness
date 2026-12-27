@@ -182,6 +182,11 @@ claims made by documentation.
 
 ## Development Discipline
 
+- Use the [engineering standards](docs/development/coding-standards.md) for new
+  and changed paths. Review the finished diff with the
+  [completion checklist](docs/development/completion-review.md) and distinguish
+  offline checks, measured deployment limits and live evidence.
+
 - Treat `src/sandbox_harness/common/contracts/`, the
   Accounts/Core/Media/Sites repositories,
   `src/sandbox_harness/services/gpu_scheduler/repository.py`, API routes, module

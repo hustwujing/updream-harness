@@ -91,7 +91,68 @@ def error_envelope(exc: BaseException | None = None, *, code: str, origin: str,
         internal_ref=internal_ref or uuid4().hex, safe_detail=safe_detail)
 
 
+# Only verified codes select these messages. No upstream strings enter the templates.
+TURN_FAILURES = {
+    "model_token_budget_exhausted": ("capacity", "本轮模型上下文和输出的总预算已用完。",
+        "请减少图片预览或长工具输出，分段继续。"),
+    "model_token_budget_busy": ("capacity", "本轮的模型预算暂时被其他请求占用。",
+        "请等正在执行的请求结束后再继续。"),
+    "model_rate_limited": ("capacity", "模型服务暂时限制了请求频率。",
+        "请稍后继续，避免连续提交。"),
+    "model_service_overloaded": ("submission", "模型服务暂时繁忙。",
+        "请稍后继续，或改用当前可用的其他模型。"),
+    "model_upstream_unavailable": ("submission", "模型服务暂时无法完成请求。",
+        "请先查看已有结果，稍后从未完成的部分继续。"),
+    "model_access_denied": ("authorization", "模型服务没有允许这次调用。",
+        "请换用可用模型，或提供排查编号联系管理员核对接入权限。"),
+    "model_route_unavailable": ("submission", "当前模型的服务地址或模型版本不可用。",
+        "请改选可用模型，或提供排查编号联系管理员检查配置。"),
+    "model_request_invalid": ("input_validation", "准备模型请求时发现输入格式不符合要求。",
+        "请检查附件格式和工具参数。若仍失败，请提供排查编号。"),
+    "model_upstream_rejected": ("submission", "模型服务未接受本次请求的输入。",
+        "请核对所选模型支持的输入类型和参数，调整后再继续。"),
+    "model_request_too_large": ("input_validation", "发送给模型的内容超过平台大小上限。",
+        "请减少图片预览或长工具输出，分批发送。"),
+    "model_upstream_too_large": ("submission", "模型服务拒绝了过大的输入。",
+        "请缩小图片或精简上下文，再分批发送。"),
+    "model_context_exceeded": ("input_validation", "本次输入超过模型能处理的上下文长度。",
+        "请精简材料或拆分任务，必要时新建会话。"),
+    "model_request_body_timeout": ("input_validation", "平台未在时限内收齐模型请求。",
+        "请缩小本次输入，稍后再试。"),
+    "model_start_timeout": ("submission", "等待模型服务开始响应时超时。",
+        "请先查看本轮执行记录，再决定是否继续。"),
+    "model_response_idle_timeout": ("execution", "等待模型返回下一段内容时超时。",
+        "请查看已收到的内容，从中断处继续。"),
+    "model_request_total_timeout": ("execution", "模型请求达到单次总时限，回复未完成。",
+        "请检查已完成的工作，把剩余内容拆成较短的步骤继续。"),
+    "model_response_timeout": ("execution", "模型未能在时限内完成回复。",
+        "请先查看已有内容，稍后分段继续。"),
+    "model_stream_incomplete": ("execution", "模型连接已结束，但没有收到完整的回复。",
+        "请核对已有成果，从中断处继续，避免重复提交已执行的操作。"),
+    "model_connection_failed": ("submission", "平台暂时无法连接模型服务。",
+        "请稍后继续。若反复出现，请提供排查编号。"),
+    "model_response_failed": ("execution", "模型生成过程中发生错误，未收到完整结果。",
+        "请先核对已有结果，若持续失败，请提供排查编号。"),
+    "model_output_limit_reached": ("execution", "模型单次输出达到上限，回复未完成。",
+        "请让模型从中断处分段继续，或分批生成文件。"),
+    "model_content_rejected": ("execution", "模型服务因内容限制停止了生成。",
+        "请检查请求和素材是否符合所选模型的内容要求，调整后再提交。"),
+    "runtime_frame_too_large": ("execution", "执行过程中单条输出超过大小上限。",
+        "请让助手将大段输出保存为文件，只返回摘要。"),
+    "RuntimeStreamInterrupted": ("execution", "执行环境连接中断，多次重连后仍未收到最终结果。",
+        "请先核对工作区和已提交的任务，再继续未完成的步骤，避免重复提交。"),
+    "turn_interrupted_during_harness_execution": ("reconciliation", "运行中断，无法确认最后一步是否完成。",
+        "系统没有自动重发。请先核对已有成果和外部任务状态。"),
+    "required_user_skill_not_used": ("execution", "本轮未能使用指定的个人技能。",
+        "请检查所选技能是否可用，再重新发起任务。"),
+    "artifact_too_large": ("collection", "保存成果时发现文件超过大小限制。",
+        "请压缩或拆分文件后重新交付。"),
+    "cleanup_failed": ("cleanup", "保存结果或释放环境时发生异常。",
+        "请先查看已保存的文件和任务状态，避免重复执行。"),
+}
+
 _PUBLIC_ERRORS = {
+    **{code: (code, message, action) for code, (_, message, action) in TURN_FAILURES.items()},
     "provider_service_unavailable": (
         "provider_service_unavailable",
         "外部服务暂时不可用，系统将继续处理原任务。",
@@ -103,15 +164,7 @@ _PUBLIC_ERRORS = {
         "provider_submission_pending", "外部服务是否已接受任务尚未确认。", "请等待系统对账，切勿重复提交。"),
     "infrastructure_capacity_wait": (
         "infrastructure_capacity_wait", "执行资源暂时不足。", "无需重复提交；系统会在资源恢复后继续。"),
-    "model_token_budget_exhausted": (
-        "model_token_budget_exhausted", "本轮模型预算已达到上限。", "请减少长工具输出或图片预览后继续。"),
-    "model_output_limit_reached": (
-        "model_output_limit_reached", "模型单次输出达到上限，回复未完成。", "请让模型分段继续，或分批生成文件。"),
-    "model_request_too_large": (
-        "model_request_too_large", "本轮发送给模型的内容超过大小上限。", "请减少图片预览或长工具输出后继续。"),
-    "required_user_skill_not_used": (
-        "required_user_skill_not_used","主 Agent 未使用你为本轮明确选择的私有 Skill。",
-        "请重试本轮；系统会保留冻结的 Skill 版本和使用要求。"),
+
 }
 
 
@@ -138,15 +191,12 @@ def public_exception_code(exc: BaseException, fallback: str) -> str:
 
 
 def public_failure(code: str, detail: str) -> tuple[str, str]:
+    if code in TURN_FAILURES:
+        _, message, action = TURN_FAILURES[code]
+        return code, message + action
     text = detail.lower()
     if code == 'infrastructure_capacity_wait':
         return code, '沙箱容量暂时不足，本轮未能启动执行环境。请稍后继续；这不是模型限流。'
-    if code == 'model_token_budget_exhausted':
-        return code, '本轮模型上下文与输出预算已达到上限。请精简长工具输出或图片预览后继续；这是本地预算限制，并非上游 429。'
-    if code == 'model_output_limit_reached':
-        return code, '模型单次输出达到上限，回复未完成。请让模型分段继续，或分批生成文件。'
-    if code == 'model_request_too_large':
-        return code, '本轮发送给模型的内容超过大小上限。请减少图片预览或长工具输出后继续；已保存的成果仍可在工作区查看。'
     if code == 'sandbox_workspace_restore_unavailable':
         return code, '恢复工作区时与沙箱的连接暂时中断，工作区快照仍安全保存，本轮尚未开始执行。'
     if code == 'sandbox_allocation_timeout':
@@ -163,12 +213,13 @@ def public_failure(code: str, detail: str) -> tuple[str, str]:
         return code, '沙箱可达，但已保存的工作区快照校验或解包失败，本轮尚未开始执行。'
     if code == 'checkpoint_version_rolled_back':
         return code, '最新工作区版本无法安全恢复，系统已回退到上一个验证版本。本轮没有重放，请发送“继续”重试。'
-    if re.search(r'\b503\b', text) or 'servers are currently overloaded' in text:
+    if code in {'other','harness_failed'} and ('unexpected status 503' in text or 'servers are currently overloaded' in text):
         return 'model_service_overloaded', '模型服务繁忙（503），本轮未能完成。已保存的阶段文件可在工作区查看，稍后可以继续。'
-    if re.search(r'\b429\b', text):
+    if code in {'other','harness_failed'} and 'unexpected status 429' in text:
         return 'model_rate_limited', '模型服务限流（429），请稍后继续。'
+    if code == 'RuntimeError' and 'stream ended without a result' in text:
+        return public_failure('RuntimeStreamInterrupted', '')
     messages = {
-        'RuntimeStreamInterrupted': '与沙箱的连接中断，自动重连未能取回执行结果。本轮已停止；部分操作可能已执行，请核对工作区后再继续。',
         'HTTPStatusError': '沙箱服务返回异常，本轮未能完成。请稍后继续。',
         'CheckpointRestoreError': '会话工作区恢复失败，请稍后重试。',
         'ConnectError': '暂时无法连接沙箱，请稍后重试。',
@@ -178,16 +229,13 @@ def public_failure(code: str, detail: str) -> tuple[str, str]:
         'input_delivery_failed': '消息未能确认送达执行进程，本轮已停止，请重新发送。',
         'interaction_unanswered': '本轮在收到你的答复前已结束，原问题已失效。',
         'harness_exit': '执行进程异常退出，请检查已保存的文件后继续。',
-        'model_response_timeout': '模型服务在规定时间内没有回复，请稍后重试或切换模型。',
         'harness_idle_timeout': '执行长时间没有新进展，本轮已停止。',
         'background_service_misclassified': '检测到普通后台任务持续监听端口。系统已终止错误声明的任务；预览服务必须通过 sandbox-preview 启动。',
-        'cleanup_failed': '运行结果保存或环境清理失败，请稍后重试。',
         'checkpoint_too_large': '工作区快照超过保存上限，本轮无法安全收尾。请减少工作区内容后重试。',
-        'artifact_too_large': '本轮成果超过保存上限，系统已停止接收且不会发布不完整成果。',
         'artifact_count_limit_exceeded': '本轮输出文件数量超过 50000 个，系统未发布不完整清单。请合并或压缩文件后重试。',
         'runtime_artifact_identity_mismatch': '沙箱输出在清单生成后发生变化，系统拒绝发布不一致的成果。',
         'attachment_transfer_failed': '附件传入执行环境时连接中断，本轮尚未启动 Agent。原始附件已保存，可以安全重试。',
     }
-    if code == 'RuntimeError' and 'stream ended without a result' in text:
-        code = 'RuntimeStreamInterrupted'
-    return code, messages.get(code, '本轮执行遇到异常，请检查已保存的文件后再继续。')
+    if not _REFERENCE_CODE.fullmatch(code):
+        code = 'execution_failed'
+    return code, messages.get(code, '本轮执行未完成，暂时无法确认具体原因。')

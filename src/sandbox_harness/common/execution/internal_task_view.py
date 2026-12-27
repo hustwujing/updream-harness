@@ -479,12 +479,14 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
         job = next(job for job in jobs if job.state.value != "SUCCEEDED")
         result = public_job_result(job.result, identity=job.id, origin="job-worker")
         response["error"] = {"code": result.get("error_code", "task_operation_failed"),
+                             "phase": result.get("failed_phase", ""),
+                             "side_effect_state": result.get("side_effect_state", "unknown"),
                              "message": result.get("error_message", ""),
                              "reason": result.get("error_reason", ""),
                              "action": result.get("error_guidance", ""),
                              "troubleshooting_id": result.get("troubleshooting_id", "")}
     elif status == "FAILED" and turn:
-        response["error"] = {"code": turn.error_code, "message": turn.error_message, "action": turn.error_action,
+        response["error"] = {"code": turn.error_code, "phase": turn.error_phase, "message": turn.error_message, "action": turn.error_action,
                              "troubleshooting_id": turn.troubleshooting_id}
     if include_result and status in {"SUCCEEDED", "FAILED", "CANCELLED"}:
         messages = await store.internal_task_items(task_id, [ItemType.AGENT_MESSAGE.value], 100)

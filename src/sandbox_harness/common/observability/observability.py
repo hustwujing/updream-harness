@@ -132,6 +132,11 @@ def failure_origin(code, status=None):
                 "model_request_too_large","model_request_body_timeout","sandbox_allocation_timeout",
                 "sandbox_allocation_reconciliation_timeout"}:return "infrastructure"
     if code=="model_request_invalid":return "program"
+    if code in {"model_response_idle_timeout","model_request_total_timeout","model_start_timeout",
+                "model_stream_incomplete","model_connection_failed"}:return "infrastructure"
+    if code in {"model_upstream_rejected","model_upstream_unavailable","model_upstream_too_large",
+                "model_access_denied","model_route_unavailable"}:return "provider"
+    if code in {"model_content_rejected","model_context_exceeded"}:return "model"
     if status and status>=400 or code in {"model_service_overloaded","model_rate_limited"}:return "provider"
     if code in {"model_response_failed","model_output_limit_reached"}:return "model"
     if code in {"AttributeError","NameError","AssertionError","TypeError"}:return "program"

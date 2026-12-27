@@ -638,3 +638,30 @@ accepts an authoritative terminal result or returns provider_result_unresolved
 with the original handle for slow reconciliation. The configured polling
 intervals are unchanged. The late observation tests in test_receipt_faults.py
 assert the number of GET and POST requests.
+
+## Declared downstream preflight
+
+A Harness planning direct handoffs can append up to eight ordered
+`--downstream` JSON objects to `sandbox-media prepare`. For example, the next
+argument declares that the image being prepared will be a video first frame.
+
+```text
+--downstream '{"kind":"video","model":"sed2","generation_mode":"first_frame","role":"first_frame","parameters":{"prompt":"slow pan","duration":5}}'
+```
+
+Gateway checks each declared edge before looking up references or creating
+the draft. The previous output's kind, the enabled catalog, reference roles,
+registered parameter validation, declared duration limits and optional
+provider hook `validate_declared_reference` determine compatibility. A
+rejection returns HTTP 422 and a stable code. The response describes unchecked
+conditions. This preview does not schedule or authorize later work, change
+the current draft idempotency key or persist downstream prompts. An identical
+retry still rechecks the preview. Recheck after changing a stage. Multiple
+references, actual bytes, future availability and acceptance still require
+the real stage's own preflight and confirmation. The host never infers a plan.
+
+For durable groups, JobCoordinator resolves declared Child Operations and
+their required capabilities before provider preflight, including draft updates
+and confirmation. Missing or ambiguous IDs fail closed. Only registered
+readiness probes can prove reachability. Allowed but unused operations are
+outside this check.

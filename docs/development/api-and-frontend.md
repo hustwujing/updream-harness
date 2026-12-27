@@ -349,3 +349,22 @@ The runner serves the current built UI and API on a temporary loopback port.
 It uses a fake execution backend, creates a synthetic draft via REST, edits it
 through a second Chromium tab and checks the stale click, HTTP conflict,
 visible message and absence of a confirmed group. It never contacts a Provider.
+
+## Switching conversations
+
+The browser selects the newest 120 transcript items plus one look-ahead
+record, in parallel with Turn metadata. Older records remain available from
+the history button. GET items defaults to ascending forward reads. With
+latest=true it reads backward on the thread and sequence index and returns
+chronological rows. The before cursor is exclusive. compact=true defers
+completed tool payloads over 16 KiB on PostgreSQL. Full reads verify the
+owner, sequence and item ID. Messages and failures remain intact.
+
+Switching invalidates the previous read epoch, closes its event stream and
+aborts obsolete workspace reads. Keep writes independent. Approval,
+pause and project file state gate input. Slow site or media panels may
+not delay the conversation. Preserve the stale banner during retries.
+Verify with tests/test_thread_navigation.py, browser_navigation_latency.cjs,
+browser_thread_navigation.cjs and browser_frontend_recovery.cjs. The latency
+fixture holds site jobs for two seconds and checks that the latest message
+is already visible before that request returns.

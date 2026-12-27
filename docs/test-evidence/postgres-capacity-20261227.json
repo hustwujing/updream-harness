@@ -1,0 +1,136 @@
+{
+  "limit": 100,
+  "reserved": 3,
+  "consumers": [
+    {
+      "service": "api",
+      "processes": 1,
+      "pools": 4,
+      "size": 2,
+      "overflow": 0,
+      "replicas": {
+        "normal": 2,
+        "rollout": 3,
+        "failure": 1,
+        "recovery": 2
+      }
+    },
+    {
+      "service": "allocation-worker",
+      "processes": 1,
+      "pools": 1,
+      "size": 2,
+      "overflow": 0,
+      "replicas": {
+        "normal": 1,
+        "rollout": 1,
+        "failure": 1,
+        "recovery": 1
+      }
+    },
+    {
+      "service": "controlled-worker",
+      "processes": 1,
+      "pools": 1,
+      "size": 2,
+      "overflow": 0,
+      "replicas": {
+        "normal": 1,
+        "rollout": 1,
+        "failure": 1,
+        "recovery": 1
+      }
+    },
+    {
+      "service": "job-worker",
+      "processes": 1,
+      "pools": 2,
+      "size": 2,
+      "overflow": 0,
+      "replicas": {
+        "normal": 1,
+        "rollout": 1,
+        "failure": 1,
+        "recovery": 1
+      }
+    },
+    {
+      "service": "media-worker",
+      "processes": 1,
+      "pools": 1,
+      "size": 2,
+      "overflow": 0,
+      "replicas": {
+        "normal": 1,
+        "rollout": 1,
+        "failure": 1,
+        "recovery": 1
+      }
+    },
+    {
+      "service": "platform-worker",
+      "processes": 1,
+      "pools": 4,
+      "size": 2,
+      "overflow": 0,
+      "replicas": {
+        "normal": 1,
+        "rollout": 1,
+        "failure": 1,
+        "recovery": 2
+      }
+    },
+    {
+      "service": "sandbox-gateway",
+      "processes": 1,
+      "pools": 3,
+      "size": 2,
+      "overflow": 0,
+      "replicas": {
+        "normal": 1,
+        "rollout": 1,
+        "failure": 1,
+        "recovery": 1
+      }
+    },
+    {
+      "service": "site-worker",
+      "processes": 1,
+      "pools": 1,
+      "size": 2,
+      "overflow": 0,
+      "replicas": {
+        "normal": 1,
+        "rollout": 1,
+        "failure": 1,
+        "recovery": 1
+      }
+    },
+    {
+      "service": "task-projector",
+      "processes": 4,
+      "pools": 3,
+      "size": 2,
+      "overflow": 0,
+      "replicas": {
+        "normal": 1,
+        "rollout": 1,
+        "failure": 1,
+        "recovery": 1
+      }
+    },
+    {
+      "service": "gpu-scheduler",
+      "processes": 1,
+      "pools": 1,
+      "size": 5,
+      "overflow": 10,
+      "replicas": {
+        "normal": 1,
+        "rollout": 1,
+        "failure": 1,
+        "recovery": 1
+      }
+    }
+  ]
+}

@@ -508,7 +508,7 @@ async def test_excessive_native_model_request_never_reaches_upstream(
     assert captured.value.status_code==400 and calls==[]
 
 
-async def model_gateway_fixture(tmp_path,monkeypatch,stream,content_type):
+async def model_gateway_fixture(tmp_path,monkeypatch,stream,content_type, *, total=1200, idle=.01):
     import httpx
     import sandbox_harness.services.sandbox_gateway.gateway as gateway
     from sandbox_harness.common.models.model_activity import (OutputProbe)
@@ -535,7 +535,7 @@ async def model_gateway_fixture(tmp_path,monkeypatch,stream,content_type):
     monkeypatch.setattr(gateway,"send_with_start_timeout",respond)
     settings=Settings(backend="fake",data_root=tmp_path,
         database_url="sqlite+aiosqlite:///"+str(tmp_path/"idle.db"),
-        upstream_codex="http://upstream").model_copy(update={"gateway_model_idle_timeout_seconds":.01})
+        upstream_codex="http://upstream").model_copy(update={"gateway_model_idle_timeout_seconds":idle,"gateway_model_total_timeout_seconds":total})
     app=gateway.create_gateway(settings)
     token,_=CapabilityCodec(settings.gateway_signing_key).issue(thread_id="thread",turn_id="turn",
         sandbox_id="sandbox",harness=Harness.CODEX,model="gpt-5.6",routes=["/v1/models/codex"],
@@ -689,3 +689,37 @@ async def test_output_truncation_settles_only_a_complete_terminal_receipt(
     response=await endpoint("v1/models/codex/responses",request)
     assert [chunk async for chunk in response.body_iterator]
     assert store.finalized==[("idle-request",21 if full_receipt else None)]
+
+
+@pytest.mark.parametrize("phase", ["headers", "first", "heartbeats"])
+async def test_model_total_deadline_does_not_renew(tmp_path, monkeypatch, phase):
+    import httpx
+    from sandbox_harness.services.sandbox_gateway import gateway
+
+    class Stream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            if phase == "first":
+                await asyncio.Event().wait()
+            while True:
+                await asyncio.sleep(.002)
+                yield b": heartbeat\n\n"
+
+    endpoint, request, store = await model_gateway_fixture(
+        tmp_path, monkeypatch, Stream(), "text/event-stream", total=.08, idle=2)
+    if phase == "headers":
+        async def slow(*args):
+            await asyncio.Event().wait()
+        monkeypatch.setattr(gateway, "send_with_start_timeout", slow)
+    async with asyncio.timeout(3):
+        if phase == "heartbeats":
+            response = await endpoint("v1/models/codex/responses", request)
+            seen = 0
+            with pytest.raises(TimeoutError, match="model_request_total_timeout"):
+                async for _ in response.body_iterator:
+                    seen += 1
+            assert seen > 1
+        else:
+            with pytest.raises(gateway.HTTPException) as error:
+                await endpoint("v1/models/codex/responses", request)
+            assert (error.value.status_code, error.value.detail) == (504, "model_request_total_timeout")
+    assert store.finalized == [("idle-request", None)]

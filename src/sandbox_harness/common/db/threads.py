@@ -1,6 +1,6 @@
 """Threads persistence; transaction boundaries are preserved."""
 from __future__ import annotations
-from sqlalchemy import (or_, delete, func, select, update)
+from sqlalchemy import (or_, delete, select, update)
 from sandbox_harness.common.contracts.domain import (ThreadCreate, ThreadView, TurnState, identifier, now)
 from sandbox_harness.common.catalog.catalog import (ResolvedProfile)
 from sandbox_harness.common.contracts.job_contracts import (JobGroupState, JobState, TERMINAL_JOB_STATES)
@@ -28,24 +28,22 @@ class ThreadsTransactions:
 
 
     async def list_thread_summaries(self, owner_id: str, *, archived: bool = False) -> list[dict]:
-        threads = await self.list_threads(owner_id, archived=archived)
+        # A backward lookup on (thread_id, sequence) avoids ranking the owner's full history.
+        latest_id = (select(TurnOrderRow.turn_id).where(TurnOrderRow.thread_id == ThreadRow.id)
+            .order_by(TurnOrderRow.sequence.desc()).limit(1).correlate(ThreadRow).scalar_subquery())
+        archive_filter = ThreadRow.archived_at.is_not(None) if archived else ThreadRow.archived_at.is_(None)
+        query = (select(ThreadRow, TurnRow.id, TurnRow.state, TurnRow.updated_at)
+            .outerjoin(TurnRow, (TurnRow.id == latest_id) & (TurnRow.thread_id == ThreadRow.id))
+            .where(ThreadRow.owner_id == owner_id, archive_filter)
+            .order_by(ThreadRow.updated_at.desc(), ThreadRow.id))
         async with self.connections() as db:
-            ranked = select(TurnRow.id, TurnRow.thread_id, TurnRow.state, TurnRow.updated_at,
-                func.row_number().over(partition_by=TurnRow.thread_id,
-                    order_by=TurnOrderRow.sequence.desc()).label("rank")).join(
-                ThreadRow, ThreadRow.id == TurnRow.thread_id).join(TurnOrderRow,
-                    TurnOrderRow.turn_id == TurnRow.id).where(
-                        ThreadRow.owner_id == owner_id).subquery()
-            rows = (await db.execute(select(ranked.c.id, ranked.c.thread_id, ranked.c.state, ranked.c.updated_at)
-                .where(ranked.c.rank == 1))).all()
-        latest = {row.thread_id: row for row in rows}
-        return [{**thread.model_dump(mode="json"),
-            "latest_turn_id": latest[thread.id].id if thread.id in latest else "",
-            "unread_completion": bool(thread.id in latest and latest[thread.id].state == TurnState.COMPLETED.value
-                and latest[thread.id].id != thread.last_read_turn_id),
-            "latest_turn_state": latest[thread.id].state if thread.id in latest else "",
-            "latest_turn_updated_at": latest[thread.id].updated_at if thread.id in latest else None,
-        } for thread in threads]
+            rows = (await db.execute(query)).all()
+        return [{**self.thread_view(thread).model_dump(mode="json"),
+            "latest_turn_id": turn_id or "",
+            "unread_completion": state == TurnState.COMPLETED.value and turn_id != thread.last_read_turn_id,
+            "latest_turn_state": state or "",
+            "latest_turn_updated_at": updated_at,
+        } for thread, turn_id, state, updated_at in rows]
 
 
     async def mark_thread_read(self, thread_id: str, turn_id: str, owner_id: str) -> str:

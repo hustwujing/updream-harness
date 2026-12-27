@@ -42,11 +42,34 @@ class JobCoordinator:
         self.readiness=readiness;self.provider_preflight=provider_preflight
 
     async def _preflight(self,value:JobGroupCreate)->None:
+        # Only inspect frozen, declared dependencies. A Child's allowed scope alone
+        # does not imply that every available operation is required.
+        required = set()
+        operations = {}
+        for descriptor in self.catalog.payload.operations:
+            operations.setdefault(descriptor.id, []).append(descriptor)
+        capabilities = {d.id for d in self.catalog.payload.capabilities}
         for request in value.jobs:
-            if request.kind==JobKind.HARNESS:continue
-            if self.readiness:await self.readiness.require_available(request.descriptor_id)
-            if request.kind==JobKind.PROVIDER and self.provider_preflight:
-                await self.provider_preflight.validate(request)
+            if request.kind != JobKind.HARNESS:
+                required.add(request.descriptor_id)
+            resources = request.resource_requirements
+            needs = set(resources.get("required_capability_ids", ()))
+            for op_id in resources.get("required_operation_ids", ()):
+                candidates = operations.get(op_id, ())
+                if len(candidates) != 1:
+                    raise ValueError("required_operation_unresolved")
+                required.add(op_id)
+                needs.update(candidates[0].required_capabilities)
+            if not needs <= capabilities:
+                raise ValueError("required_capability_unavailable")
+            required.update(needs)
+        if self.readiness:
+            for identity in sorted(required):
+                await self.readiness.require_available(identity)
+        if self.provider_preflight:
+            for request in value.jobs:
+                if request.kind == JobKind.PROVIDER:
+                    await self.provider_preflight.validate(request)
 
     async def _inherit_delegated_runtime(self,owner_id:str,value:JobGroupCreate)->JobGroupCreate:
         delegated=[request for request in value.jobs if request.adapter=='child-harness'

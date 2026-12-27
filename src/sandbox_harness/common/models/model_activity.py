@@ -9,6 +9,7 @@ import uuid
 import sandbox_harness.common.observability.observability as obs
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind,Status,StatusCode
+from sandbox_harness.common.contracts.errors import TURN_FAILURES, error_reference
 from sandbox_harness.common.contracts.domain import (EventKind, RuntimeEvent)
 
 logger = logging.getLogger(__name__)
@@ -30,10 +31,54 @@ class ModelTokenUsage:
             +math.ceil(self.cache_write_input_tokens*cache_write_percent/100))
 
 
+
+# Explicit adapter facts win over transport status. Do not inspect message text.
+_UPSTREAM_CODES = {
+    "context_length_exceeded": "model_context_exceeded",
+    "context_window_exceeded": "model_context_exceeded",
+    "content_filter": "model_content_rejected",
+    "content_policy_violation": "model_content_rejected",
+    "rate_limit_exceeded": "model_rate_limited",
+    "rate_limit_error": "model_rate_limited",
+    "overloaded_error": "model_service_overloaded",
+    "model_not_found": "model_route_unavailable",
+}
+_TRANSPORT_CODES = {
+    "ConnectError": "model_connection_failed", "ConnectTimeout": "model_connection_failed",
+    "ModelUpstreamIdleTimeout": "model_response_idle_timeout",
+    "ReadError": "model_stream_incomplete", "RemoteProtocolError": "model_stream_incomplete",
+    "stream_incomplete": "model_stream_incomplete",
+}
+_HTTP_CODES = {
+    400:"model_upstream_rejected", 401:"model_access_denied", 403:"model_access_denied",
+    404:"model_route_unavailable", 408:"model_response_timeout", 413:"model_upstream_too_large",
+    422:"model_upstream_rejected", 429:"model_rate_limited", 503:"model_service_overloaded",
+    504:"model_response_timeout",
+}
+
+
+def model_failure_code(status, code, probe):
+    if probe.output_limit_reached and code in {"", "stream_incomplete"}:
+        return "model_output_limit_reached"
+    if code and code not in {"stream_incomplete", "model_response_failed"}:
+        return _TRANSPORT_CODES.get(code, code)
+    if probe.reported_code:
+        return _UPSTREAM_CODES[probe.reported_code]
+    if status in _HTTP_CODES:
+        return _HTTP_CODES[status]
+    if status is not None and 500 <= status < 600:
+        return "model_upstream_unavailable"
+    if code or probe.failed or status is None or status >= 400:
+        return _TRANSPORT_CODES.get(code, code or "model_response_failed")
+    return ""
+
+
 class OutputProbe:
     def __init__(self):
         self.buffer = b''
+        self.json_overflow = False
         self.failed = False
+        self.reported_code = ""
         self.output_limit_reached = False
         self.output_limit_usage: ModelTokenUsage | None = None
         self.completed = False
@@ -47,9 +92,24 @@ class OutputProbe:
     def _count(value):
         return value if isinstance(value,int) and not isinstance(value,bool) and 0<=value<2**63 else None
 
+    def _failure(self, value):
+        self.failed = True
+        if not isinstance(value,dict):
+            return
+        error = value.get("error")
+        if not isinstance(error,dict):
+            return
+        for key in ("code","type"):
+            marker = error.get(key)
+            if isinstance(marker,str) and marker in _UPSTREAM_CODES:
+                self.reported_code = marker
+                break
+
     def _incomplete(self,response)->None:
         self.failed=True
         details=response.get('incomplete_details') if isinstance(response,dict) else None
+        if isinstance(details,dict) and details.get('reason')=='content_filter':
+            self.reported_code = 'content_filter'
         if isinstance(details,dict) and details.get('reason')=='max_output_tokens':
             self.output_limit_reached=True
             # Never combine partial counts from earlier events into a final receipt.
@@ -89,7 +149,16 @@ class OutputProbe:
         self.token_usage=ModelTokenUsage(ordinary,read,write,self.output_tokens or 0)
 
     def feed(self, chunk: bytes) -> bool:
+        if self.json_overflow:
+            return False
         self.buffer += chunk
+        # A non-stream JSON receipt may be pretty printed or end in LF. Keep
+        # only a complete bounded document, never classify a truncated suffix.
+        if self.buffer.lstrip().startswith(b'{'):
+            if len(self.buffer) > 262144:
+                self.buffer = b''
+                self.json_overflow = True
+            return False
         lines = self.buffer.split(b'\n')
         self.buffer = lines.pop()[-262144:]
         output = False
@@ -109,7 +178,11 @@ class OutputProbe:
             kind = value.get('type', '')
             if not isinstance(kind, str):
                 continue
-            self.failed |= kind in {'error', 'response.failed'}
+            if kind in {'error','response.failed'}:
+                self._failure(value)
+                self._failure(value.get('response'))
+                if kind == 'error' and not self.reported_code:
+                    self._failure({'error':value})
             if kind=='response.incomplete':self._incomplete(value.get('response'))
             self.completed |= kind in {'response.completed', 'message_stop'}
             text='';response_text=''
@@ -158,6 +231,8 @@ class OutputProbe:
         return output
 
     def finish(self) -> None:
+        if self.buffer.startswith(b'data:'):
+            self.feed(b'\n')
         raw = self.buffer.strip()
         if not raw:
             return
@@ -168,6 +243,8 @@ class OutputProbe:
         if not isinstance(value, dict):
             return
         if value.get('status')=='incomplete':self._incomplete(value)
+        if value.get('status') == 'failed' or isinstance(value.get('error'),dict):
+            self._failure(value)
         for candidate in (value,value.get('response'),value.get('message')):
             usage=candidate.get('usage') if isinstance(candidate,dict) else None
             if not isinstance(usage,dict):continue
@@ -301,17 +378,29 @@ class ModelActivity:
         self.probe.finish()
         self._queue_live_character_progress()
         usage=self.probe.token_usage
-        if not error_code and self.probe.output_limit_reached:
-            error_code='model_output_limit_reached'
+        original_code = error_code
+        error_code = model_failure_code(status_code, error_code, self.probe)
         failed = bool(error_code or self.probe.failed or status_code is None or status_code >= 400)
         if self.span:
+            if error_code:
+                obs.event("model.failure.diagnosed", turn_id=self.claims.turn_id,
+                    model_request_id=self.request_id, error_code=error_code,
+                    failure_stage=TURN_FAILURES.get(error_code, ("internal",))[0],
+                    troubleshooting_id=(error_reference("broker", self.claims.turn_id, error_code)
+                        if not getattr(self.claims,"job_id","") and error_code in TURN_FAILURES else ""),
+                    reason=self.probe.reported_code or (original_code if original_code in _TRANSPORT_CODES else "unreported"),
+                    **{"http.response.status_code":status_code})
             self.span.set_attributes(obs.sanitize({'duration_ms':round((time.monotonic()-self.started)*1000,3),'header_ms':self.header_ms,'first_output_ms':self.first_output_ms,'outcome':'failed' if failed else 'success'}))
             if failed:self.span.set_status(Status(StatusCode.ERROR))
             with trace.use_span(self.span,end_on_exit=False):
                 obs.event('model.request.finished',level=logging.ERROR if failed else logging.INFO,turn_id=self.claims.turn_id,model=self.claims.model,model_request_id=self.request_id,input_tokens=self.probe.input_tokens,ordinary_input_tokens=usage.ordinary_input_tokens,cache_read_input_tokens=usage.cache_read_input_tokens,cache_write_input_tokens=usage.cache_write_input_tokens,output_tokens=self.probe.output_tokens,usage_source='provider_reported' if self.probe.input_tokens is not None or self.probe.output_tokens is not None else 'unavailable',header_ms=self.header_ms,first_output_ms=self.first_output_ms,duration_ms=round((time.monotonic()-self.started)*1000),outcome='failed' if failed else 'success',error_code=error_code,failure_origin=obs.failure_origin(error_code or ('model_response_failed' if self.probe.failed else ''),status_code) if failed else None,**{'http.response.status_code':status_code})
             self.span.end()
+        fields = {}
+        if error_code in TURN_FAILURES:
+            phase, message, action = TURN_FAILURES[error_code]
+            fields = {"failed_phase":phase, "error_message":message, "error_action":action}
         await self.update('failed' if failed else 'completed', 'failed' if failed else 'completed',
-                          http_status=status_code,error_code=error_code or ('model_response_failed' if self.probe.failed else ''),
+                          http_status=status_code,error_code=error_code,**fields,
                           input_tokens=self.probe.input_tokens,ordinary_input_tokens=usage.ordinary_input_tokens,
                           cache_read_input_tokens=usage.cache_read_input_tokens,
                           cache_write_input_tokens=usage.cache_write_input_tokens,

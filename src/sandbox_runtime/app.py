@@ -67,6 +67,13 @@ RUN = runtime_state_dir()
 OUTPUT_BATCH_MARKER = RUN / "output-batch"
 DELIVERY_INTENTS = RUN / "delivery-cleanup-intents.json"
 HARNESS_JSONL_LIMIT = 16 * 1024 * 1024
+RUNTIME_FRAME_BYTES = 32 * 1024 * 1024
+
+
+class RuntimeFrameTooLarge(RuntimeError):
+    pass
+
+
 RUNTIME_EVENT_JOURNAL_LIMIT = 256 * 1024 * 1024
 MAX_OUTPUT_ARTIFACTS = 50_000
 MAX_CHECKPOINT_BYTES = 4 * 1024 * 1024 * 1024
@@ -887,6 +894,8 @@ def create_app() -> FastAPI:
     def append_event_locked(execution: Execution, value: dict) -> None:
         row = {**value, "runtime_sequence": execution.sequence + 1}
         size = len(json.dumps(row, ensure_ascii=False).encode()) + 1
+        if size - 1 > RUNTIME_FRAME_BYTES:
+            raise RuntimeFrameTooLarge("runtime_frame_too_large")
         if execution.journal_bytes + size > RUNTIME_EVENT_JOURNAL_LIMIT and value.get("type") != "result":
             raise RuntimeError("Runtime event journal exceeded its byte limit")
         if execution.journal:
@@ -941,7 +950,12 @@ def create_app() -> FastAPI:
             if execution.task_decision:
                 result={**result,"task_decision":execution.task_decision["decision"],
                     "task_decision_payload":execution.task_decision}
-            append_event_locked(execution, {"type": "result", "result": result})
+            try:
+                append_event_locked(execution, {"type": "result", "result": result})
+            except RuntimeFrameTooLarge:
+                result = {"status": "cancelled" if execution.cancel_requested else "failed",
+                          "error_code": "runtime_frame_too_large"}
+                append_event_locked(execution, {"type": "result", "result": result})
             execution.result = result
             execution.tools.close()
             event("runtime.execution.terminal",execution_id=execution.id,state=result.get("status"),error_code=result.get("error_code"),runtime_sequence=execution.sequence)
@@ -1193,7 +1207,8 @@ def create_app() -> FastAPI:
             await abort_execution(execution)
             await finish_execution(execution, {
                 "status": "failed", "native_thread_id": execution.native_thread_id,
-                "error_code": "harness_protocol_error", "error_detail": f"{type(exc).__name__}: {exc}",
+                "error_code": "runtime_frame_too_large" if isinstance(exc, RuntimeFrameTooLarge) else "harness_protocol_error",
+                "error_detail": f"{type(exc).__name__}: {exc}",
                 "input_ids": execution_input_ids(execution),
             })
 

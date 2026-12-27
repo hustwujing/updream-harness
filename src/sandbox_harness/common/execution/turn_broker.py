@@ -23,7 +23,8 @@ from sandbox_harness.common.configuration.config import (
 from sandbox_harness.common.contracts.domain import (EventKind, Harness, ItemType, RuntimeResult, TERMINAL, TurnCreate, TurnState, TurnView, now)
 from sandbox_harness.common.storage.objects import (ObjectStore, object_chunks)
 from sandbox_harness.common.storage.checkpoints import (verify_checkpoint_archive)
-from sandbox_harness.common.contracts.errors import (public_failure)
+from sandbox_harness.common.contracts.errors import TURN_FAILURES, public_failure
+from sandbox_harness.common.contracts.public_errors import public_error_event
 from sandbox_harness.common.contracts.projectfs import (ProjectFSError,
     ProjectFSErrorCode,projectfs_error)
 from sandbox_harness.common.sandbox.pool import (SandboxPool)
@@ -66,10 +67,11 @@ class RuntimeDiagnosticState:
 async def reconcile_native_model_error(store,turn_id:str,error_code:str,error_detail:str)->tuple[str,str]:
     if error_code not in {'model_rate_limited','harness_failed','other'}:return error_code,error_detail
     observed=await store.latest_model_activity_error(turn_id)
-    if observed=='model_token_budget_exhausted' and error_code in {'model_rate_limited','harness_failed'}:
-        return observed,observed
-    if observed in {'model_request_too_large','model_output_limit_reached'} and error_code in {'harness_failed','other'}:
-        return observed,observed
+    if error_code == 'model_rate_limited':
+        if observed in {'model_token_budget_exhausted', 'model_token_budget_busy'}:
+            return observed, observed
+    elif observed in TURN_FAILURES and observed.startswith("model_"):
+        return observed, observed
     return error_code,error_detail
 
 
@@ -452,13 +454,13 @@ class Broker:
                     errors=[item for item in await self.store.items_after(turn.thread_id)
                         if item.turn_id==turn.id and item.type==ItemType.ERROR]
                     if not errors:
-                        code,detail=public_failure(claimed.error_code,claimed.error_detail)
+                        payload=public_error_event(turn.id, claimed.error_code)
                         item=await self.store.append_item(turn.thread_id,turn.id,ItemType.ERROR,
-                            status="failed",summary=detail,payload={"code":code,"detail":detail},
+                            status="failed",summary=payload["detail"],payload=payload,
                             lease_owner=self.instance_id,
                             recovery_generation=claimed.recovery_generation)
                         await self.store.append_event(turn.id,EventKind.ERROR,
-                            {"code":code,"detail":detail},item_id=item.id,
+                            payload,item_id=item.id,
                             lease_owner=self.instance_id,
                             recovery_generation=claimed.recovery_generation)
                 await self._state(turn.id, target, sandbox_id="", error_code=claimed.error_code, error_detail=claimed.error_detail)
@@ -513,9 +515,9 @@ class Broker:
                 for sandbox in matches:
                     await self.pool.retire(sandbox,turn_lease=(turn.id,self.instance_id,
                         claimed.recovery_generation))
-            await self.store.append_event(turn.id, EventKind.ERROR, {"code": "turn_interrupted_during_harness_execution",
-                "detail": "The previous broker lease expired after Harness execution began; automatic replay was suppressed.",
-                "generation": claimed.recovery_generation})
+            await self.store.append_event(turn.id, EventKind.ERROR, public_error_event(
+                turn.id, "turn_interrupted_during_harness_execution"),
+                lease_owner=self.instance_id, recovery_generation=claimed.recovery_generation)
             event("turn.recovery.unavailable",level=logging.ERROR,turn_id=turn.id,generation=claimed.recovery_generation)
             await self.store.complete_agent_item(turn.id, "interrupted")
             await self._state(turn.id, TurnState.FAILED, sandbox_id="", error_code="turn_interrupted_during_harness_execution",
@@ -770,6 +772,7 @@ class Broker:
             recovery_generation=generation)
         event("turn.state.changed",turn_id=turn_id,thread_id=turn.thread_id,state=turn.state,
             state_after=turn.state,generation=generation or 0,error_code=turn.error_code,
+            failure_stage=turn.error_phase, troubleshooting_id=turn.troubleshooting_id,
             failure_origin=failure_origin(turn.error_code) if turn.error_code else None)
         return turn
 
@@ -1832,8 +1835,15 @@ class Broker:
                     final_state = TurnState.FAILED
                     error_code = result.error_code or "harness_failed"
                     error_detail = result.error_detail
+                    native_code = error_code
                     error_code,error_detail=await reconcile_native_model_error(
                         self.store,turn.id,error_code,error_detail)
+                    if native_code != error_code:
+                        # Both values are allowlisted by reconcile_native_model_error.
+                        # The original gateway receipt retains request ID, status and timing.
+                        error_detail = json.dumps({"origin":"gateway", "code":error_code,
+                            "native_code":native_code, "phase":TURN_FAILURES[error_code][0]},
+                            separators=(",",":"))
                     checkpoint_rolled_back=False
                     if (error_code=='native_session_unavailable'
                             and turn.id not in result.input_ids and thread.checkpoint_ref):
@@ -1942,14 +1952,7 @@ class Broker:
                     event("workspace.partial_save.skipped",level=logging.WARNING,
                         turn_id=turn.id,sandbox_id=sandbox.id,
                         reason="workspace_restore_unconfirmed")
-                try:
-                    await self.store.append_event(turn.id, EventKind.ERROR,
-                        {"code": error_code, "detail": error_detail[:1000]},
-                        lease_owner=self.instance_id, recovery_generation=generation)
-                except RuntimeError as fence_error:
-                    if str(fence_error) != "stale_turn_lease":
-                        raise
-                    lost_lease = True
+                # Keep diagnostics on the private row. Only publish the committed final failure.
         finally:
             try:
                 if abandoned:
@@ -1958,6 +1961,8 @@ class Broker:
                     self.tasks.pop(turn.id, None)
                     return
                 try:
+                    if final_state == TurnState.FAILED and error_code in {"other","harness_failed","RuntimeError"}:
+                        error_code, _ = public_failure(error_code, error_detail)
                     cleaning = await self.store.begin_turn_cleanup(turn.id, final_state, error_code=error_code,
                         error_detail=error_detail, owner=self.instance_id, generation=generation)
                     if sandbox is None and not lost_lease and not turn.runtime_execution_id and self.pool.ownership:
@@ -2049,12 +2054,12 @@ class Broker:
                         self.tasks.pop(turn.id, None)
                         return
                     if final_state == TurnState.FAILED:
-                        error_code, public_detail = public_failure(error_code, error_detail)
+                        payload = public_error_event(turn.id, error_code)
                         item = await self.store.append_item(thread.id, turn.id, ItemType.ERROR, status="failed",
-                            summary=public_detail, payload={"code": error_code, "detail": public_detail},
+                            summary=payload["detail"], payload=payload,
                             lease_owner=self.instance_id, recovery_generation=generation)
                         await self.store.append_event(turn.id, EventKind.ERROR,
-                            {"code": error_code, "detail": public_detail}, item_id=item.id,
+                            payload, item_id=item.id,
                             lease_owner=self.instance_id, recovery_generation=generation)
                     await self._state(turn.id, final_state, sandbox_id=sandbox.id if sandbox else "", error_code=error_code, error_detail=error_detail)
                     self.active_sandboxes.pop(turn.id, None)

@@ -42,6 +42,8 @@ def main(argv: list[str] | None = None) -> int:
     prepare.add_argument("--model", required=True)
     prepare.add_argument("--parameters", default="{}")
     prepare.add_argument("--generation-mode", default="")
+    prepare.add_argument("--downstream", action="append", default=[],
+        help="Ordered next stage JSON with kind, model, generation_mode, role and parameters. Preflight only.")
     prepare.add_argument("--reference", action="append", default=[],
         help=('Repeatable JSON with a protocol role and semantic usage, for example '
             '{"project_path":"assets/input.png","role":"first_frame","usage":"composition"}. '
@@ -65,6 +67,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "prepare":
         try:
             parameters = canonical_parameters(args.kind, args.generation_mode, json.loads(args.parameters))
+            downstream = [json.loads(value) for value in args.downstream]
             references = [json.loads(value) for value in args.reference]
             if not all(isinstance(value, dict) for value in references):
                 raise ValueError("references must be JSON objects")
@@ -121,6 +124,8 @@ def main(argv: list[str] | None = None) -> int:
         print(response.text)
         return 0 if response.is_success else 1
     if args.command == "prepare":
+        if downstream:
+            payload["downstream"] = downstream
         response = httpx.post(base + "/v1/media/drafts", headers={"Authorization": "Bearer " + token},
             json=payload, timeout=120)
         print(response.text)

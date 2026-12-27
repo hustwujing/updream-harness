@@ -3,11 +3,21 @@ from __future__ import annotations
 import json
 import re
 from datetime import datetime
-from sqlalchemy import (func, select, text, update)
+from sqlalchemy import (Text, case, func, select, text, update)
+from sqlalchemy.orm import with_expression
 from sqlalchemy.ext.asyncio import (AsyncSession)
 from sandbox_harness.common.contracts.domain import (RuntimeEvent, Event, EventKind, Item, ItemType, TurnState, identifier, now)
+from sandbox_harness.common.contracts.public_errors import public_error_event
 from .models import (EventRow, InteractionRow, ItemRow, ThreadRow, TurnRow, UserSkillRow,canonical_json,
                      utc_datetime)
+
+
+def _public_payload(turn_id, kind, payload):
+    # Older ERROR events can contain exception text. Never replay untrusted detail.
+    if kind == EventKind.ERROR.value:
+        code = payload.get("code") if isinstance(payload,dict) else None
+        return public_error_event(turn_id, code if isinstance(code,str) else "")
+    return payload
 
 
 class EventsTransactions:
@@ -40,7 +50,7 @@ class EventsTransactions:
                 if previous:
                     return Event(turn_id=turn_id, sequence=previous.sequence, kind=EventKind(previous.kind),
                         item_id=previous.item_id, payload=json.loads(previous.payload_json), created_at=previous.created_at)
-            payload = dict(value.payload)
+            payload = _public_payload(turn_id, value.kind.value, dict(value.payload))
             timestamp = now()
             if value.kind == EventKind.PUBLIC_ACTIVITY:
                 code=str(payload.get("code") or "")
@@ -83,7 +93,8 @@ class EventsTransactions:
                 status = "failed" if payload.get("is_error") or value.kind == EventKind.ERROR else (
                     "completed" if value.kind in {EventKind.TOOL_FINISHED, EventKind.STEP_FINISHED,
                         EventKind.WARNING,EventKind.USER_SKILL_USED} else "in_progress")
-                summary = str(payload.get("name") or payload.get("text") or value.kind.value)
+                summary = (payload["detail"] if value.kind == EventKind.ERROR else
+                           str(payload.get("name") or payload.get("text") or value.kind.value))
                 if value.kind == EventKind.TEXT_DELTA:
                     item = (await db.execute(select(ItemRow).where(ItemRow.turn_id == turn_id,
                         ItemRow.type == ItemType.AGENT_MESSAGE.value, ItemRow.status == "in_progress")
@@ -324,6 +335,7 @@ class EventsTransactions:
                         kind=EventKind(existing.kind), item_id=existing.item_id,
                         payload=json.loads(existing.payload_json), created_at=existing.created_at)
             last = (await db.execute(select(EventRow.sequence).where(EventRow.turn_id == turn_id).order_by(EventRow.sequence.desc()).limit(1))).scalar_one_or_none() or 0
+            payload = _public_payload(turn_id, kind.value, payload)
             event = Event(turn_id=turn_id, sequence=last + 1, kind=kind, item_id=item_id, payload=payload)
             db.add(EventRow(turn_id=turn_id, sequence=event.sequence, kind=kind.value, item_id=item_id,
                 payload_json=json.dumps(payload, ensure_ascii=False), source_execution_id=source_execution_id,
@@ -340,7 +352,7 @@ class EventsTransactions:
             if limit is not None:
                 query = query.limit(limit)
             rows = (await db.execute(query)).scalars().all()
-        return [Event(turn_id=row.turn_id, sequence=row.sequence, kind=EventKind(row.kind), item_id=row.item_id, payload=json.loads(row.payload_json), created_at=row.created_at) for row in rows]
+        return [Event(turn_id=row.turn_id, sequence=row.sequence, kind=EventKind(row.kind), item_id=row.item_id, payload=_public_payload(row.turn_id,row.kind,json.loads(row.payload_json)), created_at=row.created_at) for row in rows]
 
 
     async def set_turn_environment_phase(self,turn_id:str,phase:str,*,current:int=0,
@@ -462,16 +474,39 @@ class EventsTransactions:
             created_at=row.created_at, updated_at=row.updated_at)
 
 
-    async def items_after(self, thread_id: str, sequence: int = 0, limit: int = 200, owner_id: str | None = None) -> list[Item]:
+    async def items_after(self, thread_id: str, sequence: int = 0, limit: int = 200, owner_id: str | None = None, *, latest=False, before: int | None = None, compact=False) -> list[Item]:
         async with self.connections() as db:
             query = select(ItemRow).join(ThreadRow, ThreadRow.id == ItemRow.thread_id).where(
                 ItemRow.thread_id == thread_id, ItemRow.sequence > sequence)
             if owner_id is not None:
                 query = query.where(ThreadRow.owner_id == owner_id)
-            rows = (await db.execute(query.order_by(ItemRow.sequence).limit(limit))).scalars().all()
-        return [Item(id=row.id, thread_id=row.thread_id, turn_id=row.turn_id, sequence=row.sequence,
-            type=ItemType(row.type), status=row.status, summary=row.summary, payload=json.loads(row.payload_json),
-            created_at=row.created_at, updated_at=row.updated_at) for row in rows]
+            if before is not None:
+                query = query.where(ItemRow.sequence < before)
+            if compact:
+                # Keep all messages and errors. Avoid returning large tool buffers
+                # on every refresh. A full read by sequence is still owner-scoped.
+                body = ItemRow.payload_json.cast(Text)
+                size = (func.octet_length(body) if db.get_bind().dialect.name == "postgresql"
+                        else func.length(body))
+                projection = case(((ItemRow.type == ItemType.TOOL.value) &
+                    (ItemRow.status == "completed") & (size > 16384),
+                    '{"_detail_deferred":true}'), else_=body)
+                query = query.options(with_expression(ItemRow.payload_json, projection))
+            order = ItemRow.sequence.desc() if latest else ItemRow.sequence
+            rows = (await db.execute(query.order_by(order).limit(limit))).scalars().all()
+            if latest:
+                rows.reverse()
+        items = []
+        for row in rows:
+            payload = json.loads(row.payload_json)
+            summary = row.summary
+            if row.type == ItemType.ERROR.value:
+                payload = _public_payload(row.turn_id, EventKind.ERROR.value, payload)
+                summary = payload["detail"]
+            items.append(Item(id=row.id, thread_id=row.thread_id, turn_id=row.turn_id, sequence=row.sequence,
+                type=ItemType(row.type), status=row.status, summary=summary, payload=payload,
+                created_at=row.created_at, updated_at=row.updated_at))
+        return items
 
 
     @staticmethod

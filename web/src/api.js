@@ -93,12 +93,12 @@ export const restoreUserSkill=id=>api(`user-skills/${id}/restore`,{method:'POST'
 export const installUserSkillArtifact=id=>api(`artifacts/${id}/install-user-skill`,{method:'POST'});
 export const getHarnessCatalog=()=>api('catalog/harnesses');
 export const getMediaCatalog=(kind='')=>api(`catalog/media${kind?`?kind=${encodeURIComponent(kind)}`:''}`);
-export const listJobGroupDrafts=threadId=>api(`threads/${threadId}/job-group-drafts`);
+export const listJobGroupDrafts=(threadId,signal)=>api(`threads/${threadId}/job-group-drafts`,{signal});
 export const editJobGroupDraft=(draftId,value)=>api(`job-group-drafts/${draftId}`,{method:'PATCH',body:JSON.stringify(value)});
 export const confirmJobGroupDraft=(draftId,version)=>api(`job-group-drafts/${draftId}/confirm`,{method:'POST',headers:{'X-Draft-Version':version}});
 export const rejectJobGroupDraft=draftId=>api(`job-group-drafts/${draftId}/reject`,{method:'POST'});
-export const listMediaJobs=threadId=>api(`threads/${threadId}/media/jobs`);
-export const listMediaDrafts=threadId=>api(`threads/${threadId}/media/drafts`);
+export const listMediaJobs=(threadId,signal)=>api(`threads/${threadId}/media/jobs`,{signal});
+export const listMediaDrafts=(threadId,signal)=>api(`threads/${threadId}/media/drafts`,{signal});
 export const getMediaJob=jobId=>api(`media/jobs/${jobId}`);
 export const cancelMediaJob=jobId=>api(`media/jobs/${jobId}/cancel`,{method:'POST'});
 export const refreshMediaJob=jobId=>api(`media/jobs/${jobId}/refresh`,{method:'POST'});
@@ -108,12 +108,12 @@ export const confirmMediaDraft=(draftId,version)=>api(`media/drafts/${draftId}/c
 export const cancelMediaDraft=draftId=>api(`media/drafts/${draftId}/cancel`,{method:'POST'});
 export const confirmMediaBatch=(turnId,version)=>api(`turns/${turnId}/media/drafts/confirm`,{method:'POST',headers:{'X-Draft-Version':version}});
 export const cancelMediaBatch=turnId=>api(`turns/${turnId}/media/drafts/cancel`,{method:'POST'});
-export const listSiteDrafts=threadId=>api(`threads/${threadId}/sites/drafts`);
+export const listSiteDrafts=(threadId,signal)=>api(`threads/${threadId}/sites/drafts`,{signal});
 export const confirmSiteDraft=draftId=>api(`sites/drafts/${draftId}/confirm`,{method:'POST'});
 export const cancelSiteDraft=draftId=>api(`sites/drafts/${draftId}/cancel`,{method:'POST'});
-export const listSiteJobs=threadId=>api(`threads/${threadId}/sites/jobs`);
+export const listSiteJobs=(threadId,signal)=>api(`threads/${threadId}/sites/jobs`,{signal});
 export const retrySiteJob=jobId=>api(`sites/jobs/${jobId}/retry`,{method:'POST'});
-export const listSiteProjects=threadId=>api(`threads/${threadId}/sites`);
+export const listSiteProjects=(threadId,signal)=>api(`threads/${threadId}/sites`,{signal});
 export const activateSiteVersion=(projectId,versionId)=>api(`sites/${projectId}/versions/${versionId}/activate`,{method:'POST'});
 export const unpublishSite=projectId=>api(`sites/${projectId}/unpublish`,{method:'POST'});
 export const createThread=value=>api('threads',{method:'POST',body:JSON.stringify(value)});
@@ -125,12 +125,12 @@ export async function deleteThread(id){
  }
  return null;
 }
-export const listTurns=id=>api(`threads/${id}/turns`);
+export const listTurns=(id,signal)=>api(`threads/${id}/turns`,{signal});
 export async function listItems(id,after=0){const items=[];let cursor=after;while(true){const page=await api(`threads/${id}/items?after=${cursor}&limit=500`);items.push(...page);if(page.length<500)return items;const next=page.at(-1).sequence;if(next<=cursor)throw new Error('会话记录分页未能继续');cursor=next;}}
-export const listProjectFiles=id=>api(`threads/${id}/project-files`);
-export const listInteractions=id=>api(`threads/${id}/interactions`);
+export const listProjectFiles=(id,signal)=>api(`threads/${id}/project-files`,{signal});
+export const listInteractions=(id,signal)=>api(`threads/${id}/interactions`,{signal});
 export const getExecutionGraph=(id,cursor='',history=false,before='')=>api(`threads/${id}/execution-graph?cursor=${encodeURIComponent(cursor)}&include_history=${history}&history_before=${encodeURIComponent(before)}`);
-export const listJobWaits=id=>api(`threads/${id}/job-waits`);
+export const listJobWaits=(id,signal)=>api(`threads/${id}/job-waits`,{signal});
 export const listJobActivities=(id,after=0,view='display')=>api(`jobs/${id}/activities?after=${after}&limit=500&view=${encodeURIComponent(view)}`);
 export const respondInteraction=(id,value)=>api(`interactions/${id}/respond`,{method:'POST',body:JSON.stringify(value)});
 export const projectFileHistory=(id,path)=>api(`threads/${id}/project-files/history?path=${encodeURIComponent(path)}`);
@@ -140,14 +140,14 @@ export const listTurnProjectFiles=turnId=>api(`turns/${turnId}/project-files`);
 export const renameProjectFile=(id,path)=>api(`project-files/${id}/rename`,{method:'POST',body:JSON.stringify({path})});
 export const deleteProjectFile=id=>api(`project-files/${id}`,{method:'DELETE'});
 export const uploadProjectFile=(threadId,file)=>transferFile(file,()=>{},threadId,()=>api(`threads/${threadId}/project-files?path=${encodeURIComponent(`assets/${file.name}`)}&mime=${encodeURIComponent(file.type||'application/octet-stream')}`,{method:'POST',body:file,headers:{'Content-Type':file.type||'application/octet-stream'}}));
-export const listBackgroundJobs=turnId=>api(`turns/${turnId}/background-jobs`);
+export const listBackgroundJobs=(turnId,signal)=>api(`turns/${turnId}/background-jobs`,{signal});
 export const cancelBackgroundJob=(turnId,jobId)=>api(`turns/${turnId}/background-jobs/${jobId}/cancel`,{method:'POST'});
 export const stopBackgroundService=(turnId,jobId)=>api(`turns/${turnId}/background-jobs/${jobId}/stop`,{method:'POST'});
 export const getTurn=id=>api(`turns/${id}`);
 export const createTurn=(id,value)=>api(`threads/${id}/turns`,{method:'POST',body:JSON.stringify(value)});
 export const appendTurnInput=(id,value)=>api(`turns/${id}/inputs`,{method:'POST',body:JSON.stringify(value)});
 export const interruptTurn=id=>api(`turns/${id}/cancel`,{method:'POST'});
-export const getThreadPause=id=>api(`threads/${id}/pause`);
+export const getThreadPause=(id,signal)=>api(`threads/${id}/pause`,{signal});
 export const pauseThread=id=>api(`threads/${id}/pause`,{method:'POST'});
 export const resumeThread=id=>api(`threads/${id}/resume`,{method:'POST'});
 export const stopAllThread=id=>api(`threads/${id}/stop-all`,{method:'POST'});
@@ -195,4 +195,28 @@ function uploadBody(file,onProgress){
   };
   xhr.send(file);
  });
+}
+
+
+export const HISTORY_PAGE=120;
+export async function recentItems(id,count=HISTORY_PAGE,signal){
+ const rows=[];
+ let before;
+ while(rows.length<=count){
+  const limit=Math.min(500,count+1-rows.length);
+  const page=await api(`threads/${id}/items?after=0&limit=${limit}&latest=true&compact=true${before==null?'':'&before='+before}`,{signal});
+  if(!Array.isArray(page))throw new Error('消息列表响应无效');
+  const cursor=page[0]?.sequence;
+  if(before!=null&&page.length&&!(cursor<before))throw new Error('会话记录分页未能继续');
+  rows.unshift(...page);
+  if(page.length<limit)break;
+  before=cursor;
+ }
+ return {items:rows.slice(-count),hasOlder:rows.length>count};
+}
+
+export async function toolItem(item,signal){
+ const [row]=await api(`threads/${item.thread_id}/items?after=${item.sequence-1}&limit=1`,{signal});
+ if(row?.id!==item.id||row.thread_id!==item.thread_id||row.sequence!==item.sequence)throw new Error('工具记录已变化，请刷新。');
+ return row;
 }

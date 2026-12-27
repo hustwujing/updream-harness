@@ -73,16 +73,28 @@ def _reap_stale_downloads(root: Path) -> None:
             path.unlink(missing_ok=True)
 
 
+# Includes JSON envelope overhead above the 16 MiB native Harness line.
+RUNTIME_FRAME_BYTES = 32 * 1024 * 1024
+
+
+class RuntimeFrameTooLarge(RuntimeStreamInterrupted):
+    error_code = "runtime_frame_too_large"
+
+
 async def _ndjson_lines(chunks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
     # HTTPX aiter_lines also splits on Unicode separators legal inside JSON strings.
     pending = bytearray()
     async for chunk in chunks:
         start = 0
         while (end := chunk.find(b"\n", start)) >= 0:
+            if len(pending) + end - start > RUNTIME_FRAME_BYTES:
+                raise RuntimeFrameTooLarge("runtime_frame_too_large")
             pending.extend(chunk[start:end])
             yield bytes(pending).removesuffix(b"\r")
             pending.clear()
             start = end + 1
+        if len(pending) + len(chunk) - start > RUNTIME_FRAME_BYTES:
+            raise RuntimeFrameTooLarge("runtime_frame_too_large")
         pending.extend(chunk[start:])
     if pending:
         yield bytes(pending)
@@ -839,7 +851,9 @@ class RuntimeClient:
                             if not line:
                                 continue
                             try:
+                                reason = "runtime_frame_json_invalid"
                                 value = json.loads(line.decode("utf-8"))
+                                reason = "runtime_frame_schema_invalid"
                                 if not isinstance(value, dict):
                                     raise ValueError
                                 if value.get("type") == "heartbeat":
@@ -851,6 +865,7 @@ class RuntimeClient:
                                     continue
                                 # Never accept a later event or terminal receipt over a gap.
                                 if sequence != cursor + 1:
+                                    reason = "runtime_frame_sequence_gap"
                                     raise ValueError
                                 terminal = value.get("type") == "result"
                                 if terminal:
@@ -858,8 +873,10 @@ class RuntimeClient:
                                         {**value["result"], "runtime_sequence": sequence})
                                 else:
                                     frame = RuntimeEvent.model_validate(value)
-                            except (KeyError, TypeError, ValueError) as exc:
-                                raise httpx.RemoteProtocolError("Invalid Runtime event stream") from exc
+                            except (KeyError, TypeError, ValueError):
+                                event("runtime.frame.invalid", level=logging.WARNING, execution_id=execution_id,
+                                      runtime_sequence=cursor, reason=reason)
+                                raise httpx.RemoteProtocolError(reason) from None
                             yield frame
                             if terminal:
                                 return

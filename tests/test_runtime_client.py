@@ -855,6 +855,11 @@ async def test_runtime_stream_recovery_is_bounded_and_never_replays_post(monkeyp
     "broken",
 ])
 async def test_stream_gap_requires_replay_from_last_contiguous_event(monkeypatch,invalid):
+    reasons = []
+    def capture(name, **fields):
+        if name == "runtime.frame.invalid":
+            reasons.append(fields["reason"])
+    monkeypatch.setattr("sandbox_harness.common.sandbox.runtime.event", capture)
     calls=[]
     async def no_wait(_):
         pass
@@ -876,6 +881,9 @@ async def test_stream_gap_requires_replay_from_last_contiguous_event(monkeypatch
     assert [x.runtime_sequence for x in rows]==[1,2,3]
     assert [x.payload["text"] for x in rows[:-1]]==["one","two"]
     assert calls==["POST","GET"] and rows[-1].status=="completed"
+    assert reasons == ["runtime_frame_json_invalid" if invalid == "broken" else
+                       "runtime_frame_sequence_gap" if invalid.get("runtime_sequence") == 3 else
+                       "runtime_frame_schema_invalid"]
 
 
 async def test_unrecoverable_gap_fails_closed_without_terminal_or_post_replay(monkeypatch):
@@ -914,3 +922,20 @@ async def test_runtime_ndjson_preserves_unicode_separators_across_chunks():
     rows = [x async for x in client._execution_stream(sandbox,"execution",319)]
     assert rows[0].payload["text"] == text
     assert rows[1].status == "completed"
+
+
+@pytest.mark.parametrize('suffix', [b'', b'\n'])
+async def test_runtime_frame_limit_before_append(monkeypatch, suffix):
+    from sandbox_harness.common.sandbox import runtime
+    from sandbox_runtime import app
+    assert runtime.RUNTIME_FRAME_BYTES == app.RUNTIME_FRAME_BYTES
+    monkeypatch.setattr(runtime, 'RUNTIME_FRAME_BYTES', 6)
+
+    async def chunks(extra):
+        yield '甲'.encode()
+        yield '乙'.encode() + extra + suffix
+
+    assert [v async for v in runtime._ndjson_lines(chunks(b''))] == ['甲乙'.encode()]
+    with pytest.raises(runtime.RuntimeFrameTooLarge):
+        async for _ in runtime._ndjson_lines(chunks(b'x')):
+            pytest.fail('oversize frame escaped')

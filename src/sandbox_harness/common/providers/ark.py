@@ -22,6 +22,11 @@ def _prompt(parameters:dict[str,Any])->None:
         raise ValueError("prompt must be a non-empty string shorter than 10000 characters")
 
 
+def _validate_video_image_dimensions(width: int, height: int) -> None:
+    if not 300 < width < 6000 or not 300 < height < 6000 or not .4 < width/height < 2.5:
+        raise ValueError("Seedance reference image dimensions are outside Provider limits")
+
+
 def _images(values:list[dict[str,Any]],*,seedream:bool)->None:
     for item in values:
         width,height,size=item.get("width"),item.get("height"),item.get("size",0)
@@ -32,8 +37,8 @@ def _images(values:list[dict[str,Any]],*,seedream:bool)->None:
         if seedream:
             if width<=14 or height<=14 or width*height>36_000_000 or not 1/16<=ratio<=16:
                 raise ValueError("Seedream reference image dimensions are outside Provider limits")
-        elif not 300<width<6000 or not 300<height<6000 or not .4<ratio<2.5:
-            raise ValueError("Seedance reference image dimensions are outside Provider limits")
+        else:
+            _validate_video_image_dimensions(width, height)
 
 
 class ArkImageContract:
@@ -96,6 +101,13 @@ class ArkImageContract:
 
 
 class ArkVideoContract:
+    @staticmethod
+    def validate_declared_reference(role: str, source_parameters: dict) -> None:
+        if role in IMAGE_ROLES:
+            size = source_parameters.get('size')
+            if isinstance(size,str) and re.fullmatch(r'[1-9][0-9]{1,3}x[1-9][0-9]{1,3}',size):
+                _validate_video_image_dimensions(*map(int, size.split('x')))
+
     adapter="ark_video_v2";kind="video"
     def __init__(self,assets_configured:bool=True):self.assets_configured=assets_configured
 

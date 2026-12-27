@@ -74,3 +74,26 @@ async def test_trace_metadata_is_bounded_and_does_not_invalidate_unchanged_input
     last = await cache.begin('scope', {'client_metadata':{'id':'x'*4096},
         'input':[{'content':'sample','role':'user'}, 2, 3]}, 22000, 62000)
     assert not last.matched and last.reason == 'estimate_changed'
+
+
+@pytest.mark.parametrize('field', ['messages','input'])
+async def test_runtime_prompt_prefix_and_mode_isolation(field, monkeypatch):
+    from sandbox_runtime import instructions
+    monkeypatch.delenv('SANDBOX_RUNTIME_BUNDLE_ROOT', raising=False)
+    monkeypatch.delenv('HARNESS_TASK_MODE', raising=False)
+    cache = InputCalibration()
+    scope = ('grant','turn','harness','model','route')
+    payload = {field:[{'role':'user','content':instructions.runtime_guidance()+'demo'}],
+               'instructions':instructions.runtime_instructions()}
+    cold = await cache.begin(scope,payload,21000,45000)
+    assert not cold.matched
+    cache.finish(cold,10000)
+    payload[field].append({'role':'assistant','content':'ok'})
+    warm = await cache.begin(scope,payload,21010,45020)
+    assert warm.matched
+    cache.finish(warm,10005)
+    monkeypatch.setenv('HARNESS_TASK_MODE','1')
+    payload['instructions'] = instructions.runtime_instructions()
+    payload[field].append({'role':'user','content':'continue'})
+    changed = await cache.begin(scope,payload,22000,47000)
+    assert not changed.matched

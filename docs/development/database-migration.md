@@ -74,3 +74,16 @@ startup code without review.
 
 Before deployment, confirm no migration will block active Turn heartbeats for an
 unbounded period.
+
+## Query review
+
+Run `.venv/bin/python tests/audit_database_queries.py` to inventory candidate
+calls without SQL text or parameter values. Classify loop, join and aggregate
+sites manually. Calls built in helpers or raw SQL need separate review.
+Run `.venv/bin/python tests/check_engineering_standards.py --postgres` for
+isolated event and thread-summary plans, projection races and budget tests.
+Thread summaries use one backward lookup on (thread_id, sequence) per matching
+Thread and a primary-key lookup for its latest Turn. Preserve empty threads,
+ownership and archive filtering. Allocation expiry locks at most 128 oldest
+expired claims per pass. Creation candidates include immutable request data
+and are rechecked under the existing Job and allocation locks.

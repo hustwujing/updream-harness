@@ -446,3 +446,48 @@ def test_parameter_shape_error_names_unknown_and_allowed_fields():
     with pytest.raises(ValueError,match=r"language_boost, voice_setting.*allowed:.*voice_id"):
         MediaCatalog().validate_parameter_shape("audio","speech-2.8-turbo",{"text":"test",
             "voice_setting":{},"language_boost":"Chinese"})
+
+
+def test_known_downstream_chain_rejects_incompatible_references():
+    from sandbox_harness.common.catalog.provider_preflight import validate_downstream, ProviderPreflightError
+    first = dict(kind='video',model='sed2',generation_mode='first_frame',
+                 role='first_frame',parameters={'prompt':'demo','duration':5})
+    second = dict(first,generation_mode='multimodal_reference',role='reference_video')
+    catalog = MediaCatalog()
+    validate_downstream(catalog,'image',[first,second],{'size':'2048x2048'})
+    wide = {'size':'3200x1200','prompt':'test'}
+    catalog.validate_parameters('image','seedream-5.0',wide)
+    with pytest.raises(ProviderPreflightError,match='reference_incompatible'):
+        validate_downstream(catalog,'image',[first],wide)
+    for steps,code in [
+        ([first,first],'kind_mismatch'), ([dict(first,role='reference_image')],'role_mismatch'),
+        ([dict(first,parameters={'prompt':'demo','duration':999})],'parameters_invalid'),
+        ([dict(first,model='missing')],'model_unavailable'), ([first]*9,'plan_invalid'),
+        ([dict(first,extra=True)],'step_invalid')]:
+        with pytest.raises(ProviderPreflightError,match=code):
+            validate_downstream(catalog,'image',steps,{})
+    with pytest.raises(ProviderPreflightError,match='references_unavailable'):
+        validate_downstream(MediaCatalog(ark_assets_configured=False),'image',[first],{})
+    with pytest.raises(ProviderPreflightError,match='duration_exceeded'):
+        validate_downstream(catalog,'video',[second],{'duration':600})
+
+
+def test_media_cli_downstream_is_preflight_only(monkeypatch,tmp_path,capsys):
+    from sandbox_runtime import media_cli
+    from types import SimpleNamespace
+    token = tmp_path/'cap'
+    token.write_text('test')
+    monkeypatch.setattr(media_cli,'capability_token_file',lambda:token)
+    monkeypatch.setenv('HARNESS_GATEWAY_URL','http://gateway')
+    received = []
+    def post(url, **kwargs):
+        received.append(kwargs['json'])
+        return SimpleNamespace(is_success=True,text='{}')
+    monkeypatch.setattr(media_cli.httpx,'post',post)
+    args = ['prepare','image','--model','seedream-5.0','--parameters','{"prompt":"test"}']
+    assert media_cli.main(args) == 0
+    step = dict(kind='video',model='sed2',generation_mode='first_frame',
+                role='first_frame',parameters={'prompt':'demo'})
+    assert media_cli.main(args+['--downstream',json.dumps(step)]) == 0
+    assert received[1].pop('downstream') == [step]
+    assert received[0] == received[1]

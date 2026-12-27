@@ -20,6 +20,8 @@ Every code change requires:
 2. [Product boundaries](product-boundaries.md)
 3. [Architecture and ownership](architecture-and-ownership.md)
 4. [Testing and real cases](testing-and-real-cases.md)
+5. [Engineering standards and automated checks](coding-standards.md)
+6. [Completion review](completion-review.md)
 
 Every deployment setting, default, unit and purpose is available from the
 [configuration reference](../configuration-reference.md); its generated inventory is

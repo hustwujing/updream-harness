@@ -123,6 +123,19 @@ Startup validation requires `OBJECT_GC_GRACE_SECONDS` to be at least
 `TASK_RETENTION_ARTIFACT_DAYS`, so deleting task metadata cannot shorten the
 configured artifact retention window.
 
+## Model request deadline
+
+`SANDBOX_HARNESS_GATEWAY_MODEL_TOTAL_TIMEOUT_SECONDS` defaults to 1200 seconds
+(range 10–7200). Gateway starts one monotonic deadline before the upstream
+model request. The earlier of this deadline and the grant's remaining lifetime
+minus a cleanup reserve (10%, capped at five seconds) wins. Header wait,
+post-header authorization, first byte and later reads share that deadline.
+The 120 second response-start and 300 second idle defaults still apply.
+Heartbeat bytes do not renew total time. Model expiration before streaming
+returns 504 with `model_request_total_timeout`. During streaming the response
+ends with an error and the gateway records the failure. A complete terminal
+receipt remains authoritative. Reload Gateway to change the setting.
+
 ## PostgreSQL connection limits
 
 Host PostgreSQL pools share `SANDBOX_HARNESS_DATABASE_POOL_SIZE` (2),

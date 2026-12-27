@@ -88,3 +88,59 @@ class ProviderPreflight:
 
     async def validate(self,request:JobRequest)->None:
         if request.kind==JobKind.PROVIDER:await self.inspect(request)
+
+
+# Direct edges between declared stages only. Never infer dependencies from prompts.
+REFERENCE_KINDS = {
+    'reference_audio': 'audio', 'reference_video': 'video',
+    **dict.fromkeys(('first_frame', 'last_frame', 'reference_image', 'front_view',
+                     'left_view', 'back_view', 'right_view'), 'image'),
+}
+
+
+def validate_downstream(catalog, source_kind: str, steps: list[dict], source_parameters: dict) -> None:
+    """Check declared linear handoffs without uploading references or calling a Provider."""
+    if not isinstance(steps, list) or len(steps) > 8:
+        raise ProviderPreflightError('downstream_plan_invalid')
+    for step in steps:
+        if not isinstance(step, dict) or set(step) != {'kind','model','generation_mode','role','parameters'}:
+            raise ProviderPreflightError('downstream_step_invalid')
+        if not all(isinstance(step[k], str) and 0 < len(step[k]) <= 160
+                   for k in ('kind','model','generation_mode','role')) or not isinstance(step['parameters'], dict):
+            raise ProviderPreflightError('downstream_step_invalid')
+        role, mode = step['role'], step['generation_mode']
+        if REFERENCE_KINDS.get(role) != source_kind:
+            raise ProviderPreflightError('downstream_reference_kind_mismatch')
+        try:
+            spec = catalog.resolve(step['kind'], step['model'])
+        except KeyError:
+            raise ProviderPreflightError('downstream_model_unavailable') from None
+        metadata = spec.public(catalog.contracts)
+        if metadata.get('reference_inputs_available') is False:
+            raise ProviderPreflightError('downstream_references_unavailable')
+        schema = metadata['parameter_schema']
+        contract = schema.get('generation_modes', {}).get(mode)
+        if mode not in spec.supported_generation_modes or not isinstance(contract,dict):
+            raise ProviderPreflightError('downstream_mode_unverified')
+        if role not in contract.get('roles', ()):
+            raise ProviderPreflightError('downstream_role_mismatch')
+        check = getattr(catalog.contracts.resolve(spec.adapter), 'validate_declared_reference', None)
+        if check:
+            try:
+                check(role, source_parameters)
+            except ValueError:
+                raise ProviderPreflightError('downstream_reference_incompatible') from None
+        params = step['parameters']
+        try:
+            catalog.validate_parameter_shape(spec.kind, spec.model, params, generation_mode=mode)
+        except (ValueError, TypeError, KeyError):
+            raise ProviderPreflightError('downstream_parameters_invalid') from None
+        if (any(k not in params for k in contract.get('required_parameters', ()))
+                or any(k in params and params[k] != v for k,v in contract.get('fixed_parameters', {}).items())):
+            raise ProviderPreflightError('downstream_parameters_invalid')
+        duration = source_parameters.get('duration')
+        maximum = schema.get('limits', {}).get('max_reference_video_duration_seconds')
+        if (source_kind == 'video' and isinstance(duration, (int,float))
+                and isinstance(maximum, (int,float)) and duration > maximum):
+            raise ProviderPreflightError('downstream_duration_exceeded')
+        source_kind, source_parameters = spec.kind, params

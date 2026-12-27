@@ -345,3 +345,31 @@ async def test_explicit_replacement_allocation_never_reuses_previous_attachment(
         assert replacement.handle.allocation_id=='job-g3'
         assert first.id not in provider.items
     finally:await pool.close()
+
+
+async def test_expired_allocations_move_to_unknown_in_bounded_batches(tmp_path):
+    from datetime import timedelta
+    from sqlalchemy import select
+    from sandbox_harness.common.db.models import SandboxAllocationRow
+    from sandbox_harness.common.contracts.domain import now
+    from sandbox_harness.services.allocation_worker.allocation_dispatch import AllocationService
+    store, _, _ = await fixture(tmp_path)
+    backend = FakeSandboxBackend()
+    service = AllocationService(store, backend)
+    timestamp = now()
+    try:
+        async with store.connections.begin() as db:
+            for n in range(130):
+                db.add(SandboxAllocationRow(id=f'{n:064x}',namespace=backend.namespace,
+                    provider=backend.provider, allocation_id=str(n),job_id=f'{n:032x}',
+                    job_generation=1, request_json='{}', request_digest='a'*64,
+                    state='SENDING', created_at=timestamp,updated_at=timestamp,
+                    claim_expires_at=timestamp+timedelta(seconds=600 if n==129 else -30)))
+        for pending in (2,1):
+            await service._expire_creates()
+            async with store.connections() as db:
+                states = (await db.scalars(select(SandboxAllocationRow.state)
+                          .order_by(SandboxAllocationRow.id))).all()
+                assert states == ['UNKNOWN']*(130-pending) + ['SENDING']*pending
+    finally:
+        await store.close()

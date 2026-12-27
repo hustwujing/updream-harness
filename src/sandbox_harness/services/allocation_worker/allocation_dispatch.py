@@ -133,31 +133,29 @@ class AllocationService:
                 SandboxAllocationRow.namespace==self.backend.namespace,
                 SandboxAllocationRow.provider==self.backend.provider,
                 SandboxAllocationRow.state=='SENDING',SandboxAllocationRow.claim_expires_at<now())
-                .with_for_update(skip_locked=True))).all()
+                .order_by(SandboxAllocationRow.claim_expires_at, SandboxAllocationRow.id)
+                .limit(128).with_for_update(skip_locked=True))).all()
             for row in stale:
                 row.state='UNKNOWN';row.updated_at=now();row.reconcile_after=None
 
     async def _claim_creates(self,limit):
         if limit<=0:return []
         async with self.store.connections() as db:
-            candidates=(await db.scalars(select(SandboxAllocationRow.id).where(
+            candidates=(await db.execute(select(SandboxAllocationRow.id, SandboxAllocationRow.job_id,
+                SandboxAllocationRow.request_json).where(
                 SandboxAllocationRow.namespace==self.backend.namespace,
                 SandboxAllocationRow.provider==self.backend.provider,SandboxAllocationRow.state=='PENDING')
-                .order_by(SandboxAllocationRow.created_at).limit(limit))).all()
+                .order_by(SandboxAllocationRow.created_at,SandboxAllocationRow.id).limit(limit))).all()
         claimed=[]
-        for identity in candidates:
-            async with self.store.connections() as db:
-                current=await db.get(SandboxAllocationRow,identity)
-                if not current:continue
-                job_id=current.job_id
-                request=decode_request(current.request_json)
+        for identity,job_id,request_json in candidates:
+            request=decode_request(request_json)
             if not await self.store.allow_provider_create(self._circuit_key(request),self.owner,
                     probe_seconds=self.circuit_probe_seconds):
                 continue
             async with self._transaction() as db:
                 job=await db.get(JobRow,job_id,with_for_update=True)
                 row=await db.get(SandboxAllocationRow,identity,with_for_update=True)
-                if not row or row.state!='PENDING':continue
+                if not row or row.state!='PENDING' or row.job_id != job_id or row.request_json != request_json:continue
                 if (not job or job.cancel_requested or JobState(job.state) in TERMINAL_JOB_STATES
                         or job.generation!=row.job_generation):
                     row.state='CANCELLED';row.updated_at=now();continue

@@ -583,3 +583,16 @@ the last contiguous sequence. Never advance the cursor or publish a result
 over a gap. Exhaustion raises RuntimeStreamInterrupted. A completed status
 snapshot can recover a consumed final frame only at the matching cursor.
 See the stream gap cases in tests/test_runtime_client.py.
+
+## Runtime event frames
+
+Runtime and RuntimeClient enforce a 32 MiB UTF-8 NDJSON record limit excluding
+the LF delimiter. Check both constants when changing the protocol. Runtime
+checks before journaling or advancing sequence. An oversized terminal receipt
+is replaced with a bounded failure (or cancellation). The client bounds
+unfinished input before extending the buffer. Oversized frames fail with
+`runtime_frame_too_large` without retrying the original input. Other invalid
+records emit `runtime.frame.invalid` with a bounded reason distinguishing
+JSON, schema and sequence gaps. Resume only after the last contiguous receipt.
+Use the synthetic split-frame and oversize cases in test_runtime_client.py
+and test_runtime_configuration.py. Do not log frame content.

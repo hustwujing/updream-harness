@@ -11,6 +11,7 @@ import tarfile
 import wave
 import subprocess
 import socket
+import pytest
 
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -629,13 +630,18 @@ for index,line in enumerate(sys.stdin,1):
     ]
 
 
-async def test_runtime_finishes_and_replays_events_without_an_http_subscriber(tmp_path, monkeypatch):
+@pytest.mark.parametrize("oversize", [False, True])
+async def test_runtime_finishes_and_replays_events_without_an_http_subscriber(tmp_path, monkeypatch, oversize):
+    if oversize:
+        monkeypatch.setattr(runtime_app, "RUNTIME_FRAME_BYTES", 512)
     monkeypatch.setattr(runtime_app, "RUN", tmp_path / "run")
     monkeypatch.setattr(runtime_app, "WORKSPACE", tmp_path / "workspace")
     monkeypatch.setattr(runtime_app, "OUTPUTS", tmp_path / "workspace" / "outputs")
     monkeypatch.setattr(runtime_app, "PERSISTENT", ("project", "state"))
     emitter = tmp_path / "background.py"
     emitter.write_text("import json,time\ntime.sleep(.05)\nprint(json.dumps({'type':'assistant_delta','text':'background-finished'}),flush=True)\n")
+    if oversize:
+        emitter.write_text(emitter.read_text().replace("background-finished","x"*2048))
     monkeypatch.setenv("HARNESS_COMMAND_JSON", json.dumps({name: [sys.executable, str(emitter)]
         for name in ("codex", "claude", "deepseek")}))
     app = runtime_app.create_app()
@@ -650,13 +656,18 @@ async def test_runtime_finishes_and_replays_events_without_an_http_subscriber(tm
         if execution and execution.result is not None:
             break
         await asyncio.sleep(.01)
-    assert app.state.execution.result["status"] == "completed"
+    assert app.state.execution.result["status"] == ("failed" if oversize else "completed")
     replayed = await replay("background-one", after=0)
     rows = []
     async for chunk in replayed.body_iterator:
         text = chunk.decode() if isinstance(chunk, bytes) else chunk
         rows.extend(json.loads(line) for line in text.splitlines() if line)
-    assert any(row.get("payload", {}).get("text") == "background-finished" for row in rows)
+    if oversize:
+        assert rows[-1]["result"]["error_code"] == "runtime_frame_too_large"
+        assert [r["runtime_sequence"] for r in rows] == list(range(1,len(rows)+1))
+        assert all(len(json.dumps(row).encode()) <= 512 for row in rows)
+    else:
+        assert any(row.get("payload", {}).get("text") == "background-finished" for row in rows)
     assert rows[-1]["type"] == "result"
     await response.body_iterator.aclose()
 

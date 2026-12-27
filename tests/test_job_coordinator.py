@@ -443,3 +443,18 @@ async def test_harness_descriptor_identity_is_frozen(tmp_path):
             await coordinator.prepare_group('owner',JobGroupCreate(thread_id=thread.id,
                 origin_turn_id=turn.id,idempotency_key='child-descriptor-group',jobs=[child]))
     finally:await store.close()
+
+
+async def test_operation_dependency_rechecked_before_paid_group_commit(tmp_path):
+    store, coordinator = await setup(tmp_path)
+    try:
+        raw = catalog().payload.model_dump()
+        raw['operations'][0]['required_capabilities'] = ['missing']
+        coordinator.catalog = JobCatalog(JobCatalogPayload.model_validate(raw), 'd'*64)
+        value = JobGroupCreate(thread_id='a'*32, origin_turn_id='b'*32,
+            idempotency_key='dependency-check', jobs=[job('paid','image.generate'),job('free')])
+        with pytest.raises(ValueError, match='required_capability_unavailable'):
+            await coordinator.prepare_group('owner',value)
+        assert await store.list_jobs_for_thread('a'*32) == []
+    finally:
+        await store.close()

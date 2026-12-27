@@ -51,7 +51,7 @@ from sandbox_harness.common.models.model_activity import (ModelActivity)
 from sandbox_harness.common.catalog.media_catalog import (MediaCatalog)
 from sandbox_harness.common.catalog.media_references import (resolve_media_references)
 from sandbox_harness.common.providers.contracts import ReferenceVideoTooLong
-from sandbox_harness.common.catalog.provider_preflight import (ProviderPreflight)
+from sandbox_harness.common.catalog.provider_preflight import (ProviderPreflight, ProviderPreflightError, validate_downstream)
 from sandbox_harness.common.storage.objects import (object_store)
 from sandbox_harness.common.sites.site_bundle import (MAX_SITE_ARCHIVE_BYTES, normalize_site_slug, stage_site_archive)
 from sandbox_harness.common.db.core import (CoreRepository)
@@ -892,6 +892,9 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
         claims = await authorize_runtime_request(request, "/v1/media/drafts")
         try:
             raw = await request.json()
+            if not isinstance(raw, dict):
+                raise ValueError
+            downstream = raw.pop("downstream", [])
             value = MediaDraftCreate.model_validate({**raw, "turn_id": claims.turn_id})
         except ValidationError as exc:
             raise HTTPException(422, validation_detail(exc))
@@ -899,6 +902,9 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(422, "Invalid media draft")
         try:
             spec = media_catalog.resolve(value.kind, value.model)
+            validate_downstream(media_catalog, value.kind, downstream, value.parameters)
+        except ProviderPreflightError as exc:
+            raise HTTPException(422, exc.code) from None
         except KeyError:
             raise HTTPException(422, "Media model is not enabled")
         try:
@@ -921,7 +927,11 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, "Media Turn not found")
         except RuntimeError as exc:
             raise HTTPException(409, public_exception_code(exc,"request_conflict"))
-        return {**draft.model_dump(mode="json"), "requires_confirmation": True}
+        receipt = {**draft.model_dump(mode="json"), "requires_confirmation": True}
+        if downstream:
+            receipt["downstream_preflight"] = {"steps": len(downstream), "scope": "declared_constraints_only",
+                "unchecked": ["actual_output_metadata", "future_availability", "provider_acceptance"]}
+        return receipt
 
     @app.post("/v1/media/batch/commit")
     async def runtime_commit_media_batch(request: Request):
@@ -1163,11 +1173,29 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
         upstream = client.build_request(request.method, suffix, params=request.query_params, headers=headers, content=body)
         upstream.headers.update(carrier(getattr(activity,"span",None)))
         started = time.monotonic()
+        loop = asyncio.get_running_loop()
+        remaining = max(0, claims.expires_at - time.time())
+        if endpoint_kind is not None:
+            # Preserve time for the terminal receipt without renewing the grant.
+            remaining = min(settings.gateway_model_total_timeout_seconds,
+                            remaining - min(5.0, remaining * .1))
+        deadline = loop.time() + remaining
         try:
-            response = await send_with_start_timeout(client, upstream, settings.gateway_model_start_timeout_seconds)
+            if deadline <= loop.time():
+                raise TimeoutError
+            async with asyncio.timeout_at(deadline):
+                response = await send_with_start_timeout(client, upstream, settings.gateway_model_start_timeout_seconds)
+        except TimeoutError as exc:
+            if activity:
+                await activity.finish(error_code="model_request_total_timeout")
+            if reservation_id:
+                await activity_store.finalize_model_tokens(reservation_id,None)
+            raise HTTPException(504,"model_request_total_timeout") from exc
         except BaseException as exc:
             if activity:
-                await activity.finish(error_code=type(exc).__name__)
+                code = ("model_start_timeout" if isinstance(exc, HTTPException)
+                        and exc.status_code == 504 else type(exc).__name__)
+                await activity.finish(error_code=code)
             if reservation_id:
                 await activity_store.finalize_model_tokens(reservation_id,None)
             raise
@@ -1178,7 +1206,15 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
             **{"http.response.status_code":response.status_code},request_bytes=len(body),
             upstream_request_id=response.headers.get("x-request-id") or response.headers.get("request-id", ""))
         try:
-            await activity_store.authorize_capability(claims,"check")
+            async with asyncio.timeout_at(deadline):
+                await activity_store.authorize_capability(claims,"check")
+        except TimeoutError as exc:
+            await response.aclose()
+            expired = loop.time() >= deadline
+            code = "model_request_total_timeout" if expired else "capability_authority_unavailable"
+            if activity:await activity.finish(error_code=code)
+            if reservation_id:await activity_store.finalize_model_tokens(reservation_id,None)
+            raise HTTPException(504 if expired else 503, code) from exc
         except ValueError:
             await response.aclose()
             if activity:
@@ -1193,8 +1229,9 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(503,"capability_authority_unavailable") from exc
         iterator=response.aiter_bytes().__aiter__();first_chunk=None
         try:
-            first_chunk=await asyncio.wait_for(iterator.__anext__(),
-                timeout=settings.gateway_model_idle_timeout_seconds)
+            async with asyncio.timeout_at(deadline):
+                first_chunk=await asyncio.wait_for(iterator.__anext__(),
+                    timeout=settings.gateway_model_idle_timeout_seconds)
         except StopAsyncIteration:
             if activity and "text/event-stream" in response.headers.get("content-type",""):
                 await response.aclose();await activity.finish(error_code="stream_incomplete")
@@ -1202,9 +1239,10 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                 raise HTTPException(502,"model_stream_incomplete")
         except TimeoutError as exc:
             await response.aclose()
-            if activity:await activity.finish(error_code="model_response_idle_timeout")
+            code = "model_request_total_timeout" if loop.time() >= deadline else "model_response_idle_timeout"
+            if activity:await activity.finish(error_code=code)
             if reservation_id:await activity_store.finalize_model_tokens(reservation_id,None)
-            raise HTTPException(504,"model_response_idle_timeout") from exc
+            raise HTTPException(504,code) from exc
         active[claims.nonce].add(response)
 
         token_finalized=False
@@ -1243,20 +1281,34 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
         async def content():
             stream_error = ""
             try:
-                async with asyncio.timeout(max(0, claims.expires_at - time.time())):
-                    if first_chunk is not None:
-                        await observe_chunk(first_chunk)
-                        yield first_chunk
-                    while True:
+                chunk = first_chunk
+                while True:
+                    if chunk is not None:
+                        if loop.time() >= deadline:
+                            raise TimeoutError
+                        async with asyncio.timeout_at(deadline):
+                            await observe_chunk(chunk)
+                        # Never leave a timeout active in the consumer's task across yield.
+                        yield chunk
+                    if loop.time() >= deadline:
+                        raise TimeoutError
+                    async with asyncio.timeout_at(deadline):
                         try:
                             chunk=await asyncio.wait_for(iterator.__anext__(),
                                 timeout=settings.gateway_model_idle_timeout_seconds)
-                        except StopAsyncIteration:break
+                        except StopAsyncIteration:
+                            break
                         except TimeoutError as exc:
                             if activity and activity.probe.completed:return
                             raise ModelUpstreamIdleTimeout("model_response_idle_timeout") from exc
-                        await observe_chunk(chunk)
-                        yield chunk
+            except TimeoutError as exc:
+                if isinstance(exc, ModelUpstreamIdleTimeout):
+                    stream_error = type(exc).__name__
+                    raise
+                if activity and activity.probe.completed:
+                    return
+                stream_error = "model_request_total_timeout"
+                raise TimeoutError(stream_error) from exc
             except BaseException as exc:
                 stream_error = "" if activity and activity.probe.completed and isinstance(exc, asyncio.CancelledError) else type(exc).__name__
                 raise

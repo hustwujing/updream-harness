@@ -11,7 +11,7 @@ from sqlalchemy import case,func,or_,select
 
 from sandbox_harness.common.contracts.domain import (TERMINAL, TurnState)
 from sandbox_harness.common.contracts.job_errors import (JOB_ERROR_CONTRACTS)
-from sandbox_harness.common.contracts.public_errors import (public_media_failure, public_job_result)
+from sandbox_harness.common.contracts.public_errors import (public_media_failure, public_job_result, public_turn_failure)
 from sandbox_harness.common.db.models import (InteractionRow, JobDisplayActivityRow, JobArtifactRow,
     JobAttemptRow, JobGroupDraftRow, ItemRow, JobGroupRow, JobOutboxRow, JobRow, MediaBatchRow,
     MediaDraftRow, MediaJobRow, ResourceReservationRow, ReviewGateRow, ThreadRow, TurnOrderRow,
@@ -407,7 +407,14 @@ class ExecutionGraphProjector:
                 'state':'COMPLETED','location':'control_plane','location_label':'控制面',
                 'started_at':iso(turn.created_at),'ended_at':iso(turn.created_at),'duration_ms':0,
                 'retries':0,'activity_count':0,'turn_id':turn.id})
-            nodes.append({'id':primary_id,'type':'primary_harness','role':'主任务执行员',
+            failure = public_turn_failure(code=turn.error_code or "execution_failed", detail="",
+                turn_id=turn.id) if turn.state == TurnState.FAILED.value else {}
+            nodes.append({'error_code':failure.get('error_code',''),
+                'error_summary':failure.get('error_message',''),
+                'error_guidance':failure.get('error_action',''),
+                'failed_phase':failure.get('error_phase',''),
+                'troubleshooting_id':failure.get('troubleshooting_id',''),
+                'id':primary_id,'type':'primary_harness','role':'主任务执行员',
                 'title':f'{turn.harness} · {turn.model}','state':turn.state,'visual_role':'primary_harness',
                 'harness_view':True,'objective':turn.public_message or turn.message,
                 'harness':turn.harness,'model':turn.model,

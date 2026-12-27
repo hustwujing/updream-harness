@@ -15,7 +15,7 @@ class TaskProjectionCacheUnavailable(RuntimeError):
 
 def projection_policy_digest(settings) -> str:
     value = {
-        "schema_version": 4,  # media batch approvals now use stable membership order
+        "schema_version": 5,  # task errors carry a stage and actionable public guidance
         "max_bytes": settings.task_projection_max_bytes,
         "recent_steps_limit": settings.task_projection_recent_steps_limit,
         "latest_message_max_characters": settings.task_projection_latest_message_max_characters,

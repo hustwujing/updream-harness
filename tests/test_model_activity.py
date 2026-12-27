@@ -133,7 +133,8 @@ async def test_later_model_request_fences_older_local_ingress_failure(tmp_path,l
             RuntimeEvent(kind=EventKind.STEP_STARTED,payload={'name':'native step',
                 'model_request_id':'not-a-gateway-request','error_code':'model_request_too_large',
                 'is_error':True}), 'native-execution')
-        assert await store.latest_model_activity_error(turn.id)==''
+        expected = 'model_upstream_too_large' if later_state=='upstream_failure' else ''
+        assert await store.latest_model_activity_error(turn.id)==expected
         if later_state=='pending':await later.finish(499,'cancelled')
     finally:await store.close()
 
@@ -181,7 +182,7 @@ def test_usage_ignores_malformed_cache_breakdown_without_losing_valid_totals():
 
 @pytest.mark.parametrize("streaming",[True,False])
 @pytest.mark.parametrize("reason,expected",[("max_output_tokens","model_output_limit_reached"),
-    ("content_filter","model_response_failed")])
+    ("content_filter","model_content_rejected"), ("unknown_marker","model_response_failed")])
 async def test_incomplete_model_response_keeps_usage_and_bounded_error(streaming,reason,expected):
     class Sink:
         async def update_model_activity(self,item_id,**kwargs):self.last=kwargs

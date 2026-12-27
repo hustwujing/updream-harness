@@ -569,6 +569,17 @@ async def test_gateway_media_prepare_creates_turn_bound_draft(tmp_path, monkeypa
         "query_string": b"", "headers": [(b"authorization", ("Bearer " + token).encode()),
         (b"content-type", b"application/json")]}, receive)
     endpoint = next(route.endpoint for route in app.routes if getattr(route, "path", None) == "/v1/media/drafts")
+    original = body
+    body = json.dumps({**json.loads(original), 'downstream': [
+        dict(kind='video',model='sed2',generation_mode='first_frame',
+             role='reference_video',parameters={'prompt':'demo'})]}).encode()
+    with pytest.raises(gateway.HTTPException) as error:
+        await endpoint(request)
+    assert error.value.status_code == 422 and error.value.detail == 'downstream_reference_kind_mismatch'
+    assert not calls
+    body = original
+    sent = False
+    request = Request(request.scope, receive)
     result = await endpoint(request)
     assert result["id"] == "draft-1" and result["requires_confirmation"] is True
     assert calls == [("owner-1", "thread-1", turn_id, "image", "seedream-5.0", {"prompt": "test"})]

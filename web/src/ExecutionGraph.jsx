@@ -1,3 +1,4 @@
+import {errorPhaseLabels} from "./failure-display";
 import ToolFailure from './ToolFailure';
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -123,21 +124,6 @@ const edgeLabels = {
   reviewed_by: "审查",
   review_verdict: "结论",
   requested_interaction: "决策",
-};
-const errorPhaseLabels = {
-  input_validation: "输入校验",
-  authorization: "授权",
-  capacity: "资源调度",
-  submission: "任务提交",
-  status: "状态查询",
-  execution: "执行",
-  collection: "成果收集",
-  validation: "成果校验",
-  review: "质量审查",
-  cancellation: "取消",
-  reconciliation: "结果对账",
-  cleanup: "资源清理",
-  internal: "平台内部",
 };
 const sideEffectLabels = {
   none: "未发生外部副作用",
@@ -598,14 +584,16 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
           {selected.delivery_attempt_count!=null&&<><dt>投递尝试</dt><dd>{selected.delivery_attempt_count} 次</dd></>}
           {selected.error_code && (
             <>
-              <dt>错误代码</dt>
-              <dd>{selected.error_code}</dd>
               <dt>失败阶段</dt>
-              <dd>{errorPhaseLabels[selected.failed_phase] || selected.failed_phase || "—"}</dd>
-              <dt>重试策略</dt>
-              <dd>{selected.retryable ? "可按系统策略恢复" : "不可直接重试"}</dd>
-              <dt>外部副作用</dt>
-              <dd>{sideEffectLabels[selected.side_effect_state] || selected.side_effect_state || "—"}</dd>
+              <dd>{errorPhaseLabels[selected.failed_phase] || "未确认"}</dd>
+              {typeof selected.retryable === "boolean" && <>
+                <dt>重试策略</dt>
+                <dd>{selected.retryable ? "可按系统策略恢复" : "不可直接重试"}</dd>
+              </>}
+              {selected.side_effect_state && <>
+                <dt>外部任务状态</dt>
+                <dd>{sideEffectLabels[selected.side_effect_state] || "待核对"}</dd>
+              </>}
             </>
           )}
         </dl>

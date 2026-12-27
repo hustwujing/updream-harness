@@ -1,3 +1,4 @@
+import {failureText,errorPhaseLabels} from './failure-display';
 import {distinctAttachments} from './attachment-names';
 import React,{useEffect,useRef,useState} from 'react';
 import {ArrowLeft,ClipboardList,Paperclip,Play} from 'lucide-react';
@@ -128,7 +129,7 @@ function taskDetail(task){
  if(task.status==='RESUMING')return '正在继续上次进度并等待开始。';
  if(task.status==='CANCELLING')return '正在停止执行并回收相关资源。';
  if(task.status==='SUCCEEDED')return '结果和交付文件已经保存。';
- if(task.status==='FAILED')return task.error?.message||'任务未能完成，已保留可用记录和成果。';
+ if(task.status==='FAILED')return failureText(task.error?.message,task.error?.action);
  if(task.status==='CANCELLED')return '执行已停止，不会继续产生任务结果。';
  return '';
 }
@@ -641,8 +642,8 @@ export default function TaskMode(){
       <p>{task.error.message||'任务未能完成。'}</p>
       {task.error.reason&&<p>{task.error.reason}</p>}
       {task.error.action&&<p>{task.error.action}</p>}
-      <small>{task.error.code&&'错误代码 '+task.error.code}
-       {task.error.troubleshooting_id&&' · 排查编号 '+task.error.troubleshooting_id}</small>
+      {errorPhaseLabels[task.error.phase]&&<small>出错环节 {errorPhaseLabels[task.error.phase]}</small>}
+      {task.error.troubleshooting_id&&<small>排查编号 {task.error.troubleshooting_id}</small>}
      </details>}
      {task.result?.media?.filter(item=>item.error_code&&['failed','unknown'].includes(item.status)).map(item=>
       <details className="task-diagnostic" key={item.id}>
@@ -650,7 +651,7 @@ export default function TaskMode(){
        <p>{item.error_message}</p>
        {item.error_reason&&<p>{item.error_reason}</p>}
        {item.error_guidance&&<p>{item.error_guidance}</p>}
-       <small>错误代码 {item.error_code}{item.troubleshooting_id&&' · 排查编号 '+item.troubleshooting_id}</small>
+       {item.troubleshooting_id&&<small>排查编号 {item.troubleshooting_id}</small>}
       </details>)}
      {task.result?.text&&<section className="task-result"><h3>任务结果</h3>
       <AgentMarkdown text={task.result.text} artifacts={[]} files={[]}/></section>}

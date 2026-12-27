@@ -305,6 +305,7 @@ class TurnView(BaseModel):
     error_detail: str = Field(default="", exclude=True)
     error_message: str = ""
     error_action: str = ""
+    error_phase: str = ""
     troubleshooting_id: str = ""
     lease_owner: str = ""
     lease_expires_at: datetime | None = None
