@@ -420,3 +420,9 @@ The extra isolated Chromium journey alternates between two synthetic active
 conversations 180 times. It checks content ownership, no unopened graph reads,
 one-click opening and no polling after closing. Compare request counts, timing
 and memory on equivalent hardware. Do not infer public network latency.
+
+History expansion uses a separate cancellable compact read before the first
+visible sequence. Never queue it behind optional panels. Keep live rows intact
+when prepending older messages and reject an obsolete cursor. Render the
+older execution step list only while expanded. The navigation latency test
+checks both the request count and expansion of all hidden rows.

@@ -5,7 +5,7 @@ import ToolFailure, {laterSuccessfulCommands} from './ToolFailure';
 import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Archive,ArchiveRestore,ArrowDown,AudioLines,Box,ChevronDown,ChevronRight,CircleAlert,CircleCheck,CircleX,Clock3,Download,ExternalLink,EyeOff,File,Film,Globe2,Image as ImageIcon,KeyRound,LoaderCircle,LogIn,LogOut,Maximize2,Menu,MessageSquare,Paperclip,PanelRight,Pause,Pencil,Play,Plus,RotateCcw,Search,Send,Square,Trash2,Upload,UserRound,Workflow,X} from 'lucide-react';
-import {activateSiteVersion,apiUrl,appendTurnInput,cancelBackgroundJob,cancelMediaBatch,cancelMediaDraft,cancelSiteDraft,compareProjectFiles,confirmJobGroupDraft,confirmMediaBatch,confirmMediaDraft,confirmSiteDraft,createPortGrant,createThread,createTurn,deleteAccountAvatar,deleteProjectFile,deleteThread,editJobGroupDraft,ensureSession,getHarnessCatalog,getMediaJob,getThreadPause,installUserSkillArtifact,interruptTurn,listBackgroundJobs,listInteractions,threadOverview,workspaceSection,toolItem,HISTORY_PAGE,listJobGroupDrafts,listJobWaits,listMediaDrafts,listMediaJobs,listProjectFiles,listSiteDrafts,listSiteJobs,listSiteProjects,listThreads,listTurnProjectFiles,listUserSkills,loginAccount,pauseThread,registerAccount,rejectJobGroupDraft,resumeThread,retrySiteJob,revokePortGrant,logoutAccount,markThreadRead,projectFileHistory,refreshMediaJob,renameProjectFile,respondInteraction,restoreProjectFile,setThreadArchived,stopAllThread,stopBackgroundService,unpublishSite,updateAccountProfile,getAccountTurnPriority,updateAccountTurnPriority,upload,uploadAccountAvatar,uploadProjectFile,cancelMediaJob} from './api';
+import {activateSiteVersion,apiUrl,appendTurnInput,cancelBackgroundJob,cancelMediaBatch,cancelMediaDraft,cancelSiteDraft,compareProjectFiles,confirmJobGroupDraft,confirmMediaBatch,confirmMediaDraft,confirmSiteDraft,createPortGrant,createThread,createTurn,deleteAccountAvatar,deleteProjectFile,deleteThread,editJobGroupDraft,ensureSession,getHarnessCatalog,getMediaJob,getThreadPause,installUserSkillArtifact,interruptTurn,listBackgroundJobs,listInteractions,recentItems,threadOverview,workspaceSection,toolItem,HISTORY_PAGE,listJobGroupDrafts,listJobWaits,listMediaDrafts,listMediaJobs,listProjectFiles,listSiteDrafts,listSiteJobs,listSiteProjects,listThreads,listTurnProjectFiles,listUserSkills,loginAccount,pauseThread,registerAccount,rejectJobGroupDraft,resumeThread,retrySiteJob,revokePortGrant,logoutAccount,markThreadRead,projectFileHistory,refreshMediaJob,renameProjectFile,respondInteraction,restoreProjectFile,setThreadArchived,stopAllThread,stopBackgroundService,unpublishSite,updateAccountProfile,getAccountTurnPriority,updateAccountTurnPriority,upload,uploadAccountAvatar,uploadProjectFile,cancelMediaJob} from './api';
 import {passwordError,passwordHint,repeatError,usernameError,usernameHint} from './account-fields';
 import MediaPreview from './MediaPreview';
 import MediaModelChoice from './MediaModelChoice';
@@ -123,6 +123,13 @@ function Sidebar({threads,readTurns,current,onSelect,onNew,onDelete,onArchive,ar
  </aside>;
 }
 
+function OlderSteps({items,renderRow}){
+ const [expanded,setExpanded]=useState(false);
+ return <details className="activity-history" onToggle={event=>setExpanded(event.currentTarget.open)}>
+  <summary>较早的 {items.length} 个步骤</summary>{expanded&&items.map(renderRow)}
+ </details>;
+}
+
 function Activity({items,active,endedAt}){
  const [now,setNow]=useState(Date.now());
  const successfulRetries=useMemo(()=>laterSuccessfulCommands(items),[items]);
@@ -138,7 +145,7 @@ function Activity({items,active,endedAt}){
  const olderHistory=history.length>8?history.slice(0,-8):[],recentHistory=olderHistory.length?history.slice(-8):history;
  return <details className="activity" open={active}><summary><span className={running.length?'activity-pulse':''}></span><b>{summary}</b><ChevronDown size={14}/></summary><div>
   {running.length>0&&<section className="activity-group running"><h3>执行中</h3>{runningStart.map(row)}{runningMiddle.length>0&&<details className="activity-history"><summary>另有 {runningMiddle.length} 个正在执行</summary>{runningMiddle.map(row)}</details>}{runningEnd.map(row)}</section>}
-  {history.length>0&&<section className="activity-group history"><h3>执行记录</h3>{olderHistory.length>0&&<details className="activity-history"><summary>较早的 {olderHistory.length} 个步骤</summary>{olderHistory.map(row)}</details>}{recentHistory.map(row)}</section>}
+  {history.length>0&&<section className="activity-group history"><h3>执行记录</h3>{olderHistory.length>0&&<OlderSteps items={olderHistory} renderRow={row}/>}{recentHistory.map(row)}</section>}
  </div></details>;
 }
 
@@ -216,6 +223,15 @@ const TranscriptTurn=React.memo(function TranscriptTurn({group,turn,preModelLabe
  a.onInteraction===b.onInteraction&&a.onArtifact===b.onArtifact&&sameRows(a.group.items,b.group.items)&&
  sameRows(a.turnWaits,b.turnWaits)&&sameRows(a.turnInteractions,b.turnInteractions));
 
+function indexByTurn(rows){
+ const index=new Map();
+ for(const row of rows){
+  if(!index.has(row.turn_id))index.set(row.turn_id,[]);
+  index.get(row.turn_id).push(row);
+ }
+ return index;
+}
+
 const Transcript=React.memo(function Transcript({hasOlder,loadOlder,loadingOlder,items,turns,interactions,projectFiles,jobWaits,onInteraction,onArtifact}){
  const root=useRef(null),[readingHistory,setReadingHistory]=useState(false);
  const turnById=useMemo(()=>new Map(turns.map(turn=>[turn.id,turn])),[turns]);
@@ -240,14 +256,16 @@ const Transcript=React.memo(function Transcript({hasOlder,loadOlder,loadingOlder
   return()=>observer.disconnect();
  },[readingHistory]);
  const groups=useMemo(()=>groupTranscriptItems(items),[items]);
+ const interactionsByTurn=useMemo(()=>indexByTurn(interactions),[interactions]);
+ const waitsByTurn=useMemo(()=>indexByTurn(jobWaits),[jobWaits]);
  return <div className="transcript" data-reading-history={readingHistory} ref={root} onScroll={onScroll}>
   {readingHistory&&<div className="latest-anchor"><button className="latest" onClick={latest}><ArrowDown size={14}/>回到最新</button></div>}
-  <div className="transcript-inner">{hasOlder&&<button type="button" className="older-messages" disabled={loadingOlder} onClick={loadOlder}>{loadingOlder?'正在加载…':'加载更早的消息'}</button>}{!items.length?<div className="welcome"><div className="welcome-mark"><img src={brandMark} alt=""/></div><h1>今天想做什么？</h1></div>:groups.map(group=>{
+  <div className="transcript-inner">{hasOlder&&<button type="button" className="older-messages" disabled={loadingOlder==='loading'} onClick={loadOlder}>{loadingOlder==='loading'?'正在加载…':loadingOlder==='failed'?'历史消息加载失败，点击重试':'加载更早的消息'}</button>}{!items.length?<div className="welcome"><div className="welcome-mark"><img src={brandMark} alt=""/></div><h1>今天想做什么？</h1></div>:groups.map(group=>{
    const turn=turnById.get(group.turnId);
    return <TranscriptTurn key={group.turnId} group={group} turn={turn}
     preModelLabel={preModelStageLabel(turn,preparationTurn)} projectFiles={projectFiles}
-    turnInteractions={interactions.filter(item=>item.turn_id===group.turnId)}
-    turnWaits={jobWaits.filter(wait=>wait.turn_id===group.turnId)}
+    turnInteractions={interactionsByTurn.get(group.turnId)||[]}
+    turnWaits={waitsByTurn.get(group.turnId)||[]}
     onInteraction={onInteraction} onArtifact={onArtifact}/>;
   })}</div></div>;
 });
@@ -595,6 +613,7 @@ function App(){
  const deletedThreadIds=useRef(new Set());
  const [opening,setOpening]=useState(null),[hasOlder,setHasOlder]=useState(false),[loadingOlder,setLoadingOlder]=useState(false);
  const lastSelection=useRef(-Infinity),deferPanelsUntil=useRef(0);
+ const historyRequest=useRef(null),firstSequence=useRef(null);
  const historyCount=useRef(HISTORY_PAGE),readController=useRef(null),transcriptBase=useRef(null);
  useEffect(()=>()=>readController.current?.abort(),[]);
  const [controlAction,setControlAction]=useState({busy:false,error:''}),controlBusy=useRef('');
@@ -697,10 +716,17 @@ function App(){
    const {turns:nextTurns,messages,batched,resume}=await threadOverview(
     id,requestedCount,signal,onOpen?null:transcriptBase.current);
    if(!current())return;
+   // An independent history read won the race. Reconcile at the wider
+   // window so a late snapshot cannot discard the newly prepended rows.
+   if(!onOpen&&requestedCount!==historyCount.current){
+    refreshPending.current={epoch,progressOnly:false};
+    return;
+   }
    const projectedTurns=mergeTurnStateEvents(nextTurns,turnStateEvents.current);
    const active=projectedTurns.find(turn=>!terminalStates.has(turn.state)),latest=projectedTurns.at(-1);
    if(onOpen){
     historyCount.current=HISTORY_PAGE;
+    firstSequence.current=null;
     setItems([]);setHasOlder(false);setThreadControl(null);setBackgroundSnapshot(null);
     setInteractions([]);setProjectFiles([]);setJobGroupDrafts([]);setJobWaits([]);
     setMediaDrafts([]);setMediaJobs([]);setSiteDrafts([]);setSiteJobs([]);setSiteProjects([]);
@@ -718,9 +744,9 @@ function App(){
     const model=mergeModelCharacterProgress(transcript.items,modelProgress.current);
     modelProgress.current=model.overlays;
     setItems(prev=>reuseSnapshotRows(prev,model.items));
+    firstSequence.current=model.items[0]?.sequence;
     setHasOlder(messages.value.hasOlder);
    }else failed.push('消息');
-   setLoadingOlder(false);
    if(active)connect(active,selected,messages.status==='fulfilled'?resume:null);else closeStream();
    if(progressOnly&&active&&unchanged&&!failed.length&&!refreshFailureRef.current)return true;
    const load=async(section,entries)=>{
@@ -765,7 +791,6 @@ function App(){
    return healthCheck?!failed.length:true;
   }catch(value){
    if(!current())return;
-   setLoadingOlder(false);
    if(!onOpen)setRefreshState(prev=>({...prev,stale:true,blocking:true,error:value.message||'工作区连接暂时中断'}));
    throw value;
   }finally{
@@ -778,12 +803,29 @@ function App(){
    }
   }
  },[]);
- const loadOlder=useCallback(()=>{
-  if(!thread||loadingOlder)return;
-  historyCount.current+=HISTORY_PAGE;
-  setLoadingOlder(true);
-  void refresh(thread).catch(()=>{});
- },[thread,loadingOlder,refresh]);
+ const loadOlder=useCallback(async()=>{
+  const before=firstSequence.current,epoch=viewEpoch.current;
+  if(!thread||selectedThread.current!==thread.id||historyRequest.current||!Number.isInteger(before))return;
+  const controller=new AbortController();
+  historyRequest.current=controller;
+  setLoadingOlder('loading');
+  const timeout=setTimeout(()=>controller.abort(),20000);
+  try{
+   const page=await recentItems(thread.id,HISTORY_PAGE,controller.signal,null,null,before);
+   if(epoch!==viewEpoch.current)return;
+   if(before!==firstSequence.current)throw new Error('消息列表已更新');
+   historyCount.current+=page.items.length;
+   firstSequence.current=page.items[0]?.sequence??before;
+   setItems(current=>[...page.items,...current]);
+   setHasOlder(page.hasOlder);
+   setLoadingOlder(false);
+  }catch{
+   if(epoch===viewEpoch.current)setLoadingOlder('failed');
+  }finally{
+   clearTimeout(timeout);
+   if(historyRequest.current===controller)historyRequest.current=null;
+  }
+ },[thread]);
  const canRecover=startup.state==='ready'&&!session?.authentication_required&&Boolean(thread);
  useAutomaticRecovery({enabled:canRecover&&refreshState.stale,retrying:true,
   request:()=>refresh(thread,viewEpoch.current,true)});
@@ -858,6 +900,7 @@ function App(){
   deferPanelsUntil.current=clicked-lastSelection.current<350?clicked+160:0;
   lastSelection.current=clicked;
   const previous=thread,epoch=++viewEpoch.current,busyId=`select-${value.id}-${epoch}`;
+  historyRequest.current?.abort();historyRequest.current=null;setLoadingOlder(false);
   readController.current?.abort();closeStream();clearTimeout(refreshTimer.current);refreshTimer.current=null;
   sidebarBusy.current=busyId;setSidebarAction({busy:busyId,error:''});setOpening(value);setPreview(null);
   liveTranscript.current=new Map();turnStateEvents.current=new Map();modelProgress.current=new Map();
@@ -880,7 +923,7 @@ function App(){
  useEffect(()=>{let cancelled=false;(async()=>{setStartup({state:'loading',stage:'session',error:''});try{const value=await ensureSession();if(cancelled)return;setSession(value);if(value.authentication_required){setStartup({state:'ready',stage:'session',error:''});return}setStartup({state:'loading',stage:'workspace',error:''});const [rows,archivedRows,options,skillPage]=await Promise.all([listThreads(),listThreads(true),getHarnessCatalog(),value.authenticated?listUserSkills():Promise.resolve({items:[]})]);if(cancelled)return;setAvailableSkills(skillPage.items);applyCatalog(options);const requested=[...rows,...archivedRows].find(item=>item.id===urlThread()),requestedArchived=Boolean(requested?.archived_at);setArchiveMode(requestedArchived);setThreads(requestedArchived?archivedRows:rows);if(requested){viewEpoch.current+=1;const epoch=viewEpoch.current;selectedThread.current=requested.id;selectedRevision.current=`${requested.latest_turn_id||''}:${requested.latest_turn_state||''}`;void refresh(requested,epoch,false,()=>{if(cancelled)return;setThread(requested);setSettings(loadModelChoice(requested.id,requested.harness)||availableThreadSettings(options,{harness:requested.harness,model:requested.model,reasoning_level:requested.reasoning_level}));writeThreadUrl(requested.id,'replace');setStartup({state:'ready',stage:'workspace',error:''})}).catch(error=>{if(!cancelled&&epoch===viewEpoch.current)setStartup({state:'failed',stage:'workspace',error:error.message||'初始化失败'})});return;}else if(urlThread())writeThreadUrl('','replace');if(!cancelled)setStartup({state:'ready',stage:'workspace',error:''})}catch(value){if(!cancelled)setStartup(current=>({state:'failed',stage:current.stage,error:value.message||'初始化失败'}))}})();return()=>{cancelled=true}},[startupRetry,applyCatalog,refresh]);
  useEffect(()=>{const reload=()=>listUserSkills().then(value=>setAvailableSkills(value?.items)).catch(()=>{});addEventListener('user-skill-installed',reload);return()=>removeEventListener('user-skill-installed',reload)},[]);
  useAutomaticRecovery({enabled:startup.state==='ready'&&!session?.authentication_required,retrying:catalogRefresh.stale,request:refreshCatalogNow});
- const newThread=(historyMode='push')=>{readController.current?.abort();transcriptBase.current=null;setOpening(null);setHasOlder(false);setLoadingOlder(false);historyCount.current=HISTORY_PAGE;viewEpoch.current+=1;liveTranscript.current=new Map();turnStateEvents.current=new Map();selectedThread.current=null;selectedRevision.current='';clearTimeout(refreshTimer.current);refreshTimer.current=null;closeStream();setThread(null);setThreadControl(null);setTurns([]);setItems([]);setInteractions([]);setProjectFiles([]);setBackgroundSnapshot(null);setJobGroupDrafts([]);setJobWaits([]);setMediaDrafts([]);setMediaJobs([]);setSiteDrafts([]);setSiteJobs([]);setSiteProjects([]);setRefreshState({stale:false,blocking:false,error:'',slices:[],lastSuccess:null});setSidebar(false);if(historyMode!=='none')writeThreadUrl('',historyMode);if(catalog.length)setSettings(loadModelChoice('draft')||defaultSettings(catalog))};
+ const newThread=(historyMode='push')=>{historyRequest.current?.abort();historyRequest.current=null;readController.current?.abort();transcriptBase.current=null;setOpening(null);setHasOlder(false);setLoadingOlder(false);historyCount.current=HISTORY_PAGE;viewEpoch.current+=1;liveTranscript.current=new Map();turnStateEvents.current=new Map();selectedThread.current=null;selectedRevision.current='';clearTimeout(refreshTimer.current);refreshTimer.current=null;closeStream();setThread(null);setThreadControl(null);setTurns([]);setItems([]);setInteractions([]);setProjectFiles([]);setBackgroundSnapshot(null);setJobGroupDrafts([]);setJobWaits([]);setMediaDrafts([]);setMediaJobs([]);setSiteDrafts([]);setSiteJobs([]);setSiteProjects([]);setRefreshState({stale:false,blocking:false,error:'',slices:[],lastSuccess:null});setSidebar(false);if(historyMode!=='none')writeThreadUrl('',historyMode);if(catalog.length)setSettings(loadModelChoice('draft')||defaultSettings(catalog))};
  useEffect(()=>{const navigate=()=>{const target=threads.find(value=>value.id===urlThread());if(target&&target.id!==selectedThread.current)select(target,'none');else if(!target&&selectedThread.current)newThread('none')};addEventListener('popstate',navigate);return()=>removeEventListener('popstate',navigate)},[threads,catalog]);
  const removeThread=async value=>{if(!confirm(`删除会话“${value.title}”？`))return;await runSidebar(`delete-${value.id}`,async()=>{await deleteThread(value.id);deletedThreadIds.current.add(value.id);setThreads(current=>current.filter(item=>item.id!==value.id));if(value.id===selectedThread.current)newThread('replace')})};
  const toggleArchive=async()=>{await runSidebar('toggle-archive',async()=>{const next=!archiveMode,rows=await listThreads(next);newThread('replace');setArchiveMode(next);setThreads(rows);setSidebar(true)})};

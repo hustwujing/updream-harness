@@ -37,7 +37,15 @@ const assert=require('node:assert/strict');
   if(!process.env.BASELINE){
    assert.equal(requests,1);
    assert.equal(optionalDone,false);
+   const olderStart=Date.now();
    await page.getByText('加载更早的消息').click();
+   await page.getByText('239 个执行步骤',{exact:true}).waitFor({timeout:3000});
+   console.log({olderMs:Date.now()-olderStart,requests,optionalDone});
+   assert.equal(requests,2);
+   assert.equal(optionalDone,false);
+   assert.equal(await page.locator('.activity-row').count(),8);
+   await page.locator('details.activity > summary').click();
+   await page.locator('.activity-history > summary').click();
    await page.waitForFunction(()=>document.querySelectorAll('.activity-row').length===239);
    assert.equal(await page.getByText('最近一条',{exact:true}).count(),1);
   }

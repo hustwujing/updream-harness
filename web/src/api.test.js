@@ -243,3 +243,16 @@ describe('transcript revision reuse',()=>{
   expect(fetch.mock.calls[3][1].headers['X-Transcript-Base']).toBeUndefined();
  });
 });
+
+it('reads only the preceding page and rejects overlapping history',async()=>{
+ const {recentItems}=await import('./api');
+ globalThis.document={baseURI:'https://example.test/'};
+ const rows=[1,2,3].map(sequence=>({sequence,thread_id:'t'}));
+ globalThis.fetch=vi.fn(async()=>new Response(JSON.stringify(rows)));
+ const page=await recentItems('t',2,null,null,null,4);
+ expect(page.items).toEqual(rows.slice(1));
+ expect(page.hasOlder).toBe(true);
+ expect(fetch).toHaveBeenCalledTimes(1);
+ expect(String(fetch.mock.calls[0][0])).toContain('before=4');
+ await expect(recentItems('t',2,null,null,null,3)).rejects.toThrow('顺序');
+});

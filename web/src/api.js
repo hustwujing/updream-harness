@@ -214,9 +214,8 @@ export async function threadOverview(id,count,signal,previous){
  return {turns,messages,batched:!legacy,resume:legacy?null:result.resume};
 }
 
-export async function recentItems(id,count=HISTORY_PAGE,signal,previous=null,firstPage=null){
+export async function recentItems(id,count=HISTORY_PAGE,signal,previous=null,firstPage=null,before=null){
  const rows=[],pages=[];
- let before;
  while(rows.length<=count){
   const limit=Math.min(240,count+1-rows.length);
   const path=`threads/${id}/items?after=0&limit=${limit}&latest=true&compact=true${before==null?'':'&before='+before}`;
@@ -236,11 +235,10 @@ export async function recentItems(id,count=HISTORY_PAGE,signal,previous=null,fir
     if(!base||base.revisions[value]!==revisions[index])throw new Error('会话缓存已过期');
     return base.rows[value];
    });
-   if(page.some((row,index)=>row?.thread_id!==id||!Number.isInteger(row.sequence)||
-      (index>0&&row.sequence<=page[index-1].sequence)||(before!=null&&row.sequence>=before))){
-    throw new Error('会话记录顺序无效');
-   }
   }
+  if((before!=null||!Array.isArray(response))&&page.some((row,index)=>
+     row?.thread_id!==id||!Number.isInteger(row.sequence)||(before!=null&&row.sequence>=before)||
+     (index>0&&row.sequence<=page[index-1].sequence)))throw new Error('会话记录顺序无效');
   pages.push({rows:page,revisions});
   const cursor=page[0]?.sequence;
   if(before!=null&&page.length&&!(cursor<before))throw new Error('会话记录分页未能继续');
