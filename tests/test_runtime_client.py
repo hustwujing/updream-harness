@@ -939,3 +939,62 @@ async def test_runtime_frame_limit_before_append(monkeypatch, suffix):
     with pytest.raises(runtime.RuntimeFrameTooLarge):
         async for _ in runtime._ndjson_lines(chunks(b'x')):
             pytest.fail('oversize frame escaped')
+
+
+@pytest.mark.parametrize("large",[False,True])
+async def test_restore_refreshes_stale_route_without_changing_upload(tmp_path,monkeypatch,large):
+    class Backend:
+        def __init__(self):self.calls=[]
+        async def endpoint(self,sandbox,port,*,force_refresh=False):
+            self.calls.append(force_refresh)
+            name="new" if force_refresh else "old"
+            return SandboxEndpoint(url="http://"+name,headers={"x-route":name})
+    backend=Backend()
+    sandbox=Sandbox(id="restore",harness=Harness.CODEX,image="image",runtime_url="",metadata={})
+    data=b"x"*(9*1024*1024 if large else 1024)
+    store=ObjectStore(tmp_path/"objects")
+    reference,digest=store.put(data)
+    uploads=set()
+    chunks={}
+    async def respond(request):
+        path=request.url.path
+        assert request.headers["x-route"]==request.url.host
+        if path.endswith("/uploads"):
+            return httpx.Response(200,json={"epoch":"a"*32,"chunk_bytes":1024*1024})
+        if large:uploads.add(path.split("/")[4])
+        if request.method=="DELETE":return httpx.Response(204)
+        if path.endswith("/commit"):
+            assert request.url.params["sha256"]==digest
+            return httpx.Response(200,json={"restored":True,"bytes":len(data),"sha256":digest})
+        if large and "/chunks/" not in path:
+            return httpx.Response(200,json={"chunk_bytes":1024*1024})
+        body=await request.aread()
+        if request.url.host=="old":return httpx.Response(503)
+        offset=int(path.split("/")[-1]) if large else 0
+        chunks[offset]=body
+        return httpx.Response(200,json={"offset":offset,"bytes":len(body)})
+    client=RuntimeClient(backend=backend,transport=httpx.MockTransport(respond),
+        checkpoint_upload_concurrency=4,request_retry_attempts=2,request_retry_initial_delay_seconds=.1)
+    await client.restore(sandbox,object_chunks(store,reference,maximum=len(data)),size=len(data))
+    assert b"".join(chunks[n] for n in sorted(chunks))==data
+    assert backend.calls==[False,True]
+    if large:assert len(uploads)==1
+
+
+async def test_rate_limited_checkpoint_waits_without_rotating_endpoint(tmp_path):
+    calls=[]
+    class Backend:
+        async def endpoint(self,sandbox,port,*,force_refresh=False):
+            calls.append(force_refresh)
+            return SandboxEndpoint(url="http://runtime")
+    bodies=[]
+    async def respond(request):
+        bodies.append(await request.aread())
+        return httpx.Response(429 if len(bodies)==1 else 200)
+    client=RuntimeClient(backend=Backend(),transport=httpx.MockTransport(respond),
+        request_retry_attempts=2,request_retry_initial_delay_seconds=.1)
+    sandbox=Sandbox(id="restore",harness=Harness.CODEX,image="image",runtime_url="",metadata={})
+    store=ObjectStore(tmp_path/"objects")
+    reference,_=store.put(b"checkpoint")
+    await client.restore(sandbox,object_chunks(store,reference,maximum=10),size=10)
+    assert calls==[False] and bodies==[b"checkpoint",b"checkpoint"]

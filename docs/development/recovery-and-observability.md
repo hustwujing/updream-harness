@@ -165,6 +165,15 @@ conflicting replay is rejected and commit requires gap-free coverage. Runtime
 replacement invalidates unfinished staging. Setting concurrency to 1 preserves
 the serial rollback path.
 
+For both restore paths, transport errors and HTTP 408, 502, 503 or 504
+can refresh the endpoint and headers of the same sandbox within the configured
+request retry budget. Concurrent chunks share the refreshed client. Old clients
+remain available until in-flight requests finish. HTTP 429 backs off without
+refreshing the endpoint. Never change the upload ID, repeat Harness input or
+retry a deterministic validation rejection. Exercise both paths with
+tests/test_runtime_client.py and lost chunk/commit responses with
+tests/test_project_uploads.py.
+
 Eager Managed Project Files use a separate configurable file-level limit
 (`runtime_project_file_concurrency`, default 2, range 1-4). Each file streams
 from immutable object storage through its existing replayable upload protocol;

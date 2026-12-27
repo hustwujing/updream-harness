@@ -592,7 +592,10 @@ A replacement Worker therefore reuses the receipt/object and never resubmits
 after response receipt, download failure or object-write crash.
 
 Provider-controlled output URLs use HTTPS/443 only and must match
-`provider_output_allowlist`. Every redirect is revalidated. DNS resolution
+`provider_output_allowlist`. MiniMax speech uses the exact download host
+`speechres.cdn.minimax.cn`. A custom allowlist replaces the default. Test
+the host, TLS SNI and rejection of sibling domains with
+`tests/test_media_durability_review11.py`. Every redirect is revalidated. DNS resolution
 rejects any non-public answer and the validated numeric address is pinned while
 preserving Host/TLS SNI, preventing DNS rebinding. Credentials, fragments,
 loopback/private/link-local/reserved addresses and alternate ports are rejected

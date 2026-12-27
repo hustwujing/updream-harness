@@ -425,6 +425,7 @@ class Settings(ConnectionPoolSettings):
     provider_output_allowlist: list[str] = Field(default_factory=lambda:[
         "*.biliapi.net","*.volces.com","*.volccdn.com","*.aliyuncs.com",
         "*.dashscope.aliyuncs.com","*.minimax.io","*.minimaxi.com","*.hailuoai.com",
+        "speechres.cdn.minimax.cn",
         "*.tripo3d.ai","*.tripo3d.com","media.pixverseai.cn"])
     media_draft_ttl_seconds: int = Field(default=24 * 3600, ge=600, le=7 * 86400)
     media_worker_concurrency: int = Field(default=6, ge=1, le=32)

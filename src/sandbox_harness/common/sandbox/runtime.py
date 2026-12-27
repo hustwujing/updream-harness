@@ -13,7 +13,7 @@ import re
 import time
 import uuid
 from collections.abc import AsyncIterator
-from contextlib import aclosing
+from contextlib import AsyncExitStack, aclosing, asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -395,36 +395,58 @@ class RuntimeClient:
         if size>8*1024*1024:
             await self._restore_checkpoint_chunks(sandbox,archive,size=size)
             return
-        retryable={429,502,503,504}
-        for attempt in range(self.request_retry_attempts):
-            await self._resolve_endpoint(sandbox)
-            try:
-                async with observed_async_client('sandbox-runtime',base_url=sandbox.runtime_url,
-                        headers={**sandbox.runtime_headers,**carrier()}, timeout=120,
-                        trust_env=False, transport=self.transport) as client:
-                    response=await client.put("/v1/checkpoint",
-                        content=archive,headers={"Content-Type":"application/x-tar",
-                            "Content-Length":str(size)})
-                    if response.status_code not in retryable:
-                        self._raise_for_status(sandbox,response);return
-                    if attempt==self.request_retry_attempts-1:
-                        self._raise_for_status(sandbox,response)
-            except (httpx.TimeoutException,httpx.TransportError):
-                if attempt==self.request_retry_attempts-1:raise
-                if self.backend is not None:self._endpoint_refresh.add(sandbox.id)
-            await asyncio.sleep(self._request_retry_delay(attempt))
-        raise RuntimeError('unreachable')
+        async with self._checkpoint_requests(sandbox,timeout=120) as request:
+            response=await request("PUT","/v1/checkpoint",content=archive,
+                headers={"Content-Type":"application/x-tar","Content-Length":str(size)})
+            self._raise_for_status(sandbox,response)
+
+    @asynccontextmanager
+    async def _checkpoint_requests(self,sandbox:Sandbox,*,timeout:int):
+        """Refresh only the route to this sandbox. Keep the upload identity and bytes."""
+        async with AsyncExitStack() as clients:
+            async def connect(refresh):
+                await self._resolve_endpoint(sandbox,force_refresh=refresh)
+                return await clients.enter_async_context(observed_async_client(
+                    'sandbox-runtime',base_url=sandbox.runtime_url,
+                    headers={**sandbox.runtime_headers,**carrier()},timeout=timeout,
+                    trust_env=False,transport=self.transport))
+
+            current=await connect(False)
+            lock=asyncio.Lock()
+            refreshes=0
+            async def request(method,path,**kwargs):
+                nonlocal current,refreshes
+                attempts=1 if method=="DELETE" else self.request_retry_attempts
+                for attempt in range(attempts):
+                    client=current
+                    try:
+                        response=await client.request(method,path,**kwargs)
+                        if response.status_code not in {408,429,502,503,504} or attempt+1==attempts:
+                            return response
+                        refresh=response.status_code!=429
+                    except httpx.TransportError:
+                        if attempt+1==attempts:
+                            if self.backend is not None:self._endpoint_refresh.add(sandbox.id)
+                            raise
+                        refresh=True
+                    await asyncio.sleep(self._request_retry_delay(attempt))
+                    if refresh and self.backend is not None:
+                        # Concurrent failed chunks share one route refresh. In-flight
+                        # requests keep the old client's matching credentials until done.
+                        async with lock:
+                            if client is current and refreshes<self.request_retry_attempts-1:
+                                current=await connect(True)
+                                refreshes+=1
+                raise RuntimeError('unreachable')
+            yield request
 
     async def _restore_checkpoint_chunks(self,sandbox:Sandbox,content,*,size:int)->None:
-        await self._resolve_endpoint(sandbox)
         upload_id=uuid.uuid4().hex;upload_path='/v1/checkpoint/uploads/'+upload_id
         issued_at=int(time.time());digest=hashlib.sha256();offset=0;pending=bytearray()
         tasks:set[asyncio.Task]=set()
-        async with observed_async_client('sandbox-runtime',base_url=sandbox.runtime_url,
-                headers={**sandbox.runtime_headers,**carrier()},timeout=300,
-                trust_env=False,transport=self.transport) as client:
+        async with self._checkpoint_requests(sandbox,timeout=300) as request:
             async def send_chunk(chunk_offset,body):
-                response=await self._request_with_startup_retry(client,'PUT',
+                response=await request('PUT',
                     upload_path+'/chunks/'+str(chunk_offset),content=body,
                     headers={'Content-Type':'application/octet-stream'})
                 self._raise_for_status(sandbox,response)
@@ -443,15 +465,14 @@ class RuntimeClient:
                         if isinstance(value,BaseException)),None)
                     if failure is not None:raise failure
             try:
-                response=await self._request_with_startup_retry(
-                    client,'GET','/v1/checkpoint/uploads')
+                response=await request('GET','/v1/checkpoint/uploads')
                 self._raise_for_status(sandbox,response);protocol=response.json()
                 epoch=protocol.get('epoch');chunk_size=protocol.get('chunk_bytes')
                 if not isinstance(epoch,str) or len(epoch)!=32:
                     raise RuntimeTransferError('checkpoint_upload_epoch_invalid')
                 if not isinstance(chunk_size,int) or not 0<chunk_size<=1024*1024:
                     raise RuntimeTransferError('checkpoint_upload_chunk_limit_invalid')
-                response=await self._request_with_startup_retry(client,'PUT',upload_path,
+                response=await request('PUT',upload_path,
                     params={'size':size,'issued_at':issued_at,'epoch':epoch})
                 self._raise_for_status(sandbox,response)
                 if response.json().get('chunk_bytes')!=chunk_size:
@@ -473,14 +494,14 @@ class RuntimeClient:
                     await asyncio.gather(*tasks,return_exceptions=True)
                     raise
                 if offset!=size:raise RuntimeTransferError('runtime_transfer_size_mismatch')
-                response=await self._request_with_startup_retry(client,'POST',
+                response=await request('POST',
                     upload_path+'/commit',params={'sha256':digest.hexdigest()})
                 self._raise_for_status(sandbox,response);receipt=response.json()
                 if (not receipt.get('restored') or receipt.get('bytes')!=size
                         or receipt.get('sha256')!=digest.hexdigest()):
                     raise RuntimeTransferError('checkpoint_upload_receipt_mismatch')
             finally:
-                try:await client.delete(upload_path,timeout=5)
+                try:await request('DELETE',upload_path,timeout=5)
                 except httpx.HTTPError:pass
 
     async def put_attachment(self,sandbox:Sandbox,name:str,data:bytes,mime:str,progress=None)->None:

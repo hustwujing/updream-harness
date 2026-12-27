@@ -365,3 +365,29 @@ async def test_output_ranges_resume_only_exact_version_and_span(tmp_path,monkeyp
         with pytest.raises(asyncio.CancelledError if fault=="cancel" else httpx.RemoteProtocolError):
             await work
     assert not list(worker.staging_root.glob(worker.stage_prefix+"*"))
+
+
+async def test_minimax_speech_cdn_is_exact_and_preserves_download_checks(tmp_path,monkeypatch):
+    settings=Settings(backend="fake",data_root=tmp_path)
+    worker=MediaWorker(settings,SimpleNamespace(),ObjectStore(tmp_path/"objects"),MediaCatalog())
+    host="speechres.cdn.minimax.cn"
+    async def resolve(name,port):
+        assert (name,port)==(host,443)
+        return "8.8.8.8"
+    monkeypatch.setattr(worker,"_resolve_output",resolve)
+    client=DownloadClient([httpx.Response(200,headers={"content-type":"audio/mpeg"},
+        stream=ChunkStream([b"ID3",b"fixture"]))])
+    monkeypatch.setattr(worker,"_client",lambda:asyncio.sleep(0,result=client))
+    result=await worker._download("https://"+host+"/fixture",expected_kind="audio")
+    try:
+        assert result.path.read_bytes()==b"ID3fixture"
+        request,=client.requests
+        assert request.url.host=="8.8.8.8" and request.headers["host"]==host
+        assert request.extensions["sni_hostname"]==host
+    finally:
+        result.remove()
+    for bad in ("https://other.cdn.minimax.cn/a","https://fake."+host+"/a",
+                "https://"+host+":444/a","http://"+host+"/a","https://user@"+host+"/a"):
+        with pytest.raises(ValueError,match="invalid_provider_result_url"):
+            await worker._download(bad,expected_kind="audio")
+    assert len(client.requests)==1
