@@ -11,3 +11,7 @@ Stage durations use state-event boundaries and group repeated progress by Turn. 
 ## Release verification
 
 Run `bash tests/efficiency_release.sh` against the served UI for the isolated and browser gates. Add `--live` after rollout for real Ali model calls in one temporary guest Thread. The live gate requires Python assertions, runtime telemetry and read access to the service environment. It verifies active bundle selection, a single child correction and saved candidate, native recall across Turns, cancellation and lifecycle cleanup. A first-pass delivery without the correction event does not satisfy the correction gate.
+
+### First response
+
+Use the reported sample counts. Admission measures creation to admission. The following boundaries use the first RUNNING state, first gateway model request, first reported streaming event, and first durable public text. A retry before first output can span multiple requests. The stream-to-text metric excludes browser painting. Tool-before-text covers only Turns with a tool start before the first text and can include later model time. Missing or reversed boundaries contribute no measurement. Percentiles across different stages cannot be added.

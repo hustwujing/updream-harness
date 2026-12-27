@@ -179,3 +179,42 @@ async def test_host_injects_bundle_once_then_configures(tmp_path):
         proxy_url="http://proxy:28601", harness="claude", model="model")
     assert [request.method for request in requests] == ["GET", "PUT", "POST"]
     assert json.loads(requests[-1].content)["runtime_bundle_digest"] == digest
+
+
+@pytest.mark.asyncio
+async def test_content_upload_reuses_compression_across_sandboxes_but_checks_source(tmp_path,monkeypatch):
+    import asyncio
+    import time
+
+    calls=[]
+    compress=gzip.compress
+    def counted(data,*args,**kwargs):
+        calls.append(data)
+        time.sleep(.02)
+        return compress(data,*args,**kwargs)
+    monkeypatch.setattr(gzip,'compress',counted)
+    uploads=[]
+    def respond(request):
+        if request.method=='GET':
+            return httpx.Response(200,json={'sha256':''})
+        uploads.append((gzip.decompress(request.content),request.headers["X-Runtime-Bundle-Signature"]))
+        return httpx.Response(200,json={})
+    runtime=RuntimeClient(bundle_dir=tmp_path)
+    async with httpx.AsyncClient(base_url='http://runtime',transport=httpx.MockTransport(respond)) as client:
+        async def install(name,digest):
+            sandbox=Sandbox(id=name,harness=Harness.CLAUDE,image='image',runtime_url='http://runtime',metadata={})
+            await runtime._install_bundles(sandbox,client,code_digest='',bundle_digest=digest)
+        for data in (b'one',b'two'):
+            digest=hashlib.sha256(data).hexdigest()
+            source=tmp_path/(digest+'.tar')
+            source.write_bytes(data)
+            sig=tmp_path/(digest+'.sig')
+            sig.write_bytes(b'first')
+            await asyncio.gather(install('a',digest),install('b',digest))
+            sig.write_bytes(b'next')
+            await install('c',digest)
+            assert uploads[-3:]==[(data,b'first'.hex())]*2+[(data,b'next'.hex())]
+            source.write_bytes(b'corrupted')
+            with pytest.raises(RuntimeError,match='runtime_bundle_digest_mismatch'):
+                await install('d',digest)
+        assert calls==[b'one',b'two']

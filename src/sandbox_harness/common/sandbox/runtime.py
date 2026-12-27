@@ -128,6 +128,8 @@ class RuntimeClient:
             checkpoint_download_concurrency)))
         self.checkpoint_download_timeout_seconds=max(60,min(7200,int(
             checkpoint_download_timeout_seconds)))
+        self._compression_lock = asyncio.Lock()
+        self._compressed_bundle: tuple[str, bytes] | None = None
         self.bundle_dir = bundle_dir
         self.default_bundle_digest = default_bundle_digest
         self.code_bundle_dir = code_bundle_dir
@@ -217,6 +219,24 @@ class RuntimeClient:
                 raise
         raise RuntimeError("unreachable")
 
+    @staticmethod
+    def _verified_content(path: Path, digest: str) -> bytes:
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise RuntimeError("runtime_bundle_digest_mismatch")
+        return data
+
+    async def _compress_verified_content(self, digest: str, data: bytes) -> bytes:
+        # One bounded entry per client. Do not retain source bytes or signatures.
+        async with self._compression_lock:
+            cached = self._compressed_bundle
+            if cached is not None and cached[0] == digest:
+                return cached[1]
+            compressed = await asyncio.to_thread(gzip.compress, data, 6, mtime=0)
+            if len(compressed) <= 16 * 1024 * 1024:
+                self._compressed_bundle = (digest, compressed)
+            return compressed
+
     async def _install_bundles(self, sandbox: Sandbox, client: httpx.AsyncClient, *,
                                code_digest: str, bundle_digest: str) -> None:
         if code_digest:
@@ -240,16 +260,13 @@ class RuntimeClient:
             if not self.bundle_dir:
                 raise RuntimeError("runtime_bundle_directory_missing")
             bundle_path = self.bundle_dir / (bundle_digest + ".tar")
-            bundle = await asyncio.to_thread(bundle_path.read_bytes)
+            bundle = await asyncio.to_thread(self._verified_content, bundle_path, bundle_digest)
             signature = await asyncio.to_thread(
                 (self.bundle_dir / (bundle_digest + ".sig")).read_bytes)
-            if hashlib.sha256(bundle).hexdigest() != bundle_digest:
-                raise RuntimeError("runtime_bundle_digest_mismatch")
             status = await self._request_with_startup_retry(client,"GET","/v1/runtime-bundle")
             self._raise_for_status(sandbox,status)
             if status.json().get("sha256") != bundle_digest:
-                compressed = await asyncio.to_thread(
-                    gzip.compress, bundle, 6, mtime=0)
+                compressed = await self._compress_verified_content(bundle_digest, bundle)
                 response = await self._request_with_startup_retry(client,"PUT","/v1/runtime-bundle", params={"sha256": bundle_digest},
                     content=compressed, headers={"Content-Type": "application/x-tar",
                         "Content-Encoding": "gzip",

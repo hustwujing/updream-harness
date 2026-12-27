@@ -62,14 +62,29 @@ WITH cohort AS MATERIALIZED (
  SELECT e.turn_id,e.created_at,e.payload_json->>'environment_phase' phase,
    lead(e.created_at) OVER(PARTITION BY e.turn_id ORDER BY e.sequence) AS end_at
  FROM events e JOIN cohort c ON c.id=e.turn_id WHERE kind='state'
+), milestones AS (
+ SELECT turn_id,
+  min(e.created_at) FILTER(WHERE kind='state' AND payload_json->>'state'='RUNNING') running_at,
+  min(e.created_at) FILTER(WHERE kind='step_started' AND payload_json?'model_request_id') requested_at,
+  min(e.created_at) FILTER(WHERE kind='step_progress' AND payload_json->>'phase'='streaming'
+     AND payload_json?'model_request_id') streaming_at,
+  min(e.created_at) FILTER(WHERE kind='text_delta') text_at,
+  min(e.created_at) FILTER(WHERE kind='tool_started') tool_at
+ FROM events e JOIN cohort c ON c.id=e.turn_id
+ WHERE kind IN ('state','step_started','step_progress','text_delta','tool_started')
+ GROUP BY turn_id
 ), samples AS (
  SELECT turn_id,phase,sum(end_at-created_at) elapsed FROM boundaries
  WHERE phase IN ('allocating_sandbox','configuring_runtime','restoring_checkpoint',
    'mounting_project_files','materializing_input','materializing_project_files','starting_harness')
  GROUP BY turn_id,phase HAVING bool_and(end_at IS NOT NULL)
  UNION ALL SELECT id,'admission',admitted_at-created_at FROM cohort
- UNION ALL SELECT turn_id,'first_public_text',min(e.created_at)-c.created_at
- FROM events e JOIN cohort c ON c.id=e.turn_id WHERE kind='text_delta' GROUP BY turn_id,c.created_at
+ UNION ALL SELECT turn_id,'first_public_text',text_at-c.created_at FROM milestones JOIN cohort c ON c.id=turn_id
+ UNION ALL SELECT turn_id,'admitted_to_running',running_at-c.admitted_at FROM milestones JOIN cohort c ON c.id=turn_id
+ UNION ALL SELECT turn_id,'running_to_request',requested_at-running_at FROM milestones
+ UNION ALL SELECT turn_id,'request_to_first_stream',streaming_at-requested_at FROM milestones
+ UNION ALL SELECT turn_id,'stream_to_text',text_at-streaming_at FROM milestones
+ UNION ALL SELECT turn_id,'tool_before_text',text_at-tool_at FROM milestones WHERE tool_at<text_at
 )
 SELECT phase,count(*) samples,
  percentile_disc(.5) WITHIN GROUP (ORDER BY extract(epoch FROM elapsed))::float p50_s,
