@@ -163,6 +163,11 @@ def main():
         while not eof.is_set() or not controls.empty():
             try: first = controls.get(timeout=.1)
             except queue.Empty: continue
+            if bridge is None:
+                # A local output correction may arrive after a verified completion.
+                bridge,resumed_id=open_bridge(thread_id)
+                if resumed_id!=thread_id:raise CodexRpcError('thread/resume',{'code':-32004})
+                accepted_input_ids.clear()
             started = bridge.rpc("turn/start", {"threadId": thread_id, "cwd": "/workspace/project", "approvalPolicy": "never",
                 "sandboxPolicy": {"type": "externalSandbox", "networkAccess": "enabled"},
                 "input": [{"type": "text", "text": first["message"]}], "model": args.model,
@@ -202,7 +207,7 @@ def main():
                 "status": status,"error_code": (normalize_error_code(native_code)
                     if native_code else "harness_failed" if status=="failed" else ""),
                 "error_detail": error.get("message") or ""})
-            return 0
+        return 0
     except Exception as exc:
         Bridge.emit(runner_failure(exc,accepted_input_ids));return 1
     finally:

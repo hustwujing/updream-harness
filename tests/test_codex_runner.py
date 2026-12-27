@@ -151,13 +151,16 @@ open(marker,'w').write('durable-thread')
     fake.chmod(0o755)
     environment={**os.environ,'PATH':str(tmp_path)+os.pathsep+os.environ['PATH'],
         'PYTHONPATH':str(Path(__file__).resolve().parents[1]/'src')}
-    process=subprocess.run([sys.executable,'-m','sandbox_runtime.codex_runner','--model','model'],
-        input=json.dumps({'type':'input','id':'one','message':'persist'})+'\n',
-        stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,env=environment,timeout=10)
-    assert process.returncode==0,process.stderr
-    rows=list(map(json.loads,process.stdout.splitlines()))
-    completed=next(row for row in rows if row.get('type')=='harness.input.completed')
-    assert completed['thread_id']=='durable-thread' and marker.read_text()=='durable-thread'
+    with subprocess.Popen([sys.executable,'-m','sandbox_runtime.codex_runner','--model','model'],
+            stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,env=environment) as process:
+        for identity in ('one','correction'):
+            print(json.dumps({'type':'input','id':identity,'message':'persist'}),file=process.stdin,flush=True)
+            completed=next((row for row in map(json.loads,process.stdout)
+                if row.get('type')=='harness.input.completed'),None)
+            assert completed and completed['input_ids']==[identity]
+            assert completed['thread_id']=='durable-thread' and marker.read_text()=='durable-thread'
+        process.stdin.close()
+        assert process.wait(timeout=10)==0
 
 
 def test_codex_runner_reports_accepted_input_when_post_turn_resume_fails(tmp_path):
