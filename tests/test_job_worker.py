@@ -906,3 +906,56 @@ async def test_reconciliation_job_queries_original_handle_without_submit(tmp_pat
         assert (await store.get_job(jobs[0].id)).state==JobState.SUCCEEDED
         assert adapter.submit_calls==0 and adapter.reconcile_calls==1
     finally:await store.close()
+
+
+@pytest.mark.parametrize("group_cancel",[False,True])
+async def test_committed_cancellation_interrupts_wait_and_keeps_original_execution(tmp_path,group_cancel):
+    import asyncio
+    store,group,job=await setup(tmp_path,request())
+    started=asyncio.Event()
+    class Events:
+        def __init__(self):self.q=asyncio.Queue()
+        async def wait_job_ready(self,cursor):
+            return "1-0",[await self.q.get()]
+        async def publish_job_ready(self,identity):
+            current=await store.get_job(identity)
+            if current.cancel_requested:self.q.put_nowait(identity)
+        async def close(self):pass
+    class Adapter(FakeAdapter):
+        async def status(self,context,identity):
+            started.set()
+            return AdapterStatus(False)
+        async def cancel(self,context,identity):
+            assert identity=="accepted-1"
+            return AdapterStatus(True,JobState.CANCELLED,{"cancelled":True})
+    store.events=Events()
+    adapter=Adapter([AdapterSubmission("accepted-1",{"accepted":True})])
+    worker=JobWorker(store,{"fake":adapter},node_id="node",worker_id="worker",poll_seconds=30)
+    listener=asyncio.create_task(worker._ready_loop("0-0"))
+    attempt=await store.claim_job(job.id,"worker","node",60)
+    process=asyncio.create_task(worker.process(attempt,continuous=True))
+    try:
+        await asyncio.wait_for(started.wait(),3)
+        if group_cancel:await store.request_job_group_cancel(group.id,"owner")
+        else:await store.request_job_cancel(job.id,"owner")
+        await asyncio.wait_for(process,3)
+        assert (await store.get_job(job.id)).state==JobState.CANCELLED
+        assert adapter.submit_calls==1 and not worker._wakeups
+    finally:
+        process.cancel();listener.cancel()
+        await asyncio.gather(listener,process,return_exceptions=True)
+        await store.close()
+
+
+async def test_failed_cancel_notification_keeps_durable_flag(tmp_path):
+    store,_,job=await setup(tmp_path,request())
+    class Events:
+        async def publish_job_ready(self,identity):
+            raise ConnectionError("offline")
+        async def close(self):pass
+    store.events=Events()
+    try:
+        await store.request_job_cancel(job.id,"owner")
+        current=await store.get_job(job.id)
+        assert current.cancel_requested and current.state==JobState.CANCELLING
+    finally:await store.close()

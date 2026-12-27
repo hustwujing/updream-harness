@@ -311,3 +311,22 @@ Skill copied into one checkpoint is not an image-level capability.
 - A real OpenSandbox case for image, process, checkpoint, networking or native
   event-normalization changes. For assistant streaming, assert a durable
   `text_delta` in Turn history rather than relying only on the final UI text.
+
+## One local correction for missing child outputs
+
+A fresh child-harness with frozen file outputs, no public origins and no
+delegated Operation or Provider grants can receive one local output check.
+The Worker supplies the contracts at initialization. Runtime checks regular
+file paths, a bounded manifest, count, order, size and MIME extension hints
+before closing the live native input stream. A deterministic mismatch allows
+one correction on that same stream. Never resend the objective or create a
+new execution. Keep the correction ID separate from caller input IDs. Skip
+failed, cancelled, interactive or background executions and ambiguous staged
+emissions. Pending project-output promotion defers to existing finalization.
+
+The check is advisory. It cannot publish, authorize, waive review or replace
+Host file identity, MIME sniffing, cardinality and digest verification. A
+second mismatch still reaches the Host validation boundary. Check
+tests/test_runtime_boundaries.py and tests/test_harness_job.py. For long
+internal continuations preserve both ends of clipped inputs, explicit omission
+counts and the newest applied correction under the encoded JSON byte limit.

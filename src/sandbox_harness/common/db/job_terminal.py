@@ -207,6 +207,7 @@ class JobTerminalTransactions:
                         delivery_rows=(await db.execute(select(JobArtifactRow,JobRow).join(
                             JobRow,JobRow.id==JobArtifactRow.job_id).where(
                             JobRow.group_id==group.id,
+                            JobArtifactRow.state=="reviewed",
                             JobArtifactRow.output_disposition==OutputDisposition.DELIVERY.value,
                         ).order_by(JobRow.local_job_id,JobArtifactRow.artifact_role,
                             JobArtifactRow.position).with_for_update())).all()

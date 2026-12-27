@@ -26,19 +26,46 @@ class ContinuationDispatcher:
     @staticmethod
     def _bounded_user_context(value:dict,max_bytes:int=64*1024)->str:
         if not value:return '{}'
-        def truncate(text:str,limit:int)->str:
-            raw=text.encode()
-            return text if len(raw)<=limit else raw[:limit].decode(errors='ignore')+'...[truncated]'
+        def encode(obj):
+            return json.dumps(obj,ensure_ascii=False,sort_keys=True,separators=(",",":"))
+
+        def excerpt(text,limit):
+            # Budget the escaped JSON bytes. Preserve both the original request
+            # and the end, where later corrections often occur.
+            if len(encode(text).encode())<=limit:return text
+            lo,hi=0,min(len(text),limit)
+            def sample(n):
+                first=n//2
+                return text[:first]+"…[truncated]…"+text[len(text)-(n-first):]
+            while lo<hi:
+                mid=(lo+hi+1)//2
+                if len(encode(sample(mid)).encode())<=limit:lo=mid
+                else:hi=mid-1
+            return sample(lo)
+
+        inputs=value.get('applied_inputs',[])
         bounded={'source_turn_id':value.get('source_turn_id',''),
-            'initial_message':truncate(str(value.get('initial_message','')),24*1024),
+            'initial_message':excerpt(str(value.get('initial_message','')),min(24*1024,max_bytes//2)),
             'applied_inputs':[]}
-        for row in reversed(value.get('applied_inputs',[])):
-            candidate={**row,'message':truncate(str(row.get('message','')),16*1024)}
+        for row in reversed(inputs):
+            candidate={**row,'message':excerpt(str(row.get('message','')),16*1024)}
             updated={**bounded,'applied_inputs':[candidate,*bounded['applied_inputs']]}
-            encoded=json.dumps(updated,ensure_ascii=False,sort_keys=True,separators=(',',':'))
-            if len(encoded.encode())>max_bytes:break
+            if len(encode(updated).encode())>max_bytes-64:
+                if not bounded['applied_inputs']:
+                    # An oversized attachment list must not hide the newest instruction.
+                    latest={**candidate,'attachments':[],
+                            'omitted_attachment_count':len(candidate.get('attachments',[])),'message':''}
+                    bounded['applied_inputs']=[latest]
+                    room=max_bytes-len(encode(bounded).encode())-64
+                    if room<32:raise ValueError("continuation_context_budget_too_small")
+                    latest['message']=excerpt(str(row.get("message","")),min(room,16*1024))
+                break
             bounded=updated
-        return json.dumps(bounded,ensure_ascii=False,sort_keys=True,separators=(',',':'))
+        omitted=len(inputs)-len(bounded["applied_inputs"])
+        if omitted:bounded["omitted_input_count"]=omitted
+        encoded=encode(bounded)
+        if len(encoded.encode())>max_bytes:raise ValueError("continuation_context_budget_too_small")
+        return encoded
 
     async def run_once(self) -> int:
         batch = await self.store.claim_job_outbox_batch(

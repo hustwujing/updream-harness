@@ -66,6 +66,7 @@ class OutputProbe:
         self.reported_code = ""
         self.output_limit_reached = False
         self.output_limit_usage: ModelTokenUsage | None = None
+        self.failure_usage: ModelTokenUsage | None = None
         self.completed = False
         self.input_tokens = None
         self.output_tokens = None
@@ -90,20 +91,43 @@ class OutputProbe:
                 self.reported_code = marker
                 break
 
+    @classmethod
+    def _verified_failure_usage(cls,response):
+        """Only the terminal Responses receipt may replace a conservative charge."""
+        if not isinstance(response,dict):
+            return None
+        usage=response.get("usage")
+        if not isinstance(usage,dict):
+            return None
+        total=cls._count(usage.get("input_tokens"))
+        output=cls._count(usage.get("output_tokens"))
+        if not total or output is None:
+            return None
+        if "total_tokens" in usage and cls._count(usage["total_tokens"])!=total+output:
+            return None
+        # Do not combine counters from different protocols or partial events.
+        if any(k in usage for k in ("cache_read_input_tokens","cache_creation_input_tokens",
+                "prompt_cache_hit_tokens","prompt_cache_miss_tokens","prompt_tokens_details",
+                "prompt_tokens","completion_tokens")):
+            return None
+        details=usage.get("input_tokens_details",{})
+        if not isinstance(details,dict):
+            return None
+        read=cls._count(details.get("cached_tokens",0))
+        write=cls._count(details.get("cache_write_tokens",0))
+        if read is None or write is None or read+write>total:
+            return None
+        return ModelTokenUsage(total-read-write,read,write,output)
+
     def _incomplete(self,response)->None:
         self.failed=True
         details=response.get('incomplete_details') if isinstance(response,dict) else None
         if isinstance(details,dict) and details.get('reason')=='content_filter':
             self.reported_code = 'content_filter'
+            self.failure_usage=self._verified_failure_usage(response)
         if isinstance(details,dict) and details.get('reason')=='max_output_tokens':
             self.output_limit_reached=True
-            # Never combine partial counts from earlier events into a final receipt.
-            usage=response.get('usage')
-            if isinstance(usage,dict):
-                final=OutputProbe()
-                final._usage(usage)
-                if final.input_tokens is not None and final.output_tokens is not None:
-                    self.output_limit_usage=final.token_usage
+            self.output_limit_usage=self._verified_failure_usage(response)
 
     def _usage(self,usage:dict)->None:
         output=self._count(usage.get('output_tokens',usage.get('completion_tokens')))
@@ -168,6 +192,10 @@ class OutputProbe:
                 self._failure(value.get('response'))
                 if kind == 'error' and not self.reported_code:
                     self._failure({'error':value})
+            if kind=="response.failed":
+                response=value.get("response")
+                if isinstance(response,dict) and response.get("status")=="failed":
+                    self.failure_usage=self._verified_failure_usage(response)
             if kind=='response.incomplete':self._incomplete(value.get('response'))
             self.completed |= kind in {'response.completed', 'message_stop'}
             text='';response_text=''
@@ -227,6 +255,8 @@ class OutputProbe:
             return
         if not isinstance(value, dict):
             return
+        if value.get("status")=="failed":
+            self.failure_usage=self._verified_failure_usage(value)
         if value.get('status')=='incomplete':self._incomplete(value)
         if value.get('status') == 'failed' or isinstance(value.get('error'),dict):
             self._failure(value)

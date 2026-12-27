@@ -333,6 +333,16 @@ class HarnessJobAdapter(BaseJobAdapter):
         return result
 
 
+def local_output_checks(request):
+    # Only a fresh file-producing child with no external or nested tool
+    # grants may receive a single local correction. No new job is created.
+    requirements=request.resource_requirements
+    if (request.adapter!="child-harness" or request.network_origins
+            or requirements.get("required_operation_ids") or requirements.get("required_capability_ids")):
+        return None
+    return [item.model_dump(mode="json") for item in request.expected_outputs] or None
+
+
 class SandboxChildBackend(SandboxAllocationOwner):
     allocation_poll_seconds=1.0
     def __init__(self,*,pool,runtime,store,objects,settings,
@@ -494,7 +504,8 @@ class SandboxChildBackend(SandboxAllocationOwner):
                 defer_skill_install=restoring,child_mode=True,delegation_depth=1,
                 logical_thread_id=context.job.thread_id,
                 logical_turn_id=context.job.origin_turn_id,
-                logical_job_id=context.job.id)
+                logical_job_id=context.job.id,
+                child_output_checks=local_output_checks(context.request) if not restoring else None)
             if restoring:
                 archive_size=await asyncio.to_thread(self.objects.size,paused.checkpoint_ref,
                     maximum=self.settings.max_checkpoint_bytes)
@@ -651,7 +662,9 @@ class SandboxChildBackend(SandboxAllocationOwner):
         continuation=await continuation_method(context.job.id) if continuation_method else None
         current_execution_id=(continuation.get('resume_execution_id')
             if continuation and continuation.get('resume_execution_id') else external_execution_id)
-        value=await self._execution_status(sandbox,current_execution_id)
+        # The outer Worker owns normal polling and cancellation. Only the
+        # submission-recovery path waits for a missing acceptance receipt.
+        value=await self._execution_status(sandbox,current_execution_id,retry_seconds=0)
         if not value:
             try:await self.pool.backend.get(sandbox.id)
             except SandboxNotFound:

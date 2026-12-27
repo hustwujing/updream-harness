@@ -37,6 +37,7 @@ class JobWorker:
         self.claim_poll_seconds=max(1,float(claim_poll_seconds))
         self.stop_event = asyncio.Event()
         self.ready_queue=asyncio.Queue(maxsize=1)
+        self._wakeups={}
         self.ready_task=None
         self.review_dispatcher = review_dispatcher
 
@@ -147,6 +148,9 @@ class JobWorker:
     async def _ready_loop(self,cursor:str)->None:
         while True:
             cursor,job_ids=await self.store.events.wait_job_ready(cursor)
+            for job_id in job_ids:
+                for signal in self._wakeups.get(job_id,{}).values():
+                    signal.set()
             if job_ids and self.ready_queue.empty():self.ready_queue.put_nowait(True)
 
     async def _process_isolated(self,attempt,*,continuous=True,recovery_only=False)->None:
@@ -198,6 +202,8 @@ class JobWorker:
         task=asyncio.create_task(heartbeat(),name="job-heartbeat-"+attempt.job_id)
         provider_task=(asyncio.create_task(provider_heartbeat(),name="job-sandbox-renew-"+attempt.job_id)
             if renew_active else None)
+        signals=self._wakeups.setdefault(attempt.job_id,{})
+        signals[attempt.generation]=asyncio.Event()
         try:
             await self._process_claimed(attempt,continuous=continuous,recovery_only=recovery_only)
         except asyncio.CancelledError:
@@ -205,6 +211,8 @@ class JobWorker:
             event("job.worker.lease_lost",level=30,job_id=attempt.job_id,
                 generation=attempt.generation)
         finally:
+            signals.pop(attempt.generation,None)
+            if not signals:self._wakeups.pop(attempt.job_id,None)
             task.cancel();await asyncio.gather(task,return_exceptions=True)
             if provider_task:
                 provider_task.cancel()
@@ -524,6 +532,20 @@ class JobWorker:
                 return
             raise
 
+    async def _wait_for_status(self,context):
+        signal=self._wakeups.get(context.job.id,{}).get(context.generation)
+        if signal is None:
+            try:await asyncio.wait_for(self.stop_event.wait(),timeout=self.poll_seconds)
+            except asyncio.TimeoutError:pass
+            return
+        waiters=[asyncio.create_task(e.wait()) for e in (signal,self.stop_event)]
+        try:
+            await asyncio.wait(waiters,timeout=self.poll_seconds,return_when=asyncio.FIRST_COMPLETED)
+            signal.clear()
+        finally:
+            for task in waiters:task.cancel()
+            await asyncio.gather(*waiters,return_exceptions=True)
+
     async def _finish_or_defer(self,adapter:JobAdapter,context:JobExecutionContext,
                                external_id:str,status:AdapterStatus,continuous:bool,deadline)->None:
         while not status.terminal:
@@ -538,8 +560,7 @@ class JobWorker:
                 event('job.worker.stale_generation',level=30,job_id=context.job.id,
                     generation=context.generation)
                 return
-            try:await asyncio.wait_for(self.stop_event.wait(),timeout=self.poll_seconds)
-            except asyncio.TimeoutError:pass
+            await self._wait_for_status(context)
             if self.stop_event.is_set():
                 await self.store.release_job_lease(context.job.id,self.worker_id,context.generation)
                 return

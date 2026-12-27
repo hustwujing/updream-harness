@@ -1176,3 +1176,15 @@ async def test_child_failure_uses_own_gateway_record_only(tmp_path,monkeypatch):
     assert failure["error_code"]=="model_response_failed"
     assert "模型" in failure["error_message"] and failure["error_guidance"]
     assert "unsafe" not in str(failure)
+
+
+def test_local_output_correction_requires_isolated_child():
+    from sandbox_harness.services.job_worker.harness_job import local_output_checks
+    from sandbox_harness.common.contracts.job_contracts import JobExpectedOutput
+    expected=(JobExpectedOutput(artifact_role="report",min_items=1),)
+    assert local_output_checks(request(expected_outputs=expected))[0]['artifact_role']=='report'
+    for update in ({"adapter":"reviewer-harness"},{"network_origins":("https://fixture.invalid",)},
+                   {"resource_requirements":{"required_operation_ids":["operation"]}},
+                   {"resource_requirements":{"required_capability_ids":["capability"]}}):
+        assert local_output_checks(request(expected_outputs=expected,**update)) is None
+    assert local_output_checks(request()) is None

@@ -267,3 +267,17 @@ async def test_child_failure_reaches_parent_with_safe_diagnostic_identity(tmp_pa
         assert public["troubleshooting_id"] in message
     finally:
         await store.close()
+
+
+def test_compacted_user_context_keeps_latest_correction_and_respects_encoded_budget():
+    import json
+    context={"source_turn_id":"a"*32,"initial_message":"开头"+'\n"\\'*30000+"最后",
+        "applied_inputs":[{"input_id":str(i),"sequence":i,"message":"原始"+"中"*30000+"修正"+str(i),
+                           "attachments":[{"name":"x"*6000}]} for i in range(4)]}
+    raw=ContinuationDispatcher._bounded_user_context(context,max_bytes=2048)
+    assert len(raw.encode())<=2048
+    result=json.loads(raw)
+    assert result["initial_message"].startswith("开头") and result["initial_message"].endswith("最后")
+    assert result["omitted_input_count"]==3
+    latest,=result["applied_inputs"]
+    assert latest["message"].endswith("修正3") and latest["omitted_attachment_count"]==1

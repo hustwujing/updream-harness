@@ -1,3 +1,4 @@
+import UsageTrends from './UsageTrends';
 import ToolTimeline from './ToolTimeline';
 import ToolFailure from './ToolFailure';
 import React from 'react';
@@ -49,7 +50,7 @@ function ModelRounds({node,now}){
   </details></>;
 }
 
-export default function HarnessRunDetails({node,activities=[],progress=null,now=Date.now(),activityError=''}){
+export default function HarnessRunDetails({node,nodes=[],partial=false,activities=[],progress=null,now=Date.now(),activityError=''}){
  const timeline=buildHarnessTimeline(activities,node,now),waitingCapacity=node.state==='WAITING_CAPACITY',
   current=waitingCapacity?{status:'pending',title:'等待可用执行环境'}:currentHarnessStage(timeline,node);
  const active=activeStates.has(node.state),elapsed=totalElapsed(node,now);
@@ -74,6 +75,8 @@ export default function HarnessRunDetails({node,activities=[],progress=null,now=
    <small>{progress.succeeded||0} 成功 · {progress.failed||0} 失败 · {Math.max(0,progress.total-progress.terminal)} 进行中</small>
   </section>}
   {node.error_summary&&<p className="execution-node-error" role="alert"><b>{node.error_summary}</b>{node.error_reason&&<span>{node.error_reason}</span>}{node.error_guidance&&<small>{node.error_guidance}</small>}{node.troubleshooting_id&&<small>排查编号 {node.troubleshooting_id}</small>}</p>}
+  <UsageTrends key={node.turn_id} nodes={nodes} turnId={node.turn_id} partial={partial}/>
+  {node.partial_artifact_count>0&&<p className="retained-artifacts">已保留 {node.partial_artifact_count} 个待核验成果，未作为完整结果交付。</p>}
   <ToolTimeline key={node.id} activities={activities}/>
   {activityError&&<p className="interaction-error" role="alert">{activityError}</p>}
   <section className="harness-run-timeline"><h3>执行过程</h3>

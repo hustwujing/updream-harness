@@ -550,7 +550,7 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
           <X size={14} />
         </button>
       </header>
-      {selected.harness_view?<HarnessRunDetails node={selected} activities={harnessActivities}
+      {selected.harness_view?<HarnessRunDetails node={selected} nodes={graph.nodes} partial={!!graph.metadata?.truncated} activities={harnessActivities}
         progress={harnessProgress} now={now} activityError={activityError}/>:<div>
         <dl className="execution-node-facts">
           <dt>类型</dt>
@@ -670,6 +670,7 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
         ) : (
           <p>暂无活动记录</p>
         )}
+        {selected.partial_artifact_count>0&&<p className="retained-artifacts">已保留 {selected.partial_artifact_count} 个待核验成果，未作为完整结果交付。</p>}
         {selected.artifacts?.length > 0 && (
           <section className="execution-files">
             {selected.artifacts.map((file) => (

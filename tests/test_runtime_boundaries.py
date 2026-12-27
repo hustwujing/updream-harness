@@ -788,3 +788,51 @@ async def test_missing_runner_executable_never_registers_an_execution(tmp_path,m
     with pytest.raises(FileNotFoundError):
         await endpoint(app,"/v1/turns")(runtime_app.TurnRequest(message="fixture"))
     assert app.state.execution is None
+
+
+@pytest.mark.parametrize("case",["repair","still_missing","valid","failed","primary","cancel"])
+async def test_child_local_output_check_at_most_once_before_exit(tmp_path,monkeypatch,case):
+    root=tmp_path/"workspace/outputs"
+    marker=tmp_path/"count"
+    source=f"""import sys,json,pathlib,time
+root=pathlib.Path({str(root)!r})
+marker=pathlib.Path({str(marker)!r})
+for i,line in enumerate(sys.stdin):
+    message=json.loads(line)
+    marker.write_text(str(i+1))
+    if i>0:
+        assert '[Local output check]' in message['message'] and 'original objective' not in message['message']
+    if {case!r}=='valid' or (i==1 and {case!r}=='repair'):
+        (root/'out.txt').write_text('ok')
+    if i==1 and {case!r}=='cancel':time.sleep(30)
+    print(json.dumps({{'type':'harness.input.completed','input_ids':[message['id']],
+         'status':'failed' if {case!r}=='failed' else 'completed'}}),flush=True)
+"""
+    app=runtime(tmp_path,monkeypatch,source)
+    app.state.child_mode=case!='primary'
+    app.state.child_output_checks=(runtime_app.JobExpectedOutput(artifact_role='file',min_items=1,validators=('nonempty',)),)
+    await endpoint(app,'/v1/turns')(runtime_app.TurnRequest(message='original objective',execution_id='output-test',input_id='first'))
+    if case=='cancel':
+        for _ in range(100):
+            if marker.exists() and marker.read_text()=='2':break
+            await asyncio.sleep(.02)
+        await endpoint(app,'/v1/cancel')()
+    result=await completed(app)
+    assert result['input_ids']==['first']
+    assert marker.read_text()==('2' if case in {'repair','still_missing','cancel'} else '1')
+    if case=='repair':assert (root/'out.txt').read_text()=='ok'
+    if case=='failed':assert result['status']=='failed'
+    if case=='cancel':assert result['status']=='cancelled'
+
+
+def test_child_output_check_manifest_and_size_guards(tmp_path):
+    from sandbox_runtime.output_check import check_outputs
+    contract=runtime_app.JobExpectedOutput(artifact_role="report",min_items=1,mime_patterns=("text/plain",),
+        max_item_bytes=4,validators=("nonempty",))
+    assert "found 0" in check_outputs(tmp_path,[contract])
+    (tmp_path/"ok.txt").write_text("longer")
+    assert "size" in check_outputs(tmp_path,[contract])
+    (tmp_path/"ok.txt").write_text("ok")
+    assert check_outputs(tmp_path,[contract]) is None
+    (tmp_path/"job-output-manifest.json").write_text('{"outputs":[{"path":"../hidden","artifact_role":"report"}]}')
+    assert "existing" in check_outputs(tmp_path,[contract])

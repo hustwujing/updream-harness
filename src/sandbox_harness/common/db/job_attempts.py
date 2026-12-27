@@ -1,5 +1,6 @@
 """Job Attempts persistence; transaction boundaries are preserved."""
 from __future__ import annotations
+import asyncio
 import json
 import hashlib
 from datetime import (datetime, timedelta)
@@ -188,6 +189,22 @@ class JobAttemptsTransactions:
                 return self.job_view(job)
 
 
+    async def _wake_cancellations(self,jobs):
+        # The transaction has committed. Wake workers without giving the
+        # notification any authority over the job or its accepted execution.
+        publish=getattr(getattr(self,"events",None),"publish_job_ready",None)
+        if publish:
+            ids=[row.id for row in jobs if row.state==JobState.CANCELLING]
+            # Bound total notification time even for a large group while
+            # Redis is down. The durable flag is also observed by polling.
+            try:
+                async with asyncio.timeout(2):
+                    for start in range(0,len(ids),8):
+                        await asyncio.gather(*(publish(job_id) for job_id in ids[start:start+8]),
+                                             return_exceptions=True)
+            except TimeoutError:
+                return
+
     async def request_job_cancel(self, job_id: str, owner_id: str) -> JobView:
         async with self.job_lock(f"job:{job_id}"):
             async with self.connections.begin() as db:
@@ -209,7 +226,9 @@ class JobAttemptsTransactions:
                     else:row.state = JobState.CANCELLING.value
                     row.updated_at = now()
                 await db.flush()
-                return self.job_view(row)
+                view=self.job_view(row)
+        await self._wake_cancellations([view])
+        return view
 
 
     async def request_job_group_cancel(self, group_id: str, owner_id: str) -> list[JobView]:
@@ -238,7 +257,9 @@ class JobAttemptsTransactions:
                             else JobState.CANCELLING.value)
                         row.updated_at = timestamp
                 await db.flush()
-                return [self.job_view(row) for row in rows]
+                views=[self.job_view(row) for row in rows]
+        await self._wake_cancellations(views)
+        return views
 
 
     async def claim_job(self, job_id: str, worker_id: str, node_id: str,

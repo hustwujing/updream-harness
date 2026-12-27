@@ -503,6 +503,11 @@ async def test_graph_uses_aggregate_counts_and_bounded_artifact_summaries(tmp_pa
         assert len(graph['nodes'])<=graph['metadata']['node_limit']
         assert len(graph['edges'])<=graph['metadata']['edge_limit']
         assert len(json.dumps(graph,default=str).encode())<1024*1024
+        await store.core.transition_job(jobs[0].id,JobState.CANCELLED,expected_generation=0,result={"cancelled":True})
+        graph=await ExecutionGraphProjector(store).snapshot(thread.id,'owner',include_history=True)
+        cancelled=next(value for value in graph['nodes'] if value.get('job_id')==jobs[0].id)
+        assert cancelled['partial_artifact_count']==250 and not cancelled['artifacts']
+        assert not cancelled['reviewed_artifact_count'] and not cancelled['artifacts_truncated']
     finally:await store.close()
 
 

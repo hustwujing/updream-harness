@@ -325,12 +325,18 @@ class ExecutionGraphProjector:
             attempt_details=list((await db.scalars(select(JobAttemptRow).where(
                 JobAttemptRow.job_id.in_(job_ids or {''})).order_by(
                 JobAttemptRow.updated_at,JobAttemptRow.id))).all())
+            incomplete={job.id for job in jobs if job.state in {"FAILED","CANCELLED","UNKNOWN","BLOCKED"}}
             artifacts=list((await db.execute(select(JobArtifactRow).where(
-                JobArtifactRow.job_id.in_(job_ids or {''})).order_by(
+                JobArtifactRow.job_id.in_(job_ids or {''}),
+                or_(JobArtifactRow.job_id.not_in(incomplete or {''}),JobArtifactRow.state=="reviewed")
+            ).order_by(
                 JobArtifactRow.job_id,JobArtifactRow.artifact_role,JobArtifactRow.position)
                 .limit(MAX_ARTIFACT_SUMMARIES))).scalars().all())
-            artifact_counts=dict((await db.execute(select(JobArtifactRow.job_id,func.count()).where(
-                JobArtifactRow.job_id.in_(job_ids or {''})).group_by(JobArtifactRow.job_id))).all())
+            artifact_totals=(await db.execute(select(JobArtifactRow.job_id,func.count(),
+                func.sum(case((JobArtifactRow.state=="reviewed",1),else_=0))).where(
+                JobArtifactRow.job_id.in_(job_ids or {''})).group_by(JobArtifactRow.job_id))).all()
+            artifact_counts={identity:int(count) for identity,count,_ in artifact_totals}
+            reviewed_counts={identity:int(count) for identity,_,count in artifact_totals}
             gates=list((await db.execute(select(ReviewGateRow).where(
                 ReviewGateRow.reviewer_job_id.in_(job_ids or {''})))).scalars().all())
         async with self.store.media.connections() as db:
@@ -377,7 +383,8 @@ class ExecutionGraphProjector:
             for identity,count,external in attempt_rows}
         latest_attempt={row.job_id:row for row in attempt_details}
         artifacts_by_job={identity:[] for identity in job_ids}
-        for row in artifacts:artifacts_by_job[row.job_id].append({'artifact_id':row.artifact_id,
+        for row in artifacts:
+            artifacts_by_job[row.job_id].append({'artifact_id':row.artifact_id,
             'artifact_role':row.artifact_role,'filename':row.filename,'mime':row.mime,
             'size':row.size,'sha256':row.sha256,'output_disposition':row.output_disposition})
         remaining_by_group={identity:[] for identity in group_ids}
@@ -512,7 +519,10 @@ class ExecutionGraphProjector:
                 'side_effect_state':failure.get('side_effect_state',''),
                 'artifacts':artifacts_by_job.get(job.id,[]),
                 'artifact_count':artifact_counts.get(job.id,0),
-                'artifacts_truncated':artifact_counts.get(job.id,0)>len(artifacts_by_job.get(job.id,[])),
+                'reviewed_artifact_count':reviewed_counts.get(job.id,0),
+                'partial_artifact_count':(artifact_counts.get(job.id,0)-reviewed_counts.get(job.id,0)
+                    if job.id in incomplete else 0),
+                'artifacts_truncated':(reviewed_counts if job.id in incomplete else artifact_counts).get(job.id,0)>len(artifacts_by_job.get(job.id,[])),
                 'resources':{'cpu':reservation.cpu if reservation else None,
                     'memory_mb':reservation.memory_mb if reservation else None,'gpu_ids':resources,
                     'runtime_profile_id':runtime_profile,'child_profile_id':request.get('child_profile_id') or '',

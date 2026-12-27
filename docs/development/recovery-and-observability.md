@@ -628,3 +628,29 @@ attempt intervals. Gaps are excluded. Queueing, worker overhead or waiting
 for external status can occur inside an attempt. It is not a speedup ratio.
 A completed Turn records protocol completion, not an assessment of user
 satisfaction. See docs/test-evidence/agent-efficiency-20261227.md.
+
+## Failed model receipts and cancellation wakeups
+
+A successful HTTP transport can carry a failed Responses terminal frame.
+OutputProbe validates input, output and cache fields from that same frame.
+Reject incomplete totals, contradictory cache counts and mixed protocols.
+Gateway settlement reuses the original reservation and its existing parent
+accounting. Failure remains failure. Never infer a refund from a zero ledger
+entry. Read budget_by_receipt in tools/agent_efficiency_report.py separately
+from reported usage and monetary rates. It joins the selected model ledger
+rows to reservations and excludes unrelated reservations.
+
+Commit Job cancellation before notifying the existing ready stream. Only
+an authoritative database read and a current lease may drive cancellation of
+an accepted execution. Redis failures retain the polling fallback. Normal
+Child status defers transient retries to the Worker so cancellation can be
+observed between attempts. Submission recovery retains its original bounded
+lookup window. Keep approved files and sibling output intact. On failed,
+blocked, unknown or cancelled jobs expose the count of retained unchecked
+artifacts without listing them as ready downloads.
+
+The execution graph aggregates loaded primary and child usage by Turn and
+retains the last eight visible entries through the selected Turn. Distinguish
+reported tokens from budget units or cost. Do not add tool durations to
+model token totals. See tests/test_gateway_security.py, tests/test_job_worker.py,
+tests/test_execution_graph.py and tests/browser_execution_graph.cjs.

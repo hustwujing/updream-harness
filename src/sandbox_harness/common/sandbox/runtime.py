@@ -279,7 +279,7 @@ class RuntimeClient:
                      telemetry_metrics_enabled: bool = False,
                      stderr_log_max_bytes: int = 1024,
                      logical_thread_id: str = "", logical_turn_id: str = "",
-                     logical_job_id: str = "",
+                     logical_job_id: str = "", child_output_checks: list[dict] | None = None,
                      persistent_workspace:PersistentWorkspaceMount|None=None,
                      persistent_workspace_superseded_generations:int=2) -> None:
         await self._resolve_endpoint(sandbox)
@@ -300,6 +300,8 @@ class RuntimeClient:
             "thread_id":logical_thread_id or sandbox.thread_id,
             "turn_id":logical_turn_id or sandbox.turn_id,"sandbox_id":sandbox.id,
             "job_id":logical_job_id}
+        if child_mode and child_output_checks:
+            payload["child_output_checks"]=child_output_checks
         if persistent_workspace:
             payload.update({
                 'persistent_workspace_mount_dir':persistent_workspace.mount_dir,

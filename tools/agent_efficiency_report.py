@@ -29,6 +29,16 @@ WHERE j.created_at>=now()-make_interval(days=>$1)
   AND ($2::text IS NULL OR j.origin_turn_id=$2)
 LIMIT 100001
 """
+BUDGET_SQL="""
+SELECT coalesce(m.state,'missing') status,count(*) requests,
+       coalesce(sum(m.charged),0) charged,
+       count(*) filter(where l.amount=0 and m.charged>0) no_usage_requests,
+       coalesce(sum(m.charged) filter(where l.amount=0),0) no_usage_charged
+FROM usage_ledger l LEFT JOIN model_token_reservations m ON m.id=substr(l.id,7) AND l.id LIKE 'model:%'
+WHERE l.kind='model_tokens' AND l.source='gateway' AND l.unit='token'
+  AND l.created_at>=now()-make_interval(days=>$1) AND ($2::text IS NULL OR l.turn_id=$2)
+GROUP BY 1
+"""
 TASK_SQL="""
 SELECT projected_status,count(*) FROM internal_tasks
 WHERE created_at>=now()-make_interval(days=>$1) GROUP BY projected_status
@@ -88,12 +98,14 @@ def parallelism(rows):
 def outcomes(turns,ledger):
     counts=Counter()
     timings=defaultdict(list)
+    child=Counter()
     roles=defaultdict(Counter)
     symptoms=Counter()
     by_turn=Counter()
     failed=set()
-    for turn,_,amount,status,*_ in ledger:
+    for turn,delegated,amount,status,*_ in ledger:
         by_turn[turn]+=amount
+        if delegated:child[turn]+=amount
         if status=="failed":failed.add(turn)
     dates=[]
     for turn,internal,state,code,created,elapsed in turns:
@@ -105,6 +117,7 @@ def outcomes(turns,ledger):
             timings[role].append(elapsed)
         tokens=by_turn.pop(turn,0)
         row["tokens"]+=tokens
+        row["child_tokens"]+=child[turn]
         if state=="FAILED":
             symptoms[category(code)]+=1
             row["failed_turn_tokens"]+=tokens
@@ -114,6 +127,8 @@ def outcomes(turns,ledger):
         if tokens>=1_000_000:
             row["million_token_turns"]+=1
             row["million_token_volume"]+=tokens
+            row["million_child_tokens"]+=child[turn]
+            if tokens-child[turn]<1_000_000:row["million_only_with_children"]+=1
         counts[state]+=1
     for role,row in roles.items():
         resolved=row["FAILED"]+row["COMPLETED"]
@@ -174,12 +189,15 @@ async def run(args):
             turns=await conn.fetch(TURN_SQL,args.days,args.turn)
             ledger=await conn.fetch(SQL,args.days,args.turn)
             jobs=await conn.fetch(JOBS_SQL,args.days,args.turn)
+            budget=await conn.fetch(BUDGET_SQL,args.days,args.turn)
             tasks=None if args.turn else dict(await conn.fetch(TASK_SQL,args.days))
             if max(map(len,(turns,ledger,jobs)))>100000:raise OverflowError("narrow_scope")
     finally:await conn.close()
     result=dict(days=args.days,as_of=now.isoformat(),turns=outcomes(turns,ledger),
         usage=summarize(ledger,json.loads(args.rates.read_text()) if args.rates else None),
-        jobs=parallelism(jobs),standalone_tasks=tasks)
+        jobs=parallelism(jobs),standalone_tasks=tasks,
+        budget_by_receipt={row[0]:dict(requests=row[1],charged_units=int(row[2]),
+            zero_usage_requests=row[3],zero_usage_units=int(row[4])) for row in budget})
     if args.logs:
         result["context_estimates"]=context_usage(args.logs.glob("*.jsonl"),now-timedelta(days=args.days),args.turn)
     print(json.dumps(result,indent=2,sort_keys=True))

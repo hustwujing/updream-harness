@@ -33,6 +33,8 @@ from pydantic import BaseModel, Field
 
 from sandbox_harness.common.observability.observability import (RequestLoggingMiddleware, observed, event, enrich, telemetry, ToolObservations, tool_diagnostic)
 
+from sandbox_harness.common.contracts.job_contracts import JobExpectedOutput
+from .output_check import check_outputs
 from .adapters import (command,control_interaction_response,control_user_message,normalize_many,
     normalize_error_code,streaming_user_message)
 from .instructions import RUNTIME_GUIDANCE, runtime_guidance
@@ -158,6 +160,7 @@ class Configure(BaseModel):
     skill_ids: list[str] = Field(default_factory=list, max_length=64)
     skill_digests: dict[str, str] = Field(default_factory=dict)
     child_mode: bool = False
+    child_output_checks: list[JobExpectedOutput] = Field(default_factory=list)
     task_mode: bool = False
     delegation_depth: int = Field(default=0, ge=0, le=4)
     background_job_max_seconds: float = Field(default=3600, ge=1, le=86400)
@@ -538,6 +541,8 @@ class Execution:
     public_activity_count: int = 0
     last_public_activity: dict[str,str] = field(default_factory=dict)
     task_decision: dict[str,Any] = field(default_factory=dict)
+    output_correction_id: str = ""
+    output_staged: bool = False
 
 
 def execution_input_ids(execution: Execution) -> list[str]:
@@ -634,6 +639,7 @@ def create_app() -> FastAPI:
     app.state.user_skill_change_frame=None
     app.state.capability_change_frame = None
     app.state.child_mode = False
+    app.state.child_output_checks=()
     app.state.task_mode = False
     app.state.delegation_depth = 0
     app.state.stream_heartbeat_seconds = 15.0
@@ -947,6 +953,8 @@ def create_app() -> FastAPI:
                 # exited Harness cannot consume a reply, even if its exit was clean.
                 result = {**result, "status": "failed", "error_code": "interaction_unanswered",
                           "error_detail": "Harness ended before interaction delivery"}
+            if execution.output_correction_id and "input_ids" in result:
+                result={**result,"input_ids":[x for x in result["input_ids"] if x!=execution.output_correction_id]}
             if execution.task_decision:
                 result={**result,"task_decision":execution.task_decision["decision"],
                     "task_decision_payload":execution.task_decision}
@@ -1055,6 +1063,35 @@ def create_app() -> FastAPI:
             await asyncio.gather(*(job.task for job in jobs))
         return [job for job in app.state.background_jobs.values() if job.execution_id == execution.id]
 
+    async def correct_child_outputs(execution, native):
+        if (not app.state.child_output_checks or not app.state.child_mode or execution.output_correction_id
+                or execution.output_staged or execution.cancel_requested or execution.result is not None
+                or execution.interaction_ids or execution.process.returncode is not None
+                or native.get("status","completed")!="completed" or native.get("is_error")
+                or native.get("error_code") or native.get("subtype","success")!="success"
+                or execution.protocol_state.get("runner_error")
+                or any(job.execution_id==execution.id for job in app.state.background_jobs.values())):
+            return False
+        # Legacy project/outputs files are promoted at finalization. A pending
+        # promotion is not evidence that the child failed to deliver.
+        try:
+            if await asyncio.to_thread(project_output_snapshot)!=execution.project_output_snapshot:
+                return False
+            issue=await asyncio.to_thread(check_outputs,OUTPUTS,app.state.child_output_checks)
+        except OSError:
+            event("runtime.output_check.unavailable",level=logging.WARNING,execution_id=execution.id)
+            return False
+        if not issue:return False
+        correction=TurnRequest(execution_id=execution.id,input_id="output-check-"+uuid.uuid4().hex,
+            message=("[Local output check] "+issue+" Correct only the local delivery in /workspace/outputs "
+                "against the frozen contract. Reuse existing work. No new tasks, external calls, approvals "
+                "or repeated side effects. If correction is impossible, report the missing requirement."))
+        if (execution.cancel_requested or execution.result is not None or execution.output_staged
+                or execution is not app.state.execution):return False
+        execution.output_correction_id=correction.input_id
+        event("runtime.output_check.correction",execution_id=execution.id)
+        return await submit_input(execution,correction,initial=False,correction=True)
+
     @observed("runtime.execution")
     async def read_execution(execution: Execution, harness: str) -> None:
         process = execution.process
@@ -1143,6 +1180,9 @@ def create_app() -> FastAPI:
                     if not done:
                         substantive = False
                     if done:
+                        if await correct_child_outputs(execution,native):
+                            substantive=False
+                            continue
                         await stop_process(execution)
                         background = await wait_background(execution)
                         unresolved=unresolved_background_jobs(background)
@@ -1492,6 +1532,7 @@ def create_app() -> FastAPI:
         app.state.skill_ids = list(value.skill_ids)
         app.state.skill_digests = dict(value.skill_digests)
         app.state.child_mode = value.child_mode
+        app.state.child_output_checks=tuple(value.child_output_checks) if value.child_mode and value.job_id else ()
         app.state.task_mode = value.task_mode
         app.state.delegation_depth = value.delegation_depth
         runtime_home = WORKSPACE / "state" / "home"
@@ -1670,6 +1711,10 @@ def create_app() -> FastAPI:
         if (claims.get("scope") != "job" or claims.get("job_id") != value.job_id
                 or int(claims.get("generation") or 0) != value.generation):
             raise HTTPException(403, "Artifact identity is outside Job capability")
+        # An ambiguous emission must also suppress a further correction attempt.
+        staging_execution=app.state.execution
+        if staging_execution is not None:
+            staging_execution.output_staged=True
         try:
             staged = await asyncio.to_thread(stage_regular_file, Path(value.path),
                 RUN / "artifact-stage", 2 * 1024 * 1024 * 1024)
@@ -2041,7 +2086,8 @@ def create_app() -> FastAPI:
         body = value.model_dump(exclude={"execution_id", "input_id", "after_sequence"})
         return hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
-    async def submit_input(execution: Execution, value: TurnRequest, *, initial: bool) -> bool:
+    async def submit_input(execution: Execution, value: TurnRequest, *, initial: bool,
+                           correction: bool=False) -> bool:
         async with app.state.write_lock:
             digest = fingerprint(value)
             if value.input_id in execution.received_input_ids:
@@ -2049,6 +2095,11 @@ def create_app() -> FastAPI:
                     raise HTTPException(409, "Input ID already has different content")
                 event("runtime.input.replayed",execution_id=execution.id,input_id=value.input_id)
                 return False
+            if correction:
+                if (execution.cancel_requested or execution.result is not None or execution.pending_input_ids
+                        or execution.output_correction_id!=value.input_id or execution.process.returncode is not None):
+                    return False
+                execution.accepting_inputs=True
             if (not execution.accepting_inputs or execution.result is not None
                     or execution.process.returncode is not None):
                 raise HTTPException(409, "Execution is no longer accepting input")

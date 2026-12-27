@@ -728,3 +728,30 @@ async def test_model_total_deadline_does_not_renew(tmp_path, monkeypatch, phase)
                 await endpoint("v1/models/codex/responses", request)
             assert (error.value.status_code, error.value.detail) == (504, "model_request_total_timeout")
     assert store.finalized == [("idle-request", None)]
+
+
+@pytest.mark.parametrize('streaming',[True,False])
+@pytest.mark.parametrize('usage,charge',[
+    ({"input_tokens":20,"output_tokens":10,"total_tokens":30,
+      "input_tokens_details":{"cached_tokens":10}},21),
+    ({"input_tokens":20,"output_tokens":0},20),
+    ({"input_tokens":0,"output_tokens":0},None),
+    ({"input_tokens":20,"output_tokens":False},None),
+    ({"output_tokens":10},None),
+    ({"input_tokens":20,"output_tokens":10,"total_tokens":999},None),
+    ({"input_tokens":20,"output_tokens":10,"input_tokens_details":{"cached_tokens":21}},None),
+])
+async def test_failed_response_requires_standalone_consistent_usage(tmp_path,monkeypatch,streaming,usage,charge):
+    import httpx
+    failed={"status":"failed","error":{"code":"server_error"},"usage":usage}
+    class Stream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            if streaming:
+                yield b'data: {"type":"response.created","response":{"usage":{"input_tokens":7}}}\n\n'
+                yield b'data: '+json.dumps({"type":"response.failed","response":failed}).encode()+b'\n\n'
+            else:yield json.dumps(failed).encode()
+    mime="text/event-stream" if streaming else "application/json"
+    endpoint,request,store=await model_gateway_fixture(tmp_path,monkeypatch,Stream(),mime)
+    response=await endpoint("v1/models/codex/responses",request)
+    assert [part async for part in response.body_iterator]
+    assert store.finalized==[("idle-request",charge)]

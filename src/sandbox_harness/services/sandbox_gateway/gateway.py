@@ -1298,6 +1298,8 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
             if activity and response.is_success:
                 if activity.probe.output_limit_reached:
                     receipt=activity.probe.output_limit_usage
+                elif activity.probe.failed:
+                    receipt=activity.probe.failure_usage
                 elif complete and activity.probe.input_tokens is not None and activity.probe.output_tokens is not None:
                     receipt=activity.probe.token_usage
             usage=(receipt.budget_charge(settings.model_cache_read_budget_percent,
