@@ -5,7 +5,7 @@ import ToolFailure, {laterSuccessfulCommands} from './ToolFailure';
 import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Archive,ArchiveRestore,ArrowDown,AudioLines,Box,ChevronDown,ChevronRight,CircleAlert,CircleCheck,CircleX,Clock3,Download,ExternalLink,EyeOff,File,Film,Globe2,Image as ImageIcon,KeyRound,LoaderCircle,LogIn,LogOut,Maximize2,Menu,MessageSquare,Paperclip,PanelRight,Pause,Pencil,Play,Plus,RotateCcw,Search,Send,Square,Trash2,Upload,UserRound,Workflow,X} from 'lucide-react';
-import {activateSiteVersion,apiUrl,appendTurnInput,cancelBackgroundJob,cancelMediaBatch,cancelMediaDraft,cancelSiteDraft,compareProjectFiles,confirmJobGroupDraft,confirmMediaBatch,confirmMediaDraft,confirmSiteDraft,createPortGrant,createThread,createTurn,deleteAccountAvatar,deleteProjectFile,deleteThread,editJobGroupDraft,ensureSession,getHarnessCatalog,getMediaJob,getThreadPause,installUserSkillArtifact,interruptTurn,listBackgroundJobs,listInteractions,recentItems,toolItem,HISTORY_PAGE,listJobGroupDrafts,listJobWaits,listMediaDrafts,listMediaJobs,listProjectFiles,listSiteDrafts,listSiteJobs,listSiteProjects,listThreads,listTurnProjectFiles,listTurns,listUserSkills,loginAccount,pauseThread,registerAccount,rejectJobGroupDraft,resumeThread,retrySiteJob,revokePortGrant,logoutAccount,markThreadRead,projectFileHistory,refreshMediaJob,renameProjectFile,respondInteraction,restoreProjectFile,setThreadArchived,stopAllThread,stopBackgroundService,unpublishSite,updateAccountProfile,getAccountTurnPriority,updateAccountTurnPriority,upload,uploadAccountAvatar,uploadProjectFile,cancelMediaJob} from './api';
+import {activateSiteVersion,apiUrl,appendTurnInput,cancelBackgroundJob,cancelMediaBatch,cancelMediaDraft,cancelSiteDraft,compareProjectFiles,confirmJobGroupDraft,confirmMediaBatch,confirmMediaDraft,confirmSiteDraft,createPortGrant,createThread,createTurn,deleteAccountAvatar,deleteProjectFile,deleteThread,editJobGroupDraft,ensureSession,getHarnessCatalog,getMediaJob,getThreadPause,installUserSkillArtifact,interruptTurn,listBackgroundJobs,listInteractions,threadOverview,workspaceSection,toolItem,HISTORY_PAGE,listJobGroupDrafts,listJobWaits,listMediaDrafts,listMediaJobs,listProjectFiles,listSiteDrafts,listSiteJobs,listSiteProjects,listThreads,listTurnProjectFiles,listUserSkills,loginAccount,pauseThread,registerAccount,rejectJobGroupDraft,resumeThread,retrySiteJob,revokePortGrant,logoutAccount,markThreadRead,projectFileHistory,refreshMediaJob,renameProjectFile,respondInteraction,restoreProjectFile,setThreadArchived,stopAllThread,stopBackgroundService,unpublishSite,updateAccountProfile,getAccountTurnPriority,updateAccountTurnPriority,upload,uploadAccountAvatar,uploadProjectFile,cancelMediaJob} from './api';
 import {passwordError,passwordHint,repeatError,usernameError,usernameHint} from './account-fields';
 import MediaPreview from './MediaPreview';
 import MediaModelChoice from './MediaModelChoice';
@@ -327,9 +327,11 @@ function MediaElapsed({job,terminalStatuses=terminalMediaStatuses}){
  const start=Date.parse(job.created_at||''),finish=running?current:Date.parse(job.finished_at||job.updated_at||'');
  return <time className={`media-elapsed ${running?'running':''}`}>{running?'已用时':'耗时'} {formatDuration(finish-start)}</time>;
 }
-function MediaJobs({jobs,onRefresh}){
+function MediaJobs({jobs,onRefresh,visible}){
+ const needsRefresh=visible||jobs.some(job=>!terminalMediaStatuses.has(job.status)||job.status==='unknown');
  const [detailId,setDetailId]=useState(''),[preview,setPreview]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),refresh=useRef(onRefresh);refresh.current=onRefresh;const detail=jobs.find(job=>job.id===detailId)||null;
  useEffect(()=>{
+  if(!needsRefresh)return;
   let stopped=false,timer,pending=false;
   const poll=async()=>{
    clearTimeout(timer);
@@ -345,7 +347,7 @@ function MediaJobs({jobs,onRefresh}){
   timer=setTimeout(poll,2000);
   document.addEventListener('visibilitychange',poll);
   return()=>{stopped=true;clearTimeout(timer);document.removeEventListener('visibilitychange',poll)};
- },[]);
+ },[needsRefresh]);
  const cancel=async()=>{setBusy(true);setError('');try{await cancelMediaJob(detail.id);await refresh.current();setDetailId('')}catch(value){setError(value.message||'取消失败，请重试')}finally{setBusy(false)}};
  return <section className="media-jobs"><h2>媒体生成</h2>{error&&<p className="interaction-error" role="alert">{error}</p>}{jobs.length?<div className="workspace-media-list">{jobs.map(job=>{const result=mediaJobPreview(job),failure=job.error_message||mediaErrorLabels[job.error_code]||job.error_reason;return <div className={`workspace-media-job ${result?'previewable':''}`} key={job.id}><button className="workspace-media-main" onClick={()=>result?setPreview(result):setDetailId(job.id)} aria-label={result?`预览${mediaLabels[job.kind]}成果`:`查看${mediaLabels[job.kind]}任务详情`}><span className="workspace-media-icon">{activeMediaStatuses.has(job.status)?<LoaderCircle className="media-card-spinner" size={15}/>:result&&job.kind!=='image'?<Play size={14} fill="currentColor"/>:<MediaKindIcon kind={job.kind}/>}</span><span><b>{mediaLabels[job.kind]} · {job.model}</b><small title={failure||''}><i className={`media-status-dot status-${job.status}`}/>{mediaStatuses[job.status]||job.status}{job.progress!=null?` · ${job.progress}%`:''}{failure?` · ${failure}`:''} · <MediaElapsed job={job}/></small></span></button><button className="workspace-media-detail" onClick={()=>setDetailId(job.id)} aria-label={`查看${mediaLabels[job.kind]}任务详情`}><ChevronRight size={14}/></button></div>})}</div>:<p>暂无媒体任务</p>}
  {detail&&<div className="media-job-modal" role="dialog" aria-modal="true" onClick={()=>setDetailId('')}><div onClick={event=>event.stopPropagation()}><header><div><MediaKindIcon kind={detail.kind}/><b>{mediaLabels[detail.kind]}任务</b></div><button className="icon-button" aria-label="关闭详情" onClick={()=>setDetailId('')}><X size={16}/></button></header><dl><dt>模型</dt><dd>{detail.model}</dd><dt>生成方式</dt><dd>{mediaModeLabels[detail.generation_mode]||detail.generation_mode||'基础生成'}</dd><dt>参考素材</dt><dd>{detail.references?.length||0} 个</dd><dt>成果用途</dt><dd>{{candidate:'候选素材',workspace:'后续加工',delivery:'最终交付'}[detail.output_role]||detail.output_role}</dd><dt>状态</dt><dd>{mediaStatuses[detail.status]||detail.status}</dd><dt>当前阶段</dt><dd>{mediaPhases[detail.phase]||detail.phase||'—'}</dd>{detail.provider_job_short_id&&<><dt>外部任务</dt><dd>{detail.provider_job_short_id}{detail.provider_recovered?' · 已接管原任务':''}</dd>{detail.provider_last_checked_at&&<><dt>上次查询</dt><dd>{new Date(detail.provider_last_checked_at).toLocaleString()}</dd></>}</>}{detail.error_code&&<><dt>失败原因</dt><dd>{detail.error_message||mediaErrorLabels[detail.error_code]||"媒体任务未完成"}</dd>{detail.error_reason&&<><dt>具体原因</dt><dd>{detail.error_reason}</dd></>}<dt>处理建议</dt><dd>{detail.error_guidance||mediaErrorActions[detail.error_code]||"请先核对原任务状态，避免重复提交。"}</dd>{detail.troubleshooting_id&&<><dt>排查编号</dt><dd>{detail.troubleshooting_id}</dd></>}</>}<dt>Provider</dt><dd>{detail.provider}</dd>{detail.credits_consumed!=null&&<><dt>消耗额度</dt><dd>{detail.credits_consumed}</dd></>}<dt>取消能力</dt><dd>{detail.cancellation_mode==='supported'?'支持':'生成后不可取消'}</dd><dt>任务耗时</dt><dd><MediaElapsed job={detail}/></dd></dl>{detail.cancelable&&<button className="media-job-cancel" disabled={busy} onClick={cancel}>{busy?'正在取消':'取消任务'}</button>}</div></div>}
@@ -577,14 +579,14 @@ function AccountPanel({session,required=false,onClose,onSession}){
 
 function Inspector({open,onClose,thread,turn,projectFiles,jobs,mediaJobs,siteProjects,onCancelJob,onRefresh,onMediaRefresh,onPreview,onSandboxControl}){
  const input=useRef(null),[view,setView]=useState('workspace'),[turnFiles,setTurnFiles]=useState([]),[uploadBusy,setUploadBusy]=useState(false),[uploadError,setUploadError]=useState(''),assets=projectFiles.filter(item=>item.path.startsWith('assets/')),artifacts=projectFiles.filter(item=>item.path.startsWith('artifacts/'));
- useEffect(()=>{let active=true;if(!turn?.id||!turn.project_files_frozen){setTurnFiles([]);return()=>{active=false}}listTurnProjectFiles(turn.id).then(value=>{if(active)setTurnFiles(value)}).catch(()=>{if(active)setTurnFiles([])});return()=>{active=false}},[turn?.id,turn?.project_files_frozen]);
+ useEffect(()=>{let active=true;if(!open||view!=='workspace'||!turn?.id||!turn.project_files_frozen){setTurnFiles([]);return()=>{active=false}}listTurnProjectFiles(turn.id).then(value=>{if(active)setTurnFiles(value)}).catch(()=>{if(active)setTurnFiles([])});return()=>{active=false}},[open,view,turn?.id,turn?.project_files_frozen]);
  const rename=async(item,path)=>{await renameProjectFile(item.id,path);await onRefresh()};
  const remove=async item=>{await deleteProjectFile(item.id);await onRefresh()};
  const history=item=>projectFileHistory(thread.id,item.path);
  const restore=async item=>{await restoreProjectFile(item.id);await onRefresh()};
  const compare=(left,right)=>compareProjectFiles(left.id,right.id);
  const add=async files=>{setUploadBusy(true);setUploadError('');let committed=0;const failures=[];try{for(const file of files){try{await uploadProjectFile(thread.id,file);committed+=1}catch(value){failures.push(`${file.name}：${value.message||'上传失败'}`)}}if(committed)await onRefresh();if(failures.length)setUploadError(failures.join('；'))}finally{setUploadBusy(false)}};
- return <aside className={`inspector ${open?'open':''}`}><header><div className="inspector-switch"><button className={view==='workspace'?'active':''} onClick={()=>setView('workspace')}>Workspace</button><button className={view==='sandbox'?'active':''} onClick={()=>setView('sandbox')}>Sandbox</button></div><button className="icon-button" onClick={onClose}><X size={17}/></button></header>{view==='sandbox'?<SandboxWorkbench thread={thread} turn={turn} onControlChange={onSandboxControl}/>:<><section><h2>运行配置</h2><dl><dt>Harness</dt><dd>{harnessLabels[turn?.harness||thread?.harness]||'—'}</dd><dt>Model</dt><dd>{turn?.model||thread?.model||'—'}</dd><dt>Status</dt><dd>{turn?statusLabels[turn.state]||turn.state:'Idle'}</dd></dl>{turn?.project_files_frozen&&<div className="turn-file-snapshot"><b>本轮实际输入</b>{turnFiles.length?turnFiles.map(item=><span key={item.id} title={item.path}>{item.path} · v{item.version} · {item.sha256.slice(0,8)}</span>):<span>本轮启动时没有项目文件</span>}</div>}</section><MediaJobs jobs={mediaJobs} onRefresh={onMediaRefresh}/><SiteProjects projects={siteProjects} onRefresh={onRefresh}/><BackgroundJobs jobs={jobs} onCancel={onCancelJob}/>{uploadError&&<p className="interaction-error" role="alert">{uploadError}</p>}{thread&&<button className="workspace-upload" disabled={uploadBusy} onClick={()=>input.current.click()}><Upload size={14}/>{uploadBusy?'正在上传':'上传为项目输入新版本'}</button>}<input hidden multiple type="file" ref={input} onChange={event=>{add([...event.target.files]);event.target.value=''}}/><ProjectFiles title="项目素材" files={assets} onRename={rename} onDelete={remove} onHistory={history} onRestore={restore} onCompare={compare} onOpen={onPreview}/><ProjectFiles title="项目成果" files={artifacts} onRename={rename} onDelete={remove} onHistory={history} onRestore={restore} onCompare={compare} onOpen={onPreview}/></>}</aside>;
+ return <aside className={`inspector ${open?'open':''}`}><header><div className="inspector-switch"><button className={view==='workspace'?'active':''} onClick={()=>setView('workspace')}>Workspace</button><button className={view==='sandbox'?'active':''} onClick={()=>setView('sandbox')}>Sandbox</button></div><button className="icon-button" onClick={onClose}><X size={17}/></button></header>{view==='sandbox'?<SandboxWorkbench thread={thread} turn={turn} onControlChange={onSandboxControl}/>:<><section><h2>运行配置</h2><dl><dt>Harness</dt><dd>{harnessLabels[turn?.harness||thread?.harness]||'—'}</dd><dt>Model</dt><dd>{turn?.model||thread?.model||'—'}</dd><dt>Status</dt><dd>{turn?statusLabels[turn.state]||turn.state:'Idle'}</dd></dl>{turn?.project_files_frozen&&<div className="turn-file-snapshot"><b>本轮实际输入</b>{turnFiles.length?turnFiles.map(item=><span key={item.id} title={item.path}>{item.path} · v{item.version} · {item.sha256.slice(0,8)}</span>):<span>本轮启动时没有项目文件</span>}</div>}</section><MediaJobs visible={open} jobs={mediaJobs} onRefresh={onMediaRefresh}/><SiteProjects projects={siteProjects} onRefresh={onRefresh}/><BackgroundJobs jobs={jobs} onCancel={onCancelJob}/>{uploadError&&<p className="interaction-error" role="alert">{uploadError}</p>}{thread&&<button className="workspace-upload" disabled={uploadBusy} onClick={()=>input.current.click()}><Upload size={14}/>{uploadBusy?'正在上传':'上传为项目输入新版本'}</button>}<input hidden multiple type="file" ref={input} onChange={event=>{add([...event.target.files]);event.target.value=''}}/><ProjectFiles title="项目素材" files={assets} onRename={rename} onDelete={remove} onHistory={history} onRestore={restore} onCompare={compare} onOpen={onPreview}/><ProjectFiles title="项目成果" files={artifacts} onRename={rename} onDelete={remove} onHistory={history} onRestore={restore} onCompare={compare} onOpen={onPreview}/></>}</aside>;
 }
 
 function App(){
@@ -619,9 +621,12 @@ function App(){
  useEffect(()=>{document.body.dataset.networkAccess=currentNetworkAccess;return()=>{delete document.body.dataset.networkAccess}},[currentNetworkAccess]);
  useEffect(()=>{const url=accountAvatarUrl(session?.user);document.body.dataset.hasAvatar=url?'true':'false';if(url)document.body.style.setProperty('--account-avatar',`url(${JSON.stringify(url)})`);else document.body.style.removeProperty('--account-avatar');return()=>{delete document.body.dataset.hasAvatar;document.body.style.removeProperty('--account-avatar')}},[session?.user?.avatar_version]);
  const closeStream=()=>{clearTimeout(refreshTimer.current);refreshTimer.current=null;source.current?.close();source.current=null;streamTurn.current=null};
- const connect=(turn,selected)=>{
+ const connect=(turn,selected,resume)=>{
   if(selectedThread.current!==selected.id||streamTurn.current===turn.id)return;
-  closeStream();streamTurn.current=turn.id;const stream=new EventSource(apiUrl(`turns/${turn.id}/events`));source.current=stream;
+  const covered=resume?.turn_id===turn.id&&Number.isSafeInteger(resume.after)&&resume.after>=0;
+  closeStream();streamTurn.current=turn.id;
+  const stream=new EventSource(apiUrl(`turns/${turn.id}/events`+(covered?`?after=${resume.after}`:'')));
+  source.current=stream;
   const epoch=viewEpoch.current;
   let progressOnly=true;
   const update=event=>{
@@ -638,8 +643,12 @@ function App(){
   stream.addEventListener('state',event=>{if(source.current!==stream||epoch!==viewEpoch.current)return;try{const sequence=Number(event.lastEventId),payload=JSON.parse(event.data),next=recordTurnStateEvent(turnStateEvents.current,{turn_id:turn.id,sequence,payload});if(next!==turnStateEvents.current){turnStateEvents.current=next;setTurns(current=>mergeTurnStateEvents(current,next))}}catch{}update()});
   stream.addEventListener('live_text_delta',event=>{if(source.current!==stream||epoch!==viewEpoch.current)return;try{liveTranscript.current=recordLiveTranscript(liveTranscript.current,JSON.parse(event.data));setItems(current=>{const merged=mergeLiveTranscript(current,liveTranscript.current);liveTranscript.current=merged.overlays;return merged.items})}catch{}});
   stream.addEventListener('model_character_progress',event=>{if(source.current!==stream||epoch!==viewEpoch.current)return;try{modelProgress.current=recordModelCharacterProgress(modelProgress.current,JSON.parse(event.data));setItems(current=>{const merged=mergeModelCharacterProgress(current,modelProgress.current);modelProgress.current=merged.overlays;return merged.items})}catch{}});
-  stream.onerror=update;
-  stream.onopen=update;
+  let skipInitial=covered;
+  stream.onerror=()=>{skipInitial=false;update()};
+  stream.onopen=()=>{
+   if(!skipInitial)update();
+   skipInitial=false;
+  };
  };
  // Background jobs query the sandbox Runtime and can outlive the transcript refresh.
  const refreshBackgroundJobs=async(turn,selected,epoch,retry=false,signal)=>{
@@ -685,11 +694,10 @@ function App(){
   const timer=setTimeout(()=>controller.abort(),20000);
   try{
    const id=selected.id,requestedCount=onOpen?HISTORY_PAGE:historyCount.current;
-   const [turnResult,messages]=await Promise.allSettled([listTurns(id,signal),recentItems(id,requestedCount,signal,onOpen?null:transcriptBase.current)]);
+   const {turns:nextTurns,messages,batched,resume}=await threadOverview(
+    id,requestedCount,signal,onOpen?null:transcriptBase.current);
    if(!current())return;
-   if(turnResult.status==='rejected')throw turnResult.reason;
-   if(!Array.isArray(turnResult.value))throw new Error('会话响应无效');
-   const projectedTurns=mergeTurnStateEvents(turnResult.value,turnStateEvents.current);
+   const projectedTurns=mergeTurnStateEvents(nextTurns,turnStateEvents.current);
    const active=projectedTurns.find(turn=>!terminalStates.has(turn.state)),latest=projectedTurns.at(-1);
    if(onOpen){
     historyCount.current=HISTORY_PAGE;
@@ -713,10 +721,17 @@ function App(){
     setHasOlder(messages.value.hasOlder);
    }else failed.push('消息');
    setLoadingOlder(false);
-   if(active)connect(active,selected);else closeStream();
+   if(active)connect(active,selected,messages.status==='fulfilled'?resume:null);else closeStream();
    if(progressOnly&&active&&unchanged&&!failed.length&&!refreshFailureRef.current)return true;
-   const load=async entries=>{
-    const results=await Promise.allSettled(entries.map(([,read])=>read(id,signal)));
+   const load=async(section,entries)=>{
+    let results;
+    if(batched){
+     let snapshot;
+     try{snapshot=await workspaceSection(id,section,signal)}catch{snapshot=null}
+     results=entries.map(([, , ,key])=>({status:'fulfilled',value:snapshot?.[key]}));
+    }else{
+     results=await Promise.allSettled(entries.map(([,read])=>read(id,signal)));
+    }
     if(!current())return;
     results.forEach((result,index)=>{
      const [label,,write]=entries[index],value=result.value;
@@ -729,8 +744,8 @@ function App(){
    };
    const publish=blocking=>setRefreshState({stale:!!failed.length,blocking,
     error:failed.length?`部分数据暂时无法刷新：${failed.join('、')}`:'',slices:[...failed],lastSuccess:Date.now()});
-   await load([['用户确认',listInteractions,setInteractions],['暂停状态',getThreadPause,setThreadControl],
-    ['项目文件',listProjectFiles,setProjectFiles]]);
+   await load('controls',[['用户确认',listInteractions,setInteractions,'interactions'],['暂停状态',getThreadPause,setThreadControl,'pause'],
+    ['项目文件',listProjectFiles,setProjectFiles,'files']]);
    if(!current())return;
    const blocking=!!failed.length;
    if(onOpen){
@@ -742,9 +757,9 @@ function App(){
     }
    }
    void refreshBackgroundJobs(active,selected,epoch,false,signal);
-   await load([['任务组确认',listJobGroupDrafts,setJobGroupDrafts],['子任务进度',listJobWaits,setJobWaits],
-    ['媒体确认',listMediaDrafts,setMediaDrafts],['媒体任务',listMediaJobs,setMediaJobs],
-    ['站点确认',listSiteDrafts,setSiteDrafts],['站点任务',listSiteJobs,setSiteJobs],['已部署站点',listSiteProjects,setSiteProjects]]);
+   await load('panels',[['任务组确认',listJobGroupDrafts,setJobGroupDrafts,'groups'],['子任务进度',listJobWaits,setJobWaits,'waits'],
+    ['媒体确认',listMediaDrafts,setMediaDrafts,'mediaDrafts'],['媒体任务',listMediaJobs,setMediaJobs,'mediaJobs'],
+    ['站点确认',listSiteDrafts,setSiteDrafts,'siteDrafts'],['站点任务',listSiteJobs,setSiteJobs,'siteJobs'],['已部署站点',listSiteProjects,setSiteProjects,'sites']]);
    if(!current())return;
    publish(blocking);
    return healthCheck?!failed.length:true;

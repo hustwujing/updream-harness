@@ -124,13 +124,20 @@ class ApiRepositories:
 
     async def project_turn_stages(self,thread_id,owner_id):
         turns=await self.core.list_turns(thread_id,owner_id)
-        jobs=await self.core.list_jobs_for_thread(thread_id)
-        media=await self.media.list_media_jobs(thread_id,owner_id)
-        sites=await self.sites.list_site_jobs(thread_id,owner_id)
-        phases=await self.core.latest_turn_environment_phases([turn.id for turn in turns])
+        # Fixed stages need no Job, Media or Sites scans. Load dynamic inputs
+        # only if execution_stage can use them for at least one Turn.
+        stages = [self.execution_stage(t, (), (), ()) for t in turns]
+        dynamic = "harness" in stages
+        jobs = await self.core.list_jobs_for_thread(thread_id) if dynamic else []
+        media = await self.media.list_media_jobs(thread_id,owner_id) if dynamic else []
+        sites = await self.sites.list_site_jobs(thread_id,owner_id) if dynamic else []
+        preparing = [t.id for t,stage in zip(turns,stages) if stage in {"sandbox_wait","environment_restore"}]
+        phases = await self.core.latest_turn_environment_phases(preparing) if preparing else {}
         result=[]
-        for turn in turns:
-            stage=self.execution_stage(turn,jobs,media,sites);phase=phases.get(turn.id,{})
+        for turn,stage in zip(turns,stages):
+            if stage == "harness":
+                stage = self.execution_stage(turn,jobs,media,sites)
+            phase=phases.get(turn.id,{})
             detail=({key:phase.get(key,0 if key!="environment_phase" else "")
                 for key in ("environment_phase","environment_current","environment_total",
                     "environment_bytes_current","environment_bytes_total")}

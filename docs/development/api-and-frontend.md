@@ -353,7 +353,11 @@ visible message and absence of a confirmed group. It never contacts a Provider.
 ## Switching conversations
 
 The browser selects the newest 120 transcript items plus one look-ahead
-record, in parallel with Turn metadata. Older records remain available from
+record in the Turn overview. Sample the active Turn event sequence before
+reading stages and read items last. Only skip the first SSE open refresh
+when the cursor matches the active Turn and the page was applied. Reopen
+after a disconnect must refresh the snapshot. Keep controls and panels
+separate so a slow panel cannot hold input or message rendering. Older records remain available from
 the history button. GET items defaults to ascending forward reads. With
 latest=true it reads backward on the thread and sequence index and returns
 chronological rows. The before cursor is exclusive. compact=true defers

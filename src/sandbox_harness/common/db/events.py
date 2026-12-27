@@ -345,6 +345,12 @@ class EventsTransactions:
         return event
 
 
+    async def event_high_water(self, turn_id: str) -> int:
+        """For an already authorized thread, sample before loading its public state."""
+        async with self.connections() as db:
+            return int(await db.scalar(select(EventRow.sequence).where(
+                EventRow.turn_id == turn_id).order_by(EventRow.sequence.desc()).limit(1)) or 0)
+
     async def events_after(self, turn_id: str, sequence: int, limit: int | None = None) -> list[Event]:
         async with self.connections() as db:
             query = select(EventRow).where(EventRow.turn_id == turn_id,

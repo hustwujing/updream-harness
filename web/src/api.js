@@ -199,7 +199,22 @@ function uploadBody(file,onProgress){
 
 
 export const HISTORY_PAGE=120;
-export async function recentItems(id,count=HISTORY_PAGE,signal,previous=null){
+export const workspaceSection=(id,section,signal)=>api(`threads/${id}/workspace/${section}`,{signal,cache:'no-store'});
+
+export async function threadOverview(id,count,signal,previous){
+ const base=previous?.id===id?previous.pages[0]:null;
+ const headers={};
+ if(base?.revisions.length)headers['X-Transcript-Base']=base.revisions.join(',');
+ const result=await api(`threads/${id}/turns?overview=true&limit=${Math.min(240,count+1)}`,{signal,headers,cache:'no-store'});
+ // During rolling upgrades an older replica can still return the legacy Turn array.
+ const legacy=Array.isArray(result);
+ const turns=legacy?result:result?.turns;
+ if(!Array.isArray(turns))throw new Error('会话响应无效');
+ const [messages]=await Promise.allSettled([recentItems(id,count,signal,previous,legacy?null:result.page)]);
+ return {turns,messages,batched:!legacy,resume:legacy?null:result.resume};
+}
+
+export async function recentItems(id,count=HISTORY_PAGE,signal,previous=null,firstPage=null){
  const rows=[],pages=[];
  let before;
  while(rows.length<=count){
@@ -208,7 +223,7 @@ export async function recentItems(id,count=HISTORY_PAGE,signal,previous=null){
   const base=previous?.id===id?previous.pages[pages.length]:null;
   const headers={'X-Transcript-Delta':'1'};
   if(base?.revisions.length)headers['X-Transcript-Base']=base.revisions.join(',');
-  const response=await api(path,{signal,headers,cache:'no-store'});
+  const response=(!pages.length&&firstPage)||await api(path,{signal,headers,cache:'no-store'});
   let page=response,revisions=[];
   if(!Array.isArray(response)){
    revisions=response?.revisions;

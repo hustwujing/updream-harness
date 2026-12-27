@@ -24,7 +24,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  const ms=[];
  let lastPanel;
  p.on('response',r=>{
-  if(new URL(r.url()).pathname.endsWith('/sites/jobs')&&r.ok())lastPanel=r.url();
+  if(new URL(r.url()).pathname.endsWith('/workspace/panels')&&r.ok())lastPanel=r.url();
  });
  for(let i=0;i<180;i++){
   const which=i%2,button=p.locator('.thread-select').filter({hasText:'Review'+which});
@@ -46,6 +46,9 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  ms.sort((a,b)=>a-b);console.log(JSON.stringify({median:ms[89],p95:ms[170],max:ms[179],counts}));
  assert.equal(errors+failed,0);
  assert.equal(counts['execution-graph']||0,0);
+ assert.equal(counts.items||0,0,'initial page must arrive with the Turn snapshot');
+ assert.ok(counts.turns>=180&&counts.turns<220,'opening a stream must not double the reads');
+ assert.ok(counts.controls>=180&&counts.panels>0);
  await p.getByRole('button',{name:'打开运行图'}).click();
  await p.locator('.execution-graph-canvas').waitFor({timeout:6000});
  assert.equal(counts['execution-graph'],1);

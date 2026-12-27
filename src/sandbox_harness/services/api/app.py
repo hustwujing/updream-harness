@@ -635,6 +635,9 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     async def list_job_group_drafts(thread_id: str, request: Request):
         if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
+        return await _list_job_group_drafts(thread_id,request)
+
+    async def _list_job_group_drafts(thread_id,request):
         result = []
         for draft, frozen in await store.list_job_group_drafts(thread_id, request.state.owner_id, with_requests=True):
             result.append({**draft.model_dump(mode="json"),
@@ -798,6 +801,9 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     async def list_media_drafts(thread_id: str, request: Request):
         if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
+        return await _list_media_drafts(thread_id,request)
+
+    async def _list_media_drafts(thread_id,request):
         values=await store.list_media_drafts(thread_id, request.state.owner_id)
         statuses = await store.media_batch_states(thread_id, request.state.owner_id)
         groups = {}
@@ -1592,10 +1598,58 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             raise HTTPException(409, public_exception_code(exc,"request_conflict"))
 
     @app.get("/api/threads/{thread_id}/turns")
-    async def list_turns(thread_id: str, request: Request):
-        if not await store.get_visible_thread(thread_id, request.state.owner_id):
+    async def list_turns(thread_id: str, request: Request, overview: bool = False, limit: int = 121):
+        owner = request.state.owner_id
+        thread = await store.get_visible_thread(thread_id, owner)
+        if not thread:
             raise HTTPException(404, "Thread not found")
-        return await store.project_turn_stages(thread_id, request.state.owner_id)
+        if not overview:
+            return await store.project_turn_stages(thread_id, owner)
+        # Sample the committed sequence before either read. An event concurrent
+        # with the snapshot can be seen twice but must never be skipped.
+        active = thread.active_turn_id
+        after = await store.event_high_water(active) if active else 0
+        # Read items last. If the Turn just reached a terminal state, the
+        # client will not open SSE and must already have its final transcript.
+        turns = await store.project_turn_stages(thread_id,owner)
+        items = await store.items_after(thread_id,0,min(240,max(1,limit)),owner,latest=True,compact=True)
+        return {"turns":turns,"page":transcript_delta(items, request.headers.get("X-Transcript-Base","")),
+                "resume":{"turn_id":active,"after":after} if active else None}
+
+    @app.get("/api/threads/{thread_id}/workspace/{section}")
+    async def workspace_section(thread_id: str, section: str, request: Request):
+        owner = request.state.owner_id
+        if section not in {"controls","panels"} or not await store.get_visible_thread(thread_id,owner):
+            raise HTTPException(404,"Thread not found")
+        if section == "controls":
+            reads = {
+                "interactions":store.list_interactions(thread_id,owner),
+                "pause":thread_pause_status(thread_id,request),
+                "files":store.current_project_files(thread_id,owner),
+            }
+        else:
+            reads = {
+                "groups":_list_job_group_drafts(thread_id,request),
+                "waits":execution_graph.waits(thread_id,owner),
+                "mediaDrafts":_list_media_drafts(thread_id,request),
+                "mediaJobs":store.list_media_jobs(thread_id,owner),
+                "siteDrafts":store.list_site_drafts(thread_id,owner),
+                "siteJobs":store.list_site_jobs(thread_id,owner),
+                "sites":store.list_site_projects(thread_id,owner),
+            }
+        # Each repository owns its session. Keep partial errors distinct from
+        # successful empty lists and never serialize exceptions to the client.
+        values = await asyncio.gather(*reads.values(),return_exceptions=True)
+        result = {}
+        for key,value in zip(reads,values,strict=True):
+            if isinstance(value,asyncio.CancelledError):
+                raise value
+            if isinstance(value,Exception):
+                event("workspace.section.failed",level=logging.WARNING,exc=value,
+                      thread_id=thread_id,operation=key)
+            else:
+                result[key] = value
+        return result
 
     @app.get("/api/threads/{thread_id}/items")
     async def list_items(thread_id: str, request: Request, after: int = 0, limit: int = 200,

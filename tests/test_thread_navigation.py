@@ -96,3 +96,41 @@ def test_http_delta_payload_budget_and_owner_check(tmp_path):
         assert isinstance(client.get(path).json(),list)
         client.cookies.clear()
         assert client.get(path,headers=headers).status_code==404
+
+
+def test_overview_watermark_precedes_reads_and_sections_are_owner_scoped(tmp_path,monkeypatch):
+    from fastapi.testclient import TestClient
+    from test_job_api import settings,create_app
+    from sandbox_harness.common.contracts.domain import EventKind
+
+    app=create_app(settings(tmp_path))
+    with TestClient(app) as client:
+        app.state.broker._schedule=lambda turn_id:None
+        thread=client.post('/api/threads',json={'harness':'codex','model':'gpt-5.6',
+            'reasoning_level':'standard','title':'Overview'}).json()
+        root='/api/threads/'+thread['id']
+        turn=client.post(root+'/turns',json={'message':'hello','idempotency_key':'watermark-test'}).json()
+        store=app.state.store
+        marker=client.portal.call(store.append_event,turn['id'],EventKind.TEXT_DELTA,{'text':'first'})
+        original=store.project_turn_stages
+        async def update_during_read(*args):
+            await store.append_event(turn['id'],EventKind.TEXT_DELTA,{'text':'concurrent'})
+            return await original(*args)
+        monkeypatch.setattr(store,'project_turn_stages',update_during_read)
+        result=client.get(root+'/turns?overview=true').json()
+        assert result['resume']=={'turn_id':turn['id'],'after':marker.sequence}
+        assert result['page']['rows'][0]['summary']=='hello'
+        later=client.get('/api/turns/'+turn['id']+'/events/history',params={'after':marker.sequence}).json()
+        assert later[0]['payload']['text']=='concurrent'
+        assert isinstance(client.get(root+'/turns').json(),list)
+        assert set(client.get(root+'/workspace/controls').json())=={'files','pause','interactions'}
+        panels=client.get(root+'/workspace/panels').json()
+        assert set(panels)=={'groups','waits','mediaDrafts','mediaJobs','siteJobs','siteDrafts','sites'}
+        async def unavailable(*args):
+            raise RuntimeError('private diagnostic')
+        monkeypatch.setattr(store,'list_media_jobs',unavailable)
+        partial=client.get(root+'/workspace/panels')
+        assert set(partial.json())==set(panels)-{'mediaJobs'} and 'private' not in partial.text
+        client.cookies.clear()
+        for path in ['/turns?overview=true','/workspace/controls','/workspace/panels']:
+            assert client.get(root+path).status_code==404

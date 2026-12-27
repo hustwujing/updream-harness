@@ -266,3 +266,17 @@ The in-sandbox Runtime API is private to `RuntimeClient`; it includes configure,
 checkpoint restore/save, attachment/project materialization, Turn start/resume,
 input, interaction, background job, cancel, diagnostics and artifact endpoints.
 It is not a browser API and must not be exposed through nginx.
+
+## Conversation overview
+
+GET `/api/threads/{thread_id}/turns` remains a list by default. With
+`overview=true`, it returns `turns`, a compact latest transcript `page`
+(rows and revisions using X-Transcript-Base), and nullable `resume`
+(turn_id and after for event replay). The item limit defaults to 121 and
+is clamped to 1–240. Replay may overlap the page.
+
+GET `/api/threads/{thread_id}/workspace/controls` groups interactions, pause
+and files. GET `/api/threads/{thread_id}/workspace/panels` returns groups,
+waits, mediaDrafts, mediaJobs, siteDrafts, siteJobs and sites. Both require
+owner visibility. Missing keys indicate failed reads. Keep previous values
+and block input while any control is unavailable.

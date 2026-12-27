@@ -13,9 +13,9 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  const jobs=[job('generate','provider','image.generate','c',{kind:'image',model:'seedream-5.0',generation_mode:'text_to_image',parameters:{prompt:'one image'}},'generated_images'),job('render','operation','media.render','b',{recipe:{operation:'image.resize',input_role:'source',width:64,height:64,output_filename:'rendered.png'}},'rendered_media')];
  const {draft}=await create('job-group-drafts',{thread_id:t.id,origin_turn_id:turn.id,idempotency_key:'job-api-group-key',jobs});
  for(const p of [a,other]){await p.goto('?thread='+t.id);await p.locator('.job-group-confirm').waitFor()}
- const delta=other.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/items')&&r.request().headers()['x-transcript-base']);
+ const delta=other.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/turns')&&r.request().headers()['x-transcript-base']);
  await other.getByTitle('移除 render').click();await other.getByTitle('移除 render').waitFor({state:'detached'});
- const page=await (await delta).json();
+ const {page}=await (await delta).json();
  assert.ok(page.rows.length>0&&page.rows.every(Number.isInteger));
  assert.equal(await a.locator('.job-group-member').count(),2);
  const [r]=await Promise.all([a.waitForResponse(r=>r.url().endsWith('/confirm')),a.locator('.job-group-confirm').click()]);
