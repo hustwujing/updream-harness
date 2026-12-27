@@ -127,16 +127,17 @@ class ObjectStore:
         raise RuntimeError("Public media upload requires the configured BOSS backend")
 
     def list_objects(self):
-        result=[]
-        for directory in sorted(self.root.iterdir()):
-            if not directory.is_dir() or not re.fullmatch(r"[0-9a-f]{2}",directory.name):continue
-            for path in sorted(directory.iterdir()):
+        return list(self.iter_objects())
+
+    def iter_objects(self):
+        for directory in self.root.iterdir():
+            if directory.is_symlink() or not directory.is_dir() or not re.fullmatch(r"[0-9a-f]{2}",directory.name):continue
+            for path in directory.iterdir():
                 digest=directory.name+path.name
-                if path.is_file() and re.fullmatch(r"[0-9a-f]{64}",digest):
-                    stat=path.stat();result.append({"object_ref":"sha256:"+digest,
+                if not path.is_symlink() and path.is_file() and re.fullmatch(r"[0-9a-f]{64}",digest):
+                    stat=path.stat();yield {"object_ref":"sha256:"+digest,
                         "size":stat.st_size,"modified_at":datetime.fromtimestamp(
-                            stat.st_mtime,timezone.utc)})
-        return result
+                            stat.st_mtime,timezone.utc)}
 
     def delete(self,reference:str)->None:
         path=self._path(self._digest(reference));path.unlink(missing_ok=True)
@@ -263,22 +264,25 @@ class S3ObjectStore:
         return size
 
     def list_objects(self):
-        prefix=f"{self.prefix}/objects/";token=None;result=[]
+        return list(self.iter_objects())
+
+    def iter_objects(self):
+        prefix=f"{self.prefix}/objects/";token=None
         while True:
             values={"Bucket":self.bucket,"Prefix":prefix,"MaxKeys":1000}
             if token:values["ContinuationToken"]=token
             page=self.client.list_objects_v2(**values)
             for item in page.get("Contents",[]):
                 relative=item["Key"].removeprefix(prefix).replace("/","")
-                if re.fullmatch(r"[0-9a-f]{64}",relative):
+                if re.fullmatch(r"[0-9a-f]{64}",relative) and item["Key"]==self._key(relative):
                     modified=item["LastModified"]
                     if modified.tzinfo is None:modified=modified.replace(tzinfo=timezone.utc)
-                    result.append({"object_ref":"sha256:"+relative,
-                        "size":int(item.get("Size",0)),"modified_at":modified})
+                    yield {"object_ref":"sha256:"+relative,
+                        "size":int(item.get("Size",0)),"modified_at":modified}
             if not page.get("IsTruncated"):break
-            token=page.get("NextContinuationToken")
-            if not token:raise RuntimeError("object_listing_cursor_missing")
-        return result
+            following=page.get("NextContinuationToken")
+            if not following or following==token:raise RuntimeError("object_listing_cursor_missing")
+            token=following
 
     def delete(self,reference:str)->None:
         self.client.delete_object(Bucket=self.bucket,Key=self._key(self._digest(reference)))

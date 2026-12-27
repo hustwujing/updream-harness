@@ -95,6 +95,9 @@ async def test_uncommitted_checkpoint_expires_without_touching_active(tmp_path):
             await db.execute(update(CheckpointVersionRow).where(
                 CheckpointVersionRow.id==staged['id']).values(
                     updated_at=now()-timedelta(seconds=61)))
+        assert await store.expire_uncommitted_checkpoint_versions(60,dry_run=True)==1
+        before=await store.list_checkpoint_versions(thread.id)
+        assert next(row for row in before if row['id']==staged['id'])['state']=='STAGING'
         assert await store.expire_uncommitted_checkpoint_versions(60)==1
         rows=await store.list_checkpoint_versions(thread.id)
         assert next(row for row in rows if row['id']==active['id'])['state']=='ACTIVE'

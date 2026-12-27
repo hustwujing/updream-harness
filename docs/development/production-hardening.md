@@ -52,3 +52,37 @@ affected EVO real cases. A release requires the full Python/frontend/module
 gates, an impact-assessed 212-case composite with current evidence for every
 changed contract, immutable release compatibility evidence, service restart
 recovery and cleanup of test resources.
+
+## Idle work, recovery and storage review
+
+DomainHandoff checks delivery eligibility every pass. Its backlog aggregate is sampled
+once per 15 seconds per relay instance. Skip the second Core lifecycle relay only if
+nothing was delivered, failed or advanced. Keep generation and stream ordering checks
+on every command. Verify with tests/test_domain_handoff.py.
+
+TaskProjectionCache reads version, policy, body and optional rank in one Redis script.
+Summary-only reads use the status hash and fall back to a full projection on a miss.
+A conflicting replay must fail before writing status. Run tests/test_projection_faults.py
+with a local redis-server binary. It creates and stops only its own private socket fixture.
+
+Object GC consumes inventory incrementally, retains at most the candidate limit, and
+still requires a complete authority set and a second check for each deletion. Include
+unresumed pause checkpoints and frozen Media Job references. Invalid reference data
+stops the sweep. Dry runs leave STAGING and VERIFIED checkpoint rows untouched.
+Write mode expires up to 256 eligible versions in oldest-first order per pass.
+See tests/test_object_gc.py and tests/test_checkpoint_versions.py.
+
+## Token reconciliation
+
+Run tools/model_usage_report.py with the Core URL in the service environment or pass an
+authorized --env-file. The default window is seven days. Use --days 1..31 and optional
+--turn to narrow it. The read-only query times out after ten seconds and refuses a
+window above 100000 requests. Gateway event provenance and ledger request identity
+are required. Missing or ambiguous receipts retain ledger totals without assigning
+a model price. No message or credential is included in the report.
+
+Optional --rates accepts a JSON mapping from exact model name to four nonnegative
+prices per million tokens named ordinary_input, cache_read, cache_write and output.
+Use a single currency and a period with unchanged rates. Estimates are unavailable
+when a group has incomplete receipts or lacks a model rate. Estimates do not include
+non-model charges, discounts or rounding rules. Never use these estimates as invoices.

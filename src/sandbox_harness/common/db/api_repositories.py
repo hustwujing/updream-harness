@@ -146,11 +146,12 @@ class ApiRepositories:
     async def advance_lifecycle_operations(self, limit=100):
         await self.accounts.handoff.relay({"core": self.core.handoff}, limit=limit)
         await self.media.handoff.relay({"core":self.core.handoff},limit=limit)
-        await self.core.handoff.relay(self.lifecycle_targets, limit=limit)
+        initial = await self.core.handoff.relay(self.lifecycle_targets, limit=limit)
         results = []
         for operation_id in await self.core.pending_lifecycle_operations(limit):
             results.append(await self.core.coordinator.advance(operation_id))
-        await self.core.handoff.relay(self.lifecycle_targets, limit=limit)
+        if results or initial.delivered or initial.failures:
+            await self.core.handoff.relay(self.lifecycle_targets, limit=limit)
         return results
 
     async def drive_lifecycle(self, operation_id, rounds=6):

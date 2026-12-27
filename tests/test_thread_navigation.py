@@ -39,3 +39,60 @@ async def test_latest_transcript_pages_and_deferred_tools(tmp_path, postgres):
         assert full[0].payload==large and full[0].id==page[-3].id
     finally:
         await store.close()
+
+
+def test_transcript_delta_covers_mutation_removal_and_bounded_replay():
+    from sandbox_harness.services.api.app import transcript_delta
+    from sandbox_harness.common.contracts.domain import Item
+    items=[Item(id=identifier(),thread_id='t',turn_id='u',sequence=i,type=ItemType.AGENT_MESSAGE,
+                status='completed',summary='example '*60,created_at=now(),updated_at=now()) for i in range(1,122)]
+    initial=transcript_delta(items,'')
+    base=','.join(initial['revisions'])
+    assert len(base)<4096
+    assert transcript_delta(items,base)['rows']==list(range(121))
+    edited=items[1].model_copy(update={'summary':'changed'})
+    assert transcript_delta([edited,items[-1]],base)['rows']==[edited,120]
+    assert transcript_delta(items,base+',bad')['rows']==items
+    assert transcript_delta([],base)['rows']==[]
+
+
+def test_http_delta_payload_budget_and_owner_check(tmp_path):
+    from fastapi.testclient import TestClient
+    from test_job_api import settings, create_app
+    from sqlalchemy import update
+    app=create_app(settings(tmp_path))
+    with TestClient(app) as client:
+        thread=client.post('/api/threads',json={'harness':'codex','model':'gpt-5.6',
+            'reasoning_level':'standard','title':'Delta'}).json()
+        app.state.broker._schedule=lambda turn_id:None
+        turn=client.post(f"/api/threads/{thread['id']}/turns",json={
+            'message':'hello','idempotency_key':'navigation-delta'}).json()
+
+        async def seed():
+            async with app.state.store.core.connections.begin() as db:
+                db.add_all([ItemRow(id=identifier(),thread_id=thread['id'],turn_id=turn['id'],
+                    sequence=n,type='tool',status='completed',summary='read',
+                    payload_json=json.dumps({'result':'x'*2048}),created_at=now(),updated_at=now())
+                    for n in range(2,123)])
+
+        async def change():
+            async with app.state.store.core.connections.begin() as db:
+                await db.execute(update(ItemRow).where(ItemRow.thread_id==thread['id'],
+                    ItemRow.sequence==100).values(summary='changed'))
+
+        client.portal.call(seed)
+        path=f"/api/threads/{thread['id']}/items?latest=true&compact=true&limit=121"
+        headers={'X-Transcript-Delta':'1'}
+        full=client.get(path,headers=headers)
+        assert len(full.json()['rows'])==121
+        headers['X-Transcript-Base']=','.join(full.json()['revisions'])
+        unchanged=client.get(path,headers=headers)
+        assert unchanged.json()['rows']==list(range(121))
+        client.portal.call(change)
+        delta=client.get(path,headers=headers)
+        assert [row['summary'] for row in delta.json()['rows'] if isinstance(row,dict)]==['changed']
+        print('transcript body bytes full/unchanged/one-change',len(full.content),len(unchanged.content),len(delta.content))
+        assert len(delta.content)<len(full.content)//15
+        assert isinstance(client.get(path).json(),list)
+        client.cookies.clear()
+        assert client.get(path,headers=headers).status_code==404

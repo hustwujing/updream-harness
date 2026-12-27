@@ -199,20 +199,41 @@ function uploadBody(file,onProgress){
 
 
 export const HISTORY_PAGE=120;
-export async function recentItems(id,count=HISTORY_PAGE,signal){
- const rows=[];
+export async function recentItems(id,count=HISTORY_PAGE,signal,previous=null){
+ const rows=[],pages=[];
  let before;
  while(rows.length<=count){
-  const limit=Math.min(500,count+1-rows.length);
-  const page=await api(`threads/${id}/items?after=0&limit=${limit}&latest=true&compact=true${before==null?'':'&before='+before}`,{signal});
-  if(!Array.isArray(page))throw new Error('消息列表响应无效');
+  const limit=Math.min(240,count+1-rows.length);
+  const path=`threads/${id}/items?after=0&limit=${limit}&latest=true&compact=true${before==null?'':'&before='+before}`;
+  const base=previous?.id===id?previous.pages[pages.length]:null;
+  const headers={'X-Transcript-Delta':'1'};
+  if(base?.revisions.length)headers['X-Transcript-Base']=base.revisions.join(',');
+  const response=await api(path,{signal,headers,cache:'no-store'});
+  let page=response,revisions=[];
+  if(!Array.isArray(response)){
+   revisions=response?.revisions;
+   if(!Array.isArray(response?.rows)||!Array.isArray(revisions)||response.rows.length!==revisions.length||
+      revisions.length>limit||!revisions.every(v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{22}$/.test(v))){
+    throw new Error('消息列表响应无效');
+   }
+   page=response.rows.map((value,index)=>{
+    if(!Number.isInteger(value))return value;
+    if(!base||base.revisions[value]!==revisions[index])throw new Error('会话缓存已过期');
+    return base.rows[value];
+   });
+   if(page.some((row,index)=>row?.thread_id!==id||!Number.isInteger(row.sequence)||
+      (index>0&&row.sequence<=page[index-1].sequence)||(before!=null&&row.sequence>=before))){
+    throw new Error('会话记录顺序无效');
+   }
+  }
+  pages.push({rows:page,revisions});
   const cursor=page[0]?.sequence;
   if(before!=null&&page.length&&!(cursor<before))throw new Error('会话记录分页未能继续');
   rows.unshift(...page);
   if(page.length<limit)break;
   before=cursor;
  }
- return {items:rows.slice(-count),hasOlder:rows.length>count};
+ return {items:rows.slice(-count),hasOlder:rows.length>count,base:{id,pages}};
 }
 
 export async function toolItem(item,signal){

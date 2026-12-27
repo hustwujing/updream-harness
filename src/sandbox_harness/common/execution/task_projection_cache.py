@@ -89,58 +89,73 @@ class TaskProjectionCache:
     async def read(self, owner_id: str, task_id: str, *, known_generation: int | None = None):
         key = self.key(owner_id, task_id)
         self._before_io()
+        # Observe the version, body and rank at the same instant. A concurrent
+        # writer must not pair the old ETag with a new response.
+        script = """
+        local p = redis.call('HMGET',KEYS[1],'state','generation','policy_digest','queue_identity')
+        if not p[1] then return {} end
+        if p[1] ~= 'ready' then return {p[1],p[2]} end
+        if p[3] ~= ARGV[1] then return {'stale',p[2]} end
+        if p[2] == ARGV[2] then return {'not_modified',p[2]} end
+        local body = redis.call('HGET',KEYS[1],'body')
+        if not body then return {} end
+        local rank = -2
+        if p[4] and p[4] ~= '' then
+          rank = -1
+          if redis.call('EXISTS',KEYS[2]) == 1 then
+            rank = redis.call('ZRANK',ARGV[3] .. p[4],ARGV[4]) or -1
+          end
+        end
+        return {'ready',p[2],body,rank}
+        """
         try:
-            state, raw_generation, policy, queue_identity = await self.redis.hmget(
-                key, "state", "generation", "policy_digest", "queue_identity")
-            self._success()
-            if not state:
+            data = await self.redis.eval(script,2,key,self.queue_valid_key(),self.policy_digest,
+                str(known_generation) if known_generation is not None else "",
+                self.prefix+"task-projection-queue:",task_id)
+            if not data:
+                self._success()
                 return None
-            generation = int(raw_generation or 0)
-            if state == "pending":
-                return {"state":"pending", "generation":generation}
-            if state == "ready" and policy != self.policy_digest:
-                return {"state":"stale", "generation":generation}
+            state, generation = data[0], int(data[1])
             if state != "ready":
-                return None
-            if known_generation is not None and known_generation == generation:
-                return {"state":"not_modified", "generation":generation}
-            body = await self.redis.hget(key, "body")
-            if body is None:
-                return None
-            value=json.loads(body)
-            if value.get("status")=="QUEUED" and value.get("queue") and queue_identity:
-                valid,rank=await self.redis.pipeline().exists(self.queue_valid_key()).zrank(
-                    self.queue_key(queue_identity),task_id).execute()
-                queue=dict(value["queue"])
-                queue["position"]=(int(rank)+1 if valid and rank is not None else None)
-                queue["available"]=bool(valid and rank is not None)
-                value["queue"]=queue
-            self._success();return {"state":"ready", "generation":generation, "body":value}
-        except (RedisError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
+                self._success()
+                return {"state":state,"generation":generation} if state in {
+                    "pending","stale","not_modified"} else None
+            value=json.loads(data[2])
+            rank=int(data[3])
+            if rank != -2 and value.get("status")=="QUEUED" and value.get("queue"):
+                value["queue"].update(position=rank+1 if rank>=0 else None, available=rank>=0)
+            self._success()
+            return {"state":"ready","generation":generation,"body":value}
+        except (RedisError, TimeoutError, ValueError, TypeError, IndexError) as exc:
             self._failure(exc)
 
     async def read_statuses(self,owner_id:str,task_ids:list[str]):
         if not task_ids:return {}
         self._before_io()
         try:
+            # The summary is updated atomically alongside the body. A status
+            # list should not transfer every full transcript projection.
             pipeline=self.redis.pipeline(transaction=False)
             for task_id in task_ids:
-                pipeline.hmget(self.key(owner_id,task_id),
-                    "state","generation","policy_digest","body")
-            for task_id in task_ids:
-                pipeline.hmget(self.status_key(owner_id,task_id),
-                    "generation","status","updated_at")
-            rows=await pipeline.execute();size=len(task_ids)
-            projections,summaries=rows[:size],rows[size:];result={}
-            for task_id,(state,generation,policy,body),summary in zip(
-                    task_ids,projections,summaries):
-                if state=="ready" and policy==self.policy_digest and body:
-                    value=json.loads(body)
-                    result[task_id]={"status":value.get("status",""),
-                        "generation":int(generation or 0),"updated_at":value.get("updated_at")}
-                elif summary[0] and summary[1]:
-                    result[task_id]={"status":summary[1],"generation":int(summary[0]),
-                        "updated_at":summary[2] or None}
+                pipeline.hmget(self.status_key(owner_id,task_id),"generation","status","updated_at")
+            summaries=await pipeline.execute()
+            result={}
+            missing=[]
+            for task_id,(generation,status,updated) in zip(task_ids,summaries,strict=True):
+                if generation and status:
+                    result[task_id]={"status":status,"generation":int(generation),"updated_at":updated or None}
+                else:
+                    missing.append(task_id)
+            if missing:
+                fallback=self.redis.pipeline(transaction=False)
+                for task_id in missing:
+                    fallback.hmget(self.key(owner_id,task_id),"state","generation","policy_digest","body")
+                for task_id,row in zip(missing,await fallback.execute(),strict=True):
+                    state,generation,policy,body=row
+                    if state=="ready" and policy==self.policy_digest and body:
+                        value=json.loads(body)
+                        result[task_id]={"status":value.get("status",""),
+                            "generation":int(generation or 0),"updated_at":value.get("updated_at")}
             self._success();return result
         except (RedisError,TimeoutError,ValueError,json.JSONDecodeError) as exc:
             self._failure(exc)
@@ -176,14 +191,14 @@ class TaskProjectionCache:
         local incoming = tonumber(ARGV[1])
         local status_current = tonumber(redis.call('HGET', KEYS[2], 'generation') or '-1')
         if current > incoming or status_current > incoming then return -1 end
+        local replay = current == incoming and redis.call('HGET', KEYS[1], 'state') == 'ready'
+        if replay and redis.call('HGET', KEYS[1], 'body') ~= ARGV[3] then return -2 end
         if status_current <= incoming then
           redis.call('HSET', KEYS[2], 'generation', ARGV[1], 'status', ARGV[9],
                      'updated_at', ARGV[10])
           redis.call('EXPIRE', KEYS[2], ARGV[11])
         end
-        if current == incoming and redis.call('HGET', KEYS[1], 'state') == 'ready' then
-          local body = redis.call('HGET', KEYS[1], 'body')
-          if body ~= ARGV[3] then return -2 end
+        if replay then
           redis.call('EXPIRE', KEYS[1], ARGV[4])
           return 0
         end

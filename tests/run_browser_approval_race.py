@@ -43,8 +43,9 @@ def main():
                 time.sleep(.1)
             if not server.started:
                 raise RuntimeError('isolated_api_start_timeout')
-            subprocess.run(['node',ROOT/'tests/browser_approval_race.cjs',
-                            str(listener.getsockname()[1])],env=env,timeout=40,check=True)
+            for journey in ('browser_approval_race.cjs', 'browser_workspace_journey.cjs'):
+                subprocess.run(['node',ROOT/'tests'/journey, str(listener.getsockname()[1])],
+                               env=env,timeout=60,check=True)
         finally:
             server.should_exit = True
             thread.join(timeout=10)

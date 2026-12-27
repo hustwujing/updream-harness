@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from sandbox_harness.common.configuration.resources import resource_path
 
+import anyio
 import httpx
 import asyncio
 import base64
@@ -216,6 +217,22 @@ def public_cleanup(value: dict | None, job_id: str) -> dict | None:
         result["error_code"]="cleanup_failed"
         result["troubleshooting_id"]=error_reference("job-worker",job_id,"cleanup_failed")
     return result
+
+
+def transcript_delta(items, base: str) -> dict:
+    """Indices refer only to the caller's previous page. Always read and authorize first."""
+    tokens = base.split(",") if base else []
+    if len(tokens) > 240 or any(not re.fullmatch(r"[A-Za-z0-9_-]{22}", t) for t in tokens):
+        tokens = []
+    previous = {token: index for index,token in enumerate(tokens)}
+    rows = []
+    revisions = []
+    for item in items:
+        raw = item.model_dump_json().encode()
+        digest = base64.urlsafe_b64encode(hashlib.sha256(raw).digest()[:16]).decode().rstrip("=")
+        revisions.append(digest)
+        rows.append(previous[digest] if digest in previous else item)
+    return {"rows":rows, "revisions":revisions}
 
 
 def web_distribution_digest(root: Path) -> str:
@@ -1585,8 +1602,11 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
                          latest: bool = False, before: int | None = None, compact: bool = False):
         if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
-        return await store.items_after(thread_id, after, min(max(limit, 1), 500), request.state.owner_id,
+        items = await store.items_after(thread_id, after, min(max(limit, 1), 500), request.state.owner_id,
             latest=latest, before=before, compact=compact)
+        if latest and compact and request.headers.get("X-Transcript-Delta") == "1" and limit <= 240:
+            return transcript_delta(items, request.headers.get("X-Transcript-Base", ""))
+        return items
 
     @app.get("/api/threads/{thread_id}/execution-graph")
     async def thread_execution_graph(thread_id: str, request: Request, cursor: str = "",
@@ -1825,11 +1845,16 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         async def stream():
             cursor = after;live_cursor='0-0'
             while not await request.is_disconnected():
-                rows = await store.events_after(turn_id, cursor, 1000)
+                # Starlette cancels the stream on disconnect. Let a bounded DB
+                # read release its connection before observing that cancellation.
+                # Never shield the network wait or yield with a connection held.
+                with anyio.fail_after(5, shield=True):
+                    rows = await store.events_after(turn_id, cursor, 1000)
                 for event in rows:
                     cursor = event.sequence
                     yield f"id: {event.sequence}\nevent: {event.kind.value}\ndata: {json.dumps(event.payload, ensure_ascii=False)}\n\n"
-                turn = await store.get_turn(turn_id)
+                with anyio.fail_after(5, shield=True):
+                    turn = await store.get_turn(turn_id)
                 if turn and turn.state.value in {"COMPLETED", "WAITING_USER", "FAILED", "CANCELLED", "PAUSED"} and not rows:
                     return
                 if store.events:

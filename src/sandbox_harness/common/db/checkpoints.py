@@ -160,14 +160,18 @@ class CheckpointTransactions:
                 CheckpointVersionRow.created_at.desc()))).all())
         return [self.checkpoint_version_view(row) for row in rows]
 
-    async def expire_uncommitted_checkpoint_versions(self,max_age_seconds:int)->int:
-        if not 60<=max_age_seconds<=365*86400:
+    async def expire_uncommitted_checkpoint_versions(self,max_age_seconds:int,*,limit:int=256,dry_run:bool=False)->int:
+        if not 60<=max_age_seconds<=365*86400 or not 1<=limit<=10000:
             raise ValueError("checkpoint_expiry_invalid")
         cutoff=now()-timedelta(seconds=max_age_seconds);count=0
         async with self.connections.begin() as db:
-            rows=list((await db.scalars(select(CheckpointVersionRow).where(
+            query=select(CheckpointVersionRow).where(
                 CheckpointVersionRow.state.in_(["STAGING","VERIFIED"]),
-                CheckpointVersionRow.updated_at<cutoff).with_for_update())).all())
+                CheckpointVersionRow.updated_at<cutoff).order_by(
+                    CheckpointVersionRow.updated_at,CheckpointVersionRow.id).limit(limit)
+            if dry_run:
+                return len((await db.scalars(query.with_only_columns(CheckpointVersionRow.id))).all())
+            rows=list((await db.scalars(query.with_for_update(skip_locked=True))).all())
             for row in rows:
                 row.state="INVALID";row.updated_at=now()
                 row.verification_json=json.dumps({"error_code":"checkpoint_staging_expired"},

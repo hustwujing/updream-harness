@@ -51,6 +51,10 @@ def main():
                            env=env, cwd=ROOT, check=True)
 
     check('tests/test_engineering_standards.py', 'tests/test_sql_scan_budget.py::test_scan_guard_rejects_hidden_work',
+          'tests/test_model_usage_report.py', 'tests/test_object_gc.py', 'tests/test_checkpoint_versions.py',
+          'tests/test_domain_handoff.py', 'tests/test_projection_faults.py',
+          'tests/test_thread_navigation.py::test_transcript_delta_covers_mutation_removal_and_bounded_replay',
+          'tests/test_thread_navigation.py::test_http_delta_payload_budget_and_owner_check',
           'tests/test_gateway_security.py', 'tests/test_gateway_input_estimate.py',
           'tests/test_gateway.py', 'tests/test_allocation_dispatch.py', 'tests/test_media_service.py',
           'tests/test_job_coordinator.py', 'tests/test_media_catalog.py', 'tests/test_thread_read.py',
@@ -70,7 +74,7 @@ def main():
             env['ENGINEERING_PG_SOCKET'] = socket
             env['PARALLEL_TEST_POSTGRES_URL'] = (
                 'postgresql+asyncpg://postgres@/postgres?' + urlencode({'host':socket}))
-            check('tests/test_database_capacity.py',
+            check('tests/test_database_capacity.py', 'tests/test_thread_navigation.py::test_latest_transcript_pages_and_deferred_tools',
                   'tests/test_sql_scan_budget.py::test_event_replay_scan_budget',
                   'tests/test_sql_scan_budget.py::test_thread_summary_history_budget',
                   'tests/test_task_projection_postgres.py', 'tests/test_budget_postgres_concurrency.py')

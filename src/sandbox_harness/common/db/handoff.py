@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from dataclasses import asdict, dataclass
 from datetime import timedelta
 from typing import Awaitable, Callable
@@ -112,6 +113,7 @@ class DomainHandoff:
         self.contracts = dict(contracts or DOMAIN_COMMAND_CONTRACTS)
         self.max_delivery_attempts = max_delivery_attempts
         self.max_delivery_age_seconds = max_delivery_age_seconds
+        self._next_backlog_sample = 0.0
 
     async def _identity_lock(self, session, source, identity):
         if session.bind.dialect.name == "postgresql":
@@ -289,10 +291,15 @@ class DomainHandoff:
                 or_(DomainOutbox.next_attempt_at.is_(None), DomainOutbox.next_attempt_at <= now()))
                 .order_by(DomainOutbox.created_at, DomainOutbox.stream_id, DomainOutbox.sequence)
                 .limit(limit))).all())
-            snapshots=(await session.execute(select(DomainOutbox.target,DomainOutbox.state,
-                func.count(),func.min(DomainOutbox.created_at)).where(
-                    DomainOutbox.state!="acknowledged").group_by(
-                        DomainOutbox.target,DomainOutbox.state))).all()
+            # Sample reporting separately from the delivery query. Never skip
+            # eligibility, ordering or dependency checks, including on idle polls.
+            snapshots = []
+            if time.monotonic() >= self._next_backlog_sample:
+                snapshots=(await session.execute(select(DomainOutbox.target,DomainOutbox.state,
+                    func.count(),func.min(DomainOutbox.created_at)).where(
+                        DomainOutbox.state!="acknowledged").group_by(
+                            DomainOutbox.target,DomainOutbox.state))).all()
+                self._next_backlog_sample = time.monotonic() + 15
         timestamp=now()
         for target,state,count,oldest in snapshots:
             business_metric('updream.outbox.backlog',count,target=target,state=state)

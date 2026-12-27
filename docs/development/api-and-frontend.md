@@ -368,3 +368,26 @@ Verify with tests/test_thread_navigation.py, browser_navigation_latency.cjs,
 browser_thread_navigation.cjs and browser_frontend_recovery.cjs. The latency
 fixture holds site jobs for two seconds and checks that the latest message
 is already visible before that request returns.
+
+## Incremental transcript reads
+
+For the visible conversation only, recentItems keeps immutable server rows separate from
+live text overlays. Send X-Transcript-Delta=1 on latest compact pages of at most 240 rows.
+X-Transcript-Base contains up to 240 comma-separated 22-character base64url revisions,
+in previous-page order. The server authorizes and reads the current page before comparing
+revisions. Each response contains parallel rows and revisions arrays. An integer row is
+a zero-based reference into the exact previous page. An object replaces or inserts a
+row. Rows omitted from the new window must leave it. Reject out-of-order, foreign or
+unmatched references and reset the local base on failure. Old servers may return the
+ordinary array. This reduces response traffic, while DB reads and serialization still
+cover the current page. Never use these revisions as permissions or mutation tokens.
+
+An SSE progress burst can refresh just Turns and Items. Any state, approval, lifecycle
+or completion boundary in the burst requires all slices. Give in-flight SSE DB reads a
+bounded opportunity to close on disconnect without shielding client writes or waits.
+
+Run tests/test_thread_navigation.py, web/src/api.test.js and
+tests/run_browser_approval_race.py with a fresh web build. The runner also exercises
+tests/browser_workspace_journey.cjs against an isolated loopback service with a disposable
+data directory. It uses browser interactions for account, attachment, history, offline
+recovery and project-file workflows. Only the local test runner may serve the fixture ID.

@@ -9,12 +9,25 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 
 
+def _media_refs(encoded):
+    try:
+        references=json.loads(encoded)
+    except (TypeError,ValueError):
+        raise ValueError("media_reference_snapshot_invalid") from None
+    if not isinstance(references,list) or any(not isinstance(item,dict) for item in references):
+        raise ValueError("media_reference_snapshot_invalid")
+    refs = [item['object_ref'] for item in references if 'object_ref' in item]
+    if not all(isinstance(ref,str) and ref for ref in refs):
+        raise ValueError("media_reference_snapshot_invalid")
+    return refs
+
+
 async def authoritative_object_references(repositories)->set[str]:
     from sandbox_harness.common.db.models import (
         ArtifactRow, JobArtifactRow, MediaDraftRow, MediaJobOutputRow, MediaJobRow,
         MediaReferenceAssetRow, MediaVoiceCloneRow, ProjectFileRow, SiteDraftFileRow,
         SiteDraftRow, SiteFileRow, ThreadRow, TurnProjectFileRow, UploadRow,
-        CheckpointVersionRow,UserRow,UserSkillDraftFileRow,UserSkillFileRow,
+        CheckpointVersionRow,PauseParticipantRow,UserRow,UserSkillDraftFileRow,UserSkillFileRow,
     )
     result=set()
     async with repositories.accounts.connections() as db:
@@ -25,6 +38,8 @@ async def authoritative_object_references(repositories)->set[str]:
                       UserSkillDraftFileRow,UserSkillFileRow):
             result.update(value for value in (await db.scalars(select(model.object_ref).where(
                 model.object_ref!=""))).all() if value)
+        result.update(value for value in (await db.scalars(select(PauseParticipantRow.checkpoint_ref).where(
+            PauseParticipantRow.state!="RESUMED",PauseParticipantRow.checkpoint_ref!=""))).all() if value)
         result.update(value for value in (await db.scalars(select(ThreadRow.checkpoint_ref).where(
             ThreadRow.checkpoint_ref!=""))).all() if value)
         result.update(value for value in (await db.scalars(select(
@@ -36,11 +51,11 @@ async def authoritative_object_references(repositories)->set[str]:
                 model.object_ref!=""))).all() if value)
         result.update(value for value in (await db.scalars(select(MediaJobRow.output_object_ref).where(
             MediaJobRow.output_object_ref!=""))).all() if value)
-        for encoded in (await db.scalars(select(MediaDraftRow.references_json))).all():
-            try:references=json.loads(encoded or "[]")
-            except (TypeError,ValueError):references=[]
-            result.update(str(item.get("object_ref")) for item in references
-                if isinstance(item,dict) and item.get("object_ref"))
+        # Accepted jobs can retain an older immutable snapshot than their draft.
+        for model in (MediaDraftRow, MediaJobRow):
+            cursor = await db.stream_scalars(select(model.references_json).execution_options(yield_per=128))
+            async for encoded in cursor:
+                result.update(_media_refs(encoded))
     async with repositories.sites.connections() as db:
         for model in (SiteDraftFileRow,SiteFileRow):
             result.update(value for value in (await db.scalars(select(model.object_ref).where(
@@ -70,9 +85,17 @@ class ObjectGarbageCollector:
         if not 1<=grace_seconds<=365*86400 or not 1<=limit<=10000:
             raise ValueError("object_gc_limits_invalid")
         marked=await self._references();now=datetime.now(timezone.utc)
-        objects=await asyncio.to_thread(self.objects.list_objects)
-        candidates=[value for value in objects if value["object_ref"] not in marked
-            and (now-value["modified_at"]).total_seconds()>=grace_seconds][:limit]
+        def scan():
+            candidates=[]
+            count=0
+            listing=getattr(self.objects,"iter_objects",None) or self.objects.list_objects
+            for value in listing():
+                count+=1
+                if len(candidates)<limit and value["object_ref"] not in marked and (
+                        now-value["modified_at"]).total_seconds()>=grace_seconds:
+                    candidates.append(value)
+            return count,candidates
+        object_count,candidates=await asyncio.to_thread(scan)
         deleted=0;rescued=0;bytes_deleted=0
         if not dry_run:
             for value in candidates:
@@ -82,6 +105,7 @@ class ObjectGarbageCollector:
                 deleted+=1;bytes_deleted+=value["size"]
                 await self._audit({"object_ref":value["object_ref"],"size":value["size"],
                     "reason":"unreferenced_after_grace"})
-        return {"marked_count":len(marked),"object_count":len(objects),
+        return {"marked_count":len(marked),"object_count":object_count,
+            "candidate_bytes":sum(item["size"] for item in candidates),
             "candidate_count":len(candidates),"deleted_count":deleted,
             "rescued_count":rescued,"bytes_deleted":bytes_deleted,"dry_run":dry_run}

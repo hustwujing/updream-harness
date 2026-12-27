@@ -353,3 +353,52 @@ async def test_transient_dependency_retry_budget_is_bounded(tmp_path):
     finally:
         await core.close()
         await sites.close()
+
+
+async def test_idle_backlog_sampling_never_postpones_new_work(tmp_path,monkeypatch):
+    from sqlalchemy import event
+    from types import SimpleNamespace
+    import sandbox_harness.common.db.handoff as module
+    core,sites,sender,receiver=await setup_pair(tmp_path)
+    clock=[1.]
+    monkeypatch.setattr(module,'time',SimpleNamespace(monotonic=lambda:clock[0]))
+    counts=[]
+    def record(conn,cursor,sql,params,context,many):
+        if 'GROUP BY' in sql:
+            counts.append(1)
+    event.listen(core.engine.sync_engine,'before_cursor_execute',record)
+    try:
+        for _ in range(30):
+            assert not (await sender.relay({'sites':receiver})).delivered
+        assert len(counts)==1
+        await enqueue(core,sender)
+        assert (await sender.relay({'sites':receiver})).delivered==1
+        clock[0]+=15
+        await sender.relay({'sites':receiver})
+        assert len(counts)==2
+    finally:
+        await core.close()
+        await sites.close()
+
+
+async def test_idle_relay_budget_across_authorities(tmp_path, monkeypatch):
+    from test_execution_graph import graph_store
+    from sqlalchemy import event
+    from types import SimpleNamespace
+    import sandbox_harness.common.db.handoff as module
+    store=await graph_store(tmp_path,'idle')
+    monkeypatch.setattr(module,'time',SimpleNamespace(monotonic=lambda:1.0))
+    reads=[]
+    def observe(conn,cursor,sql,params,context,many):
+        if sql.lstrip().upper().startswith('SELECT'):
+            reads.append('GROUP BY' in sql)
+    for repo in (store.accounts,store.core,store.media,store.sites):
+        event.listen(repo.engine.sync_engine,'before_cursor_execute',observe)
+    try:
+        for _ in range(30):
+            await store.relay_pending()
+            assert not await store.advance_lifecycle_operations()
+        assert sum(reads)==3
+        assert len(reads)<=183
+    finally:
+        await store.close()

@@ -220,3 +220,26 @@ it('distinguishes an ambiguous task write from a gateway outage',async()=>{
  });
  expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+describe('transcript revision reuse',()=>{
+ it('reuses exact immutable rows while replacing updates, dropping evictions and isolating threads',async()=>{
+  const {recentItems}=await import('./api');
+  globalThis.document={baseURI:'https://example.test/'};
+  const a='a'.repeat(22),b='b'.repeat(22),c='c'.repeat(22);
+  const row=(sequence,summary)=>({thread_id:'t',sequence,summary});
+  const results=[
+   {rows:[row(1,'one'),row(2,'partial')],revisions:[a,b]},
+   {rows:[0,row(2,'finished')],revisions:[a,c]},
+   {rows:[1],revisions:[c]},
+   {rows:[0],revisions:[c]},
+  ];
+  globalThis.fetch=vi.fn(async()=>new Response(JSON.stringify(results.shift())));
+  const first=await recentItems('t'),second=await recentItems('t',120,null,first.base);
+  expect(second.items[0]).toBe(first.items[0]);
+  expect(second.items[1].summary).toBe('finished');
+  const third=await recentItems('t',120,null,second.base);
+  expect(third.items).toEqual([row(2,'finished')]);
+  await expect(recentItems('other',120,null,third.base)).rejects.toThrow('缓存');
+  expect(fetch.mock.calls[3][1].headers['X-Transcript-Base']).toBeUndefined();
+ });
+});

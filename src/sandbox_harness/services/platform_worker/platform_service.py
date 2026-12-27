@@ -147,12 +147,13 @@ class PlatformWorker:
         while not self.stop_event.is_set():
             try:
                 expired=await self.store.core.expire_uncommitted_checkpoint_versions(
-                    self.settings.object_gc_grace_seconds)
+                    self.settings.object_gc_grace_seconds,dry_run=self.settings.object_gc_dry_run)
                 result=await collector.run(grace_seconds=self.settings.object_gc_grace_seconds,
                     dry_run=self.settings.object_gc_dry_run)
                 event('object.gc.completed',count=result['deleted_count'],
                     bytes=result['bytes_deleted'],partial=result['dry_run'],
-                    expired_checkpoint_count=expired)
+                    expired_checkpoint_count=0 if self.settings.object_gc_dry_run else expired,
+                    candidate_count=result["candidate_count"])
             except asyncio.CancelledError:raise
             except Exception as exc:event('object.gc.failed',level=40,exc=exc)
             await self._wait(self.settings.object_gc_interval_seconds)
