@@ -210,3 +210,17 @@ def test_manual_and_malformed_overrides_cannot_reenable_retries():
         projected=public_job_result({"error_code":"provider_service_unavailable",**override},
                                     identity="x",origin="media-worker")
         assert projected["retryable"] is False and projected["retry_class"]=="none"
+
+
+def test_legacy_download_marker_refines_guidance_without_rewriting_reference():
+    from types import SimpleNamespace
+    from sandbox_harness.common.contracts.public_errors import public_media_failure
+    row=SimpleNamespace(id="test",provider_job_id="remote",status="failed",
+                        error_code="provider_result_invalid",error_detail="download_primary:invalid_provider_result_url")
+    failure=public_media_failure(row)
+    assert failure["failed_phase"]=="collection" and not failure["retryable"]
+    assert "下载地址" in failure["error_message"] and "无需重新生成" in failure["error_guidance"]
+    row.error_detail+=" private"
+    other=public_media_failure(row)
+    assert other["failed_phase"]=="validation" and "private" not in str(other)
+    assert other["troubleshooting_id"]==failure["troubleshooting_id"]

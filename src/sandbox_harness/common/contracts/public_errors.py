@@ -166,6 +166,15 @@ def public_media_failure(row):
     if status=="failed" and row.error_code in {"provider_service_unavailable","provider_rate_limited",
                                                "provider_poll_deferred","provider_poll_unavailable"}:
         error["error_guidance"]="本次处理已停止。请先核对原任务和已有成果，提供排查编号联系管理员，不要重复提交。"
+    # Retain the code and reference on historical receipts. Only exact,
+    # platform-generated markers may refine the public description.
+    legacy={
+        ("provider_result_invalid","download_primary:invalid_provider_result_url"):"provider_output_url_rejected",
+        ("media_reference_unavailable","ark_asset_AccountFlowLimitExceeded"):"media_reference_rate_limited",
+    }.get((row.error_code,row.error_detail)) if isinstance(row.error_detail,str) else None
+    if legacy and status=="failed":
+        cause=JOB_ERROR_CONTRACTS[legacy]
+        error.update(error_message=cause.message,error_guidance=cause.guidance,failed_phase=cause.phase)
     return error
 
 

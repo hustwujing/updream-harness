@@ -374,7 +374,7 @@ class MediaWorker:
                         error_detail=detail, retry_after_seconds=delay)
                     event("media.reference.retry_scheduled", job_id=job["id"], error_code="provider_rate_limited")
                     return
-            error_code = ("provider_rate_limited" if exc.rate_limited else "media_reference_policy_rejected"
+            error_code = ("media_reference_rate_limited" if exc.rate_limited and not job.get("provider_job_id") and not job.get("provider_started_at") else "media_reference_policy_rejected"
                 if "SensitiveContentDetected" in detail or "PolicyViolation" in detail
                 else "media_reference_unavailable")
             await self.store.update_media_job(job["id"], self.owner, job["generation"], status="failed", phase="terminal",
@@ -418,10 +418,12 @@ class MediaWorker:
                 event("media.job.unknown", level=40, job_id=job["id"], provider=job["provider"],
                     model=job["model"], failure_stage=stage, exc=exc)
         except ValueError as exc:
+            rejected=stage.startswith("download_") and str(exc)=="invalid_provider_result_url"
+            code="provider_output_url_rejected" if rejected else "provider_result_invalid"
             await self.store.update_media_job(job["id"], self.owner, job["generation"], status="failed", phase="terminal",
-                error_code="provider_result_invalid", error_detail=f"{stage}:{type(exc).__name__}")
+                error_code=code, error_detail=f"{stage}:{type(exc).__name__}")
             event("media.job.invalid_result", level=40, job_id=job["id"], provider=job["provider"],
-                model=job["model"], failure_stage=stage, error_code="provider_result_invalid")
+                model=job["model"], failure_stage=stage, error_code=code)
         except Exception as exc:
             if stage.startswith(("download_","object_store_")):
                 await self.store.release_media_job_lease(job["id"],self.owner,job["generation"],

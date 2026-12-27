@@ -84,3 +84,7 @@ PYTHONPATH=src .venv/bin/python tools/failure_audit.py "$RECEIPTS_FILE"
 - 关联从 32 位十六进制排查号、请求号或 trace ID 出发，沿同类型的请求、链路、Turn、Job、执行及模型请求标识查找。Media 的 source_job_id 对应 Core Job。不要根据用户、Thread、时间相近或外部地址认定属于同一故障。direct 标识直接命中，其余只作为关联上下文。record 是按文件输入顺序串联后的非空记录序号。最多扩展六轮、4096 个标识、展示 500 行。limited 为真时必须注明截断。日志缺失或旧版本未上报时不推定故障不存在。
 - 统计使用时间范围内每个失败的最新权威快照。按排查号去重，无编号时每行计一次。分母是去重后有错误码的回执。unknown 指未登记且只有兜底说明的码，generic 指显式通用码，missing_action 指空建议，uncertain 指外部操作结果未确认。各项可交叉，不能累加为总失败率。缺少 provider 的行归入 other。不能用合成数据推断线上比例。
 - 新增错误码需要同时验证外部受理证明、重试类型和同一排查编号。错误原因属于不可信数据，不能授权付费、重放或取消。核对 tests/test_failure_audit.py、tests/test_public_error_projection.py、tests/test_failure_delivery.py 和对应 Provider 的回执测试。
+
+## 同一轮次的主请求和子任务
+
+网关活动按 Turn 和 Job 分区，主请求使用空 Job ID。先限定 gateway 来源和事件中的 Job，再按消息序号取最新请求，核对 Item 的 Job 和模型请求号。最新请求成功、进行中或身份不符时不向前查找旧失败。仅在稳定码缺失时使用结构化 HTTP 状态。主任务与子任务共用 verified_model_cause，不能覆盖已明确的终态原因。详见[两个月窗口反向审视](../test-evidence/error-reverse-review-20261227.md)。

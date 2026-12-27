@@ -23,7 +23,7 @@ from sandbox_harness.common.configuration.config import (
 from sandbox_harness.common.contracts.domain import (EventKind, Harness, ItemType, RuntimeResult, TERMINAL, TurnCreate, TurnState, TurnView, now)
 from sandbox_harness.common.storage.objects import (ObjectStore, object_chunks)
 from sandbox_harness.common.storage.checkpoints import (verify_checkpoint_archive)
-from sandbox_harness.common.contracts.errors import TURN_FAILURES, public_failure
+from sandbox_harness.common.contracts.errors import TURN_FAILURES, public_failure, verified_model_cause
 from sandbox_harness.common.contracts.public_errors import public_error_event
 from sandbox_harness.common.contracts.projectfs import (ProjectFSError,
     ProjectFSErrorCode,projectfs_error)
@@ -83,12 +83,8 @@ def turn_exception_code(exc):
 async def reconcile_native_model_error(store,turn_id:str,error_code:str,error_detail:str)->tuple[str,str]:
     if error_code not in {'model_rate_limited','harness_failed','other'}:return error_code,error_detail
     observed=await store.latest_model_activity_error(turn_id)
-    if error_code == 'model_rate_limited':
-        if observed in {'model_token_budget_exhausted', 'model_token_budget_busy'}:
-            return observed, observed
-    elif observed in TURN_FAILURES and observed.startswith("model_"):
-        return observed, observed
-    return error_code,error_detail
+    resolved=verified_model_cause(error_code,observed)
+    return (resolved,resolved) if resolved!=error_code else (error_code,error_detail)
 
 
 class CheckpointRestoreError(RuntimeError):

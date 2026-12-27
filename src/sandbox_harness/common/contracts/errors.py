@@ -93,6 +93,10 @@ def error_envelope(exc: BaseException | None = None, *, code: str, origin: str,
 
 # Only verified codes select these messages. No upstream strings enter the templates.
 TURN_FAILURES = {
+    "sandbox_not_found": ("execution", "找不到本轮使用的执行环境。",
+        "请先查看已保存的文件和外部任务进度，再从未完成的步骤继续。"),
+    "background_job_failed": ("execution", "后台任务未能完成。",
+        "请在工作区查看失败的后台任务和已有输出，修正后只继续未完成的步骤。"),
     "model_token_budget_exhausted": ("capacity", "本轮模型上下文和输出的总预算已用完。",
         "请减少图片预览或长工具输出，分段继续。"),
     "model_token_budget_busy": ("capacity", "本轮的模型预算暂时被其他请求占用。",
@@ -150,6 +154,37 @@ TURN_FAILURES = {
     "cleanup_failed": ("cleanup", "保存结果或释放环境时发生异常。",
         "请先查看已保存的文件和任务状态，避免重复执行。"),
 }
+
+MODEL_TRANSPORT_CODES = {
+    "ConnectError": "model_connection_failed", "ConnectTimeout": "model_connection_failed",
+    "ModelUpstreamIdleTimeout": "model_response_idle_timeout",
+    "ReadError": "model_stream_incomplete", "RemoteProtocolError": "model_stream_incomplete",
+    "stream_incomplete": "model_stream_incomplete",
+}
+_HTTP_CODES = {
+    400:"model_upstream_rejected", 401:"model_access_denied", 403:"model_access_denied",
+    404:"model_route_unavailable", 408:"model_response_timeout", 413:"model_upstream_too_large",
+    422:"model_upstream_rejected", 429:"model_rate_limited", 503:"model_service_overloaded",
+    504:"model_response_timeout",
+}
+
+
+def model_http_failure(status)->str:
+    if type(status) is not int:
+        return ""
+    if status in _HTTP_CODES:
+        return _HTTP_CODES[status]
+    return "model_upstream_unavailable" if 500<=status<600 else ""
+
+
+def verified_model_cause(native:str,observed:str)->str:
+    """Only a matching gateway receipt can refine a generic execution failure."""
+    if native=="model_rate_limited":
+        return observed if observed in {"model_token_budget_exhausted","model_token_budget_busy"} else native
+    if native in {"other","harness_failed"} and observed in TURN_FAILURES and observed.startswith("model_"):
+        return observed
+    return native
+
 
 _PUBLIC_ERRORS = {
     **{code: (code, message, action) for code, (_, message, action) in TURN_FAILURES.items()},

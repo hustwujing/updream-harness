@@ -15,6 +15,7 @@ from sandbox_harness.common.sandbox.job_allocation import (SandboxAllocationOwne
 from sandbox_harness.common.security.grants import (GrantAuthority, JobGrantRequest, TurnGrantRequest)
 from sandbox_harness.common.execution.job_adapters import (AdapterStatus, AdapterSubmission, BaseJobAdapter, JobExecutionContext, PreAcceptCancelled, PreAcceptFailure, SubmissionRecovery, SubmissionOutcomeUnknown, SubmissionInterrupted, reserve_job_resources, recover_resource_reservation)
 from sandbox_harness.common.contracts.job_contracts import (JobState, TERMINAL_JOB_STATES)
+from sandbox_harness.common.contracts.errors import verified_model_cause
 from sandbox_harness.common.contracts.job_errors import (ArtifactCollectionCardinalityError)
 from sandbox_harness.common.artifacts.artifact_gateway import (ArtifactEmission, ArtifactGateway)
 from sandbox_harness.common.scheduling.scheduler import (ResourceRequest, Scheduler)
@@ -692,6 +693,13 @@ class SandboxChildBackend(SandboxAllocationOwner):
         state={'completed':JobState.SUCCEEDED,'failed':JobState.FAILED,
             'cancelled':JobState.CANCELLED,'blocked':JobState.BLOCKED,
             'waiting_user':JobState.BLOCKED}.get(status,JobState.UNKNOWN)
+        native=result.get("error_code") or "harness_failed"
+        if state==JobState.FAILED and native in ("other","harness_failed","model_rate_limited"):
+            observed=await self.store.latest_model_activity_error(context.job.origin_turn_id,job_id=context.job.id)
+            resolved=verified_model_cause(native,observed)
+            result={**result,"error_code":resolved}
+            if resolved!=native:
+                result["error_detail"]=json.dumps({"origin":"gateway","native_code":native,"code":resolved})
         return AdapterStatus(True,state,result)
 
     async def cancel(self,context:JobExecutionContext,external_execution_id:str,

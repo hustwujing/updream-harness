@@ -1155,3 +1155,24 @@ def test_media_child_checks_installed_fonts_and_ffmpeg_duration_before_long_rend
     reviewer=media.model_copy(update={'adapter':'reviewer-harness',
         'parameters':{'objective':'Check inputs','review_context':{}}})
     assert 'fc-match' not in HarnessJobAdapter.execution_prompt(reviewer)
+
+
+async def test_child_failure_uses_own_gateway_record_only(tmp_path,monkeypatch):
+    from sandbox_harness.common.contracts.public_errors import public_job_result
+    from unittest.mock import AsyncMock
+    lookup=AsyncMock(return_value="model_response_failed")
+    backend=SandboxChildBackend(pool=SimpleNamespace(),runtime=SimpleNamespace(),
+        store=SimpleNamespace(latest_model_activity_error=lookup),objects=SimpleNamespace(),
+        settings=Settings(backend="fake",data_root=tmp_path),token_factory=lambda *args:None)
+    monkeypatch.setattr(backend,"_sandbox",AsyncMock(return_value=SimpleNamespace(id="sandbox")))
+    monkeypatch.setattr(backend,"_execution_status",AsyncMock(return_value={"result":{
+        "status":"failed","error_code":"other","error_detail":"unsafe"}}))
+    monkeypatch.setattr(backend,"_ensure_collector",lambda *args:None)
+    monkeypatch.setattr(backend,"_settle_collector",AsyncMock(return_value=True))
+    context=SimpleNamespace(job=SimpleNamespace(id="a"*32,origin_turn_id="b"*32))
+    status=await backend.status(context,"execution",{})
+    lookup.assert_awaited_once_with("b"*32,job_id="a"*32)
+    failure=public_job_result(status.result,identity=context.job.id,origin="job-worker")
+    assert failure["error_code"]=="model_response_failed"
+    assert "模型" in failure["error_message"] and failure["error_guidance"]
+    assert "unsafe" not in str(failure)

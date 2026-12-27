@@ -9,7 +9,7 @@ import uuid
 import sandbox_harness.common.observability.observability as obs
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind,Status,StatusCode
-from sandbox_harness.common.contracts.errors import TURN_FAILURES, error_reference
+from sandbox_harness.common.contracts.errors import TURN_FAILURES, error_reference, MODEL_TRANSPORT_CODES, model_http_failure
 from sandbox_harness.common.contracts.domain import (EventKind, RuntimeEvent)
 
 logger = logging.getLogger(__name__)
@@ -43,33 +43,18 @@ _UPSTREAM_CODES = {
     "overloaded_error": "model_service_overloaded",
     "model_not_found": "model_route_unavailable",
 }
-_TRANSPORT_CODES = {
-    "ConnectError": "model_connection_failed", "ConnectTimeout": "model_connection_failed",
-    "ModelUpstreamIdleTimeout": "model_response_idle_timeout",
-    "ReadError": "model_stream_incomplete", "RemoteProtocolError": "model_stream_incomplete",
-    "stream_incomplete": "model_stream_incomplete",
-}
-_HTTP_CODES = {
-    400:"model_upstream_rejected", 401:"model_access_denied", 403:"model_access_denied",
-    404:"model_route_unavailable", 408:"model_response_timeout", 413:"model_upstream_too_large",
-    422:"model_upstream_rejected", 429:"model_rate_limited", 503:"model_service_overloaded",
-    504:"model_response_timeout",
-}
-
-
 def model_failure_code(status, code, probe):
     if probe.output_limit_reached and code in {"", "stream_incomplete"}:
         return "model_output_limit_reached"
     if code and code not in {"stream_incomplete", "model_response_failed"}:
-        return _TRANSPORT_CODES.get(code, code)
+        return MODEL_TRANSPORT_CODES.get(code, code)
     if probe.reported_code:
         return _UPSTREAM_CODES[probe.reported_code]
-    if status in _HTTP_CODES:
-        return _HTTP_CODES[status]
-    if status is not None and 500 <= status < 600:
-        return "model_upstream_unavailable"
+    http_code=model_http_failure(status)
+    if http_code:
+        return http_code
     if code or probe.failed or status is None or status >= 400:
-        return _TRANSPORT_CODES.get(code, code or "model_response_failed")
+        return MODEL_TRANSPORT_CODES.get(code, code or "model_response_failed")
     return ""
 
 
@@ -388,7 +373,7 @@ class ModelActivity:
                     failure_stage=TURN_FAILURES.get(error_code, ("internal",))[0],
                     troubleshooting_id=(error_reference("broker", self.claims.turn_id, error_code)
                         if not getattr(self.claims,"job_id","") and error_code in TURN_FAILURES else ""),
-                    reason=self.probe.reported_code or (original_code if original_code in _TRANSPORT_CODES else "unreported"),
+                    reason=self.probe.reported_code or (original_code if original_code in MODEL_TRANSPORT_CODES else "unreported"),
                     **{"http.response.status_code":status_code})
             self.span.set_attributes(obs.sanitize({'duration_ms':round((time.monotonic()-self.started)*1000,3),'header_ms':self.header_ms,'first_output_ms':self.first_output_ms,'outcome':'failed' if failed else 'success'}))
             if failed:self.span.set_status(Status(StatusCode.ERROR))

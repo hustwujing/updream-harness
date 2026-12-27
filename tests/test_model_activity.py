@@ -199,3 +199,54 @@ async def test_incomplete_model_response_keeps_usage_and_bounded_error(streaming
     assert sink.last['payload']['error_code']==expected
     assert sink.last['payload']['output_tokens']==8192
     assert reason not in json.dumps(sink.last)
+
+
+async def test_gateway_cause_isolated_between_primary_and_child_jobs(tmp_path):
+    import os
+    url=os.getenv("SCOPE_TEST_POSTGRES_URL") or "sqlite+aiosqlite:///"+str(tmp_path/"scope.db")
+    store=CoreRepository(url,namespace="scope")
+    await store.initialize()
+    try:
+        profile=HarnessCatalog().resolve("codex","gpt-5.6","standard")
+        thread=await store.create_thread(ThreadCreate(harness=Harness.CODEX,model=profile.model,title="scope"),profile,"owner")
+        turn,_,_=await store.create_turn(thread.id,TurnCreate(message="hello",idempotency_key="scope-primary"),profile,"owner")
+        async def finish(job_id,code):
+            activity=ModelActivity(store,SimpleNamespace(thread_id=thread.id,turn_id=turn.id,
+                model=profile.model,job_id=job_id))
+            await activity.start()
+            await activity.finish(200,code)
+        await finish("","model_output_limit_reached")
+        await finish("a"*32,"model_response_failed")
+        await finish("b"*32,"")
+        assert await store.latest_model_activity_error(turn.id)=="model_output_limit_reached"
+        assert await store.latest_model_activity_error(turn.id,job_id="a"*32)=="model_response_failed"
+        assert await store.latest_model_activity_error(turn.id,job_id="b"*32)==""
+        await finish("a"*32,"")
+        assert await store.latest_model_activity_error(turn.id,job_id="a"*32)==""
+    finally:
+        await store.close()
+
+
+@pytest.mark.parametrize("status,code,expected",[
+    (502,"","model_upstream_unavailable"),(200,"model_response_failed","model_response_failed"),
+    (200,"RemoteProtocolError","model_stream_incomplete"),(200,"",""),(502,"model_output_limit_reached","model_output_limit_reached")])
+async def test_failed_gateway_receipt_requires_matching_source(tmp_path,status,code,expected):
+    from sqlalchemy import update
+    from sandbox_harness.common.db.models import ItemRow
+    store=Store("sqlite+aiosqlite:///"+str(tmp_path/"gateway.db"))
+    await store.initialize()
+    try:
+        profile=HarnessCatalog().resolve("codex","gpt-5.6","standard")
+        thread=await store.create_thread(ThreadCreate(harness=Harness.CODEX,model=profile.model,title="scope"),profile,"owner")
+        turn,_,_=await store.create_turn(thread.id,TurnCreate(message="hello",idempotency_key="scope-failure"),profile,"owner")
+        request=ModelActivity(store,SimpleNamespace(thread_id=thread.id,turn_id=turn.id,model=profile.model,job_id="a"*32))
+        await request.start()
+        await store.update_model_activity(request.item_id,phase="failed",status="failed",
+            payload={"model":profile.model,"http_status":status,"error_code":code,"model_request_id":request.request_id,"job_id":"a"*32})
+        assert await store.latest_model_activity_error(turn.id,job_id="a"*32)==expected
+        async with store.connections.begin() as db:
+            await db.execute(update(ItemRow).where(ItemRow.id==request.item_id).values(
+                payload_json=json.dumps({"job_id":"a"*32,"model_request_id":"wrong","http_status":502})))
+        assert await store.latest_model_activity_error(turn.id,job_id="a"*32)==""
+    finally:
+        await store.close()

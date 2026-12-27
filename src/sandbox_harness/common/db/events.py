@@ -7,6 +7,7 @@ from sqlalchemy import (Text, case, func, select, text, update)
 from sqlalchemy.orm import with_expression
 from sqlalchemy.ext.asyncio import (AsyncSession)
 from sandbox_harness.common.contracts.domain import (RuntimeEvent, Event, EventKind, Item, ItemType, TurnState, identifier, now)
+from sandbox_harness.common.contracts.errors import MODEL_TRANSPORT_CODES, model_http_failure
 from sandbox_harness.common.contracts.public_errors import public_error_event
 from .models import (EventRow, InteractionRow, ItemRow, ThreadRow, TurnRow, UserSkillRow,canonical_json,
                      utc_datetime)
@@ -279,19 +280,36 @@ class EventsTransactions:
             await self.events.publish_live('turn',turn_id,value)
 
 
-    async def latest_model_activity_error(self,turn_id:str)->str:
+    async def latest_model_activity_error(self,turn_id:str,*,job_id:str="")->str:
         async with self.connections() as db:
-            row=(await db.execute(select(ItemRow).join(EventRow,
+            # Primary and delegated requests share the origin Turn. Fence the
+            # request scope before ordering, using the immutable gateway event.
+            if db.get_bind().dialect.name=="postgresql":
+                scope=func.jsonb_extract_path_text(EventRow.payload_json,"job_id")
+            else:
+                scope=func.json_extract(EventRow.payload_json,"$.job_id")
+            latest=(await db.execute(select(ItemRow,EventRow.source_execution_id).join(EventRow,
                 (EventRow.item_id==ItemRow.id)&(EventRow.turn_id==ItemRow.turn_id)).where(
                 ItemRow.turn_id==turn_id,ItemRow.type==ItemType.PLAN.value,
-                EventRow.source_execution_id.startswith('gateway:')
-                ).order_by(ItemRow.sequence.desc()).limit(1))).scalar_one_or_none()
-        if row is None or row.status!='failed':return ''
-        try:value=json.loads(row.payload_json or '{}')
-        except (TypeError,ValueError):return ''
-        code=value.get('error_code') if isinstance(value,dict) and value.get('model_request_id') else ''
-        if isinstance(code,str) and re.fullmatch(r'[a-z][a-z0-9_.-]{0,159}',code):return code
-        return ''
+                EventRow.source_execution_id.startswith('gateway:'),func.coalesce(scope,'')==job_id
+                ).order_by(ItemRow.sequence.desc()).limit(1))).first()
+        if not latest:
+            return ""
+        row,source=latest
+        if row.status!="failed":
+            return ""
+        try:value=json.loads(row.payload_json or "{}")
+        except (TypeError,ValueError):return ""
+        if (not isinstance(value,dict) or value.get("job_id","")!=job_id
+                or not value.get("model_request_id") or source!="gateway:"+str(value["model_request_id"])):
+            return ""
+        code=value.get("error_code")
+        if not code:
+            return model_http_failure(value.get("http_status"))
+        if isinstance(code,str):
+            code=MODEL_TRANSPORT_CODES.get(code,code)
+            if re.fullmatch(r"[a-z][a-z0-9_.-]{0,159}",code):return code
+        return ""
 
 
     async def runtime_event_recorded(self, turn_id: str, execution_id: str, source_sequence: int) -> bool:

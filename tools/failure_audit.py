@@ -10,8 +10,8 @@ import re
 from sandbox_harness.common.contracts.errors import TURN_FAILURES,public_failure
 from sandbox_harness.common.contracts.job_errors import JOB_ERROR_CONTRACTS
 
-PROVIDERS={"ark","minimax","happywan","pixverse","tripo","local-qwen-layered"}
-GENERIC={"provider_submission_rejected","worker_error","worker_internal_error","provider_processing_failed","execution_failed",
+PROVIDERS={"ark","alibaba","minimax","happywan","pixverse","tripo","local-qwen-layered"}
+GENERIC={"other","provider_submission_rejected","worker_error","worker_internal_error","provider_processing_failed","execution_failed",
          "harness_failed","request_failed","task_operation_failed","service_temporarily_unavailable"}
 KEYS=("troubleshooting_id","request_id","turn_id","job_id","execution_id","model_request_id")
 REFERENCE=re.compile(r"[0-9a-f]{32}")

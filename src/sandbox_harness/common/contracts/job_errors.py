@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .errors import TURN_FAILURES
+
 
 ERROR_PHASES=frozenset({'input_validation','authorization','capacity','submission','status',
     'execution','collection','validation','review','cancellation','reconciliation','cleanup',
@@ -44,6 +46,17 @@ def _contract(message,guidance,phase,*,retryable=False,retry_class='none',side_e
 
 
 JOB_ERROR_CONTRACTS={
+    **{code:_contract(message,action,phase,side_effect='possible')
+       for code,(phase,message,action) in TURN_FAILURES.items()
+       if code.startswith('model_') or code=='background_job_failed'},
+    'harness_failed':_contract('子任务执行失败，未收到可用的完成结果',
+        '请在运行图核对该子任务的最后一步和已交付文件，保留成功的同组结果。','execution',side_effect='possible'),
+    'other':_contract('子任务未完成，执行器没有提供具体原因',
+        '请核对原任务进度和已有成果。若仍无法定位，请提供排查编号，不要重复提交。','execution',side_effect='possible'),
+    'provider_output_url_rejected':_contract('生成服务已返回结果，但文件下载地址未通过安全校验',
+        '请保留原任务并提供排查编号，联系管理员核对下载地址和允许访问的域名。无需重新生成。','collection',side_effect='completed'),
+    'media_reference_rate_limited':_contract('参考素材传输持续受到服务限流，已停止等待',
+        '请保留原素材，稍后再提交失败项。无需修改素材格式。','submission'),
     # Provider request and execution failures.
     'provider_submission_rejected':_contract('外部服务拒绝了本次提交，未返回有效任务编号',
         '请检查已选模型、参数和素材。若原因仍不明确，请提供排查编号联系管理员，不要原样重复提交。','submission'),

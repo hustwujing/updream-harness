@@ -716,7 +716,7 @@ async def test_reference_rate_limit_defers_before_generation_and_preserves_ident
     await value.process({**job,"generation":3})
     assert len(store.releases)==2
     assert store.updates[-1][2]["status"]=="failed"
-    assert store.updates[-1][2]["error_code"]=="provider_rate_limited"
+    assert store.updates[-1][2]["error_code"]=="media_reference_rate_limited"
 
 
 @pytest.mark.asyncio
@@ -993,3 +993,19 @@ async def test_tripo_receipt_keeps_provider_namespace_and_uncertain_submission(m
         "provider_job_id":"","generation_mode":"text_to_model","parameters":{"prompt":"cube"}})
     assert result.status==("unknown" if status>=500 else "failed")
     assert result.error_code==expected and len(client.posts)==1
+
+
+async def test_rejected_output_url_preserves_generation_and_never_recreates(monkeypatch,tmp_path):
+    store=Store()
+    value=worker(store)
+    value.staging_root=tmp_path/"outputs"
+    async def execute(job):
+        assert job["provider_job_id"]=="accepted"
+        return ProviderResult("success",provider_job_id="accepted",url="http://invalid.test/audio")
+    monkeypatch.setattr(value,"_execute",execute)
+    await value.process({"id":"job","generation":1,"kind":"audio","model":"speech",
+        "provider":"minimax","adapter":"minimax_t2a","status":"running",
+        "phase":"provider_polling","provider_job_id":"accepted","references":[]})
+    final=store.updates[-1][2]
+    assert final["status"]=="failed" and final["error_code"]=="provider_output_url_rejected"
+    assert not store.releases and "invalid.test" not in final["error_detail"]
