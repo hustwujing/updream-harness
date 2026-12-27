@@ -976,3 +976,20 @@ async def test_provider_output_http_failure_schedules_safe_download_retry(monkey
         "error_code": "provider_output_unavailable", "error_detail": "download_primary:HTTPStatusError",
         "retry_after_seconds": 15,"generation":1}
     assert not any(update[2].get("status") == "unknown" for update in store.updates)
+
+
+@pytest.mark.parametrize("status,code,expected",[
+    (401,1002,"provider_authentication_failed"),
+    (422,"InvalidParameter.size","provider_input_invalid"),
+    (403,"PermissionDenied","provider_permission_denied"),
+    (500,"InvalidParameter","provider_submission_outcome_unknown"),
+])
+async def test_tripo_receipt_keeps_provider_namespace_and_uncertain_submission(monkeypatch,status,code,expected):
+    value=worker()
+    client=Client([Response({"code":code,"data":{}},status)])
+    async def factory():return client
+    monkeypatch.setattr(value,"_client",factory)
+    result=await value._tripo({"id":"job","generation":1,"model":"v3.1-20260211",
+        "provider_job_id":"","generation_mode":"text_to_model","parameters":{"prompt":"cube"}})
+    assert result.status==("unknown" if status>=500 else "failed")
+    assert result.error_code==expected and len(client.posts)==1

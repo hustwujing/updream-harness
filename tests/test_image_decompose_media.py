@@ -424,3 +424,23 @@ async def test_handoff_rejects_artifact_from_another_owner_and_thread(tmp_path):
         assert await store.media_execution_for_job(jobs[0].id,'owner') is None
         assert (await store.get_artifact_for_owner(artifact.id,'different-owner')).id==artifact.id
     finally:await store.close()
+
+
+@pytest.mark.parametrize("receipt,expected",[
+    ({"id":"other","status":"failed"},"provider_result_unresolved"),
+    ({"id":"own","status":"failed","error_code":"provider_input_invalid"},"provider_input_invalid"),
+    ({"status":"failed","error_code":"provider_rate_limited"},"provider_processing_failed"),
+])
+async def test_decompose_poll_checks_identity_and_does_not_retry_failed_work(receipt,expected,monkeypatch):
+    from sandbox_harness.services.media_worker.image_decompose_provider import ImageDecomposeProvider
+    value=object.__new__(ImageDecomposeProvider)
+    requests=[]
+    def handle(request):
+        requests.append(request.method)
+        return httpx.Response(200,json=receipt)
+    monkeypatch.setattr(value,"_client",lambda:httpx.AsyncClient(
+        base_url="http://127.0.0.1",transport=httpx.MockTransport(handle)))
+    result=await value.poll({"provider_job_id":"own"})
+    assert result.provider_job_id=="own" and result.error_code==expected
+    assert result.status==("unknown" if expected=="provider_result_unresolved" else "failed")
+    assert requests==["GET"]

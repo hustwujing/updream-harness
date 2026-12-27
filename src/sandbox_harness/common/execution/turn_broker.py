@@ -64,6 +64,22 @@ class RuntimeDiagnosticState:
     counters:dict[str,int]
 
 
+def turn_exception_code(exc):
+    """Keep explicit outer semantics. Only registered causes may refine wrappers."""
+    current=exc
+    for _ in range(6):
+        code=getattr(current,"error_code",None)
+        if (isinstance(code,str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_.:-]{0,79}",code)
+                and (current is exc or code in TURN_FAILURES)):
+            return code
+        if isinstance(current,(httpx.ReadError,httpx.ReadTimeout,httpx.RemoteProtocolError)):
+            return "runtime_transport_interrupted"
+        if current.__cause__ is None:
+            break
+        current=current.__cause__
+    return type(exc).__name__
+
+
 async def reconcile_native_model_error(store,turn_id:str,error_code:str,error_detail:str)->tuple[str,str]:
     if error_code not in {'model_rate_limited','harness_failed','other'}:return error_code,error_detail
     observed=await store.latest_model_activity_error(turn_id)
@@ -1914,8 +1930,9 @@ class Broker:
                 if sandbox and not lost_lease:
                     try:
                         await self.runtime.cancel(sandbox)
-                    except Exception:
-                        pass
+                    except Exception as cancel_error:
+                        event("turn.runtime.cancel_unconfirmed",level=logging.WARNING,exc=cancel_error,
+                            turn_id=turn.id,execution_id=turn.runtime_execution_id)
         except Exception as exc:
             allocation_wait=(isinstance(exc,SandboxCreateOutcomeUnknown) or
                 isinstance(exc,RuntimeError) and str(exc)=="sandbox_creation_requires_reconciliation")
@@ -1924,12 +1941,10 @@ class Broker:
                 event("turn.sandbox.reconciliation_wait",level=logging.WARNING,turn_id=turn.id,
                     generation=generation,error_code="sandbox_creation_outcome_unknown")
             else:
-                error_code = getattr(exc, "error_code", type(exc).__name__)
-                if not getattr(exc, "error_code", None) and isinstance(exc, (
-                        httpx.ReadError, httpx.ReadTimeout, httpx.RemoteProtocolError)):
-                    error_code = "runtime_transport_interrupted"
+                error_code = turn_exception_code(exc)
                 error_detail = str(exc)
-                event("turn.execution.failed",level=logging.ERROR,exc=exc,turn_id=turn.id,execution_id=turn.runtime_execution_id)
+                event("turn.execution.failed",level=logging.ERROR,exc=exc,turn_id=turn.id,
+                    error_code=error_code,execution_id=turn.runtime_execution_id)
                 if sandbox and not lost_lease and workspace_restore_confirmed:
                     try:
                         await self._state(turn.id, TurnState.CHECKPOINTING, sandbox_id=sandbox.id)

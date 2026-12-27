@@ -71,3 +71,16 @@
 - 在 `common/contracts/errors.py` 的 `TURN_FAILURES` 登记阶段、影响和可行操作。公开字段由 `public_errors.py` 投影。主任务的 error_message、error_action、error_phase、troubleshooting_id 分别对应历史事件中的 detail、action、phase、troubleshooting_id。恢复和旧事件读取也应用这一投影。清理前不提前发送原始终态异常。前端只能格式化服务端提供的公开信息。
 - Job 与媒体保留现有受理身份、重试类别和副作用状态。操作是否生效未知时，优先提示核对原任务并避免重复提交。已确认生成而下载失败时指导获取原成果。对外可核实的原因继续通过 external_error_detail 有界脱敏封装，不直接读取私有 error_detail。
 - 复审时分别验证精确原因、同一 HTTP 状态的不同归因、历史记录与即时事件一致性、用户可执行建议、排查编号跨页面一致性，以及故障恢复不会触发重复提交。单独记录真实供应商验证范围和未覆盖项。
+
+## 按编号定位和统计公开回执
+
+仅使用获准读取的本地导出。工具不连接数据库，不请求供应商。排查命令读取结构化 JSONL 日志。统计命令的输入是失败回执，每行一个已经公开投影的扁平对象，字段使用 error_code、error_guidance 或 error_action、troubleshooting_id、provider、side_effect_state。任务主错误也可使用 code 和 action。不要混用日志和回执，不要为生成报告导出请求或生成内容。
+
+```sh
+PYTHONPATH=src .venv/bin/python tools/failure_audit.py --reference "$REFERENCE" "$LOG_FILE"
+PYTHONPATH=src .venv/bin/python tools/failure_audit.py "$RECEIPTS_FILE"
+```
+
+- 关联从 32 位十六进制排查号、请求号或 trace ID 出发，沿同类型的请求、链路、Turn、Job、执行及模型请求标识查找。Media 的 source_job_id 对应 Core Job。不要根据用户、Thread、时间相近或外部地址认定属于同一故障。direct 标识直接命中，其余只作为关联上下文。record 是按文件输入顺序串联后的非空记录序号。最多扩展六轮、4096 个标识、展示 500 行。limited 为真时必须注明截断。日志缺失或旧版本未上报时不推定故障不存在。
+- 统计使用时间范围内每个失败的最新权威快照。按排查号去重，无编号时每行计一次。分母是去重后有错误码的回执。unknown 指未登记且只有兜底说明的码，generic 指显式通用码，missing_action 指空建议，uncertain 指外部操作结果未确认。各项可交叉，不能累加为总失败率。缺少 provider 的行归入 other。不能用合成数据推断线上比例。
+- 新增错误码需要同时验证外部受理证明、重试类型和同一排查编号。错误原因属于不可信数据，不能授权付费、重放或取消。核对 tests/test_failure_audit.py、tests/test_public_error_projection.py、tests/test_failure_delivery.py 和对应 Provider 的回执测试。

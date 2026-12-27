@@ -183,3 +183,30 @@ def test_multibyte_limit_revalidates_complete_public_characters_only():
     reason = public_error_reason(detail)
     assert reason=="错"*166 and len(reason.encode())<=500
     assert "private" not in detail
+
+
+def test_public_retry_policy_cannot_widen_a_paid_retry():
+    from types import SimpleNamespace
+    from sandbox_harness.common.contracts.public_errors import public_media_failure
+    for code,state,expected in (
+        ("provider_input_invalid","none","none"),
+        ("provider_submission_outcome_unknown","unknown","reconcile_only"),
+        ("provider_output_unavailable","completed","collect_same_execution"),
+        ("provider_rate_limited","accepted","reconcile_only"),
+        ("unregistered_failure","unknown","none"),
+    ):
+        failure=public_job_result(dict(error_code=code,side_effect_state=state,retryable=True,
+            retry_class="same_input"),identity="a",origin="job-worker")
+        assert failure["retry_class"]==expected and failure["retryable"]==(expected!="none")
+    row=SimpleNamespace(id="abc",error_code="provider_rate_limited",error_detail="",
+                        status="failed",provider_job_id="upstream")
+    failure=public_media_failure(row)
+    assert failure["side_effect_state"]=="accepted"
+    assert not failure["retryable"] and "不要重复提交" in failure["error_guidance"]
+
+
+def test_manual_and_malformed_overrides_cannot_reenable_retries():
+    for override in ({"retry_class":"manual"},{"retryable":"false"},{"retry_class":"none"}):
+        projected=public_job_result({"error_code":"provider_service_unavailable",**override},
+                                    identity="x",origin="media-worker")
+        assert projected["retryable"] is False and projected["retry_class"]=="none"

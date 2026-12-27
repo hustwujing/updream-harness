@@ -2268,8 +2268,8 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
                     value.mime if safe_inline else "application/octet-stream")
                 return Response(status_code=302,headers={"Location":url,"Cache-Control":"private, no-store",
                     "Referrer-Policy":"no-referrer"})
-            except Exception:
-                event("object.download.proxy_fallback",level=30)
+            except Exception as exc:
+                event("object.download.proxy_fallback",level=30,exc=exc)
         if size == 0:
             headers = {**cache_headers,
                 "Content-Disposition":content_disposition(filename, inline=safe_inline),
@@ -2677,7 +2677,8 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
                 request.query_params.get("direct")=="1")
         except HTTPException:
             raise
-        except Exception:
+        except Exception as exc:
+            event("transfer.operation.failed",level=30,exc=exc,error_code="transfer_temporarily_unavailable")
             raise HTTPException(503,"transfer_temporarily_unavailable") from None
         if action!="complete":
             return JSONResponse(result,headers={"Cache-Control":"no-store"})

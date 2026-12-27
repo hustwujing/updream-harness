@@ -42,10 +42,13 @@ class MiniMaxVoiceClones:
     @staticmethod
     def _failure_code(http_status: int, body: dict) -> str:
         base = body.get("base_resp", {}) if isinstance(body, dict) else {}
-        message = base.get("status_msg", "")
-        by_message = classify_provider_error(http_status, message)
-        return (by_message if by_message != "provider_processing_failed"
-            else classify_provider_error(http_status, base.get("status_code")))
+        if not isinstance(base,dict):
+            return classify_provider_error(http_status,None)
+        # Never let an HTTP fallback derived from free text mask a business code.
+        code = classify_provider_error(200,base.get("status_code"))
+        if code != "provider_processing_failed":
+            return code
+        return classify_provider_error(http_status,base.get("status_msg",""))
 
     def __init__(self, settings, store, objects, worker_owner: str):
         self.settings = settings

@@ -1,6 +1,7 @@
 """Media Jobs persistence; transaction boundaries are preserved."""
 from __future__ import annotations
 from sandbox_harness.common.contracts.public_errors import public_media_failure
+from sandbox_harness.common.observability.observability import event
 import json
 import re
 from datetime import (timedelta)
@@ -720,8 +721,16 @@ class MediaJobsTransactions:
                         status="pending", created_at=now(), updated_at=now()))
             else:
                 row.lease_expires_at = now() + timedelta(seconds=60)
-            return True
-
+            receipt=None
+            if error_code and status in {"failed","unknown"}:
+                failure=public_media_failure(row)
+                receipt=dict(job_id=job_id,source_job_id=row.source_job_id or "",
+                    turn_id=row.turn_id or "",provider=row.provider,
+                    generation=generation,state_after=status,error_code=failure["error_code"],
+                    troubleshooting_id=failure["troubleshooting_id"],failure_stage=failure["failed_phase"])
+        if receipt:
+            event("media.failure.committed",**receipt)
+        return True
 
     async def complete_media_job(self, job_id: str, owner: str, *, provider_job_id: str,
                                  outputs: list[dict], credits_consumed: float | None = None,

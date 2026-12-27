@@ -34,3 +34,19 @@ def test_wrapped_provider_reason_uses_public_redacted_envelope():
         'internal_name':'private-implementation'}))
     assert public_error_reason(detail)=='Input rejected'
     assert 'hidden' not in detail and 'private-implementation' not in detail
+
+
+def test_native_rejections_win_over_generic_http_status():
+    from sandbox_harness.services.media_worker.minimax_voice import MiniMaxVoiceClones
+    from sandbox_harness.services.media_worker.pixverse_video import PixVerseV7Provider
+    body={"base_resp":{"status_code":2038,"status_msg":"failure"}}
+    assert MiniMaxVoiceClones._failure_code(400,body)=="provider_permission_denied"
+    assert PixVerseV7Provider._error(403,500090)=="provider_balance_insufficient"
+    assert classify_provider_error(403,"AccountOverdue")=="provider_balance_insufficient"
+    assert classify_provider_error(400,"MissingParameter.size")=="provider_input_invalid"
+    assert classify_provider_error(403,"PermissionDenied")=="provider_permission_denied"
+
+
+def test_numeric_codes_do_not_cross_provider_namespaces():
+    assert classify_provider_error(200,1002,numeric_codes=False)=="provider_processing_failed"
+    assert classify_provider_error(200,1002)=="provider_rate_limited"

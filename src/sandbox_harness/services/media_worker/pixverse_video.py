@@ -51,7 +51,7 @@ class PixVerseV7Provider:
 
     @staticmethod
     def _error(status, code):
-        if code in {10001, 10002, 10003, 10004, 10005} or status in {401, 403}:
+        if code in {10001, 10002, 10003, 10004, 10005}:
             return "provider_authentication_failed"
         if code == 500090:
             return "provider_balance_insufficient"
@@ -59,6 +59,8 @@ class PixVerseV7Provider:
             return "provider_permission_denied"
         if code in {500052, 500054, 500063}:
             return "provider_content_policy_rejected"
+        if status in {401,403}:
+            return "provider_authentication_failed"
         if code in {500044, 712008} or status == 429:
             return "provider_rate_limited"
         if code in {400011, 400013, 400017, 400018, 400019, 400032, 500030,

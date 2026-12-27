@@ -69,7 +69,9 @@ class MediaProviderJobAdapter(BaseJobAdapter):
             'retry_class':value.retry_class,'side_effect_state':value.side_effect_state}))
         if value.status=='cancelled':return AdapterStatus(True,JobState.CANCELLED,{'media_job_id':value.id})
         if value.status=='unknown':return AdapterStatus(True,JobState.UNKNOWN,{
-            'media_job_id':value.id,'error_code':value.error_code,'error_detail':value.error_detail})
+            'media_job_id':value.id,'error_code':value.error_code,'error_detail':value.error_detail,
+            'failed_phase':value.failed_phase,'side_effect_state':'unknown',
+            'retryable':value.retryable,'retry_class':'reconcile_only' if value.retryable else 'none'})
         return AdapterStatus(False,JobState.CANCELLING if value.status=='cancel_requested'
             else JobState.WAITING_EXTERNAL,{'media_job_id':value.id,'phase':value.phase})
 

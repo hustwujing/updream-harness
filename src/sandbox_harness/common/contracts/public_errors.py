@@ -5,7 +5,7 @@ import json
 import re
 
 from .errors import TURN_FAILURES, ERROR_PHASES, SIDE_EFFECT_STATES, error_reference, public_failure
-from .job_errors import normalize_job_error
+from .job_errors import JOB_ERROR_CONTRACTS, normalize_job_error
 
 
 _INTERNAL_ERROR_FIELDS = frozenset({
@@ -71,7 +71,10 @@ _USER_JOB_ACTIONS = {
     "provider_authentication_failed": "请联系管理员检查服务接入配置，无需修改素材或重复提交。",
     "provider_permission_denied": "请改用已开通的服务，或联系管理员开通所需能力。",
     "provider_endpoint_unavailable": "请联系管理员恢复服务。保留原任务，不要反复提交。",
-    "provider_processing_failed": "请查看失败项的素材和参数。调整后只重新提交失败项。",
+    "provider_input_invalid": "请检查素材格式、参数范围和引用关系，核对尺寸和时长，仅修正失败项。需要重新生成时请先确认费用。",
+    "provider_processing_failed": "请先核对原任务的状态和已有成果。需要再次生成时，只选择失败项并重新确认费用。",
+    "provider_result_invalid": "请保留原任务并提供排查编号，先核对返回的文件格式和数量，不要重复生成。",
+    "provider_balance_insufficient": "请联系管理员核对服务余额。额度恢复后，先核对原任务状态再决定是否重新提交。",
     "provider_submission_outcome_unknown": "请求可能已经生效，请先查看原任务状态，不要重复提交。",
     "provider_result_unresolved": "请保留原任务，稍后刷新查看结果，不要重复提交。",
     "provider_output_unavailable": "已完成生成，请稍后从原任务获取文件，无需重新生成。",
@@ -93,6 +96,8 @@ def public_job_result(value: dict | None, *, identity: str, origin: str) -> dict
             source.pop(key, None)
     if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", str(source.get("retry_class"))):
         source.pop("retry_class", None)
+    if "retryable" in source and type(source["retryable"]) is not bool:
+        source["retryable"]=False
     normalized = normalize_job_error(source)
     safe.update({key: normalized[key] for key in (
         "error_code", "error_message", "error_guidance", "failed_phase",
@@ -103,6 +108,19 @@ def public_job_result(value: dict | None, *, identity: str, origin: str) -> dict
     if safe["side_effect_state"] == "unknown" and code not in {
             "provider_submission_outcome_unknown", "provider_result_unresolved", "provider_cancel_outcome_unknown"}:
         safe["error_guidance"] = "无法确认操作是否已经生效。请先核对原任务状态，不要重复提交。"
+    # Retry describes the same execution, never permission to create paid work.
+    contract=JOB_ERROR_CONTRACTS.get(code)
+    if (not contract or not contract.retryable or not safe["retryable"]
+            or safe["retry_class"] in {"none","manual"}):
+        safe.update(retryable=False,retry_class="none")
+    elif safe["side_effect_state"]=="unknown" or contract.retry_class=="reconcile_only":
+        safe["retry_class"]="reconcile_only"
+    elif safe["side_effect_state"]=="completed":
+        safe["retry_class"]="collect_same_execution"
+    elif safe["side_effect_state"] in {"accepted","possible"} and code.startswith("provider_"):
+        safe["retry_class"]="reconcile_only"
+    else:
+        safe["retry_class"]=contract.retry_class
     reason=public_error_reason(source.get("error_detail"))
     if reason:safe["error_reason"]=reason
     safe["troubleshooting_id"] = error_reference("job-worker" if origin == "job" else origin, identity, code)
@@ -135,10 +153,19 @@ def public_media_failure(row):
     """Project the same receipt for details, graph and direct continuation."""
     if not row or not row.error_code:
         return {}
-    error = public_job_result({"error_code":row.error_code, "error_detail":row.error_detail},
-        identity=row.id, origin="media-worker")
-    if row.provider_job_id and error["side_effect_state"] in {"none","possible"}:
-        error["side_effect_state"] = "accepted"
+    source={"error_code":row.error_code,"error_detail":row.error_detail}
+    contract=JOB_ERROR_CONTRACTS.get(row.error_code)
+    status=getattr(row,"status","")
+    if status=="unknown":
+        source["side_effect_state"]="unknown"
+    elif row.provider_job_id and (not contract or contract.side_effect_state in {"none","possible"}):
+        source["side_effect_state"]="accepted"
+    if status in {"failed","cancelled"}:
+        source["retryable"]=False
+    error=public_job_result(source,identity=row.id,origin="media-worker")
+    if status=="failed" and row.error_code in {"provider_service_unavailable","provider_rate_limited",
+                                               "provider_poll_deferred","provider_poll_unavailable"}:
+        error["error_guidance"]="本次处理已停止。请先核对原任务和已有成果，提供排查编号联系管理员，不要重复提交。"
     return error
 
 

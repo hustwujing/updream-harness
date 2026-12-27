@@ -110,11 +110,18 @@ class ImageDecomposeProvider:
         try:value=response.json();state=value.get('status')
         except (ValueError,AttributeError):
             return ProviderResult('unknown',provider_job_id=identity,error_code='provider_result_unresolved')
+        if any(key in value and value[key]!=identity for key in ('id','job_id')):
+            return ProviderResult('unknown',provider_job_id=identity,error_code='provider_result_unresolved')
         if state in {'queued','running'}:
             return ProviderResult('pending',provider_job_id=identity)
         if state=='cancelled':return ProviderResult('cancelled',provider_job_id=identity)
-        if state=='failed':return ProviderResult('failed',provider_job_id=identity,
-            error_code='provider_processing_failed')
+        if state=='failed':
+            # A failed, accepted job cannot authorize a fresh submission.
+            code=value.get('error_code')
+            if code not in ('provider_input_invalid','provider_content_policy_rejected',
+                            'provider_result_invalid','provider_job_expired'):
+                code='provider_processing_failed'
+            return ProviderResult('failed',provider_job_id=identity,error_code=code)
         if state!='succeeded':return ProviderResult('unknown',provider_job_id=identity,
             error_code='provider_result_unresolved')
         artifacts=value.get('artifacts')

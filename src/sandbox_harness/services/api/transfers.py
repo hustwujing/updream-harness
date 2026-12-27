@@ -13,6 +13,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from fastapi import HTTPException
+from sandbox_harness.common.observability.observability import event
 from sandbox_harness.common.storage.directories import ensure_private_directory
 
 
@@ -72,7 +73,8 @@ class Transfers:
                     state = json.loads(path.read_text())
                     if state["expires"] < time.time():
                         self.retire(path, state)
-            except Exception:
+            except Exception as exc:
+                event("transfer.retirement.deferred",level=30,exc=exc)
                 continue
 
     async def sweeper(self):

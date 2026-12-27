@@ -144,9 +144,19 @@ def failure_origin(code, status=None):
     return "unknown"
 
 def safe_exception(exc):
-    frames = traceback.extract_tb(exc.__traceback__)[-20:]
-    return {'exception.type': type(exc).__name__, 'exception.stacktrace': ' | '.join(
-        f'{Path(f.filename).name}:{f.lineno}:{f.name}' for f in frames)}
+    # Retain wrapper and cause locations without formatting messages, arguments
+    # or local variables. Respect explicit context suppression and cyclic chains.
+    chain=[]
+    seen=set()
+    current=exc
+    while current is not None and id(current) not in seen and len(chain)<6:
+        seen.add(id(current))
+        frames=traceback.extract_tb(current.__traceback__,limit=-12)
+        location=' | '.join(f'{Path(f.filename).name}:{f.lineno}:{f.name}' for f in frames)
+        chain.append(f'{type(current).__name__}: {location}')
+        current=current.__cause__ or (None if current.__suppress_context__ else current.__context__)
+    return {'exception.type':type(exc).__name__,'exception.stacktrace':' <- '.join(reversed(chain))}
+
 
 def event(name, *, level=logging.INFO, exc=None, **fields):
     if not EVENT.fullmatch(name): name = 'telemetry.invalid_event_name'

@@ -45,6 +45,8 @@ def _contract(message,guidance,phase,*,retryable=False,retry_class='none',side_e
 
 JOB_ERROR_CONTRACTS={
     # Provider request and execution failures.
+    'provider_submission_rejected':_contract('外部服务拒绝了本次提交，未返回有效任务编号',
+        '请检查已选模型、参数和素材。若原因仍不明确，请提供排查编号联系管理员，不要原样重复提交。','submission'),
     'provider_input_invalid':_contract('外部服务拒绝了输入参数或素材',
         '请检查素材格式、参数范围和引用关系，修正后创建新任务。','input_validation'),
     'provider_content_policy_rejected':_contract('外部服务的内容策略拒绝了本次请求',
@@ -192,6 +194,8 @@ JOB_ERROR_CONTRACTS={
     'job_timeout_outcome_unknown':_contract('已接受的任务超时，最终结果未知',
         '继续查询或取消原任务；不能假定失败后重新提交。','status',retryable=True,
         retry_class='reconcile_only',side_effect='unknown'),
+    'worker_error':_contract('处理外部任务时发生异常，结果暂未确认',
+        '请保留原任务，提供排查编号联系管理员，不要重复提交。','internal',side_effect='unknown'),
     'worker_internal_error':_contract('执行器发生内部错误',
         '任务已停止，管理员应根据查询编号检查内部日志后再决定是否重试。','internal',
         side_effect='possible'),

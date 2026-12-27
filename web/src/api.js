@@ -8,6 +8,11 @@ Object.assign(errorLabels,{sandbox_active_turn_unavailable:'任务仍在执行�
 Object.assign(errorLabels,{user_skill_not_found:'这个个人 Skill 已删除或不属于当前账号。',user_skill_state_changed:'这个个人 Skill 已发生变化，请重新发起删除。'});
 
 Object.assign(errorLabels,{
+ rename_conflict:'文件名冲突，请核对现有文件并换一个名称。',
+ transfer_temporarily_unavailable:'文件传输服务暂时不可用，请保留原文件，刷新查看上传状态后再继续。',
+ provider_input_invalid:'生成参数未通过校验，请检查素材格式、尺寸和时长。',
+ provider_result_unresolved:'生成结果仍在核对，请查看原任务进度，不要重复提交。',
+ provider_submission_outcome_unknown:'暂时无法确认服务是否收到请求，请先查看原任务，不要重复提交。',
  draft_digest_conflict:'确认内容已变更，请刷新并核对最新内容后再确认。',
  turn_cancel_unconfirmed:'尚未确认当前执行是否停止，请刷新核对，部分后台任务可能已收到停止请求。',
  task_delivery_unconfirmed:'提交结果暂未确认，请先查看任务记录，避免重复提交。',
@@ -22,7 +27,19 @@ Object.assign(errorLabels,{
  turn_priority_invalid:'请选择可用的调度优先级。',
 });
 
-async function responseError(response){
+function fallbackMessage(status,write){
+ if(status===401)return '登录状态已失效，请重新登录后继续。';
+ if(status===403)return '当前账号没有操作权限，请核对账号或联系管理员。';
+ if(status===404)return '找不到所选内容，请刷新列表并确认当前账号。';
+ if(status===409)return '内容状态已变化，请刷新后核对最新状态。';
+ if(status===413)return '提交内容过大，请减小文件或分批提交。';
+ if(status===422||status===400)return '提交内容未通过校验，请检查必填项和文件格式。';
+ if(status===429)return '请求过于频繁，请稍后再试。';
+ if(write)return '无法确认操作是否生效，请刷新核对原记录，避免重复提交。';
+ return '读取失败，请稍后刷新。若问题持续，请联系管理员。';
+}
+
+async function responseError(response,write=false){
  const raw=await response.text(),contentType=(response.headers.get('content-type')||'').toLowerCase();
  let detail='';
  try{const parsed=JSON.parse(raw);detail=parsed&&typeof parsed==='object'?parsed.detail||'':''}catch{}
@@ -32,16 +49,18 @@ async function responseError(response){
  const retryHeader=response.headers.get('retry-after')||'';
  const capacity=response.status===429&&code==='request_capacity_exhausted';
  const retrySeconds=capacity&&/^[1-9]\d?$/.test(retryHeader)&&Number(retryHeader)<=60?Number(retryHeader):null;
- const message=capacity?(retrySeconds?'当前请求过多，请在 '+retrySeconds+' 秒后重试。':'当前请求过多，请稍后重试。'):unavailable?'服务暂时不可用，正在恢复。':(Object.hasOwn(errorLabels,code)&&errorLabels[code])||(detail&&typeof detail==='string'?'请求暂时无法完成，请重试。':`请求失败（HTTP ${response.status}）。`);
+ const message=capacity?(retrySeconds?'当前请求过多，请在 '+retrySeconds+' 秒后重试。':'当前请求过多，请稍后重试。'):unavailable&&!write?'服务暂时不可用，正在恢复。':
+  (Object.hasOwn(errorLabels,code)&&errorLabels[code])||fallbackMessage(response.status,write);
  const error=new Error(message);if(retrySeconds)error.retryAfterSeconds=retrySeconds;error.code=code;error.status=response.status;error.requestId=response.headers.get('x-request-id');error.traceId=response.headers.get('x-trace-id');if(error.requestId)error.message+=`（排查编号：${error.requestId}）`;return error;
 }
 
 export async function api(path,options={}){
   let response;
+  const write=!['GET','HEAD'].includes((options.method||'GET').toUpperCase());
   const clientHeaders=globalThis.__TASK_CLIENT_MODE__?{'X-Extern-User-Id':globalThis.__TASK_CLIENT_DEFAULT_EXTERN_USER_ID__||'internal-task-demo'}:{};
-  try{response=await fetch(apiUrl(path),{...options,headers:{...(options.body instanceof Blob?{}:{'Content-Type':'application/json'}),...clientHeaders,...(options.headers||{})}})}catch(cause){if(cause?.name==='AbortError')throw cause;const error=new Error('服务连接暂时中断，正在重试。');error.code='service_connection_failed';throw error}
+  try{response=await fetch(apiUrl(path),{...options,headers:{...(options.body instanceof Blob?{}:{'Content-Type':'application/json'}),...clientHeaders,...(options.headers||{})}})}catch(cause){if(cause?.name==='AbortError')throw cause;const error=new Error(write?fallbackMessage(0,true):'服务连接暂时中断，正在重试。');error.code='service_connection_failed';throw error}
   if(response.status===304)return {__not_modified:true,poll_after_ms:Number(response.headers.get('x-task-poll-after-ms')||0)};
-  if(!response.ok)throw await responseError(response);
+  if(!response.ok)throw await responseError(response,write);
   return response.status===204?null:response.json();
 }
 
@@ -154,7 +173,7 @@ export const stopAllThread=id=>api(`threads/${id}/stop-all`,{method:'POST'});
 export const getSandbox=id=>api(`threads/${id}/sandbox`);
 export const restoreSandbox=id=>api(`threads/${id}/sandbox/restore`,{method:'POST'});
 export const listSandboxFiles=(id,path='project',depth=2)=>api(`threads/${id}/sandbox/files?path=${encodeURIComponent(path)}&depth=${depth}`);
-export const readSandboxFile=async(id,path)=>{let response;try{response=await fetch(apiUrl(`threads/${id}/sandbox/file?path=${encodeURIComponent(path)}`))}catch{const error=new Error('服务连接暂时中断，正在重试。');error.code='service_connection_failed';throw error}if(!response.ok)throw await responseError(response);return {text:await response.text(),mime:response.headers.get('content-type')||'text/plain'}};
+export const readSandboxFile=async(id,path)=>{let response;try{response=await fetch(apiUrl(`threads/${id}/sandbox/file?path=${encodeURIComponent(path)}`))}catch{const error=new Error('读取文件时连接中断，请稍后刷新。');error.code='service_connection_failed';throw error}if(!response.ok)throw await responseError(response);return {text:await response.text(),mime:response.headers.get('content-type')||'text/plain'}};
 export const writeSandboxFile=(id,path,text,mime='text/plain')=>api(`threads/${id}/sandbox/file?path=${encodeURIComponent(path)}`,{method:'PUT',body:new Blob([text],{type:mime}),headers:{'Content-Type':mime}});
 export const listSandboxProcesses=id=>api(`threads/${id}/sandbox/processes`);
 export const stopSandboxProcess=(id,pid)=>api(`threads/${id}/sandbox/processes/${pid}/stop`,{method:'POST'});
@@ -182,13 +201,13 @@ function uploadBody(file,onProgress){
   if(globalThis.__TASK_CLIENT_MODE__)xhr.setRequestHeader('X-Extern-User-Id',
    globalThis.__TASK_CLIENT_DEFAULT_EXTERN_USER_ID__||'internal-task-demo');
   xhr.upload.onprogress=event=>{const size=event.lengthComputable?event.total:total,loaded=Math.min(event.loaded,size||event.loaded);onProgress({loaded,total:size,percent:size?Math.min(100,Math.round(loaded/size*100)):0})};
-  xhr.onerror=()=>{const error=new Error('服务连接暂时中断，正在重试。');error.code='service_connection_failed';reject(error)};
+  xhr.onerror=()=>{const error=new Error('上传连接中断，请先确认文件是否已上传。');error.code='service_connection_failed';reject(error)};
   xhr.onabort=()=>reject(new DOMException('aborted','AbortError'));
   xhr.onload=async()=>{
    if(xhr.status<200||xhr.status>=300){
     const headers={'content-type':xhr.getResponseHeader('content-type')||'',
      'x-request-id':xhr.getResponseHeader('x-request-id')||''};
-    reject(await responseError(new Response(xhr.responseText,{status:xhr.status,headers})));return;
+    reject(await responseError(new Response(xhr.responseText,{status:xhr.status,headers}),true));return;
    }
    try{onProgress({loaded:total,total,percent:100});resolve(JSON.parse(xhr.responseText))}
    catch{reject(new Error('上传响应无法解析，请重试。'))}

@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import (AsyncSession)
 from sandbox_harness.common.contracts.domain import (ItemType, ThreadControlState, TurnState, TERMINAL, identifier, now)
 from sandbox_harness.common.contracts.job_contracts import (JobGroupState, JobOutboxView, JobState, JobView, TERMINAL_JOB_STATES, OutputDisposition)
 from sandbox_harness.common.contracts.public_errors import (public_job_result)
-from sandbox_harness.common.observability.observability import business_metric, canonical_traceparent
+from sandbox_harness.common.observability.observability import business_metric, canonical_traceparent, event
 from .models import (BudgetAccountRow, BudgetLedgerRow, BudgetReservationRow, ItemRow, JobArtifactRow, JobAttemptRow, JobCleanupRow, JobGroupRow, JobLeaseRow, JobOutboxRow, JobRow, ResourceReservationRow, ThreadControlRow, ThreadRow, TurnRow, canonical_json, utc_datetime)
 
 
@@ -246,6 +246,11 @@ class JobTerminalTransactions:
                     await db.flush()
                     view=self.job_view(job)
         if transition_metric:
+            if state in TERMINAL_JOB_STATES and result and result.get("error_code"):
+                failure=public_job_result(result,identity=job_id,origin="job-worker")
+                event("job.failure.committed",job_id=job_id,turn_id=view.origin_turn_id,
+                    generation=expected_generation,error_code=failure["error_code"],
+                    troubleshooting_id=failure["troubleshooting_id"],failure_stage=failure["failed_phase"])
             kind,duration=transition_metric;stage=state.value.lower()
             business_metric('updream.job.stage.count',1,stage=stage,
                 outcome=stage,kind=kind)

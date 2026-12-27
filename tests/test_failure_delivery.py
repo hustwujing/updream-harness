@@ -155,3 +155,20 @@ def test_split_error_receipt_has_same_semantics_with_or_without_final_lf(wire):
         probe.feed(bytes([byte]))
     probe.finish()
     assert model_failure_code(400, '', probe) == 'model_context_exceeded'
+
+
+def test_wrapping_preserves_typed_cause_without_exposing_messages():
+    from sandbox_harness.common.execution.turn_broker import turn_exception_code
+    from sandbox_harness.common.observability.observability import safe_exception
+    import httpx
+    cause=httpx.ReadTimeout("token=hidden")
+    wrapper=RuntimeError("private")
+    wrapper.__cause__=cause
+    assert turn_exception_code(wrapper)=="runtime_transport_interrupted"
+    cause.__cause__=wrapper
+    diagnostic=safe_exception(wrapper)
+    assert "ReadTimeout" in diagnostic["exception.stacktrace"]
+    assert "private" not in str(diagnostic) and "hidden" not in str(diagnostic)
+    wrapper.error_code="model_rate_limited"
+    assert turn_exception_code(wrapper)=="model_rate_limited"
+    assert turn_exception_code(RuntimeError("model_rate_limited"))=="RuntimeError"

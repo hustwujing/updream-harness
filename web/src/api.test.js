@@ -281,3 +281,21 @@ describe('progress after expanding conversation history',()=>{
   else expect(messages.value.items[0].summary).toBe('updated');
  });
 });
+
+describe('write failures',()=>{
+ it.each([0,502,503,504])('does not advise resubmission when acceptance is uncertain (%s)',async status=>{
+  globalThis.document={baseURI:'https://example.test/'};
+  globalThis.fetch=vi.fn(async()=>{
+   if(!status)throw new TypeError('private');
+   return new Response('private',{status});
+  });
+  await expect(api('media/confirm',{method:'POST'})).rejects.toThrow('避免重复提交');
+  expect(fetch).toHaveBeenCalledTimes(1);
+ });
+ it('preserves a recognized transfer failure through HTTP 503',async()=>{
+  globalThis.document={baseURI:'https://example.test/'};
+  globalThis.fetch=vi.fn(async()=>new Response(JSON.stringify({detail:'transfer_temporarily_unavailable'}),{status:503}));
+  await expect(api('uploads',{method:'POST'})).rejects.toMatchObject({
+   code:'transfer_temporarily_unavailable',message:expect.stringContaining('保留原文件')});
+ });
+});
