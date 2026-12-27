@@ -6,6 +6,7 @@
   "sources": [
     "src/sandbox_harness/services/sandbox_gateway/gateway.py",
     "src/sandbox_harness/services/sandbox_gateway/input_estimate.py",
+    "src/sandbox_harness/services/sandbox_gateway/model_transport.py",
     "src/sandbox_harness/services/sandbox_gateway/public_proxy.py"
   ],
   "source_roots": [],

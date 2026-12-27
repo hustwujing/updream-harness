@@ -4,6 +4,7 @@ from sandbox_harness.common.configuration.resources import resource_path
 from sandbox_harness.common.contracts.public_errors import public_job_view, public_cleanup
 from sandbox_harness.common.contracts.errors import public_exception_code
 from sandbox_harness.services.sandbox_gateway.input_estimate import InputCalibration
+from sandbox_harness.services.sandbox_gateway.model_transport import MODEL_LIMITS, ModelTransportTiming
 
 import asyncio
 import base64
@@ -1120,7 +1121,8 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
         client_key = prefix + "\0" + base_url
         client = clients.get(client_key)
         if client is None:
-            client = observed_async_client('model-provider',base_url=base_url.rstrip("/"),
+            options = {"limits": MODEL_LIMITS} if prefix.startswith("/v1/models/") else {}
+            client = observed_async_client('model-provider',base_url=base_url.rstrip("/"), **options,
                 timeout=httpx.Timeout(None, connect=20), trust_env=False)
             clients[client_key] = client
         suffix = upstream_suffix(route, prefix)
@@ -1216,6 +1218,9 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
             body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode()
         upstream = client.build_request(request.method, suffix, params=request.query_params, headers=headers, content=body)
         upstream.headers.update(carrier(getattr(activity,"span",None)))
+        timing = ModelTransportTiming() if observe_model else None
+        if timing is not None:
+            upstream.extensions["trace"] = timing.trace
         started = time.monotonic()
         loop = asyncio.get_running_loop()
         remaining = max(0, claims.expires_at - time.time())
@@ -1247,6 +1252,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
             activity.header_ms = round((time.monotonic() - started) * 1000)
         event("upstream.response.headers",level=logging.WARNING if response.status_code>=400 else logging.INFO,
             turn_id=claims.turn_id,model=claims.model,header_ms=round((time.monotonic()-started)*1000,3),
+            **(timing.fields() if timing else {}),
             **{"http.response.status_code":response.status_code},request_bytes=len(body),
             upstream_request_id=response.headers.get("x-request-id") or response.headers.get("request-id", ""))
         try:

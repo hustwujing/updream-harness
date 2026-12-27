@@ -249,3 +249,7 @@ addresses. Redirects and subresources create new proxy checks.
 `test_model_activity.py`, `test_model_health.py`, `test_catalog.py` and
 `test_config.py`. Provider changes also require a real minimal request through
 the deployed Gateway, reported separately from protocol fixtures.
+
+### Model connection timing
+
+The model-only HTTPX pool keeps at most 20 idle connections per existing route client for 30 seconds with a 100-connection ceiling. Host authorization, per-request headers, budgets and timeouts still apply to every request. No automatic replay is enabled. On direct traced requests, `upstream.response.headers` reports dispatch time to the start of header transmission, optional new TCP/TLS establishment time (included in dispatch), and connection reuse. Unsupported trace paths omit measurements. Do not inspect trace payloads. Validate real idle reuse and peer closure with `tests/test_model_transport.py`.

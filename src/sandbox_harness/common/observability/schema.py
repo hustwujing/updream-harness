@@ -19,6 +19,7 @@ BUSINESS_FIELDS = frozenset({
     "error_code", "execution_id", "exit_code", "expired", "expired_checkpoint_count", "export_failures", "external_execution_id",
     "failed_families", "failure_origin", "failure_stage", "failures", "file_count", "file_id", "files", "final_state",
     "first_output_ms", "generation", "gap_count", "group_count", "group_id", "harness",
+    "model_dispatch_ms", "model_connect_ms", "model_connection_reused",
     "header_ms", "healthy_count", "ingress", "input_id", "input_tokens", "interaction_id",
     "image_digest", "item_id", "job_count", "job_id", "keep_attached", "kind",
     "last_export_http_status", "last_sequence",

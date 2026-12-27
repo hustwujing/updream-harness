@@ -9,6 +9,8 @@ class Source:
     calls=[]
 
     async def fetchrow(self,sql,*args):
+        if sql==watch.QUEUE:
+            return dict(unexplained=0,same_thread_overlap=4)
         if sql==watch.LIVE:
             return dict(active=1,fast_usage=1,low_budget=0)
         return dict(missing_turn_requests=2,missing_turn_tokens=42,aged_estimates=0)
@@ -16,6 +18,8 @@ class Source:
     async def fetch(self,sql,*args):
         if sql==watch.BUDGET_SQL:
             return [('estimated',2,100,1,60),('missing',1,0,0,0)]
+        if sql==watch.FIRST_REQUEST:
+            return [dict(model='route',effort='medium',requests=10,p95_ms=3000.5,cache_read_pct=None)]
         if sql==watch.STAGES:
             return [('allocating_sandbox',1,1.111111,1.111111)]
         assert sql==watch.TOOLS_SQL and 'job' in args[1]
@@ -26,6 +30,8 @@ class Source:
 async def test_watch_separates_budget_and_usage_and_reports_coverage():
     result=await watch.snapshot(Source(),1)
     assert result['alerts']==['missing_turn_requests','receipt_estimated','receipt_missing']
+    assert result['first_request'][0]['cache_read_pct'] is None
+    assert result['queue']['same_thread_overlap']==4
     assert result['tools'][0]['next_success_pct']==50
     assert result['tools'][0]['repeat_failure_pct']==25
     assert result['tools'][1]['next_success_pct'] is None

@@ -55,6 +55,56 @@ WHERE l.kind='model_tokens' AND l.source='gateway' AND l.unit='token'
  AND l.created_at>=now()-make_interval(days=>$1)
 """
 
+QUEUE = """
+WITH slow AS (
+ SELECT t.id,t.thread_id,h.owner_id,t.created_at,t.admitted_at
+ FROM turns t JOIN threads h ON h.id=t.thread_id
+ WHERE t.created_at>=now()-make_interval(days=>$1)
+ AND t.admitted_at-t.created_at>=interval '30 seconds'
+), overlap_rows AS (
+ SELECT s.id,bool_or(t.thread_id=s.thread_id) same_thread
+ FROM slow s LEFT JOIN threads h ON h.owner_id=s.owner_id
+ LEFT JOIN turns t ON t.thread_id=h.id AND t.id<>s.id AND t.created_at<s.created_at
+   AND t.admitted_at<s.admitted_at AND t.updated_at>=s.admitted_at-interval '1 second'
+ GROUP BY s.id
+)
+SELECT count(*) slow_admissions,count(*) FILTER(WHERE same_thread) same_thread_overlap,
+ count(*) FILTER(WHERE NOT same_thread) other_thread_same_owner_overlap,
+ count(*) FILTER(WHERE same_thread IS NULL) unexplained
+FROM overlap_rows
+"""
+
+FIRST_REQUEST = """
+WITH requests AS (
+ SELECT t.id, t.model,t.reasoning_effort,i.payload_json p,
+ row_number() OVER (PARTITION BY t.id ORDER BY i.created_at,i.id) n,
+ bool_or(i.payload_json->>'first_output_ms' IS NOT NULL) OVER (PARTITION BY t.id) output_seen
+ FROM turns t JOIN items i ON i.turn_id=t.id
+ WHERE t.created_at>=now()-make_interval(days=>$1)
+ AND i.type='plan' AND i.payload_json?'model_request_id'
+ AND coalesce(i.payload_json->>'job_id','')=''
+), firsts AS (
+ SELECT CASE WHEN model ~ '^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,79}$' THEN model ELSE 'other' END model,
+ CASE WHEN reasoning_effort IN ('none','minimal','low','medium','high','xhigh') THEN reasoning_effort ELSE 'other' END effort,
+ (p->>'header_ms')::float header,(p->>'first_output_ms')::float first_ms,
+ (p->>'input_tokens')::bigint inp,(p->>'cache_read_input_tokens')::bigint hits,
+ coalesce(p->>'error_code','')<>'' failed,output_seen
+ FROM requests WHERE n=1
+)
+SELECT model,effort,count(*) requests,count(first_ms) timed,
+ percentile_disc(.5) WITHIN GROUP(ORDER BY first_ms) p50_ms,
+ percentile_disc(.95) WITHIN GROUP(ORDER BY first_ms) p95_ms,
+ percentile_disc(.95) WITHIN GROUP(ORDER BY header) header_p95_ms,
+ count(*) FILTER(WHERE failed) failed,
+ count(*) FILTER(WHERE failed AND first_ms IS NULL AND output_seen) later_output,
+ count(*) FILTER(WHERE inp>0 AND hits=0) zero_cache_reads,
+ count(*) FILTER(WHERE inp>0 AND hits IS NOT NULL) cache_samples,
+ sum(inp) input_tokens,sum(hits) FILTER(WHERE inp>0) cache_read_tokens,
+ round(100.0*sum(hits) FILTER(WHERE inp>0)/nullif(sum(inp) FILTER(WHERE hits IS NOT NULL AND inp>0),0),1)::float cache_read_pct
+FROM firsts GROUP BY model,effort ORDER BY requests DESC,model,effort LIMIT 32
+"""
+
+
 STAGES = """
 WITH cohort AS MATERIALIZED (
  SELECT id,created_at,admitted_at FROM turns WHERE created_at>=now()-make_interval(days=>$1)
@@ -138,7 +188,14 @@ async def snapshot(conn,days):
     coverage=metrics(await conn.fetchrow(COVERAGE,days))
     budgets={status:dict(requests=n,units=int(units),zero_usage=zero,zero_units=int(charged))
              for status,n,units,zero,charged in await conn.fetch(BUDGET_SQL,days,None)}
+    queue=metrics(await conn.fetchrow(QUEUE,days))
+    routes=[]
+    for row in await conn.fetch(FIRST_REQUEST,days):
+        data=dict(row)
+        routes.append(dict(model=data.pop('model'),effort=data.pop('effort'),**metrics(data)))
     alerts=[k for k in ('missing_turn_requests','aged_estimates') if coverage[k]]
+    if queue['unexplained']:
+        alerts.append('unexplained_admission')
     for state,data in budgets.items():
         if state=='missing' or data['zero_usage']:
             alerts.append('receipt_'+state)
@@ -153,7 +210,7 @@ async def snapshot(conn,days):
             success_pct=round(100*data['succeeded']/data['calls'],2),
             repeat_failure_pct=round(100*data['repeated_failures']/data['calls'],2),
             next_success_pct=round(100*data['next_same_op_success']/failed,2) if failed else None))
-    return dict(days=days,coverage=coverage,budgets=budgets,stages=stages,tools=tools,alerts=alerts)
+    return dict(days=days,queue=queue,first_request=routes,coverage=coverage,budgets=budgets,stages=stages,tools=tools,alerts=alerts)
 
 
 async def run(args):

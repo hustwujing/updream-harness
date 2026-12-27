@@ -15,3 +15,9 @@ Run `bash tests/efficiency_release.sh` against the served UI for the isolated an
 ### First response
 
 Use the reported sample counts. Admission measures creation to admission. The following boundaries use the first RUNNING state, first gateway model request, first reported streaming event, and first durable public text. A retry before first output can span multiple requests. The stream-to-text metric excludes browser painting. Tool-before-text covers only Turns with a tool start before the first text and can include later model time. Missing or reversed boundaries contribute no measurement. Percentiles across different stages cannot be added.
+
+### Model requests and admission
+
+The daily report includes the 32 most frequent model and effort combinations for the first non-child request of each retained Turn, including internal continuations. Timing samples use the gateway's recorded first output and response header clocks. Cache percentage weights the recorded cache reads by input tokens with available counters. Later output after an initial failed request is a recovery indicator, not proof of automatic replay.
+
+For admission waits of 30 seconds or longer, compare the preceding Turn's last update to admission with a one-second tolerance. Same-thread overlap takes precedence over other same-owner work. This is historical correlation and cannot prove a scheduling decision. Verify owner concurrency and lease history before tuning capacity.
