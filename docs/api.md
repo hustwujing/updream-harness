@@ -188,6 +188,26 @@ PUT may return 412 because reference object keys are immutable; completion may
 still succeed when the existing object matches the ticket.
 
 Draft `generation_mode` and `references` are validated before confirmation.
+
+### Approval version
+
+Browser confirmation requests require an `X-Draft-Version` header with the
+64-character lowercase hex version of the content displayed to the owner.
+
+| POST route | Version source |
+| --- | --- |
+| `/api/job-group-drafts/{draft_id}/confirm` | Job draft `request_digest` |
+| `/api/media/drafts/{draft_id}/confirm` | Media draft `request_digest` |
+| `/api/turns/{turn_id}/media/drafts/confirm` | Shared `batch_digest` from the thread media draft list |
+
+Any member edit invalidates approval for the entire batch. Missing, malformed
+or stale versions return HTTP 409 `draft_digest_conflict`. Reload the card and
+ask the owner to review again. Never retry automatically with the new version.
+Signed task actions retain their existing body version and do not use this
+header. The repository compares the version under row locks before creating
+jobs. The UI and API must roll out together. A cached old client needs a page
+refresh before confirming. Previous batch versions may expire once on upgrade
+because membership now uses stable ID order.
 References identify a managed ProjectFile by ID or path and provide only a
 role/usage. Callers cannot provide Provider URLs or Ark Asset IDs.
 

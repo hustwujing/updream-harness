@@ -23,7 +23,7 @@ MEDIA_METHODS = frozenset({
     "ensure_media_reference_asset", "finish_media_batch", "finish_media_reference_upload",
     "get_media_draft", "get_media_draft_snapshot", "get_media_job",
     "get_media_reference_upload", "list_media_drafts", "list_media_drafts_for_turn",
-    "list_media_jobs", "media_batch_status", "media_continuation_group", "request_media_cancel",
+    "list_media_jobs", "media_batch_status", "media_batch_states", "media_continuation_group", "request_media_cancel",
     "request_media_refresh", "update_media_draft",
 })
 

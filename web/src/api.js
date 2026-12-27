@@ -8,6 +8,7 @@ Object.assign(errorLabels,{sandbox_active_turn_unavailable:'任务仍在执行�
 Object.assign(errorLabels,{user_skill_not_found:'这个个人 Skill 已删除或不属于当前账号。',user_skill_state_changed:'这个个人 Skill 已发生变化，请重新发起删除。'});
 
 Object.assign(errorLabels,{
+ draft_digest_conflict:'确认内容已变更，请刷新并核对最新内容后再确认。',
  turn_cancel_unconfirmed:'尚未确认当前执行是否停止，请刷新核对，部分后台任务可能已收到停止请求。',
  task_delivery_unconfirmed:'提交结果暂未确认，请先查看任务记录，避免重复提交。',
  invalid_username:'用户名格式不正确。'+usernameHint,invalid_password:passwordHint,
@@ -94,7 +95,7 @@ export const getHarnessCatalog=()=>api('catalog/harnesses');
 export const getMediaCatalog=(kind='')=>api(`catalog/media${kind?`?kind=${encodeURIComponent(kind)}`:''}`);
 export const listJobGroupDrafts=threadId=>api(`threads/${threadId}/job-group-drafts`);
 export const editJobGroupDraft=(draftId,value)=>api(`job-group-drafts/${draftId}`,{method:'PATCH',body:JSON.stringify(value)});
-export const confirmJobGroupDraft=draftId=>api(`job-group-drafts/${draftId}/confirm`,{method:'POST'});
+export const confirmJobGroupDraft=(draftId,version)=>api(`job-group-drafts/${draftId}/confirm`,{method:'POST',headers:{'X-Draft-Version':version}});
 export const rejectJobGroupDraft=draftId=>api(`job-group-drafts/${draftId}/reject`,{method:'POST'});
 export const listMediaJobs=threadId=>api(`threads/${threadId}/media/jobs`);
 export const listMediaDrafts=threadId=>api(`threads/${threadId}/media/drafts`);
@@ -103,9 +104,9 @@ export const cancelMediaJob=jobId=>api(`media/jobs/${jobId}/cancel`,{method:'POS
 export const refreshMediaJob=jobId=>api(`media/jobs/${jobId}/refresh`,{method:'POST'});
 export const createMediaDraft=(threadId,value)=>api(`threads/${threadId}/media/drafts`,{method:'POST',body:JSON.stringify(value)});
 export const updateMediaDraft=(draftId,value)=>api(`media/drafts/${draftId}`,{method:'PATCH',body:JSON.stringify(value)});
-export const confirmMediaDraft=draftId=>api(`media/drafts/${draftId}/confirm`,{method:'POST'});
+export const confirmMediaDraft=(draftId,version)=>api(`media/drafts/${draftId}/confirm`,{method:'POST',headers:{'X-Draft-Version':version}});
 export const cancelMediaDraft=draftId=>api(`media/drafts/${draftId}/cancel`,{method:'POST'});
-export const confirmMediaBatch=turnId=>api(`turns/${turnId}/media/drafts/confirm`,{method:'POST'});
+export const confirmMediaBatch=(turnId,version)=>api(`turns/${turnId}/media/drafts/confirm`,{method:'POST',headers:{'X-Draft-Version':version}});
 export const cancelMediaBatch=turnId=>api(`turns/${turnId}/media/drafts/cancel`,{method:'POST'});
 export const listSiteDrafts=threadId=>api(`threads/${threadId}/sites/drafts`);
 export const confirmSiteDraft=draftId=>api(`sites/drafts/${draftId}/confirm`,{method:'POST'});

@@ -81,8 +81,14 @@ def source_closure(root: Path, manifest: dict) -> list[Path]:
     return sorted(result)
 
 
+def _generated_bytecode(relative: Path) -> bool:
+    return "__pycache__" in relative.parts or relative.suffix in {".pyc", ".pyo"}
+
+
 def _resource_files(root: Path, name: str) -> list[Path]:
     path = manifest_tools._contained(root, name)
+    if _generated_bytecode(path.relative_to(root)):
+        raise ValueError("generated_bytecode_not_a_release_input")
     if path.is_file():
         return [path]
     if not path.is_dir():
@@ -90,7 +96,7 @@ def _resource_files(root: Path, name: str) -> list[Path]:
     result = []
     for child in sorted(path.rglob("*")):
         child = manifest_tools._contained(root, child.relative_to(root).as_posix())
-        if child.is_file():
+        if child.is_file() and not _generated_bytecode(child.relative_to(root)):
             result.append(child)
     return result
 
@@ -135,6 +141,8 @@ def build_module(root: Path, module_id: str, output_root: Path) -> Path:
     module = manifests[module_id]
     payloads = {}
     for path in source_closure(root, module):
+        if _generated_bytecode(path.relative_to(root)):
+            raise ValueError("generated_bytecode_not_a_release_input")
         payloads[path.relative_to(root).as_posix()] = (path.read_bytes(), 0o555 if path.stat().st_mode & 0o111 else 0o444)
     for name in module["resources"]:
         for path in _resource_files(root, name):

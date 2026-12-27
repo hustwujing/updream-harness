@@ -43,7 +43,7 @@ from sandbox_harness.services.api.execution_graph import (ExecutionGraphProjecto
 from sandbox_harness.common.catalog.execution_readiness import (ExecutionReadiness)
 from sandbox_harness.common.contracts.job_contracts import (JobArtifactInput, JobGroupCreate, JobKind, JobRequest, JobView)
 from sandbox_harness.common.contracts.public_errors import public_job_result
-from sandbox_harness.common.db.models import canonical_digest
+from sandbox_harness.common.db.models import canonical_digest, media_draft_version, media_batch_version
 from sandbox_harness.common.execution.internal_task_view import (
     internal_task_view,task_action_detail,task_actions)
 from sandbox_harness.common.execution.task_projection_cache import (
@@ -597,12 +597,21 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         except RuntimeError as exc:
             raise HTTPException(409, public_exception_code(exc,"request_conflict")) from exc
 
+    def confirmation_version(request: Request) -> str:
+        # Signed task decisions already carry the version inside the authenticated body.
+        version = getattr(request.state, "confirmation_version", None) or request.headers.get("X-Draft-Version", "")
+        if not re.fullmatch(r"[0-9a-f]{64}", version):
+            raise HTTPException(409, "draft_digest_conflict")
+        return version
+
     @app.get("/api/job-group-drafts/{draft_id}")
     async def get_job_group_draft(draft_id: str, request: Request):
         value = await store.get_job_group_draft(draft_id, request.state.owner_id)
         if not value:
             raise HTTPException(404, "JobGroupDraft not found")
         frozen = await store.get_job_group_draft_request(draft_id, request.state.owner_id)
+        if not frozen or frozen.request_digest != value.request_digest:
+            raise HTTPException(409, "draft_digest_conflict")
         return {**value.model_dump(mode="json"), "jobs": [job.model_dump(mode="json") for job in frozen.jobs]}
 
     @app.get("/api/threads/{thread_id}/job-group-drafts")
@@ -610,8 +619,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
         result = []
-        for draft in await store.list_job_group_drafts(thread_id, request.state.owner_id):
-            frozen = await store.get_job_group_draft_request(draft.id, request.state.owner_id)
+        for draft, frozen in await store.list_job_group_drafts(thread_id, request.state.owner_id, with_requests=True):
             result.append({**draft.model_dump(mode="json"),
                 "jobs": [job.model_dump(mode="json") for job in frozen.jobs]})
         return result
@@ -631,7 +639,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     async def confirm_job_group_draft(draft_id: str, request: Request):
         try:
             return public_job_response(await job_coordinator.confirm_group(
-                draft_id, request.state.owner_id))
+                draft_id, request.state.owner_id, expected_digest=confirmation_version(request)))
         except KeyError as exc:
             raise HTTPException(404, public_exception_code(exc,"resource_not_found")) from exc
         except (ValueError, RuntimeError) as exc:
@@ -751,7 +759,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             result, _ = await store.create_media_draft(request.state.owner_id, thread_id, value,
                 expires_at=now() + timedelta(seconds=settings.media_draft_ttl_seconds), provider_spec=spec,
                 reference_snapshots=references)
-            return result
+            return {**result.model_dump(mode="json"), "request_digest":media_draft_version(result)}
         except KeyError:
             raise HTTPException(404, "Media Turn not found")
         except SandboxProviderError as exc:
@@ -767,19 +775,22 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             batch=await store.media_batch_status(value.turn_id,request.state.owner_id)
             value=value.model_copy(update={"confirmable":bool(batch and
                 batch["status"] in {"sealed","delivering","continued"})})
-        return value
+        return {**value.model_dump(mode="json"), "request_digest":media_draft_version(value)}
 
     @app.get("/api/threads/{thread_id}/media/drafts")
     async def list_media_drafts(thread_id: str, request: Request):
         if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
         values=await store.list_media_drafts(thread_id, request.state.owner_id)
-        statuses={}
-        for turn_id in {value.turn_id for value in values if value.turn_id}:
-            batch=await store.media_batch_status(turn_id,request.state.owner_id)
-            statuses[turn_id]=batch["status"] if batch else ""
-        return [value.model_copy(update={"confirmable":not value.turn_id or
-            statuses.get(value.turn_id) in {"sealed","delivering","continued"}})
+        statuses = await store.media_batch_states(thread_id, request.state.owner_id)
+        groups = {}
+        for value in values:
+            if value.turn_id:
+                groups.setdefault(value.turn_id, []).append(value)
+        versions = {key:media_batch_version(key, rows) for key,rows in groups.items()}
+        return [{**value.model_dump(mode="json"), "request_digest":media_draft_version(value),
+            "batch_digest":versions.get(value.turn_id, ""),
+            "confirmable":not value.turn_id or statuses.get(value.turn_id, {}).get("status") in {"sealed","delivering","continued"}}
             for value in values]
 
     @app.patch("/api/media/drafts/{draft_id}")
@@ -798,9 +809,10 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         except (KeyError, ValueError) as exc:
             raise HTTPException(422, public_exception_code(exc,"request_invalid"))
         try:
-            return await store.update_media_draft(draft_id, request.state.owner_id,
+            edited = await store.update_media_draft(draft_id, request.state.owner_id,
                 model=value.model, generation_mode=value.generation_mode, parameters=value.parameters,
                 reference_snapshots=references if value.references is not None else None)
+            return {**edited.model_dump(mode="json"), "request_digest":media_draft_version(edited)}
         except RuntimeError as exc:
             raise HTTPException(409, public_exception_code(exc,"request_conflict"))
 
@@ -808,12 +820,15 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     async def confirm_media_draft(draft_id: str, request: Request):
         current = await store.get_media_draft(draft_id, request.state.owner_id)
         if not current: raise HTTPException(404, "Media draft not found")
+        expected = confirmation_version(request)
+        if expected != media_draft_version(current):
+            raise HTTPException(409, "draft_digest_conflict")
         try:
             spec = media_catalog.resolve(current.kind, current.model)
             snapshot = await store.get_media_draft_snapshot(draft_id, request.state.owner_id)
             media_catalog.validate_parameters(current.kind, current.model, current.parameters,
                 generation_mode=current.generation_mode, references=snapshot["references"])
-            return await store.confirm_media_draft(draft_id, request.state.owner_id, provider_spec=spec)
+            return await store.confirm_media_draft(draft_id, request.state.owner_id, provider_spec=spec, expected_digest=expected)
         except (KeyError, ValueError) as exc:
             raise HTTPException(422, public_exception_code(exc,"request_invalid"))
         except RuntimeError as exc:
@@ -821,23 +836,26 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
 
     @app.post("/api/turns/{turn_id}/media/drafts/confirm")
     async def confirm_media_batch(turn_id:str,request:Request):
-        drafts=await store.list_media_drafts_for_turn(turn_id,request.state.owner_id)
+        rows = await store.list_media_drafts_for_turn(turn_id, request.state.owner_id, with_references=True)
+        drafts = [draft for draft, _ in rows]
         if not drafts:raise HTTPException(404,"Media batch not found")
+        expected = confirmation_version(request)
+        if expected != media_batch_version(turn_id, drafts):
+            raise HTTPException(409, "draft_digest_conflict")
         specs={}
         try:
-            for draft in drafts:
+            for draft, references in rows:
                 if draft.status!="awaiting_confirmation":continue
                 spec=media_catalog.resolve(draft.kind,draft.model)
-                snapshot=await store.get_media_draft_snapshot(draft.id,request.state.owner_id)
                 media_catalog.validate_parameters(draft.kind,draft.model,draft.parameters,
-                    generation_mode=draft.generation_mode,references=snapshot["references"])
+                    generation_mode=draft.generation_mode,references=references)
                 specs[draft.id]=spec
             for _ in range(20):
                 batch=await store.media_batch_status(turn_id,request.state.owner_id)
                 if not batch or batch["status"]!="open":break
                 await asyncio.sleep(.25)
             return await store.confirm_media_batch(turn_id,request.state.owner_id,
-                provider_specs=specs)
+                provider_specs=specs, expected_digest=expected)
         except (KeyError,ValueError) as exc:
             raise HTTPException(422, public_exception_code(exc,"request_invalid"))
         except RuntimeError as exc:
@@ -2785,6 +2803,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
                 return {"accepted": True}
             if action["status"] != "awaiting_confirmation":
                 raise HTTPException(409, "task_action_not_pending")
+            request.state.confirmation_version = value.version
             handlers = {"media": (confirm_media_draft, cancel_media_draft),
                         "site": (confirm_site_draft, cancel_site_draft),
                         "jobs": (confirm_job_group_draft, reject_job_group_draft)}

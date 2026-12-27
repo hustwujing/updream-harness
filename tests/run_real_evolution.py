@@ -564,7 +564,7 @@ async def evo18(client,args,repositories,settings):
             'size':'2560x1440'},'references':[],
         'idempotency_key':'evo18-media-'+uuid.uuid4().hex,
         'turn_id':origin['id'],'output_role':'workspace'})).json()
-    job=protocol.require(await client.post(f"api/media/drafts/{draft['id']}/confirm")).json()
+    job=protocol.require(await client.post(f"api/media/drafts/{draft['id']}/confirm",headers={"X-Draft-Version":draft['request_digest']})).json()
     deadline=time.monotonic()+args.timeout;job_view=None
     while time.monotonic()<deadline:
         job_view=protocol.require(await client.get(f"api/media/jobs/{job['id']}")).json()

@@ -1,12 +1,19 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
 
-import {api,apiUrl,deleteThread,registerAccount,setThreadArchived,stopBackgroundService,terminalSocketUrl,upload} from './api';
+import {api,apiUrl,confirmJobGroupDraft,confirmMediaDraft,confirmMediaBatch,deleteThread,registerAccount,setThreadArchived,stopBackgroundService,terminalSocketUrl,upload} from './api';
 import {activityTiming,formatDuration,timestamp} from './activity-time';
 
 
 afterEach(()=>{vi.restoreAllMocks();delete globalThis.document;delete globalThis.fetch;delete globalThis.XMLHttpRequest;delete globalThis.__TASK_CLIENT_MODE__;delete globalThis.__TASK_CLIENT_DEFAULT_EXTERN_USER_ID__});
 
 describe('API boundary',()=>{
+ it.each([confirmJobGroupDraft,confirmMediaDraft,confirmMediaBatch])('binds confirmation to the displayed version',async confirm=>{
+  globalThis.document={baseURI:'https://example.test/app/'};
+  globalThis.fetch=vi.fn(async()=>new Response(JSON.stringify({detail:'draft_digest_conflict'}),{status:409}));
+  await expect(confirm('draft','a'.repeat(64))).rejects.toMatchObject({code:'draft_digest_conflict',status:409});
+  expect(globalThis.fetch.mock.calls[0][1].headers['X-Draft-Version']).toBe('a'.repeat(64));
+  expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+ });
  it.each([
   ['invalid_password','密码需为 8–256 个字符。'],
   ['current_password_incorrect','当前密码不正确，请重新输入。'],

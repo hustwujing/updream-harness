@@ -79,7 +79,7 @@ async def usage_allow(client,args):
     parallel.require(response);draft=response.json()
     if draft['mode']!='draft':raise AssertionError('billable batch bypassed confirmation')
     confirmed=parallel.require(await client.post(
-        f"api/job-group-drafts/{draft['draft']['id']}/confirm")).json()
+        f"api/job-group-drafts/{draft['draft']['id']}/confirm",headers={"X-Draft-Version":draft['draft']['request_digest']})).json()
     if len(confirmed['jobs'])!=8:raise AssertionError('confirmed batch count is not eight')
     parallel.require(await client.post(f"api/job-groups/{confirmed['group']['id']}/cancel"))
     return {'classification':'success','draft_id':draft['draft']['id'],

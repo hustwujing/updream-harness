@@ -403,7 +403,7 @@ async def settle_media_workflow(client,thread_id,initial_final,running,identity,
         if awaiting_jobs:
             if not allow_external:return final,media_jobs
             for draft in awaiting_jobs:
-                response=await client.post(f"api/job-group-drafts/{draft['id']}/confirm")
+                response=await client.post(f"api/job-group-drafts/{draft['id']}/confirm",headers={"X-Draft-Version":draft['request_digest']})
                 response.raise_for_status()
             running[identity]["state"]="WAITING_JOB_CONFIRMATION";stable_count=0;continue
 
@@ -414,7 +414,7 @@ async def settle_media_workflow(client,thread_id,initial_final,running,identity,
                 return final,media_jobs
             continuation_after=len(turns)
             for draft in awaiting:
-                response=await client.post(f"api/media/drafts/{draft['id']}/confirm")
+                response=await client.post(f"api/media/drafts/{draft['id']}/confirm",headers={"X-Draft-Version":draft['request_digest']})
                 response.raise_for_status()
             running[identity]["state"]="WAITING_MEDIA"
             continue

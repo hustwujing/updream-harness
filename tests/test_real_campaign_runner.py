@@ -452,7 +452,7 @@ class MediaClient:
                     {"id":"turn-2","state":continuation_state}])
             return Response([{"id":"turn-1","state":"COMPLETED"}])
         if path.endswith("/media/drafts"):
-            return Response([{"id":"draft-1","status":
+            return Response([{"id":"draft-1","request_digest":"a"*64,"status":
                 "confirmed" if self.confirmed else "awaiting_confirmation"}])
         if path.endswith("/media/jobs"):
             self.job_polls+=1
@@ -464,7 +464,8 @@ class MediaClient:
             return Response({"id":"turn-2","state":"COMPLETED"})
         raise AssertionError(path)
 
-    async def post(self,path):
+    async def post(self,path,headers):
+        assert headers=={"X-Draft-Version":"a"*64}
         assert path=="api/media/drafts/draft-1/confirm"
         self.confirmed=True;return Response({"id":"job-1","status":"created"})
 
@@ -500,7 +501,7 @@ class MediaContinuationRaceClient:
             if self.graph_polls>=4:turns.append({'id':'media-continuation','state':'COMPLETED'})
             return Response(turns)
         if path.endswith('/media/drafts'):
-            return Response([{'id':'draft-1','status':
+            return Response([{'id':'draft-1','request_digest':'a'*64,'status':
                 'confirmed' if self.confirmed else 'awaiting_confirmation'}])
         if path.endswith('/media/jobs'):
             self.job_polls+=1
@@ -513,7 +514,8 @@ class MediaContinuationRaceClient:
             return Response({'nodes':[{'id':'media-batch:turn-1','type':'media_batch','state':state}]})
         raise AssertionError(path)
 
-    async def post(self,path):
+    async def post(self,path,headers):
+        assert headers=={"X-Draft-Version":"a"*64}
         assert path=='api/media/drafts/draft-1/confirm'
         self.confirmed=True;return Response({'id':'job-1','status':'created'})
 

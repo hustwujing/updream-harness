@@ -9,6 +9,7 @@ from sqlalchemy import (and_, case, or_, func, select, update)
 from sandbox_harness.common.contracts.domain import (ItemType, TERMINAL, identifier, now, MediaDraftView, MediaJobView, MediaJobOutputView)
 from sandbox_harness.common.contracts.media_provider import (MediaCancellationRequested)
 from sandbox_harness.common.contracts.job_contracts import (JobState, JobRequest, TERMINAL_JOB_STATES)
+from .models import media_draft_version, media_batch_version
 from .models import (ArtifactRow, ItemRow, JobAttemptRow, JobLeaseRow, JobRow, MediaBatchRow, MediaDraftRow, MediaExecutionRow, MediaJobOutputRow, MediaJobRow, MediaOutboxRow, ProjectFileRow, ThreadRow, TurnRow, canonical_digest, canonical_json, utc_datetime)
 
 
@@ -129,14 +130,18 @@ class MediaJobsTransactions:
                 ("role","filename","object_ref","sha256","size","mime")} for row in rows]
 
 
-    async def confirm_media_draft(self, draft_id: str, owner_id: str, *, provider_spec) -> MediaJobView:
+    async def confirm_media_draft(self, draft_id: str, owner_id: str, *, provider_spec, expected_digest: str | None = None) -> MediaJobView:
         async with self.connections.begin() as db:
             draft = (await db.execute(select(MediaDraftRow).where(MediaDraftRow.id == draft_id,
                 MediaDraftRow.owner_id == owner_id).with_for_update())).scalar_one_or_none()
             if not draft: raise KeyError("media_draft_not_found")
+            if expected_digest is not None and media_draft_version(self._media_draft_view(draft)) != expected_digest:
+                raise RuntimeError("draft_digest_conflict")
             if draft.job_id:
                 job = await db.get(MediaJobRow, draft.job_id)
-                if job: return self._media_job_view(job)
+                if not job or job.owner_id != owner_id or job.draft_id != draft.id:
+                    raise RuntimeError("media_confirmation_job_missing")
+                return self._media_job_view(job)
             if draft.status != "awaiting_confirmation":
                 raise RuntimeError("media_confirmation_state_changed")
             if utc_datetime(draft.expires_at) <= now():
@@ -156,7 +161,7 @@ class MediaJobsTransactions:
         return self._media_job_view(job)
 
 
-    async def confirm_media_batch(self,turn_id:str,owner_id:str,*,provider_specs:dict[str,object])->list[MediaJobView]:
+    async def confirm_media_batch(self,turn_id:str,owner_id:str,*,provider_specs:dict[str,object],expected_digest: str | None = None)->list[MediaJobView]:
         async with self.connections.begin() as db:
             batch=await db.get(MediaBatchRow,turn_id,with_for_update=True)
             if not batch or batch.owner_id!=owner_id:
@@ -168,6 +173,9 @@ class MediaJobsTransactions:
             drafts=list((await db.execute(select(MediaDraftRow).where(
                 MediaDraftRow.turn_id==turn_id,MediaDraftRow.owner_id==owner_id)
                 .order_by(MediaDraftRow.created_at,MediaDraftRow.id).with_for_update())).scalars().all())
+            if expected_digest is not None and media_batch_version(turn_id,
+                    [self._media_draft_view(row) for row in drafts]) != expected_digest:
+                raise RuntimeError("draft_digest_conflict")
             if not drafts or any(draft.status not in {"awaiting_confirmation","confirmed"}
                     for draft in drafts):
                 raise RuntimeError("media_confirmation_state_changed")
@@ -177,10 +185,21 @@ class MediaJobsTransactions:
             pending=[draft for draft in drafts if not draft.job_id]
             if any(draft.id not in provider_specs for draft in pending):
                 raise RuntimeError("media_batch_provider_spec_missing")
+            existing = {}
+            if any(draft.job_id for draft in drafts):
+                existing = {job.id:job for job in (await db.scalars(select(MediaJobRow).where(
+                    MediaJobRow.turn_id == turn_id, MediaJobRow.owner_id == owner_id,
+                    MediaJobRow.id.in_(select(MediaDraftRow.job_id).where(
+                        MediaDraftRow.turn_id == turn_id, MediaDraftRow.owner_id == owner_id))))).all()}
             jobs=[];timestamp=now()
             for draft in drafts:
-                job=await db.get(MediaJobRow,draft.job_id) if draft.job_id else None
-                if not job:
+                job = existing.get(draft.job_id)
+                if draft.job_id:
+                    if not job or job.draft_id != draft.id:
+                        raise RuntimeError("media_confirmation_job_missing")
+                elif draft.status == "confirmed":
+                    raise RuntimeError("media_confirmation_job_missing")
+                else:
                     spec=provider_specs[draft.id]
                     if spec.kind!=draft.kind or spec.model!=draft.model:
                         raise RuntimeError("media_batch_provider_spec_mismatch")

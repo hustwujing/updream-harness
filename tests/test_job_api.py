@@ -59,7 +59,13 @@ def test_job_group_api_edits_confirms_once_and_enforces_owner(tmp_path):
         edited=client.patch(f"/api/job-group-drafts/{draft['id']}",json={
             'expected_digest':draft['request_digest'],'jobs':[jobs[0]]})
         assert edited.status_code==200 and edited.json()['request_digest']!=draft['request_digest']
-        confirmed=client.post(f"/api/job-group-drafts/{draft['id']}/confirm")
+        url=f"/api/job-group-drafts/{draft['id']}/confirm"
+        assert client.post(url).status_code==409
+        stale=client.post(url,headers={"X-Draft-Version":draft["request_digest"]})
+        assert stale.status_code==409 and stale.json()["detail"]=="draft_digest_conflict"
+        assert not client.get(f"/api/job-group-drafts/{draft['id']}").json()["confirmed_group_id"]
+        headers={"X-Draft-Version":edited.json()["request_digest"]}
+        confirmed=client.post(url,headers=headers)
         assert confirmed.status_code==200
         value=confirmed.json();assert value['group']['member_count']==1
         assert [job['local_job_id'] for job in value['jobs']]==['generate']
@@ -75,7 +81,7 @@ def test_job_group_api_edits_confirms_once_and_enforces_owner(tmp_path):
         assert display[0]['status']=='completed' and display[0]['cursor_sequence']==3
         assert len(raw)==3 and raw[0]['kind']=='text_delta'
         assert client.get(f'/api/jobs/{job_id}/activities?view=other').status_code==422
-        repeated=client.post(f"/api/job-group-drafts/{draft['id']}/confirm")
+        repeated=client.post(url,headers=headers)
         assert repeated.status_code==200 and repeated.json()['group']['id']==value['group']['id']
         detail=client.get(f"/api/job-groups/{value['group']['id']}")
         assert detail.status_code==200 and len(detail.json()['jobs'])==1
@@ -265,7 +271,8 @@ def test_thread_stop_all_cancels_current_turn_and_every_nonterminal_job(tmp_path
         request_value=request('long','provider','image.generate','c'*64,IMAGE_PARAMETERS)
         prepared=client.post('/api/job-group-drafts',json={'thread_id':thread['id'],
             'origin_turn_id':turn['id'],'idempotency_key':'stop-all-group-key','jobs':[request_value]}).json()
-        confirmed=client.post(f"/api/job-group-drafts/{prepared['draft']['id']}/confirm").json()
+        confirmed=client.post(f"/api/job-group-drafts/{prepared['draft']['id']}/confirm",
+            headers={"X-Draft-Version":prepared["draft"]["request_digest"]}).json()
         response=client.post(f"/api/threads/{thread['id']}/stop-all")
         assert response.status_code==200 and response.json()['accepted']
         assert response.json()['jobs'][0]['state']=='CANCELLING'

@@ -145,3 +145,12 @@ With 97 ordinary slots and 8 held back for operations, this leaves 29 for
 growth. Overlap of one additional updated projector group would leave 13.
 Old and new groups together must be calculated with their respective policies.
 Check timeout counters and lease progress before increasing concurrency.
+
+### Python bytecode and rollback
+
+Preserve a verified copy of the previous release before selection. Build from
+the committed source archive. Resource walks exclude generated Python bytecode
+and __pycache__ directories. Explicit bytecode inputs are rejected. Run any
+import probe with `python -B` or `PYTHONDONTWRITEBYTECODE=1`. Verification
+still rejects every missing or unlisted file in a finished artifact, including
+cache files. Restore historical files only from exact manifest matches.

@@ -333,3 +333,19 @@ terminal state during the request. Any other RuntimeError from cancellation
 must surface as turn_cancel_unconfirmed. A task with uncancellable accepted
 media stops its primary Turn and waits for external completion. Do not report
 the provider as cancelled or send an unsupported cancellation command.
+
+## Reviewable confirmation snapshots
+
+For JobGroup, media and batch approvals, preserve the displayed
+[approval version](../api.md#approval-version) through the last transaction.
+A stale decision must not auto-confirm the refreshed draft. Fetch the fresh
+snapshot and wait for a new click. Compare the signed task version independently
+of any HTTP version header. Batch membership order must not affect the version.
+
+Run tests/test_confirmation_versions.py under SQLite and a disposable test
+PostgreSQL database. After building the web distribution, use
+`PYTHONPATH=src .venv/bin/python tests/run_browser_approval_race.py`.
+The runner serves the current built UI and API on a temporary loopback port.
+It uses a fake execution backend, creates a synthetic draft via REST, edits it
+through a second Chromium tab and checks the stale click, HTTP conflict,
+visible message and absence of a confirmed group. It never contacts a Provider.

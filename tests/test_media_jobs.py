@@ -109,7 +109,19 @@ async def test_media_batch_confirm_is_atomic_and_idempotent(tmp_path):
         await store.seal_media_batch(turn.id,thread.id,owner)
         specs={draft.id:spec for draft in drafts}
         first=await store.confirm_media_batch(turn.id,owner,provider_specs=specs)
-        second=await store.confirm_media_batch(turn.id,owner,provider_specs=specs)
+        from sqlalchemy import event
+        reads=[]
+        def record(conn,cursor,statement,params,context,many):
+            if statement.lstrip().upper().startswith("SELECT"):
+                reads.append(1)
+        event.listen(store.engine.sync_engine,"before_cursor_execute",record)
+        try:
+            second=await store.confirm_media_batch(turn.id,owner,provider_specs=specs)
+        finally:
+            event.remove(store.engine.sync_engine,"before_cursor_execute",record)
+        assert len(reads)==3  # batch, drafts and one read for all accepted jobs
+        assert await store.media_batch_states(thread.id,"other")=={}
+        assert (await store.media_batch_states(thread.id,owner))[turn.id]["status"]=="sealed"
         assert [job.id for job in first]==[job.id for job in second]
         assert len(first)==3 and len(await store.list_media_jobs(thread.id,owner))==3
     finally:await store.close()

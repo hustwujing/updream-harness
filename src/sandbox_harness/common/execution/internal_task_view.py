@@ -5,7 +5,7 @@ import json
 from sandbox_harness.common.contracts.domain import EventKind, ItemType, TERMINAL, TurnState, now
 from sandbox_harness.common.contracts.job_contracts import TERMINAL_JOB_STATES
 from sandbox_harness.common.contracts.public_errors import public_job_result
-from sandbox_harness.common.db.models import canonical_digest
+from sandbox_harness.common.db.models import canonical_digest, media_draft_version, media_batch_version
 
 
 def task_action(kind, value):
@@ -27,8 +27,7 @@ def task_action(kind, value):
             "version": canonical_digest([value.id, request]), "expires_at": None}
     details = {
         "media": lambda: (f"{value.kind} · {value.model}",
-            canonical_digest([value.id, value.model, value.generation_mode, value.parameters,
-                              [source.model_dump(mode="json") for source in value.references], value.output_role])),
+            media_draft_version(value)),
         "site": lambda: (f"发布 {value.name}", value.bundle_sha256),
         "jobs": lambda: (value.public_title or "执行任务组", value.request_digest),
     }
@@ -57,12 +56,11 @@ def media_batch_action(turn_id, drafts):
         status = "cancelled"
     else:
         status = "changed"
-    versions = [(value.id, task_action("media", value)["version"]) for value in drafts]
     expires = [value.expires_at for value in drafts if value.status == "awaiting_confirmation"]
     return {"action_id": "media-batch-" + turn_id, "turn_id": turn_id,
         "kind": "media_batch", "status": status,
         "summary": f"确认生成 {len(drafts)} 项内容", "decisions": ["approve", "reject"],
-        "questions": [], "version": canonical_digest(["media-batch", turn_id, versions]),
+        "questions": [], "version": media_batch_version(turn_id, drafts),
         "expires_at": min(expires) if expires else None,
         "details": {"item_count": len(drafts), **{
             kind + "_count": count for kind, count in kinds.items() if count}}}
@@ -87,12 +85,10 @@ async def task_action_context(store, task_id, owner_id, *, include_completed=Fal
             media_by_turn.setdefault(value.turn_id, []).append(value)
         else:
             legacy_media.append(value)
-    batch_rows = await asyncio.gather(*(store.media_batch_status(turn_id, owner_id)
-        for turn_id in media_by_turn))
-    batches = {turn_id: batch for turn_id, batch in zip(media_by_turn, batch_rows)}
-    media_actions = [media_batch_action(turn_id, media_by_turn[turn_id])
-        for turn_id, batch in batches.items()
-        if batch and batch["status"] != "open"]
+    batches = await store.media_batch_states(task_id, owner_id)
+    media_actions = [media_batch_action(turn_id, drafts)
+        for turn_id, drafts in media_by_turn.items()
+        if turn_id in batches and batches[turn_id]["status"] != "open"]
     media_actions.extend(task_action("media", value) for value in legacy_media)
     actions = [task_action(kind, value) for kind, rows in (
         ("interaction", interactions), ("site", sites), ("jobs", jobs)) for value in rows]
@@ -160,14 +156,15 @@ async def task_action_detail(store,task_id,owner_id,action_id,version):
             "file_count":value.file_count,"total_size":value.total_size}]
     elif action["kind"]=="jobs":
         frozen=await store.get_job_group_draft_request(action_id,owner_id)
-        if frozen:
-            for value in frozen.jobs[:20]:
-                parameters,changed=_bounded_public_value(value.parameters);truncated|=changed
-                items.append({"id":value.local_job_id,"kind":value.kind.value,
-                    "adapter":value.adapter,"descriptor_id":value.descriptor_id,
-                    "parameters":parameters,"expected_outputs":[{
-                        "role":row.artifact_role,"minimum":row.min_items,"maximum":row.max_items,
-                        "mime_patterns":list(row.mime_patterns)} for row in value.expected_outputs]})
+        if not frozen or frozen.request_digest != version:
+            raise RuntimeError("task_action_version_changed")
+        for value in frozen.jobs[:20]:
+            parameters,changed=_bounded_public_value(value.parameters);truncated|=changed
+            items.append({"id":value.local_job_id,"kind":value.kind.value,
+                "adapter":value.adapter,"descriptor_id":value.descriptor_id,
+                "parameters":parameters,"expected_outputs":[{
+                    "role":row.artifact_role,"minimum":row.min_items,"maximum":row.max_items,
+                    "mime_patterns":list(row.mime_patterns)} for row in value.expected_outputs]})
     return {"task_id":task_id,"action_id":action_id,"version":version,
         "kind":action["kind"],"status":action["status"],"summary":action["summary"],
         "details":action.get("details") or {},"questions":action.get("questions") or [],
@@ -357,10 +354,6 @@ async def internal_task_view(store, task_id, owner_id, max_priority, *, include_
                           for job in media) or any(job.status in {
                               "queued", "running", "retry_eligible", "uploading", "activating"}
                               for job in sites)
-    missing_batch_turns = [value.id for value in turns if value.id not in media_batch_map]
-    missing_batches = await asyncio.gather(*(store.media_batch_status(value, owner_id)
-        for value in missing_batch_turns))
-    media_batch_map.update(zip(missing_batch_turns, missing_batches))
     media_batches = [media_batch_map.get(value.id) for value in turns]
     continuation_pending = continuation_pending or any(
         batch and batch["status"] not in {"continued", "blocked"} for batch in media_batches)

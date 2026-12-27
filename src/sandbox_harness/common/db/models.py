@@ -35,6 +35,16 @@ def canonical_digest(value) -> str:
     return hashlib.sha256(canonical_json(value).encode()).hexdigest()
 
 
+def media_draft_version(value) -> str:
+    return canonical_digest([value.id, value.model, value.generation_mode, value.parameters,
+        [source.model_dump(mode="json") for source in value.references], value.output_role])
+
+
+def media_batch_version(turn_id, drafts) -> str:
+    versions = sorted((draft.id, media_draft_version(draft)) for draft in drafts)
+    return canonical_digest(["media-batch", turn_id, versions])
+
+
 JOB_DATABASE_LOCK_ORDER = (
     "job_group_draft", "authorization_snapshot", "budget_account", "budget_reservation", "job_group",
     "job", "job_attempt", "job_lease", "job_artifact", "job_outbox",

@@ -68,12 +68,15 @@ class JobGroupsTransactions:
             return JobGroupDraftCreate.model_validate_json(row.request_json) if row else None
 
 
-    async def list_job_group_drafts(self, thread_id: str, owner_id: str) -> list[JobGroupDraftView]:
+    async def list_job_group_drafts(self, thread_id: str, owner_id: str, *, with_requests=False):
         async with self.connections() as db:
             rows = (await db.execute(select(JobGroupDraftRow).where(
                 JobGroupDraftRow.thread_id == thread_id,
                 JobGroupDraftRow.owner_id == owner_id,
             ).order_by(JobGroupDraftRow.created_at.desc()))).scalars().all()
+            if with_requests:
+                return [(self.job_group_draft_view(row), JobGroupDraftCreate.model_validate_json(row.request_json))
+                        for row in rows]
             return [self.job_group_draft_view(row) for row in rows]
 
 
@@ -287,7 +290,7 @@ class JobGroupsTransactions:
 
 
     async def confirm_job_group_draft(self, draft_id: str,
-                                      owner_id: str) -> tuple[JobGroupView, list[JobView]]:
+                                      owner_id: str, *, expected_digest: str | None = None) -> tuple[JobGroupView, list[JobView]]:
         expired = False
         result=None
         async with self.job_lock(f"draft:{draft_id}"):
@@ -299,6 +302,8 @@ class JobGroupsTransactions:
                 ).with_for_update())).scalar_one_or_none()
                 if not draft:
                     raise KeyError("job_group_draft_not_found")
+                if expected_digest is not None and draft.request_digest != expected_digest:
+                    raise RuntimeError("draft_digest_conflict")
                 if draft.confirmed_group_id:
                     group = await db.get(JobGroupRow, draft.confirmed_group_id)
                     jobs = (await db.execute(select(JobRow).where(JobRow.group_id == group.id)

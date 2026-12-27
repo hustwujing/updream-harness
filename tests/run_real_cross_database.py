@@ -87,7 +87,7 @@ async def submit_source_job(client,args,identity,spec):
     response=await protocol.prepare(client,thread,turn,[spec],identity,suppress_continuation=True)
     protocol.require(response);value=response.json()
     if value.get('mode')=='draft':
-        response=await client.post(f"api/job-group-drafts/{value['draft']['id']}/confirm")
+        response=await client.post(f"api/job-group-drafts/{value['draft']['id']}/confirm",headers={"X-Draft-Version":value['draft']['request_digest']})
         protocol.require(response);value=response.json()
     jobs=value.get('jobs') or []
     if len(jobs)!=1:raise AssertionError('source_job_count_invalid')
@@ -223,7 +223,7 @@ async def case_xdb03(client,args,repositories,settings):
     response=await protocol.prepare(client,thread,turn,[protocol.decompose_job(asset.id)],'XDB03',
         suppress_continuation=True);protocol.require(response);value=response.json()
     if value.get('mode')=='draft':
-        response=await client.post(f"api/job-group-drafts/{value['draft']['id']}/confirm")
+        response=await client.post(f"api/job-group-drafts/{value['draft']['id']}/confirm",headers={"X-Draft-Version":value['draft']['request_digest']})
         protocol.require(response);value=response.json()
     job=value['jobs'][0];completed=await protocol.wait_job(client,job['id'],args.timeout)
     if completed['state']!='SUCCEEDED':raise AssertionError('multi_output_job_not_succeeded')

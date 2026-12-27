@@ -14,7 +14,7 @@ const assert=require('node:assert/strict');
   if(path.includes('/api/threads/job-thread/items')||path.includes('/interactions')||path.includes('/project-files')||path.includes('/background-jobs')||path.includes('/media/')||path.includes('/sites'))return json([]);
   if(path.endsWith('/api/threads/job-thread/job-group-drafts'))return json(draft.state==='AWAITING_CONFIRMATION'?[draft]:[]);
   if(path.endsWith('/api/job-group-drafts/draft-group')&&request.method()==='PATCH'){patches++;const value=request.postDataJSON();assert.equal(value.expected_digest,draft.request_digest);assert.deepEqual(value.jobs.map(item=>item.local_job_id),['paid-image']);draft={...draft,jobs:value.jobs,request_digest:'2'.repeat(64)};return json(draft)}
-  if(path.endsWith('/api/job-group-drafts/draft-group/confirm')){confirms++;confirmedJobs=draft.jobs.map(item=>item.local_job_id);draft={...draft,state:'CONFIRMED'};return json({group:{id:'group',member_count:confirmedJobs.length},jobs:draft.jobs})}
+  if(path.endsWith('/api/job-group-drafts/draft-group/confirm')){assert.equal(request.headers()['x-draft-version'],draft.request_digest);confirms++;confirmedJobs=draft.jobs.map(item=>item.local_job_id);draft={...draft,state:'CONFIRMED'};return json({group:{id:'group',member_count:confirmedJobs.length},jobs:draft.jobs})}
   return json([]);
  });
  await page.goto(process.env.TEST_BASE_URL||'http://127.0.0.1:24767/');await page.waitForSelector('.new-thread');await page.getByText('并行生成素材',{exact:true}).click();await page.waitForSelector('.job-group-confirmations');

@@ -46,8 +46,18 @@ def test_media_batch_confirm_api_creates_all_jobs_once(tmp_path):
             await store.seal_media_batch(turn.id,thread["id"],current.owner_id)
             return turn
         turn=client.portal.call(seed)
-        first=client.post(f"/api/turns/{turn.id}/media/drafts/confirm")
-        second=client.post(f"/api/turns/{turn.id}/media/drafts/confirm")
+        listing=f"/api/threads/{thread['id']}/media/drafts"
+        drafts=client.get(listing).json()
+        url=f"/api/turns/{turn.id}/media/drafts/confirm"
+        old={"X-Draft-Version":drafts[0]["batch_digest"]}
+        assert client.patch(f"/api/media/drafts/{drafts[1]['id']}",
+            json={"parameters":{"prompt":"updated","size":"2560x1440"}}).status_code==200
+        assert client.post(url,headers=old).status_code==409
+        current=client.get(listing).json()
+        assert all(not row['job_id'] for row in current)
+        headers={"X-Draft-Version":current[0]["batch_digest"]}
+        first=client.post(url,headers=headers)
+        second=client.post(url,headers=headers)
         assert first.status_code==200 and second.status_code==200
         assert len(first.json())==2 and [row["id"] for row in first.json()]==[
             row["id"] for row in second.json()]
@@ -273,7 +283,9 @@ def test_media_reference_api_freezes_owned_project_file_snapshot(tmp_path):
         assert value["references"][0]["project_file_id"]==project["id"]
         assert value["references"][0]["width"]==640 and "object_ref" not in value["references"][0]
         assert client.delete(f"/api/project-files/{project['id']}").status_code==200
-        confirmed=client.post(f"/api/media/drafts/{value['id']}/confirm")
+        url=f"/api/media/drafts/{value['id']}/confirm"
+        assert client.post(url,headers={"X-Draft-Version":"a"*64}).status_code==409
+        confirmed=client.post(url,headers={"X-Draft-Version":value["request_digest"]})
         assert confirmed.status_code==200 and confirmed.json()["references"][0]["sha256"]==project["sha256"]
 
 

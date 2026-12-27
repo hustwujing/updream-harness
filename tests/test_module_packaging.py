@@ -103,3 +103,23 @@ def test_artifact_rejects_unlisted_symlink_directories(tmp_path):
     (manifest.parent / "hidden-code").symlink_to(root / "src", target_is_directory=True)
     with pytest.raises(ValueError, match="source_symlink_forbidden"):
         builder().verify_artifact(manifest)
+
+
+def test_resource_bytecode_does_not_change_artifact_or_weaken_verification(tmp_path):
+    root = fixture(tmp_path)
+    descriptor = root/'modules/host/api/module.json'
+    data = json.loads(descriptor.read_text())
+    data['resources'] = ['assets']
+    descriptor.write_text(json.dumps(data))
+    tool = builder()
+    clean = tool.build_module(root,'api',tmp_path/'clean')
+    cache = root/'assets/__pycache__'
+    cache.mkdir()
+    (cache/'module.cpython-313.pyc').write_bytes(b'cache')
+    (root/'assets/legacy.pyc').write_bytes(b'legacy')
+    rebuilt = tool.build_module(root,'api',tmp_path/'rebuilt')
+    assert tool.verify_artifact(rebuilt)['artifact_digest'] == tool.verify_artifact(clean)['artifact_digest']
+    rebuilt.parent.chmod(0o755)
+    (rebuilt.parent/'extra.pyc').write_bytes(b'extra')
+    with pytest.raises(ValueError,match='artifact_unlisted_file'):
+        tool.verify_artifact(rebuilt)

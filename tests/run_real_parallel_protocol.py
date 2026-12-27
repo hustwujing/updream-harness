@@ -661,7 +661,7 @@ async def case_k07(client,args):
         suppress_continuation=True)).json()
     if prepared.get('mode')!='draft':raise AssertionError('sensitive visual operation group bypassed confirmation')
     committed=require(await client.post(
-        f"api/job-group-drafts/{prepared['draft']['id']}/confirm")).json()
+        f"api/job-group-drafts/{prepared['draft']['id']}/confirm",headers={"X-Draft-Version":prepared['draft']['request_digest']})).json()
     completed=await asyncio.gather(*(wait_job(client,row['id'],args.timeout)
         for row in committed['jobs']))
     failed=[row for row in completed if row['state']!='SUCCEEDED']
@@ -780,7 +780,7 @@ async def case_k09(client,args):
         suppress_continuation=True)).json()
     if prepared.get('mode')!='draft':raise AssertionError('Provider matrix bypassed confirmation')
     committed=require(await client.post(
-        f"api/job-group-drafts/{prepared['draft']['id']}/confirm")).json()
+        f"api/job-group-drafts/{prepared['draft']['id']}/confirm",headers={"X-Draft-Version":prepared['draft']['request_digest']})).json()
     completed=await wait_provider_coverage(client,committed['jobs'],args.timeout)
     result=await verify_provider_coverage(thread['id'],completed,expected)
     if result['classification']!='success':return {**result,'thread_id':thread['id']}
@@ -826,7 +826,7 @@ async def case_k15(client,args):
         suppress_continuation=True)).json()
     if prepared.get('mode')!='draft':raise AssertionError('K15 valid group bypassed confirmation')
     committed=require(await client.post(
-        f"api/job-group-drafts/{prepared['draft']['id']}/confirm")).json()
+        f"api/job-group-drafts/{prepared['draft']['id']}/confirm",headers={"X-Draft-Version":prepared['draft']['request_digest']})).json()
     completed=await wait_jobs(client,committed['jobs'],args.timeout)
     artifacts=await job_artifacts([row['id'] for row in completed])
     if any(len(artifacts[row['id']])!=1 for row in completed):
@@ -888,7 +888,7 @@ async def case_k16(client,args):
         suppress_continuation=True)).json()
     if prepared.get('mode')!='draft':raise AssertionError('K16 bypassed confirmation')
     committed=require(await client.post(
-        f"api/job-group-drafts/{prepared['draft']['id']}/confirm")).json()
+        f"api/job-group-drafts/{prepared['draft']['id']}/confirm",headers={"X-Draft-Version":prepared['draft']['request_digest']})).json()
     completed=await wait_provider_coverage(client,committed['jobs'],args.timeout)
     result=await verify_provider_coverage(thread['id'],completed,expected)
     if result['classification']!='success':return {**result,'thread_id':thread['id']}
@@ -977,7 +977,7 @@ async def case_k10(client,args):
         suppress_continuation=True)).json()
     if prepared.get('mode')!='draft':raise AssertionError('video mode matrix bypassed confirmation')
     committed=require(await client.post(
-        f"api/job-group-drafts/{prepared['draft']['id']}/confirm")).json()
+        f"api/job-group-drafts/{prepared['draft']['id']}/confirm",headers={"X-Draft-Version":prepared['draft']['request_digest']})).json()
     completed=await wait_provider_coverage(client,committed['jobs'],args.timeout)
     result=await verify_provider_coverage(thread['id'],completed,expected)
     if result['classification']!='success':return {**result,'thread_id':thread['id']}
@@ -1038,7 +1038,7 @@ async def case_k11(client,args):
         suppress_continuation=True)).json()
     if prepared.get('mode')!='draft':raise AssertionError('3D generation matrix bypassed confirmation')
     committed=require(await client.post(
-        f"api/job-group-drafts/{prepared['draft']['id']}/confirm")).json()
+        f"api/job-group-drafts/{prepared['draft']['id']}/confirm",headers={"X-Draft-Version":prepared['draft']['request_digest']})).json()
     phase_one=await wait_provider_coverage(client,committed['jobs'],args.timeout)
     first_result=await verify_provider_coverage(thread['id'],phase_one,expected)
     if first_result['classification']!='success':return {**first_result,'thread_id':thread['id']}
@@ -1060,7 +1060,7 @@ async def case_k11(client,args):
         suppress_continuation=True)).json()
     if second.get('mode')!='draft':raise AssertionError('3D transform matrix bypassed confirmation')
     second_committed=require(await client.post(
-        f"api/job-group-drafts/{second['draft']['id']}/confirm")).json()
+        f"api/job-group-drafts/{second['draft']['id']}/confirm",headers={"X-Draft-Version":second['draft']['request_digest']})).json()
     phase_two=await wait_provider_coverage(client,second_committed['jobs'],args.timeout)
     second_result=await verify_provider_coverage(thread['id'],phase_two,second_expected)
     if second_result['classification']!='success':return {**second_result,'thread_id':thread['id']}
@@ -1147,7 +1147,7 @@ async def case_k14(client,args):
     first['expected_outputs'][0]['output_disposition']='workspace'
     prepared=require(await prepare(client,thread,turn,[first],'K14-source')).json()
     if prepared.get('mode')!='draft':raise AssertionError('K14 phase one bypassed confirmation')
-    committed=require(await client.post(f"api/job-group-drafts/{prepared['draft']['id']}/confirm")).json()
+    committed=require(await client.post(f"api/job-group-drafts/{prepared['draft']['id']}/confirm",headers={"X-Draft-Version":prepared['draft']['request_digest']})).json()
     phase_one=await wait_jobs(client,committed['jobs'],args.timeout)
     _,first_continuations=await wait_continuations(client,thread['id'],timeout=args.timeout,maximum=1)
     await wait_turn(client,first_continuations[0]['id'],args.timeout)
@@ -1161,7 +1161,7 @@ async def case_k14(client,args):
     prepared_two=require(await prepare(client,thread,phase_two_turn,[second],'K14-final')).json()
     if prepared_two.get('mode')!='draft':raise AssertionError('K14 phase two bypassed confirmation')
     committed_two=require(await client.post(
-        f"api/job-group-drafts/{prepared_two['draft']['id']}/confirm")).json()
+        f"api/job-group-drafts/{prepared_two['draft']['id']}/confirm",headers={"X-Draft-Version":prepared_two['draft']['request_digest']})).json()
     phase_two=await wait_jobs(client,committed_two['jobs'],args.timeout)
     _,continuations=await wait_continuations(client,thread['id'],timeout=args.timeout,minimum=2,maximum=2)
     await wait_turn(client,continuations[-1]['id'],args.timeout)
@@ -1190,7 +1190,7 @@ async def case_p01(client,args):
         objective='Compare the requested poster variants and return a concise Chinese comparison.')]
     response=await prepare(client,thread,turn,jobs,'P01');require(response);draft=response.json()
     if draft['mode']!='draft':raise AssertionError('mixed billable group bypassed confirmation')
-    response=await client.post(f"api/job-group-drafts/{draft['draft']['id']}/confirm");require(response)
+    response=await client.post(f"api/job-group-drafts/{draft['draft']['id']}/confirm",headers={"X-Draft-Version":draft['draft']['request_digest']});require(response)
     committed=response.json();await wait_jobs(client,committed['jobs'],1200)
     _,continuations=await wait_continuations(client,thread['id'],maximum=1)
     return {'classification':'success','group_id':committed['group']['id'],'group_members':4,
@@ -1286,7 +1286,7 @@ async def case_p02(client,args):
     thread,turn=await origin(client,args,'P02');response=await prepare(client,thread,turn,
         [provider_job(index) for index in range(7)],'P02');response.raise_for_status();value=response.json()
     if value['mode']!='draft':raise AssertionError('billable batch did not wait for whole-group confirmation')
-    confirmed=await client.post(f"api/job-group-drafts/{value['draft']['id']}/confirm");confirmed.raise_for_status()
+    confirmed=await client.post(f"api/job-group-drafts/{value['draft']['id']}/confirm",headers={"X-Draft-Version":value['draft']['request_digest']});confirmed.raise_for_status()
     result=confirmed.json();
     if len(result['jobs'])!=7:raise AssertionError('whole confirmed batch did not create seven Jobs')
     await client.post(f"api/job-groups/{result['group']['id']}/cancel")
@@ -1306,7 +1306,7 @@ async def case_p03(client,args):
 async def confirmed_provider_group(client,args,identity,count=2):
     thread,turn=await origin(client,args,identity);response=await prepare(client,thread,turn,
         [provider_job(index) for index in range(count)],identity);response.raise_for_status();draft=response.json()['draft']
-    confirmed=await client.post(f"api/job-group-drafts/{draft['id']}/confirm");confirmed.raise_for_status()
+    confirmed=await client.post(f"api/job-group-drafts/{draft['id']}/confirm",headers={"X-Draft-Version":draft['request_digest']});confirmed.raise_for_status()
     return thread,turn,confirmed.json()
 
 
@@ -1552,7 +1552,7 @@ async def case_p20(client,args):
     jobs=[provider_job(index) for index in range(3)]+[harness_job(index,args,
         objective=f'Return independent factual analysis marker-{index}.') for index in range(3)]
     response=await prepare(client,thread,turn,jobs,'P20');require(response);draft=response.json()
-    response=await client.post(f"api/job-group-drafts/{draft['draft']['id']}/confirm");require(response)
+    response=await client.post(f"api/job-group-drafts/{draft['draft']['id']}/confirm",headers={"X-Draft-Version":draft['draft']['request_digest']});require(response)
     committed=response.json();await wait_jobs(client,committed['jobs'],1200)
     _,continuations=await wait_continuations(client,thread['id'],maximum=1)
     return {'classification':'success','provider_jobs':3,'harness_jobs':3,'parallel':True,
@@ -1567,7 +1567,7 @@ async def case_p21(client,args):
     response=await prepare(client,thread,turn,jobs,'P21');require(response);prepared=response.json()
     if prepared.get('mode')=='draft':
         response=require(await client.post(
-            f"api/job-group-drafts/{prepared['draft']['id']}/confirm"));prepared=response.json()
+            f"api/job-group-drafts/{prepared['draft']['id']}/confirm",headers={"X-Draft-Version":prepared['draft']['request_digest']}));prepared=response.json()
     members=prepared['jobs']
     deadline=time.monotonic()+180
     while time.monotonic()<deadline:
@@ -1761,7 +1761,7 @@ async def case_p24(client,args):
         if current['state'] in TERMINAL_JOBS:raise AssertionError('Child ended before subordinate draft: '+json.dumps(current))
         await asyncio.sleep(1)
     if not nested_draft:raise TimeoutError('nested_operation_confirmation_timeout')
-    require(await client.post(f"api/job-group-drafts/{nested_draft['id']}/confirm"))
+    require(await client.post(f"api/job-group-drafts/{nested_draft['id']}/confirm",headers={"X-Draft-Version":nested_draft['request_digest']}))
     child=await wait_job(client,parent_job['id'],args.timeout)
     if child['state']!='SUCCEEDED':raise AssertionError('Child did not resume successfully: '+json.dumps(child))
     from sqlalchemy import select
@@ -1793,7 +1793,7 @@ async def case_p25(client,args):
         suppress_continuation=True)).json()
     if prepared.get('mode')!='draft':raise AssertionError('sensitive mixed group bypassed confirmation')
     committed=require(await client.post(
-        f"api/job-group-drafts/{prepared['draft']['id']}/confirm")).json()
+        f"api/job-group-drafts/{prepared['draft']['id']}/confirm",headers={"X-Draft-Version":prepared['draft']['request_digest']})).json()
     completed=await wait_jobs(client,committed['jobs'],args.timeout)
     if not await attempts_overlap([row['id'] for row in completed]):
         raise AssertionError('phase-one operation and provider did not overlap')
@@ -1875,7 +1875,7 @@ async def case_p26(client,args):
         suppress_continuation=True)).json()
     if prepared.get('mode')!='draft':raise AssertionError('sensitive multimodal group bypassed confirmation')
     committed=require(await client.post(
-        f"api/job-group-drafts/{prepared['draft']['id']}/confirm")).json()
+        f"api/job-group-drafts/{prepared['draft']['id']}/confirm",headers={"X-Draft-Version":prepared['draft']['request_digest']})).json()
     completed=await wait_jobs(client,committed['jobs'],args.timeout)
     if not await attempts_overlap([row['id'] for row in completed]):
         raise AssertionError('multimodal phase-one jobs did not overlap')
@@ -1936,7 +1936,7 @@ async def case_p27(client,args):
     prepared=require(await prepare(client,thread,turn,jobs,'P27')).json()
     if prepared.get('mode')!='draft':raise AssertionError('mixed recovery group bypassed confirmation')
     committed=require(await client.post(
-        f"api/job-group-drafts/{prepared['draft']['id']}/confirm")).json()
+        f"api/job-group-drafts/{prepared['draft']['id']}/confirm",headers={"X-Draft-Version":prepared['draft']['request_digest']})).json()
     by_local={row['local_job_id']:row for row in committed['jobs']};provider=by_local['image-27']
     deadline=time.monotonic()+300
     while time.monotonic()<deadline:
@@ -2038,7 +2038,7 @@ async def case_p29(client,args):
     prepared=require(await prepare(client,thread,turn,[harness_job(290,args,objective=objective)],
         'P29',suppress_continuation=True)).json()
     committed=(require(await client.post(
-        f"api/job-group-drafts/{prepared['draft']['id']}/confirm")).json()
+        f"api/job-group-drafts/{prepared['draft']['id']}/confirm",headers={"X-Draft-Version":prepared['draft']['request_digest']})).json()
         if prepared.get('mode')=='draft' else prepared)
     job=committed['jobs'][0];settings=load_platform_settings();store=core_repository(settings)
     backend=sandbox_factory.build_sandbox_registry(settings);runtime=RuntimeClient(backend=backend)

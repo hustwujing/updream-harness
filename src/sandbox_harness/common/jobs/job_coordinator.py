@@ -317,17 +317,20 @@ class JobCoordinator:
         return await self.store.update_job_group_draft(
             draft_id, owner_id, expected_digest=value.expected_digest, value=updated)
 
-    async def confirm_group(self, draft_id: str, owner_id: str) -> ConfirmedGroup:
+    async def confirm_group(self, draft_id: str, owner_id: str, *, expected_digest: str | None = None) -> ConfirmedGroup:
         current = await self.store.get_job_group_draft_request(draft_id, owner_id)
         if not current:
             raise KeyError("job_group_draft_not_found")
+        checked_digest = current.request_digest
+        if expected_digest is not None and expected_digest != checked_digest:
+            raise RuntimeError("draft_digest_conflict")
         current=await self._inherit_delegated_runtime(owner_id,JobGroupCreate.model_validate(
             current.model_dump(exclude={"expires_at","requires_confirmation","authorization_gaps"})))
         current=self._normalize(current)
         self._validate(current.jobs)
         await self.store.validate_job_input_artifacts(owner_id,current.thread_id,current.jobs)
         await self._preflight(current)
-        group, jobs = await self.store.confirm_job_group_draft(draft_id, owner_id)
+        group, jobs = await self.store.confirm_job_group_draft(draft_id, owner_id, expected_digest=checked_digest)
         return ConfirmedGroup(group=group, jobs=jobs)
 
     async def reject_group(self, draft_id: str, owner_id: str) -> JobGroupDraftView:

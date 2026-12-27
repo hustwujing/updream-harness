@@ -187,11 +187,19 @@ class MediaDraftsTransactions:
         return [self._media_draft_view(row) for row in rows]
 
 
-    async def list_media_drafts_for_turn(self, turn_id: str, owner_id: str) -> list[MediaDraftView]:
+    async def media_batch_states(self, thread_id: str, owner_id: str) -> dict[str, dict[str, str]]:
+        async with self.connections() as db:
+            rows = (await db.execute(select(MediaBatchRow.turn_id, MediaBatchRow.status).where(
+                MediaBatchRow.thread_id == thread_id, MediaBatchRow.owner_id == owner_id))).all()
+        return {turn_id: {"status": status} for turn_id, status in rows}
+
+    async def list_media_drafts_for_turn(self, turn_id: str, owner_id: str, *, with_references=False):
         async with self.connections() as db:
             rows=(await db.execute(select(MediaDraftRow).where(MediaDraftRow.turn_id==turn_id,
                 MediaDraftRow.owner_id==owner_id).order_by(MediaDraftRow.created_at,
                     MediaDraftRow.id))).scalars().all()
+        if with_references:
+            return [(self._media_draft_view(row), json.loads(row.references_json or "[]")) for row in rows]
         return [self._media_draft_view(row) for row in rows]
 
 
