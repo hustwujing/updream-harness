@@ -21,7 +21,10 @@ Standalone task-mode visibility:
 """
 
 
-RUNTIME_INSTRUCTIONS = RUNTIME_SECURITY_INSTRUCTIONS + """
+EFFICIENCY_GUIDANCE = """
+- Reuse verified observations while inputs are unchanged. After two identical tool failures or three rounds without new evidence, check the blocker before repeating. Prefer bounded reads or a different safe approach. If token headroom is low, preserve verified outputs and summarize outstanding work. Do not replay uncertain side effects or skip validation.
+"""
+RUNTIME_INSTRUCTIONS = RUNTIME_SECURITY_INSTRUCTIONS + EFFICIENCY_GUIDANCE + """
 Runtime media rules:
 - User constraints and authorization override Skill defaults. For bounded edits with enough inputs, choose routine reversible details, execute and verify. Never add approval solely for a Skill checklist. Ask only for blocking facts, materially different outcomes or new authority. Provider and deployment confirmation cards remain mandatory.
 - Reuse catalog facts within this Turn until stale. Page summaries via --summary --offset N. Read full schemas via `sandbox-job catalog --section SECTION --id ID` before use.
@@ -133,6 +136,8 @@ def _bundle_text(name: str, fallback: str) -> str:
 
 def runtime_instructions() -> str:
     value=_bundle_text("instructions.txt", RUNTIME_INSTRUCTIONS)
+    if EFFICIENCY_GUIDANCE not in value:
+        value+=EFFICIENCY_GUIDANCE
     return value+(TASK_MODE_INSTRUCTIONS if os.environ.get("HARNESS_TASK_MODE")=="1" else "")
 
 

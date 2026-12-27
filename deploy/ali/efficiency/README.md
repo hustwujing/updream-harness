@@ -1,0 +1,13 @@
+# Ali efficiency checks
+
+Run `bash deploy/ali/efficiency/install.sh` from the Ali checkout after committing and validating the reports. The two timers use the existing service account and a read-only Core connection with a one-second lock timeout. Disable both with `systemctl disable --now sandbox-harness-parallel-ali-efficiency@{0,1}.timer`. For rollback reinstall the previous reviewed revision.
+
+Inspect aggregate alerts and daily snapshots in `journalctl -u sandbox-harness-parallel-ali-efficiency@0.service -u sandbox-harness-parallel-ali-efficiency@1.service`. The minute check emits a report only on anomalies. Thresholds are operational starting points. They do not change scheduling, billing or user tasks. It checks 80% consumed budget, 250k tokens per minute, 100k without visible progress in that minute, repeated tool failures, startup exceeding 90 seconds from creation, and a current unaccepted capacity wait on an attempt older than five minutes. A model can legitimately be thinking during a quiet interval.
+
+The daily check at midnight Shanghai time covers the preceding rolling 24 hours. Use `PYTHONPATH=src .venv/bin/python tools/efficiency_watch.py --env-file .data/config/platform.env --days 30` for a retrospective. Verify missing Turn joins against lifecycle retention before attributing a model. Estimated budget units and zero-usage records require investigation before any adjustment. No historical records are modified.
+
+Stage durations use state-event boundaries and group repeated progress by Turn. First public text includes any preceding tool work. Tool timing prefers Runtime receipts and counts event-pair fallback separately. Grouped results cover durable tool completions only. The next successful call of the same operation in the same execution is a recovery proxy. Repeated failure counts use Runtime's bounded identical-failure signal when available. Native calls without registered operations share one bucket. Result bytes measure stored result fields, not exact model context consumption.
+
+## Release verification
+
+Run `bash tests/efficiency_release.sh` against the served UI for the isolated and browser gates. Add `--live` after rollout for real Ali model calls in one temporary guest Thread. The live gate requires Python assertions, runtime telemetry and read access to the service environment. It verifies active bundle selection, a single child correction and saved candidate, native recall across Turns, cancellation and lifecycle cleanup. A first-pass delivery without the correction event does not satisfy the correction gate.

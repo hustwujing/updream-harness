@@ -150,3 +150,16 @@ def test_terminal_protocol_events_preserve_failure_instead_of_claiming_success()
         ('claude', {'type':'result','subtype':'error_during_execution','is_error':True}),
     ]:
         assert normalize(harness, json.dumps(frame))['payload']['is_error'] is True
+
+
+def test_structured_model_error_priority_and_no_guessing():
+    for native,code in [
+        ("contextWindowExceeded","model_context_exceeded"),
+        ({"responseTooManyFailedAttempts":{"httpStatusCode":503}},"model_service_overloaded"),
+        ({"responseTooManyFailedAttempts":{}},"model_response_failed"),
+        ({"responseStreamDisconnected":{"httpStatusCode":None}},"model_stream_incomplete"),
+        ({"httpConnectionFailed":{"httpStatusCode":"413"}},"model_request_too_large"),
+        ({"unknown":{"httpStatusCode":403}},"harness_failed"),
+        ({"httpStatusCode":429,"detail":"model_token_budget_exhausted"},"model_token_budget_exhausted"),
+    ]:
+        assert normalize_error_code(native)==code

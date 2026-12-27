@@ -1,0 +1,19 @@
+[Unit]
+Description=Ali aggregate efficiency watch (%i days, 0 for active tasks)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=sandbox-harness
+WorkingDirectory=/data/wujing02/sandbox-harness-platform-parallel-ali
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/data/wujing02/sandbox-harness-platform-parallel-ali/.data/efficiency-current/src
+ExecStart=/data/wujing02/sandbox-harness-platform-parallel-ali/.venv/bin/python -B .data/efficiency-current/tools/efficiency_watch.py --env-file .data/config/platform.env --days %i --journal
+TimeoutStartSec=45s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+UMask=0077
+MemoryMax=192M

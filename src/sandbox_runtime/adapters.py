@@ -14,6 +14,38 @@ from .state import capability_token_file
 STABLE_ERROR_CODE=re.compile(r"^[a-z][a-z0-9_.-]{0,159}$")
 
 
+_NATIVE_ERRORS = {
+    "contextWindowExceeded": "model_context_exceeded",
+    "serverOverloaded": "model_service_overloaded",
+    "unauthorized": "model_access_denied",
+    "badRequest": "model_request_invalid",
+    "responseStreamDisconnected": "model_stream_incomplete",
+    "responseStreamConnectionFailed": "model_connection_failed",
+    "responseTooManyFailedAttempts": "model_response_failed",
+}
+_MODEL_STATUS = {400:"model_request_invalid",401:"model_access_denied",403:"model_access_denied",
+    413:"model_request_too_large",429:"model_rate_limited",503:"model_service_overloaded",
+    502:"model_upstream_unavailable",504:"model_response_timeout"}
+
+
+def _native_model_error(value):
+    # Codex uses both unit variants and single-key externally tagged enums.
+    if isinstance(value,str):
+        return _NATIVE_ERRORS.get(value)
+    if not isinstance(value,dict):
+        return None
+    variant,body=next(iter(value.items())) if len(value)==1 else ("",None)
+    if variant not in (*_NATIVE_ERRORS,"httpConnectionFailed","httpStatusCode"):
+        return None
+    status=(body.get("httpStatusCode") if isinstance(body,dict)
+            else body if variant=="httpStatusCode" else None)
+    if isinstance(status,str) and status.isascii() and status.isdigit() and len(status)==3:
+        status=int(status)
+    if type(status) is int and status in _MODEL_STATUS:
+        return _MODEL_STATUS[status]
+    return _NATIVE_ERRORS.get(variant)
+
+
 def normalize_error_code(value) -> str:
     """Reduce arbitrary native error payloads to one bounded public-safe code."""
     def local_budget(item)->bool:
@@ -24,12 +56,14 @@ def normalize_error_code(value) -> str:
     def rate_limited(item) -> bool:
         if isinstance(item,dict):
             return any((str(key).lower() in {"httpstatuscode","status","status_code","code"}
-                    and str(child)=="429") or "toomany" in str(key).lower()
+                    and str(child)=="429")
                 or rate_limited(child) for key,child in item.items())
         if isinstance(item,(list,tuple)):return any(rate_limited(child) for child in item)
         text=str(item or "").lower()
         return text=="429" or "rate_limit" in text or "rate limit" in text or "too many" in text
     if local_budget(value):return "model_token_budget_exhausted"
+    native=_native_model_error(value)
+    if native:return native
     if rate_limited(value):return "model_rate_limited"
     if isinstance(value,str) and STABLE_ERROR_CODE.fullmatch(value):return value
     return "harness_failed"

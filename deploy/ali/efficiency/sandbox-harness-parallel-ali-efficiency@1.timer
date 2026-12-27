@@ -1,0 +1,8 @@
+[Unit]
+Description=Daily Ali budget reconciliation and latency report
+[Timer]
+OnCalendar=*-*-* 00:00:00 Asia/Shanghai
+AccuracySec=1s
+Persistent=true
+[Install]
+WantedBy=timers.target
