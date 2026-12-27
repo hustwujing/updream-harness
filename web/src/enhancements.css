@@ -630,3 +630,5 @@ html:has(.app.with-inspector, .media-preview, .account-settings, [aria-modal="tr
 main.thread-opening > :not(.topbar),main.thread-opening .top-actions {visibility:hidden}
 .older-messages {display:block;margin:12px auto 24px;padding:7px 15px;border:1px solid #8885;border-radius:16px;background:transparent;color:inherit;font:inherit;font-size:13px;cursor:pointer}
 .older-messages:disabled {opacity:.65;cursor:progress}
+
+.message-text-preview { white-space:pre-wrap; overflow-wrap:anywhere }

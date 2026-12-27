@@ -134,3 +134,24 @@ def test_overview_watermark_precedes_reads_and_sections_are_owner_scoped(tmp_pat
         client.cookies.clear()
         for path in ['/turns?overview=true','/workspace/controls','/workspace/panels']:
             assert client.get(root+path).status_code==404
+
+
+def test_public_assets_skip_session_lookup_only_on_static_reads(tmp_path,monkeypatch):
+    from fastapi.testclient import TestClient
+    from test_job_api import settings,create_app
+    from unittest.mock import AsyncMock
+
+    app=create_app(settings(tmp_path))
+    with TestClient(app) as client:
+        lookup=AsyncMock(return_value=True)
+        monkeypatch.setattr(app.state.store.accounts,"guest_owner_available",lookup)
+        for method in ("GET","HEAD"):
+            response=client.request(method,"/assets/missing-abcdef.js")
+            assert response.status_code==404
+            assert response.headers["X-Content-Type-Options"]=="nosniff"
+            assert "set-cookie" not in response.headers
+        lookup.assert_not_awaited()
+        assert client.get("/api/threads").status_code==200
+        lookup.assert_awaited_once()
+        denied=client.get("/api/threads",headers={"x-updream-ingress":"wj"})
+        assert denied.status_code==401

@@ -256,3 +256,28 @@ it('reads only the preceding page and rejects overlapping history',async()=>{
  expect(String(fetch.mock.calls[0][0])).toContain('before=4');
  await expect(recentItems('t',2,null,null,null,3)).rejects.toThrow('顺序');
 });
+
+describe('progress after expanding conversation history',()=>{
+ it.each(['finished','running','changed','gap'])('guards the cached prefix for %s',async mode=>{
+  const {threadOverview}=await import('./api');
+  globalThis.document={baseURI:'https://example.test/'};
+  const turns=[{id:'old',state:'COMPLETED'},{id:'live',state:'RUNNING'}];
+  const rows=Array.from({length:241},(_,i)=>({sequence:i+1,id:'r'+i,thread_id:'t',
+   turn_id:mode==='running'||i>120?'live':'old'}));
+  const previous={id:'t',pages:[],active:'live',turns,items:rows.slice(1),hasOlder:true};
+  const updated=rows.map(row=>({...row,summary:'updated'}));
+  if(mode==='gap')updated[120].id='different';
+  const page=list=>({rows:list,revisions:list.map(row=>String(row.sequence).padStart(22,'a'))});
+  const overview={resume:{turn_id:'live'},turns:mode==='changed'?[turns[0],{...turns[1],state:'PAUSED'}]:turns,
+   page:page(updated.slice(-121))};
+  globalThis.fetch=vi.fn(async url=>new Response(JSON.stringify(
+   String(url).includes('/turns')?overview:page(updated.slice(0,120)))));
+  const {messages}=await threadOverview('t',240,null,previous,true);
+  expect(messages.status).toBe('fulfilled');
+  expect(messages.value.items.map(row=>row.id)).toEqual(updated.slice(1).map(row=>row.id));
+  expect(messages.value.items.at(-1).summary).toBe('updated');
+  expect(fetch).toHaveBeenCalledTimes(mode==='finished'?1:2);
+  if(mode==='finished')expect(messages.value.items[0]).toBe(previous.items[0]);
+  else expect(messages.value.items[0].summary).toBe('updated');
+ });
+});

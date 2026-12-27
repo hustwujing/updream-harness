@@ -515,8 +515,12 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         ingress = request.headers.get("x-updream-ingress", "direct").strip().lower()
         # Only the trusted direct listener permits anonymous sessions.
         if ingress != "direct": ingress = "wj"
-        account, auth_token_hash = await account_auth.resolve(request.cookies.get(AUTH_COOKIE))
-        if request.url.path == "/api/health" or request.url.path.startswith("/sites/"):
+        # Only the public distribution mount is identity independent. Keep
+        # admission, security headers and StaticFiles path checks in force.
+        public_asset = (request.method in {"GET", "HEAD"} and
+                        re.fullmatch(r"/assets/[A-Za-z0-9_-][A-Za-z0-9_.-]*", request.scope["path"]))
+        account, auth_token_hash = (None, "") if public_asset else await account_auth.resolve(request.cookies.get(AUTH_COOKIE))
+        if public_asset or request.url.path == "/api/health" or request.url.path.startswith("/sites/"):
             owner_id, token, new_session = "", "", False
         elif account:owner_id, token, new_session = account.owner_id, "", False
         elif ingress == "wj":owner_id, token, new_session = "", "", False

@@ -426,3 +426,31 @@ visible sequence. Never queue it behind optional panels. Keep live rows intact
 when prepending older messages and reject an obsolete cursor. Render the
 older execution step list only while expanded. The navigation latency test
 checks both the request count and expansion of all hidden rows.
+
+## Conversation rendering and timing
+
+Selecting a Thread starts the Markdown module request alongside the overview.
+Keep every message searchable in chronological order. ViewportMarkdown mounts
+rich content within 480 px of the scroll viewport in batches of at most two
+messages per frame. Outside that region it keeps escaped public text, reserves
+measured height and preserves selection and focus. Do not replace selected
+text during Find or Copy. The lightweight fallback still scales with the
+number of loaded messages.
+
+After expanding history, progress-only refreshes may reuse a finished prefix
+only with the same active Turn, identical Turn IDs and states, a matching
+boundary row and overlap with the latest page. Use durable rows before live
+overlays. Reopen, state transitions and uncertain joins read the full window.
+
+The browser User Timing entries conversation.open and conversation.markdown
+estimate time from selection to the first committed conversation frame and
+first formatted response respectively using two animation frames. Inspect
+conversation.scroll-frame and, on supporting browsers, conversation.longtask
+for stalls. Each local series resets after 100 entries and carries no content
+or identifiers. No measurements are uploaded. Run browser_conversation_render.cjs
+and browser_transcript_frames.cjs on the built UI. Exercise search, selection,
+return to latest and mobile layout as well as the initial load.
+
+GET and HEAD of flat public distribution files under /assets/ skip identity
+resolution. Preserve admission, StaticFiles checks and response security
+headers. Application routes and owner-scoped downloads still resolve identity.

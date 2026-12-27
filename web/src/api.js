@@ -201,23 +201,54 @@ function uploadBody(file,onProgress){
 export const HISTORY_PAGE=120;
 export const workspaceSection=(id,section,signal)=>api(`threads/${id}/workspace/${section}`,{signal,cache:'no-store'});
 
-export async function threadOverview(id,count,signal,previous){
+export async function threadOverview(id,count,signal,previous,progressOnly=false){
+ const incremental=progressOnly&&count>HISTORY_PAGE&&previous?.id===id&&previous.items?.length>HISTORY_PAGE;
+ const limit=incremental?HISTORY_PAGE+1:Math.min(240,count+1);
  const base=previous?.id===id?previous.pages[0]:null;
  const headers={};
  if(base?.revisions.length)headers['X-Transcript-Base']=base.revisions.join(',');
- const result=await api(`threads/${id}/turns?overview=true&limit=${Math.min(240,count+1)}`,{signal,headers,cache:'no-store'});
+ const result=await api(`threads/${id}/turns?overview=true&limit=${limit}`,{signal,headers,cache:'no-store'});
  // During rolling upgrades an older replica can still return the legacy Turn array.
  const legacy=Array.isArray(result);
  const turns=legacy?result:result?.turns;
  if(!Array.isArray(turns))throw new Error('会话响应无效');
- const [messages]=await Promise.allSettled([recentItems(id,count,signal,previous,legacy?null:result.page)]);
+ const read=async()=>{
+  const page=legacy?null:result.page;
+  if(incremental&&page&&result.resume&&result.resume.turn_id===previous.active&&
+     turns.length===previous.turns?.length&&turns.every((turn,i)=>
+       turn.id===previous.turns[i].id&&turn.state===previous.turns[i].state)){
+   const tail=await recentItems(id,HISTORY_PAGE,signal,previous,page);
+   const first=tail.items[0];
+   const join=previous.items.findIndex(row=>row.sequence===first?.sequence&&row.id===first?.id);
+   // Only reuse a contiguous prefix of finished Turns. A running Turn may
+   // still change earlier tool rows, even when the latest event is text.
+   if(join>0&&tail.hasOlder){
+    const finished=new Set(turns.filter(turn=>['COMPLETED','FAILED','CANCELLED'].includes(turn.state)).map(turn=>turn.id));
+    const prefix=previous.items.slice(0,join);
+    const boundary=tail.base.pages[0].rows[0];
+    if(prefix.at(-1).id===boundary.id&&prefix.every(row=>finished.has(row.turn_id))){
+     const items=[...prefix.slice(0,-1),boundary,...tail.items];
+     return {...tail,items:items.slice(-count),hasOlder:previous.hasOlder||items.length>count};
+    }
+   }
+  }
+  return recentItems(id,count,signal,previous,page,null,limit);
+ };
+ const [messages]=await Promise.allSettled([read()]);
+ if(messages.status==='fulfilled'){
+  const {base,items,hasOlder}=messages.value;
+  base.active=result.resume?.turn_id;
+  base.turns=turns;
+  base.items=items;
+  base.hasOlder=hasOlder;
+ }
  return {turns,messages,batched:!legacy,resume:legacy?null:result.resume};
 }
 
-export async function recentItems(id,count=HISTORY_PAGE,signal,previous=null,firstPage=null,before=null){
+export async function recentItems(id,count=HISTORY_PAGE,signal,previous=null,firstPage=null,before=null,firstLimit=240){
  const rows=[],pages=[];
  while(rows.length<=count){
-  const limit=Math.min(240,count+1-rows.length);
+  const limit=Math.min(pages.length?240:firstLimit,count+1-rows.length);
   const path=`threads/${id}/items?after=0&limit=${limit}&latest=true&compact=true${before==null?'':'&before='+before}`;
   const base=previous?.id===id?previous.pages[pages.length]:null;
   const headers={'X-Transcript-Delta':'1'};
