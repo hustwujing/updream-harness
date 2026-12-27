@@ -46,7 +46,9 @@ export function failureDetail(row) {
   const command = commandOf(row);
   const base = reasons.get(code) || (command ? '命令执行失败' : '工具执行失败');
   const count=row.payload?.tool_failure_streak;
-  const repeat=Number.isInteger(count)&&count>=2?'相同调用已连续失败 '+count+' 次。':'';
+  const recent=row.payload?.tool_recent_failures;
+  const repeat=Number.isInteger(count)&&count>=2?'相同调用已连续失败 '+count+' 次。':
+    Number.isInteger(recent)&&recent>1?'近期相同调用已失败 '+recent+' 次。':'';
   const reason = repeat+(row.payload?.tool_cleanup_pending ? base+' 停止操作尚未确认，请先查看原服务。'
     : row.payload?.tool_outcome_unknown ? base+' 操作可能已生效，请勿重复提交。' : base);
   const requestId = /^[a-f0-9]{32}$/.test(row.payload?.tool_request_id || '') ? row.payload.tool_request_id : '';

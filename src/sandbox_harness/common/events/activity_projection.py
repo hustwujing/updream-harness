@@ -36,7 +36,7 @@ def _payload(value:dict[str,Any])->dict[str,Any]:
     for key in ('name','tool_use_id','activity_id','step_id','model_request_id','interaction_id',
                 'code','is_error','detail','result','plan','phase','error_code','tool_request_id',
                 'tool_outcome_unknown','tool_cleanup_pending','tool_phase','tool_operation',
-                'tool_duration_ms','tool_failure_streak'):
+                'tool_duration_ms','tool_failure_streak','tool_recent_failures'):
         if key in value:result[key]=_bounded(value[key])
     if value.get('text') and not result.get('detail'):
         result['text']=str(value['text'])[:MAX_DISPLAY_VALUE_CHARS]

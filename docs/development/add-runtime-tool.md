@@ -118,3 +118,23 @@ total duration. They are not monetary costs. Count a repeated failure only on
 consecutive failed completions with the same registered error, execution and
 direct CLI command in the same working directory. Keep comparison data in
 memory only. Never block, retry or authorize a call from diagnostics.
+
+## Compact discovery and recovery
+
+Use `sandbox-job catalog --summary` for discovery and `--summary --offset N`
+to continue at next_offset. `sandbox-job catalog --section operations --id ID`
+selects one full authorized entry. Other sections are capabilities, skills,
+child_execution_profiles, input_artifacts and media_models. Use
+`sandbox-media catalog --summary` and `sandbox-media catalog --kind KIND --model MODEL`
+for media. The original commands without selectors still emit full responses.
+Summaries interleave sections and bound each JSON page to 8192 UTF-8 bytes.
+Only apply parameter checks and execute against the full current contract.
+Never infer availability, scope or approval from omission in a summary.
+No command cache crosses Turn boundaries. The Gateway response is unchanged.
+
+Runtime recognizes a repeated command failure even if a different operation
+intervenes. It retains at most 12 prior completion identities for up to 120
+seconds in memory. Success of the same command clears its failure history.
+These counts support diagnosis only. They cannot authorize execution, retry,
+cancellation or charges. Verify with tests/test_agent_efficiency.py and
+the execution graph and tool failure browser cases.

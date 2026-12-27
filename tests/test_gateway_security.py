@@ -200,7 +200,12 @@ async def test_native_auxiliary_model_routes_preserve_payload_and_budget_semanti
     assert fields['reserved_tokens']==store.reservations[0][1]
     assert set(fields)=={'estimated_input_tokens','reserved_output_tokens','reserved_tokens',
                          'full_input_estimate','calibrated_input_estimate','prefix_matched','calibration_applied',
-                         'turn_id','model_request_id','reason'}
+                         'turn_id','model_request_id','reason','operation','context_meter_valid',
+                         'tool_output_estimate','instruction_estimate','tool_schema_estimate',
+                         'conversation_estimate','visual_input_estimate'}
+    assert fields['operation']=='compaction' and fields['context_meter_valid']
+    assert fields['conversation_estimate']>0 and 'keep this' not in str(fields)
+    assert all(type(v) is int for k,v in fields.items() if k.endswith('_estimate'))
     assert store.finalized==[("request-0",6)]
     history=[{"role":"user","content":"synthetic "*500}]
     await invoke(Harness.CODEX,"/responses",{"input":history})

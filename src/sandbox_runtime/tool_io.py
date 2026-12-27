@@ -102,9 +102,17 @@ def is_write():
 
 
 _GUIDANCE={
+    "tool_receipt_invalid":"Verify the original operation and its identity. Do not repeat a write.",
+    "media_batch_delivery_pending":"Check the current batch. Do not create another draft or commit again.",
+    "media_draft_delivery_pending":"Check the current draft before continuing. Do not submit another generation.",
+    "site_draft_delivery_pending":"Wait for the original publication draft. Do not create a second deployment.",
+    "idempotency_conflict":"Compare the original request with the current input. Do not switch keys to bypass a conflict.",
+    "job_incompatible_runtime_requirements":"Check the current profile and split incompatible independent tasks.",
+    "job_child_network_denied":"Use approved inputs from the parent instead of repeating a blocked network request.",
+    "projectfs_file_not_found":"Check the frozen project manifest and exact path for this Turn.",
+    "tool_state_conflict":"Check the latest state and version before deciding the next step.",
     "tool_input_invalid":"Correct the indicated fields before submitting.",
     "tool_access_denied":"Check the active Turn capability. Do not request secrets.",
-    "tool_state_conflict":"Refresh the original request and inspect its current version.",
     "file_source_missing":"Check the source path and verify that the file still exists.",
     "file_source_outside_workspace":"Use a controlled work or temporary source.",
     "file_cleanup_source_invalid":"Use a source under project/work or omit cleanup.",
@@ -123,7 +131,7 @@ class ToolFailure(Exception):
         self.receipt = {
             "code": code, "phase": phase, "retryable": bool(retryable and not unknown),
             "side_effect_state": "unknown" if unknown else "none",
-            "action": ("Check the original operation first. Do not resubmit automatically."
+            "action": ((_GUIDANCE.get(code,"") + " Check the original operation first. Do not resubmit automatically.").strip()
                        if unknown else guidance or _GUIDANCE.get(code) or ("Retry the same read after a delay." if retryable
                        else "Check the request and the original task state before continuing.")),
         }

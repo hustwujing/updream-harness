@@ -930,6 +930,10 @@
       "owner": "sandbox-runtime",
       "target": "src/sandbox_runtime/event_journal.py"
     },
+    "src/sandbox_runtime/catalog_output.py": {
+      "owner": "sandbox-runtime",
+      "target": "src/sandbox_runtime/catalog_output.py"
+    },
     "src/sandbox_runtime/tool_io.py": {
       "owner": "sandbox-runtime",
       "target": "src/sandbox_runtime/tool_io.py"

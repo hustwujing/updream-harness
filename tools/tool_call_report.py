@@ -49,7 +49,7 @@ def report(paths,since=None,*,turn_id=None):
                     errors[op][code]+=1
                     groups[op]["failed_ms"]+=duration
                     streak=attrs.get("updream.tool_failure_streak")
-                    if type(streak) is int and streak>=2:
+                    if any(type(n) is int and n>=2 for n in (streak,attrs.get("updream.tool_recent_failures"))):
                         groups[op]["repeated_failures"]+=1
                         groups[op]["repeated_failure_ms"]+=duration
     result={}

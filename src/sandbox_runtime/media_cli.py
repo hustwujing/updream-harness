@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from . import tool_io
+from . import tool_io, catalog_output
 
 import hashlib
 import json
@@ -55,6 +55,7 @@ def main(argv: list[str] | None = None) -> int:
     prepare.add_argument("--output-role", choices=("candidate", "workspace", "delivery"), default="candidate")
     sub.add_parser("commit", help="Seal this Turn's complete media draft batch")
     catalog = sub.add_parser("catalog")
+    catalog_output.options(catalog,media=True)
     catalog.add_argument("--kind", choices=("image", "video", "audio", "model3d"), default="")
     status = sub.add_parser("status")
     status.add_argument("--job-id", required=True)
@@ -67,6 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     promote.add_argument("--job-id", required=True)
     promote.add_argument("--output-role", choices=("workspace", "delivery"), required=True)
     args = parser.parse_args(argv)
+    if args.command=="catalog":catalog_output.validate(parser,args)
     if args.command == "prepare":
         try:
             parameters = canonical_parameters(args.kind, args.generation_mode, json.loads(args.parameters))
@@ -102,7 +104,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "catalog":
         response = httpx.get(base + "/v1/media/catalog", headers={"Authorization": "Bearer " + token},
             params={"kind": args.kind} if args.kind else None, timeout=20)
-        return tool_io.checked_output(response)
+        return catalog_output.output(response,args)
     if args.command == "commit":
         response = httpx.post(base + "/v1/media/batch/commit",
             headers={"Authorization": "Bearer " + token}, timeout=20)

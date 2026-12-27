@@ -252,11 +252,16 @@ def _visual_token_estimate(data:bytes,mime:str)->int:
     return min(65_536,max(2_048,tiles*1_024))
 
 
-def estimate_model_input_tokens(payload:dict,raw_size:int)->int:
+def estimate_model_input_tokens(payload:dict,raw_size:int,*,breakdown:dict|None=None)->int:
     """Conservative transport-independent estimate for model input preflight."""
     visited=0
+    totals=dict.fromkeys(("instruction_estimate","tool_schema_estimate","tool_output_estimate",
+                          "visual_input_estimate","conversation_estimate"),0)
+    def charge(bucket,amount):
+        totals[bucket]+=amount
+        return amount
     def text_tokens(value:str)->int:return max(1,math.ceil(len(value.encode())/3))
-    def walk(value,key:str='',depth:int=0)->int:
+    def walk(value,key:str='',depth:int=0,bucket='conversation_estimate')->int:
         nonlocal visited
         visited+=1
         if depth>64 or visited>100_000:raise ValueError('model_input_structure_too_complex')
@@ -270,24 +275,41 @@ def estimate_model_input_tokens(payload:dict,raw_size:int)->int:
                 mime=header[5:].split(';',1)[0].lower()
                 try:data=base64.b64decode(encoded,validate=True)
                 except Exception as exc:raise ValueError('model_data_uri_invalid') from exc
-                return (_visual_token_estimate(data,mime) if mime.startswith('image/')
-                    else max(1,math.ceil(len(data)/3)))
+                return (charge("visual_input_estimate",_visual_token_estimate(data,mime))
+                    if mime.startswith("image/") else charge(bucket,max(1,math.ceil(len(data)/3))))
             if key in {'image_url','url'} and value.startswith(('http://','https://','file://')):
-                return 8_192
-            return text_tokens(value)
-        if isinstance(value,list):return 2+sum(walk(item,depth=depth+1) for item in value)
+                return charge("visual_input_estimate",8_192)
+            return charge(bucket,text_tokens(value))
+        if isinstance(value,list):return 2+sum(walk(item,depth=depth+1,bucket=bucket) for item in value)
         if isinstance(value,dict):
+            if bucket=="conversation_estimate":
+                if value.get("role") in ("system","developer"):
+                    bucket="instruction_estimate"
+                elif value.get("role")=="tool" or value.get("type") in ("tool_result","function_call_output","custom_tool_call_output"):
+                    bucket="tool_output_estimate"
             media_type=str(value.get('media_type') or '').lower()
             if (value.get('type')=='base64' and media_type.startswith('image/')
                     and isinstance(value.get('data'),str)):
                 try:data=base64.b64decode(value['data'],validate=True)
                 except Exception as exc:raise ValueError('model_data_uri_invalid') from exc
-                return _visual_token_estimate(data,media_type)+8
-            return 2+sum(text_tokens(str(name))+walk(item,str(name),depth+1)
-                for name,item in value.items())
+                return charge("visual_input_estimate",_visual_token_estimate(data,media_type))+8
+            total=2
+            for name,item in value.items():
+                target=bucket
+                if depth==0 and name in ("instructions","system"):target="instruction_estimate"
+                if depth==0 and name in ("tools","functions"):target="tool_schema_estimate"
+                total+=text_tokens(str(name))+walk(item,str(name),depth+1,target)
+            return total
         raise ValueError('model_input_value_invalid')
     try:estimate=walk(payload)+512
-    except (ValueError,TypeError,OverflowError):return max(1,raw_size)
+    except (ValueError,TypeError,OverflowError):
+        if breakdown is not None:
+            breakdown.clear()
+            breakdown["context_meter_valid"]=False
+        return max(1,raw_size)
+    if breakdown is not None:
+        breakdown.clear()
+        breakdown.update(totals,context_meter_valid=True)
     return max(1,min(max(1,raw_size),estimate))
 
 
@@ -1144,7 +1166,8 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
         if prefix.startswith("/v1/models/"):
             try:
                 security=request.state.capability_security
-                full_input=estimate_model_input_tokens(payload,len(body))
+                breakdown={}
+                full_input=estimate_model_input_tokens(payload,len(body),breakdown=breakdown)
                 if activity:
                     with suppress(ValueError, TypeError, OverflowError, RecursionError):
                         ticket = await calibration.begin(
@@ -1189,7 +1212,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                         prefix_matched=matched,calibration_applied=apply,
                         reason=ticket.reason if ticket else "ineligible",
                         reserved_output_tokens=requested_output-estimated_input,
-                        reserved_tokens=requested_output)
+                        reserved_tokens=requested_output,operation=endpoint_kind,**breakdown)
             body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode()
         upstream = client.build_request(request.method, suffix, params=request.query_params, headers=headers, content=body)
         upstream.headers.update(carrier(getattr(activity,"span",None)))

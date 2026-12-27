@@ -282,6 +282,7 @@ class ToolObservations:
         self.active={}
         self.previous=None
         self.consecutive=0
+        self.recent=deque(maxlen=12)
     def observe(self,kind,payload,execution_id):
         tool_id=payload.get('tool_use_id')
         if not isinstance(tool_id,str) or not tool_id:
@@ -311,7 +312,16 @@ class ToolObservations:
         identity=(execution_id,fingerprint,code) if fingerprint and code and outcome=="failed" else None
         self.consecutive=(self.consecutive+1 if identity==self.previous else 1) if identity else 0
         self.previous=identity
-        duration=round((time.monotonic()-start)*1000,3)
+        now=time.monotonic()
+        # A successful call between two attempts fences older failures of
+        # that command. The comparison key never leaves this execution.
+        if outcome=="success" and fingerprint:
+            self.recent=deque((entry for entry in self.recent
+                if not entry[1] or entry[1][:2]!=(execution_id,fingerprint)),maxlen=12)
+        recent=1+sum(1 for timestamp,key in self.recent
+            if key==identity and now-timestamp<=120) if identity else 0
+        self.recent.append((now,identity))
+        duration=round((now-start)*1000,3)
         span.set_attribute('updream.operation',operation)
         if code:span.set_attribute('updream.error_code',code)
         if _TELEMETRY is not None:
@@ -322,10 +332,10 @@ class ToolObservations:
         if outcome=='failed':span.set_status(Status(StatusCode.ERROR))
         with trace.use_span(span,end_on_exit=False):event('runtime.tool.finished',execution_id=execution_id,
             tool_id=tool_id,tool_name=name,operation=operation,outcome=outcome,error_code=code,duration_ms=duration,
-            tool_failure_streak=self.consecutive)
+            tool_failure_streak=self.consecutive,tool_recent_failures=recent)
         span.end()
         return {"tool_operation":operation,"tool_duration_ms":duration,
-                "tool_failure_streak":self.consecutive}
+                "tool_failure_streak":self.consecutive,"tool_recent_failures":recent}
     def close(self):
         for tool_id in list(self.active):self._finish(tool_id,'interrupted')
 

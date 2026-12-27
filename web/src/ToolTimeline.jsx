@@ -21,7 +21,7 @@ export function toolSummary(activities){
   if(duration!==null){total+=duration;timed++}
   if(status==='failed'){
    failed++;failedTime+=duration??0;
-   if(Number.isInteger(payload.tool_failure_streak)&&payload.tool_failure_streak>1)repeats++;
+   if([payload.tool_failure_streak,payload.tool_recent_failures].some(n=>Number.isInteger(n)&&n>1))repeats++;
   }
   rows.push({activity,name,status,duration});
  }

@@ -605,3 +605,26 @@ records emit `runtime.frame.invalid` with a bounded reason distinguishing
 JSON, schema and sequence gaps. Resume only after the last contiguous receipt.
 Use the synthetic split-frame and oversize cases in test_runtime_client.py
 and test_runtime_configuration.py. Do not log frame content.
+
+## Agent efficiency report
+
+Use `PYTHONPATH=src .venv/bin/python tools/agent_efficiency_report.py --env-file .data/config/platform.env --days 7 --logs .data/logs`
+on an authorized deployment. Supply --turn for one Turn. The Core read uses
+a read-only snapshot, fixed timeouts and a 100000-row limit on each detail
+query. --rates uses the model_usage_report price format and does not estimate
+a price for incomplete model groups. Do not treat missing Turn records or
+unknown price as zero work or zero spend.
+
+The Gateway records numeric input estimates during its existing request
+walk. Only protocol metadata determines buckets. No new user text, images,
+tool data, identifiers or command arguments are exported. The estimates
+cover string values and media, exclude structural overhead, and are separate
+from provider usage and reservation. Explicit compaction requests are
+observable. Internal native context processing and embedded Skill text may
+not be separately identifiable. Log retention and DB coverage differ.
+
+Group concurrency counts distinct Jobs active during the union of measured
+attempt intervals. Gaps are excluded. Queueing, worker overhead or waiting
+for external status can occur inside an attempt. It is not a speedup ratio.
+A completed Turn records protocol completion, not an assessment of user
+satisfaction. See docs/test-evidence/agent-efficiency-20261227.md.

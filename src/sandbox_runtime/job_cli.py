@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from . import tool_io
+from . import tool_io, catalog_output
 
 import base64
 import hashlib
@@ -191,7 +191,8 @@ def compile_delegation(value:dict,catalog:dict,environment:dict[str,str]|None=No
 def main(argv: list[str] | None = None) -> int:
     parser = tool_io.Parser(prog="sandbox-job")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("catalog", help="Show registered Operations, Capabilities, Skills and Child Profiles")
+    catalog=sub.add_parser("catalog", help="Show registered Operations, Capabilities, Skills and Child Profiles")
+    catalog_output.options(catalog)
     prepare = sub.add_parser("prepare", help="Validate and submit one complete parallel JobGroup",
         epilog="Replace example IDs, keys and descriptor metadata using the current sandbox-job catalog.")
     mode = prepare.add_mutually_exclusive_group(required=True)
@@ -221,6 +222,7 @@ def main(argv: list[str] | None = None) -> int:
     cancel_job = sub.add_parser("cancel-job"); cancel_job.add_argument("--job-id", required=True)
     cancel_group = sub.add_parser("cancel-group"); cancel_group.add_argument("--group-id", required=True)
     args = parser.parse_args(argv)
+    if args.command=="catalog":catalog_output.validate(parser,args)
     if args.command in {"prepare", "delegate"}:
         if args.example:
             example = PREPARE_EXAMPLE if args.command == "prepare" else DELEGATION_EXAMPLE
@@ -244,12 +246,17 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "catalog":
             response = httpx.get(base + "/v1/execution/catalog", headers=headers, timeout=20)
+            return catalog_output.output(response,args)
         elif args.command in {"prepare","delegate"}:
             if os.environ.get("HARNESS_CHILD_MODE") == "1" and args.command=="delegate":
                 print(json.dumps({"error":"A Child Harness cannot delegate another JobGroup"}))
                 return 2
             payload=_value(args.request)
             if args.command=="delegate":
+                spec=DelegationGroupSpec.model_validate(payload)
+                if len({task.id for task in spec.tasks})!=len(spec.tasks):
+                    raise tool_io.ToolFailure("request_invalid",phase="input_validation",
+                        guidance="Use a distinct id for each independent task in the same group.")
                 catalog_response=httpx.get(base+"/v1/execution/catalog",headers=headers,timeout=20)
                 payload=compile_delegation(payload,tool_io.checked(catalog_response))
             else:
