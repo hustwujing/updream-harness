@@ -111,3 +111,16 @@ configured data root fails closed without redirecting logs or payloads.
 - Queue overload, disk failure and exporter failure do not block business work.
 - A focused integration test reconstructs a request timeline across service
   boundaries.
+
+## PostgreSQL acquisition
+
+Per service and domain, `updream.db.pool.acquire` measures milliseconds spent
+acquiring a slot including new connection creation. It excludes execution time
+and connection pre-ping. `updream.db.pool.checked_out` and
+`updream.db.pool.utilization` sample occupancy and the fraction of total pool
+capacity at checkout or timeout. A one-slot pool reaches 1 on every checkout.
+Evaluate it with latency and timeout counts. `updream.db.pool.timeout` counts
+every SQLAlchemy pool timeout. `db.pool.timeout` warnings are rate-limited to
+one per pool every 30 seconds. No URL, SQL, bindings or exception message
+is exported. Investigate sustained acquisition latency and nonzero timeouts
+before changing pool sizes. No external alert routing is configured here.

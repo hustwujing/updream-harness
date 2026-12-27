@@ -6,13 +6,13 @@ import asyncio
 from datetime import datetime,timedelta,timezone
 
 from sqlalchemy import DateTime,Integer,String,Text,UniqueConstraint,inspect,select,text
-from sqlalchemy.ext.asyncio import async_sessionmaker,create_async_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase,Mapped,mapped_column
 
 from sandbox_harness.common.contracts.domain import identifier
 from sandbox_harness.common.contracts.gpu_scheduler import (
     GPUNodeInventory,GPUReservationRequest,GPUReservationView,GPUSchedulerPolicy)
-from sandbox_harness.common.db.domain_database import _table_shape,_type_shape
+from sandbox_harness.common.db.domain_database import _table_shape,_type_shape,database_engine
 from sandbox_harness.common.db.models import SCHEMA_INITIALIZATION_LOCK_ID,canonical_digest
 from sandbox_harness.common.db.schema_conventions import apply_metadata_conventions
 
@@ -78,7 +78,7 @@ class GPURepository:
 
     def __init__(self,database_url:str):
         apply_metadata_conventions(GPUBase.metadata)
-        self.engine=create_async_engine(database_url)
+        self.engine=database_engine(database_url, "gpu", "gpu-scheduler")
         self.connections=async_sessionmaker(self.engine,expire_on_commit=False)
         self.reserve_lock=asyncio.Lock()
         self.tables=dict(GPUBase.metadata.tables)

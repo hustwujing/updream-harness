@@ -71,6 +71,7 @@ start_transient() {
 start_transient sandbox-harness-parallel-ali-postgresql sandbox-harness-db \
   "$root/deploy/ali/postgresql-start.sh"
 wait_port 127.0.0.1 28433
+"$root/.venv/bin/python" "$root/deploy/ali/database_capacity.py"
 
 if ! systemctl is-active --quiet sandbox-harness-parallel-ali-network.service; then
   systemd-run --unit=sandbox-harness-parallel-ali-network --collect \

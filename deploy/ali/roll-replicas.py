@@ -98,4 +98,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with (ROOT / "deploy/nginx-upstreams-ali.conf").open() as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if args.service == "api" and not args.check_only:
+            subprocess.run([ROOT/".venv/bin/python", ROOT/"deploy/ali/database_capacity.py"], check=True)
         roll(args.service, args.check_only)

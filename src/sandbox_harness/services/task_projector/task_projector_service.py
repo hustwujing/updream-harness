@@ -24,8 +24,8 @@ async def serve_process(settings, process_index: int, stop_event: asyncio.Event 
         namespace=settings.namespace,
         task_projection_coalesce_milliseconds=settings.task_projection_coalesce_milliseconds,
         **settings.handoff_options)
-    store = TaskProjectionRepositories(core, MediaRepository(databases["media"],
-        **settings.handoff_options), SiteRepository(databases["sites"],
+    store = TaskProjectionRepositories(core, MediaRepository(databases["media"], pool_service="task-projector",
+        **settings.handoff_options), SiteRepository(databases["sites"], pool_service="task-projector",
         **settings.handoff_options))
     cache = TaskProjectionCache(settings.task_projection_redis_url or settings.redis_url,
         settings.redis_prefix, policy_digest=projection_policy_digest(settings),

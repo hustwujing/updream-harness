@@ -38,3 +38,31 @@ async def test_projection_dirty_claim_is_single_owner_and_new_generation_survive
             generation,completed=True)=="completed"
     finally:
         await second.close();await first.close()
+
+
+async def test_projection_lease_recovers_after_pool_disposal():
+    from datetime import timedelta
+    from sandbox_harness.common.contracts.domain import now
+    from sandbox_harness.common.db.models import TaskProjectionDirtyRow
+    first = CoreRepository(POSTGRES_URL,namespace='task-projection-postgres')
+    second = CoreRepository(POSTGRES_URL,namespace='task-projection-postgres')
+    try:
+        await first.initialize()
+        profile = HarnessCatalog().resolve('codex','gpt-5.6','standard')
+        task_id = await first.reserve_internal_task('owner','client',identifier(),'e'*64,
+                                                    profile,'projection-recovery')
+        old, = await first.claim_internal_task_projections('old',limit=1,lease_seconds=30)
+        await first.close()
+        assert not await second.claim_internal_task_projections('new',limit=1,lease_seconds=30)
+        async with second.transaction() as session:
+            row = await session.get(TaskProjectionDirtyRow,task_id,with_for_update=True)
+            row.claim_expires_at = now()-timedelta(seconds=1)
+        new, = await second.claim_internal_task_projections('new',limit=1,lease_seconds=30)
+        assert new['task_id'] == task_id and new['claim_id'] != old['claim_id']
+        assert await second.finish_internal_task_projection(task_id,old['claim_id'],
+            old['generation'],completed=True) == 'stale'
+        assert await second.finish_internal_task_projection(task_id,new['claim_id'],
+            new['generation'],completed=True) == 'completed'
+    finally:
+        await first.close()
+        await second.close()

@@ -24,9 +24,9 @@ from .models import (MediaBatchRow, MediaDraftRow, MediaExecutionRow, MediaJobOu
 
 class MediaRepository(DomainDatabase, MediaReferencesTransactions,
                       MediaDraftsTransactions, MediaJobsTransactions):
-    def __init__(self, database_url: str, *, handoff_max_attempts: int = 8,
+    def __init__(self, database_url: str, *, pool_service: str = "", handoff_max_attempts: int = 8,
                  handoff_max_age_seconds: int = 900,provider_inflight_limit: int = 30):
-        super().__init__("media", database_url)
+        super().__init__("media", database_url, pool_service=pool_service)
         if not 1<=provider_inflight_limit<=100000:raise ValueError('media_provider_inflight_limit_invalid')
         self.provider_inflight_limit=provider_inflight_limit
         self.lifecycle = LifecycleParticipant(self, self._check_lifecycle, self._apply_lifecycle,

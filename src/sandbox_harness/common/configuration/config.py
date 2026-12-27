@@ -10,14 +10,10 @@ DEVELOPMENT_SECRETS = {
 }
 
 
-class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="SANDBOX_HARNESS_", env_file=".env", extra="ignore")
+class ConnectionPoolSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="SANDBOX_HARNESS_", env_file=None, extra="ignore",
+                                      hide_input_in_errors=True)
 
-    data_root: Path = Path(".data")
-    service_instance_count: int = Field(default=1, ge=1, le=64,
-        description="该服务部署的独立实例总数；与实例序号一起把集群全局并发预算精确拆分到各进程。")
-    service_instance_index: int = Field(default=0, ge=0, le=63,
-        description="当前服务实例从 0 开始的稳定序号；同一服务的实例不得重复。")
     database_pool_size: int = Field(default=2, ge=1, le=32,
         description="每个进程、每个数据库权威域保留的 SQLAlchemy 常驻连接数。")
     database_max_overflow: int = Field(default=0, ge=0, le=32,
@@ -26,6 +22,29 @@ class Settings(BaseSettings):
         description="等待数据库连接池空闲连接的最长秒数，超时后快速失败。")
     database_pool_recycle_seconds: int = Field(default=1800, ge=60, le=86400,
         description="数据库连接在复用前允许存活的最长秒数，用于淘汰陈旧连接。")
+    gpu_database_pool_size: int = Field(default=2, ge=1, le=32,
+        description="GPU 调度器每进程连接上限，同时受全局池大小限制，不允许溢出。")
+    task_projection_read_pool_size: int = Field(default=1, ge=1, le=32,
+        description="每个投影子进程分别用于 Media 和 Sites 的只读池上限，不允许溢出。")
+
+    def pool_limits(self, service: str, domain: str) -> tuple[int, int]:
+        if service == "gpu-scheduler":
+            return min(self.database_pool_size, self.gpu_database_pool_size), 0
+        if service == "task-projector" and domain in {"media", "sites"}:
+            return min(self.database_pool_size, self.task_projection_read_pool_size), 0
+        return self.database_pool_size, self.database_max_overflow
+
+
+class Settings(ConnectionPoolSettings):
+    model_config = SettingsConfigDict(env_prefix="SANDBOX_HARNESS_", env_file=".env", extra="ignore")
+
+    data_root: Path = Path(".data")
+    service_instance_count: int = Field(default=1, ge=1, le=64,
+        description="该服务部署的独立实例总数；与实例序号一起把集群全局并发预算精确拆分到各进程。")
+    service_instance_index: int = Field(default=0, ge=0, le=63,
+        description="当前服务实例从 0 开始的稳定序号；同一服务的实例不得重复。")
+    database_deploy_reserve: int = Field(default=8, ge=0,
+        description="Ali 发布检查为运维及其他客户端保留的普通 PostgreSQL 连接数。")
     redis_event_url: str = Field(default="",
         description="执行唤醒与短期事件流使用的 Redis URL；为空时沿用 REDIS_URL。")
     task_projection_redis_url: str = Field(default="",

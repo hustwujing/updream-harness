@@ -106,3 +106,42 @@ Runtime/Code Bundle, current Controlled Runtime, all five production databases,
 current object data and the final case report. Remove unselected releases,
 historical test databases, caches, logs and build metadata after confirming no
 active process references them.
+
+## Ali PostgreSQL capacity check
+
+From the Ali checkout, run as the deployment operator with permission to
+inspect the service PIDs and the local deployment configuration.
+
+```bash
+.venv/bin/python deploy/ali/database_capacity.py
+.venv/bin/python deploy/ali/database_capacity.py --extra task-projector
+```
+
+The first command reads configured topology, selected immutable releases,
+active service environments and PostgreSQL capacity. It prints numeric budgets
+and service names only. It counts two API replicas, one of each other Ali
+database service and every configured Task Projector child. An allocation
+worker slot is included even if dispatch is temporarily disabled. The larger
+of the running and selected budgets is charged for each slot. The second
+command models one additional selected Task Projector group. Repeat
+`--extra SERVICE` for each overlapping group or replica outside the fixed
+topology. This is a plan check, not a reservation. Include extra replicas
+explicitly and serialize independent deployments. Revisit the inventory if
+a service changes its engine count or a database moves to another cluster.
+
+The check runs after PostgreSQL readiness in start.sh and before the first
+kill in an API roll. Check-only probes, Task Client rolls and systemd crash
+recovery do not restart or block on this check. A negative margin returns 1.
+An unverifiable inventory or unavailable database returns 2. Both stop the
+planned operation. A warning is emitted at 85% of ordinary capacity. Margin
+uses the greater of the theoretical service budget and observed connections
+excluding the check itself. Account for other database clients in the
+deployment reserve. Legacy releases without a pool-policy marker retain the
+old GPU 5+10 pool and full-size projection read pools in this calculation.
+
+With the December 27 topology, updated services use 60 ordinary connections
+at peak (42 for unchanged consumers, 16 for Task Projector and 2 for GPU).
+With 97 ordinary slots and 8 held back for operations, this leaves 29 for
+growth. Overlap of one additional updated projector group would leave 13.
+Old and new groups together must be calculated with their respective policies.
+Check timeout counters and lease progress before increasing concurrency.

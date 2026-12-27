@@ -122,3 +122,23 @@ SQL. Success and failure retain 30 days, cancellation 7 days, artifacts at least
 Startup validation requires `OBJECT_GC_GRACE_SECONDS` to be at least
 `TASK_RETENTION_ARTIFACT_DAYS`, so deleting task metadata cannot shorten the
 configured artifact retention window.
+
+## PostgreSQL connection limits
+
+Host PostgreSQL pools share `SANDBOX_HARNESS_DATABASE_POOL_SIZE` (2),
+`SANDBOX_HARNESS_DATABASE_MAX_OVERFLOW` (0),
+`SANDBOX_HARNESS_DATABASE_POOL_TIMEOUT_SECONDS` (2) and
+`SANDBOX_HARNESS_DATABASE_POOL_RECYCLE_SECONDS` (1800). Pool size is per
+process and authority. SQLite does not use these overrides.
+
+- `SANDBOX_HARNESS_GPU_DATABASE_POOL_SIZE` caps the GPU Scheduler pool at 2 by
+  default. Overflow is disabled.
+- `SANDBOX_HARNESS_TASK_PROJECTION_READ_POOL_SIZE` defaults to 1 for each
+  Task Projector process's Media and Sites pools. Overflow is disabled for
+  those two pools. The Core pool retains its global settings for lease work.
+- Both special caps are limited by the global pool size. Reload the owning
+  service after changing a pool limit. Other Media and Sites consumers retain
+  the global settings.
+- `SANDBOX_HARNESS_DATABASE_DEPLOY_RESERVE` keeps 8 ordinary slots available
+  by default in addition to PostgreSQL's own reserved slots. See the
+  [Ali release check](development/deployment-and-collaboration.md).

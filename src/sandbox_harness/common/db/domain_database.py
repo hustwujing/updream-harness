@@ -7,7 +7,13 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from datetime import datetime
-import os
+import time
+import logging
+
+from sqlalchemy.exc import TimeoutError as PoolTimeout
+from sqlalchemy.pool import AsyncAdaptedQueuePool
+from sandbox_harness.common.configuration.config import ConnectionPoolSettings
+from sandbox_harness.common.observability.observability import business_metric, event as emit_event
 
 from sqlalchemy import (CheckConstraint,DateTime,Integer,String,Text,UniqueConstraint,
                         event,inspect,select,text)
@@ -213,10 +219,55 @@ def _table_shape(table, dialect):
     return result
 
 
+DATABASE_POOL_POLICY_VERSION = 1
+
+
+class ObservedPool(AsyncAdaptedQueuePool):
+    """Time pool acquisition including new connections, without inspecting SQL."""
+    def _do_get(self):
+        started = time.monotonic()
+        try:
+            connection = super()._do_get()
+        except PoolTimeout:
+            self._observe(started, True)
+            raise
+        self._observe(started, False)
+        return connection
+
+    def _observe(self, started, timed_out):
+        try:
+            elapsed = (time.monotonic() - started) * 1000
+            domain = self.logging_name
+            business_metric("updream.db.pool.acquire", elapsed, domain=domain)
+            usage = self.checkedout()
+            business_metric("updream.db.pool.checked_out", usage, domain=domain)
+            business_metric("updream.db.pool.utilization", usage / (self.size() + self._max_overflow), domain=domain)
+            if timed_out:
+                business_metric("updream.db.pool.timeout", 1, domain=domain)
+                # Bound warning volume per pool. The counter still covers each timeout.
+                if started >= getattr(self, "_next_pool_warning", 0):
+                    self._next_pool_warning = started + 30
+                    emit_event("db.pool.timeout", level=logging.WARNING, reason=domain, duration_ms=elapsed)
+        except Exception:
+            # Telemetry must never lose a checked-out connection or mask a timeout.
+            pass
+
+
+def database_engine(url: str, domain: str, service: str = ""):
+    if not url.startswith("postgresql+"):
+        return create_async_engine(url, pool_pre_ping=True)
+    policy = ConnectionPoolSettings()
+    size, overflow = policy.pool_limits(service, domain)
+    return create_async_engine(url, pool_pre_ping=True, poolclass=ObservedPool,
+        pool_logging_name=domain, pool_size=size, max_overflow=overflow,
+        pool_timeout=policy.database_pool_timeout_seconds,
+        pool_recycle=policy.database_pool_recycle_seconds)
+
+
 class DomainDatabase:
     schema_version = 4
 
-    def __init__(self, domain: str, url: str):
+    def __init__(self, domain: str, url: str, *, pool_service: str = ""):
         if domain not in DOMAIN_TABLES:
             raise ValueError("database_domain_invalid")
         self.domain, self.url = domain, url
@@ -228,13 +279,7 @@ class DomainDatabase:
                        OwnershipBase.metadata, MediaAuthorityBase.metadata)
                        for name, table in metadata.tables.items() if name in DOMAIN_TABLES[domain]}
         self.tables.update(ProtocolBase.metadata.tables)
-        options = {"pool_pre_ping": True}
-        if url.startswith("postgresql+"):
-            options.update(pool_size=int(os.getenv("SANDBOX_HARNESS_DATABASE_POOL_SIZE", "2")),
-                max_overflow=int(os.getenv("SANDBOX_HARNESS_DATABASE_MAX_OVERFLOW", "0")),
-                pool_timeout=float(os.getenv("SANDBOX_HARNESS_DATABASE_POOL_TIMEOUT_SECONDS", "2")),
-                pool_recycle=int(os.getenv("SANDBOX_HARNESS_DATABASE_POOL_RECYCLE_SECONDS", "1800")))
-        self.engine = create_async_engine(url, **options)
+        self.engine = database_engine(url, domain, pool_service)
         self.shape = {name: _table_shape(table, self.engine.dialect.name) for name, table in self.tables.items()}
         self.schema_digest = canonical_digest(self.shape)
         self.connections = async_sessionmaker(self.engine, expire_on_commit=False,

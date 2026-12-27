@@ -13,9 +13,9 @@ from .sites import SitesTransactions
 
 
 class SiteRepository(DomainDatabase, SitesTransactions):
-    def __init__(self, database_url: str, *, handoff_max_attempts: int = 8,
+    def __init__(self, database_url: str, *, pool_service: str = "", handoff_max_attempts: int = 8,
                  handoff_max_age_seconds: int = 900):
-        super().__init__("sites", database_url)
+        super().__init__("sites", database_url, pool_service=pool_service)
         self.lifecycle = LifecycleParticipant(self, self._check_lifecycle, self._apply_lifecycle,
             handoff_max_attempts=handoff_max_attempts,
             handoff_max_age_seconds=handoff_max_age_seconds)
