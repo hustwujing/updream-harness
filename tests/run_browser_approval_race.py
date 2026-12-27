@@ -1,4 +1,5 @@
 """Run a local two-page confirmation race with the built UI and a disposable API."""
+import argparse
 import os
 from pathlib import Path
 import secrets
@@ -14,6 +15,10 @@ from test_job_api import ROOT, create_app, settings
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--switch-stress', action='store_true',
+                        help='also alternate 180 times between two synthetic active threads')
+    args = parser.parse_args()
     for key in list(os.environ):
         if key.startswith('SANDBOX_HARNESS_') and key != 'SANDBOX_HARNESS_RESOURCE_ROOT':
             del os.environ[key]
@@ -43,9 +48,12 @@ def main():
                 time.sleep(.1)
             if not server.started:
                 raise RuntimeError('isolated_api_start_timeout')
-            for journey in ('browser_approval_race.cjs', 'browser_workspace_journey.cjs'):
+            journeys = ['browser_approval_race.cjs', 'browser_workspace_journey.cjs']
+            if args.switch_stress:
+                journeys.append('browser_switch_stress.cjs')
+            for journey in journeys:
                 subprocess.run(['node',ROOT/'tests'/journey, str(listener.getsockname()[1])],
-                               env=env,timeout=60,check=True)
+                               env=env,timeout=120,check=True)
         finally:
             server.should_exit = True
             thread.join(timeout=10)

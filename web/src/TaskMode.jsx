@@ -26,10 +26,10 @@ const makeKey=()=>globalThis.crypto.randomUUID?.()||globalThis.crypto.getRandomV
 const fileEntry=file=>({id:makeKey(),file,remote:null,status:'pending',error:'',loaded:0,total:file.size,percent:0});
 const fallbackTaskTitle=value=>value.length>72?value.slice(0,72)+'…':value;
 const jitter=(minimum,maximum)=>Math.round(minimum+Math.random()*Math.max(0,maximum-minimum));
-const loadTaskGraph=(taskId,cursor='',history=false,before='')=>api(
- `tasks/${taskId}/execution-graph?cursor=${encodeURIComponent(cursor)}&include_history=${history}&history_before=${encodeURIComponent(before)}`);
-const loadTaskActivities=(jobId,after=0,taskId)=>api(
- `tasks/${taskId}/jobs/${jobId}/activities?after=${after}&limit=500`);
+const loadTaskGraph=(taskId,cursor='',history=false,before='',signal)=>api(
+ `tasks/${taskId}/execution-graph?cursor=${encodeURIComponent(cursor)}&include_history=${history}&history_before=${encodeURIComponent(before)}`,{signal});
+const loadTaskActivities=(jobId,after=0,taskId,signal)=>api(
+ `tasks/${taskId}/jobs/${jobId}/activities?after=${after}&limit=500`,{signal});
 const taskGraphArtifact=(artifactId,taskId)=>apiUrl(`tasks/${taskId}/artifacts/${artifactId}`);
 const jobLabels={CREATED:'任务已创建',QUEUED:'等待开始',RUNNING:'正在处理',WAITING_EXTERNAL:'正在生成内容',
  CANCELLING:'正在取消',PAUSING:'正在暂停',PAUSED:'已暂停',SUCCEEDED:'执行完成',
@@ -623,8 +623,8 @@ export default function TaskMode(){
    </section>
    <section className="task-card" aria-label="任务进度">
     <div className="task-detail-heading"><div><small>任务进度</small><h2>{selected?selectedTitle:'任务详情'}</h2></div>
-     {selected&&<ExecutionGraph thread={{id:selected}} loadGraph={loadTaskGraph}
-      loadActivities={loadTaskActivities} artifactHref={taskGraphArtifact} lazy
+     {selected&&<ExecutionGraph key={selected} thread={{id:selected}} loadGraph={loadTaskGraph}
+      loadActivities={loadTaskActivities} artifactHref={taskGraphArtifact} active={task?.task_id===selected&&task.status==="RUNNING"}
       pollMinMs={polling.debug_min_ms} pollMaxMs={polling.debug_max_ms}
       maxOpenSeconds={polling.debug_session_seconds}/>}</div>
     {error&&<p className="task-error" role="alert">{error}</p>}

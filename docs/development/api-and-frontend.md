@@ -391,3 +391,28 @@ tests/run_browser_approval_race.py with a fresh web build. The runner also exerc
 tests/browser_workspace_journey.cjs against an isolated loopback service with a disposable
 data directory. It uses browser interactions for account, attachment, history, offline
 recovery and project-file workflows. Only the local test runner may serve the fixture ID.
+
+## On-demand execution graph
+
+Keep the closed graph trigger independent of topology polling. The conversation
+uses known active Turn, job wait, media and site states for the activity indicator.
+Only the open graph shows a count derived from graph nodes. Key the graph by the
+current thread or task so a delayed module import cannot reopen another session.
+
+Pause graph and selected-job reads when hidden or closed, cancel in-flight reads
+on scope changes and schedule the next poll after the response. The current
+graph cursor is a request value, never a dependency that restarts polling. Keep
+the history pagination cursor separate. Observe the viewport after nodes mount.
+
+Within a rapid series of sidebar clicks, auxiliary reads can wait until 160 ms
+from selection. Do not delay transcript, Turn, interaction, pause or project-file
+reads. Discard superseded epochs before starting auxiliary reads. Never cancel
+writes on this path.
+
+Run browser_execution_graph.cjs for controlled cursor, visibility, pan, history
+and close checks. After building the UI run
+`PYTHONPATH=src .venv/bin/python tests/run_browser_approval_race.py --switch-stress`.
+The extra isolated Chromium journey alternates between two synthetic active
+conversations 180 times. It checks content ownership, no unopened graph reads,
+one-click opening and no polling after closing. Compare request counts, timing
+and memory on equivalent hardware. Do not infer public network latency.

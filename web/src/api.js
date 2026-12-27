@@ -129,9 +129,9 @@ export const listTurns=(id,signal)=>api(`threads/${id}/turns`,{signal});
 export async function listItems(id,after=0){const items=[];let cursor=after;while(true){const page=await api(`threads/${id}/items?after=${cursor}&limit=500`);items.push(...page);if(page.length<500)return items;const next=page.at(-1).sequence;if(next<=cursor)throw new Error('会话记录分页未能继续');cursor=next;}}
 export const listProjectFiles=(id,signal)=>api(`threads/${id}/project-files`,{signal});
 export const listInteractions=(id,signal)=>api(`threads/${id}/interactions`,{signal});
-export const getExecutionGraph=(id,cursor='',history=false,before='')=>api(`threads/${id}/execution-graph?cursor=${encodeURIComponent(cursor)}&include_history=${history}&history_before=${encodeURIComponent(before)}`);
+export const getExecutionGraph=(id,cursor='',history=false,before='',signal)=>api(`threads/${id}/execution-graph?cursor=${encodeURIComponent(cursor)}&include_history=${history}&history_before=${encodeURIComponent(before)}`,{signal});
 export const listJobWaits=(id,signal)=>api(`threads/${id}/job-waits`,{signal});
-export const listJobActivities=(id,after=0,view='display')=>api(`jobs/${id}/activities?after=${after}&limit=500&view=${encodeURIComponent(view)}`);
+export const listJobActivities=(id,after=0,view='display',signal)=>api(`jobs/${id}/activities?after=${after}&limit=500&view=${encodeURIComponent(view)}`,{signal});
 export const respondInteraction=(id,value)=>api(`interactions/${id}/respond`,{method:'POST',body:JSON.stringify(value)});
 export const projectFileHistory=(id,path)=>api(`threads/${id}/project-files/history?path=${encodeURIComponent(path)}`);
 export const restoreProjectFile=id=>api(`project-files/${id}/restore`,{method:'POST'});

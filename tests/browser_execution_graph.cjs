@@ -39,10 +39,18 @@ const fs=require('node:fs');
   if(path.includes('/events'))return route.fulfill({status:200,contentType:'text/event-stream',body:''});return json([]);
  });
  await page.goto(process.env.TEST_BASE_URL||'http://127.0.0.1:24767/');await page.waitForSelector('.new-thread');await page.getByText('执行图测试',{exact:true}).click();
- await page.waitForSelector('.job-wait-step.running');assert.match(await page.locator('.job-wait-step').textContent(),/0\/3/);assert.notEqual(await page.locator('.job-wait-spinner').evaluate(node=>getComputedStyle(node).animationName),'none');await page.waitForFunction(()=>document.querySelector('.job-wait-step')?.textContent.includes('1/3'));await page.waitForFunction(()=>document.querySelector('.job-wait-step')?.textContent.includes('3/3'));assert.match(await page.locator('.job-wait-step').textContent(),/2 成功 · 1 失败/);assert.equal(await page.locator('.job-wait-spinner').count(),0);await page.screenshot({path:`${evidenceRoot}/job-wait-chat.png`,fullPage:true});const terminalWaitCalls=waitCalls;await page.waitForTimeout(1200);assert.equal(waitCalls,terminalWaitCalls);
- const trigger=page.locator('.execution-graph-trigger');await page.waitForSelector('.execution-graph-trigger.active');const triggerBox=await trigger.boundingBox(),topbarBox=await page.locator('.topbar').boundingBox();assert.ok(triggerBox.x>topbarBox.width*.65);assert.notEqual(await trigger.evaluate(node=>getComputedStyle(node).animationName),'none');await trigger.click();
+ await page.waitForSelector('.job-wait-step.running');
+ const trigger=page.locator('.execution-graph-trigger');await page.waitForSelector('.execution-graph-trigger.active');const triggerBox=await trigger.boundingBox(),topbarBox=await page.locator('.topbar').boundingBox();assert.ok(triggerBox.x>topbarBox.width*.65);assert.notEqual(await trigger.evaluate(node=>getComputedStyle(node).animationName),'none');
+ assert.match(await page.locator('.job-wait-step').textContent(),/0\/3/);assert.notEqual(await page.locator('.job-wait-spinner').evaluate(node=>getComputedStyle(node).animationName),'none');await page.waitForFunction(()=>document.querySelector('.job-wait-step')?.textContent.includes('1/3'));await page.waitForFunction(()=>document.querySelector('.job-wait-step')?.textContent.includes('3/3'));assert.match(await page.locator('.job-wait-step').textContent(),/2 成功 · 1 失败/);assert.equal(await page.locator('.job-wait-spinner').count(),0);await page.screenshot({path:`${evidenceRoot}/job-wait-chat.png`,fullPage:true});const terminalWaitCalls=waitCalls;await page.waitForTimeout(1200);assert.equal(waitCalls,terminalWaitCalls);
+ assert.equal(graphCalls,0,'closed graph must not poll');
+ assert.equal(await page.locator('.execution-graph-trigger.active').count(),0,'the wait completed');
+ await trigger.click();
  const desktopModal=await page.locator('.execution-graph-modal').boundingBox();assert.ok(desktopModal.width>=1250&&desktopModal.height>=870,JSON.stringify(desktopModal));
- await page.waitForSelector('.execution-graph-canvas');assert.equal(await page.locator('.execution-node').count(),5);assert.equal(await page.locator('.execution-edge').count(),4);assert.match(await page.locator('[data-node-id="group:main"]').textContent(),/7 个任务/);assert.match(await page.locator('[data-node-id="wait_barrier:main"]').textContent(),/1\/7/);
+ await page.waitForSelector('.execution-graph-canvas');
+ await page.waitForTimeout(300);
+ assert.equal(graphCalls,1,'a cursor change must not initiate a second read');
+ assert.ok(await trigger.locator('span').count(),'an open graph displays its live count');
+ assert.equal(await page.locator('.execution-node').count(),5);assert.equal(await page.locator('.execution-edge').count(),4);assert.match(await page.locator('[data-node-id="group:main"]').textContent(),/7 个任务/);assert.match(await page.locator('[data-node-id="wait_barrier:main"]').textContent(),/1\/7/);
  await page.getByRole('button',{name:'展开 7 个任务',exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('.execution-node').length===14);assert.equal(await page.locator('.execution-edge').count(),20);
  for(const [id,role] of [['turn:input','user'],['turn:primary','primary_harness'],['group:main','job_group'],['job:child','child_harness'],['job:review','reviewer'],['gate:review','review_gate'],['interaction:choice','user_decision']]){const node=page.locator(`[data-node-id="${id}"]`);assert.equal(await node.getAttribute('data-visual-role'),role);assert.equal(await node.locator('.execution-role-icon').count(),1);assert.equal(await node.locator('.execution-status-icon').count(),1)}
  const roleTitleGeometry=await page.locator('[data-node-id="turn:input"]').evaluate(node=>{const icon=node.querySelector('.execution-role-icon').getBoundingClientRect(),name=node.querySelector('strong').getBoundingClientRect();return {centerDelta:Math.abs((icon.top+icon.height/2)-(name.top+name.height/2)),gap:name.left-icon.right}});assert.ok(roleTitleGeometry.centerDelta<=1,JSON.stringify(roleTitleGeometry));assert.ok(roleTitleGeometry.gap>=8,JSON.stringify(roleTitleGeometry));
@@ -51,9 +59,45 @@ const fs=require('node:fs');
  const originalUrl=page.url();for(const [id,label] of [['turn:input','用户输入'],['group:main','并行任务组'],['gate:review','审查发布门'],['interaction:choice','用户决策']]){await page.locator(`[data-node-id="${id}"]`).click();assert.match(await page.locator('.execution-node-facts').textContent(),new RegExp(label));assert.equal(page.url(),originalUrl)}
  const primaryNode=page.locator('[data-node-id="turn:primary"]');assert.match(await primaryNode.textContent(),/1k tokens/);await primaryNode.click();assert.match(await page.locator('.harness-run-details').textContent(),/制作两份素材/);assert.equal(await page.locator('.execution-node-facts').count(),0);assert.equal(await page.getByRole('button',{name:'查看诊断事件'}).count(),0);assert.equal(await page.locator('.harness-token-metric').count(),4);assert.match(await page.locator('.harness-token-usage').textContent(),/普通输入/);const usageLabels=await page.locator('.harness-token-metric small').evaluateAll(labels=>labels.map(label=>({text:label.textContent,clientWidth:label.clientWidth,scrollWidth:label.scrollWidth})));assert.deepEqual(usageLabels.map(label=>label.text),['普通输入','缓存读取','缓存写入','输出']);for(const label of usageLabels)assert.ok(label.scrollWidth<=label.clientWidth,JSON.stringify(label));const ordinary=page.locator('[data-token-kind="ordinary"]');assert.equal(Number(await ordinary.getAttribute('data-token-value')),100);usageBump=true;await page.waitForFunction(()=>{const value=Number(document.querySelector('[data-token-kind="ordinary"]')?.dataset.tokenValue);return value>100&&value<1100});await page.waitForFunction(()=>Number(document.querySelector('[data-token-kind="ordinary"]')?.dataset.tokenValue)===1100);
  await page.locator('[data-node-id="job:1"]').click();const failureText=await page.locator('.execution-details').textContent();assert.match(failureText,/输入媒体没有可转写的音轨/);assert.match(failureText,/请提供含音轨的视频/);assert.match(failureText,/输入校验/);assert.match(failureText,/未发生外部副作用/);
- const viewport=page.locator('.execution-graph-viewport'),viewportBox=await viewport.boundingBox();await viewport.evaluate(node=>{node.scrollTop=120});const beforePan=await viewport.evaluate(node=>node.scrollTop);await page.mouse.move(viewportBox.x+20,viewportBox.y+20);await page.mouse.down();await page.mouse.move(viewportBox.x+20,viewportBox.y+100);await page.mouse.up();assert.ok(await viewport.evaluate(node=>node.scrollTop)<beforePan);
+ const viewport=page.locator('.execution-graph-viewport');
+ const start=await viewport.evaluate(node=>{
+  node.scrollTop=120;
+  const box=node.getBoundingClientRect();
+  for(let y=box.top+10;y<box.bottom-90;y+=10){
+   for(let x=box.left+10;x<box.right-10;x+=10){
+    const hit=document.elementFromPoint(x,y);
+    if(node.contains(hit)&&!hit.closest('.execution-node'))return {x,y,scroll:node.scrollTop};
+   }
+  }
+ });
+ assert.ok(start?.scroll>0,'graph must be scrollable and have a free pan surface');
+ await page.mouse.move(start.x,start.y);await page.mouse.down();
+ await page.mouse.move(start.x,start.y+80,{steps:5});await page.mouse.up();
+ assert.ok(await viewport.evaluate(node=>node.scrollTop)<start.scroll);
+
  const draggable=page.locator('[data-node-id="job:child"]');await draggable.scrollIntoViewIfNeeded();const beforeDrag=await draggable.boundingBox();await page.mouse.move(beforeDrag.x+80,beforeDrag.y+35);await page.mouse.down();await page.mouse.move(beforeDrag.x+115,beforeDrag.y+55);await page.mouse.up();const afterDrag=await draggable.boundingBox();assert.ok(afterDrag.x-beforeDrag.x>20&&afterDrag.y-beforeDrag.y>10,JSON.stringify({beforeDrag,afterDrag}));
  await draggable.click();await draggable.click();await page.waitForTimeout(500);const harnessPanel=page.locator('.harness-run-details'),detailText=await harnessPanel.textContent();assert.ok(activityCalls>0&&detailText.includes('分析输入素材并生成可交付结果'),JSON.stringify({activityCalls,detailText}));assert.match(detailText,/执行处理命令/);assert.match(detailText,/python \/workspace\/project\/render\.py/);assert.match(detailText,/读取资料/);assert.match(detailText,/2 项操作/);assert.match(detailText,/result\.svg/);assert.equal(await page.locator('.execution-node-facts').count(),0);assert.equal(await page.getByRole('button',{name:'查看诊断事件'}).count(),0);assert.equal(rawActivityCalls,0);assert.ok(!detailText.includes('commandExecution')&&!detailText.includes('原始事件'));
+ await page.getByRole('button',{name:'关闭运行图'}).click();
+ const closedReads=[graphCalls,activityCalls];
+ await page.waitForTimeout(6200);
+ assert.deepEqual([graphCalls,activityCalls],closedReads,'closing the panel must stop both loops');
+ await trigger.click();
+ await harnessPanel.waitFor();
+ await page.waitForTimeout(300);
+ assert.equal(graphCalls,closedReads[0]+1);
+ const visibility=state=>page.evaluate(value=>{
+   Object.defineProperty(document,'visibilityState',{configurable:true,value});
+   document.dispatchEvent(new Event('visibilitychange'));
+ },state);
+ await visibility('hidden');
+ await page.waitForTimeout(100);
+ const backgroundReads=[graphCalls,activityCalls];
+ await page.waitForTimeout(6200);
+ assert.deepEqual([graphCalls,activityCalls],backgroundReads,'hidden graph must not poll');
+ await visibility('visible');
+ await page.waitForTimeout(500);
+ assert.equal(graphCalls,backgroundReads[0]+1);
+ assert.equal(activityCalls,backgroundReads[1]+1);
  await page.screenshot({path:`${evidenceRoot}/harness-run-details.png`,fullPage:true});const commandPhase=page.locator('.harness-timeline-group').filter({hasText:'执行处理命令'});assert.match(await commandPhase.locator('summary').textContent(),/python \/workspace\/project\/render\.py/);await commandPhase.locator('summary').click();assert.match(await commandPhase.locator('.harness-timeline-children').textContent(),/python \/workspace\/project\/render\.py/);const readPhase=page.locator('.harness-timeline-group').filter({hasText:'读取资料'});assert.equal(await readPhase.locator('.harness-timeline-children').isVisible(),false);await readPhase.locator('summary').click();assert.equal(await readPhase.locator('.harness-timeline-children').isVisible(),true);assert.match(await readPhase.textContent(),/cat \/workspace\/project\/source.png/);assert.match(await readPhase.textContent(),/cat \/workspace\/project\/reference.png/);
  await page.locator('[data-node-id="wait_barrier:main"]').click();await page.waitForSelector('.execution-remaining-jobs');assert.match(await page.locator('.execution-remaining-jobs').textContent(),/生成可视化/);
  emitContinuation=true;await page.waitForFunction(()=>document.querySelector('.execution-turn-select')?.value==='turn-continue');assert.ok(await page.locator('[data-node-id="turn:continue:primary"]').count());await page.locator('.execution-turn-select').selectOption('turn');await page.waitForSelector('.execution-follow-current');await page.getByRole('button',{name:'返回当前执行'}).click();await page.waitForFunction(()=>document.querySelector('.execution-turn-select')?.value==='turn-continue');

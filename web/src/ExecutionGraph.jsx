@@ -200,10 +200,10 @@ class DetailBoundary extends React.Component {
   }
 }
 
-const loadDefaultActivities=(jobId,after)=>listJobActivities(jobId,after);
+const loadDefaultActivities=(jobId,after,_thread,signal)=>listJobActivities(jobId,after,'display',signal);
 
 export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGraph,
-  loadActivities=loadDefaultActivities,artifactHref=(id)=>apiUrl(`artifacts/${id}`),lazy=false,
+  loadActivities=loadDefaultActivities,artifactHref=(id)=>apiUrl(`artifacts/${id}`),active=false,
   pollMinMs=3000,pollMaxMs=6000,maxOpenSeconds=0,openByDefault=false}) {
   const [graph, setGraph] = useState({
     nodes: [],
@@ -256,64 +256,76 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
     };
   };
 
+  // The parent keys this component by thread. Keep the first click's open
+  // state and never reuse a cursor across conversations or history modes.
+  const [visible,setVisible] = useState(()=>document.visibilityState==="visible");
+  const polling = open && visible;
+  const cursorRef = useRef("");
+  const [received,setReceived] = useState(false);
+  const olderRequest = useRef(null);
   useEffect(() => {
-    setGraph({ nodes: [], edges: [], cursor: "", metadata: {} });
-    setSelectedId("");
-    setActivities([]);
-    setHistory(false);
-    setOlderBefore("");
-    setOpen(false);
-    setTurnId("");
-    setFollowing(true);
-    setCollapsed(new Set());
-    setManual({});
-    collapseKey.current = "";
-    loadedOlder.current = false;
-  }, [thread?.id]);
+    if (!open) return;
+    const update = () => setVisible(document.visibilityState==="visible");
+    update();
+    document.addEventListener("visibilitychange",update);
+    return () => document.removeEventListener("visibilitychange",update);
+  },[open]);
   useEffect(() => {
-    if (!thread||(lazy&&!open)) return;
-    let stopped = false,
-      timer;
+    if (!polling || !thread || loadingOlder) return;
+    const controller = new AbortController();
+    const {signal} = controller;
+    let timer;
     const load = async () => {
       try {
-        const value = await loadGraph(thread.id, graph.cursor, history);
-        if (!stopped) {
-          setGraphError("");
-          if (value.reset) {
-            setGraph((current) =>
-              history ? mergeGraph(current, value) : value,
-            );
-            if (history && !loadedOlder.current)
-              setOlderBefore(value.metadata?.next_history_before || "");
-          }
+        const value = await loadGraph(thread.id, cursorRef.current, history, "", signal);
+        if (signal.aborted) return;
+        setGraphError("");
+        setReceived(true);
+        if (value.reset) {
+          cursorRef.current = value.cursor || "";
+          setGraph(current=>history ? mergeGraph(current, value) : value);
+          if (history && !loadedOlder.current)
+            setOlderBefore(value.metadata?.next_history_before || "");
         }
       } catch (value) {
-        if (!stopped)
-          setGraphError(value.message || "执行图刷新失败，正在重试");
+        if (!signal.aborted) setGraphError(value.message || "执行图刷新失败，正在重试");
       } finally {
-        if (!stopped) timer = setTimeout(load,
+        if (!signal.aborted) timer = setTimeout(load,
           pollMinMs+Math.random()*Math.max(0,pollMaxMs-pollMinMs));
       }
     };
     load();
     return () => {
-      stopped = true;
+      controller.abort();
       clearTimeout(timer);
     };
-  }, [thread?.id,history,graph.cursor,open,lazy,loadGraph,pollMinMs,pollMaxMs]);
+  }, [thread?.id,history,polling,loadingOlder,loadGraph,pollMinMs,pollMaxMs]);
+  useEffect(() => {
+    if (!polling) setLoadingOlder(false);
+    return () => {
+      olderRequest.current?.abort();
+      olderRequest.current=null;
+    };
+  }, [polling]);
   const loadOlder = async () => {
-    if (!thread || !olderBefore || loadingOlder) return;
+    if (!polling || !thread || !olderBefore || olderRequest.current) return;
+    const controller=new AbortController();
+    olderRequest.current=controller;
     setLoadingOlder(true);
     setGraphError("");
     try {
-      const value = await loadGraph(thread.id, "", true, olderBefore);
+      const value = await loadGraph(thread.id, "", true, olderBefore, controller.signal);
+      if (controller.signal.aborted) return;
       loadedOlder.current = true;
-      setGraph((current) => mergeGraph(current, value));
+      setGraph(current=>mergeGraph(current, value));
       setOlderBefore(value.metadata?.next_history_before || "");
     } catch (value) {
-      setGraphError(value.message || "更早执行历史加载失败");
+      if (!controller.signal.aborted) setGraphError(value.message || "更早执行历史加载失败");
     } finally {
-      setLoadingOlder(false);
+      if (olderRequest.current===controller) {
+        olderRequest.current=null;
+        setLoadingOlder(false);
+      }
     }
   };
   const currentView = useMemo(
@@ -368,9 +380,11 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
     if (selectedId && !selected) setSelectedId("");
   }, [graph.nodes, selectedId, selected]);
   useEffect(() => {
+    if (!polling) return;
+    setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [polling]);
   useEffect(() => {
     if (!open) return;
     const close = (event) => {
@@ -388,19 +402,20 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
     observer.observe(target);
     setViewportWidth(Math.max(260, target.clientWidth));
     return () => observer.disconnect();
-  }, [open]);
+  }, [open, Boolean(baseView.nodes.length)]);
   useEffect(() => {
     setActivities([]);
     setActivityError("");
   }, [selected?.job_id, selected?.retries]);
   useEffect(() => {
-    if (!selected?.job_id) return;
+    if (!polling || !selected?.job_id) return;
+    const controller=new AbortController();
     let stopped = false,
       timer,
       cursor = 0;
     const load = async () => {
       try {
-        const rows = await loadActivities(selected.job_id,cursor,thread.id);
+        const rows = await loadActivities(selected.job_id,cursor,thread.id,controller.signal);
         if (!stopped) setActivityError("");
         if (rows.length) {
           cursor=activityCursor(rows,cursor);
@@ -417,9 +432,10 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
     load();
     return () => {
       stopped = true;
+      controller.abort();
       clearTimeout(timer);
     };
-  }, [selected?.job_id,selected?.state,selected?.retries,thread?.id,loadActivities,pollMinMs,pollMaxMs]);
+  }, [polling,selected?.job_id,selected?.state,selected?.retries,thread?.id,loadActivities,pollMinMs,pollMaxMs]);
   if (!thread) return null;
 
   const activeCount = graph.nodes.filter(
@@ -680,13 +696,13 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
     <>
       <button
         type="button"
-        className={`execution-graph-trigger ${activeCount ? "active" : ""}`}
+        className={`execution-graph-trigger ${(open ? activeCount : active) ? "active" : ""}`}
         title="打开运行图"
         aria-label="打开运行图"
         onClick={() => setOpen(true)}
       >
         <Workflow size={18} />
-        {activeCount > 0 && <span>{activeCount}</span>}
+        {open && activeCount > 0 && <span>{activeCount}</span>}
       </button>
       {open && (
         <div
@@ -788,6 +804,7 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
                     type="button"
                     onClick={() => {
                       loadedOlder.current = false;
+                      cursorRef.current = "";
                       setHistory(true);
                     }}
                   >
@@ -952,7 +969,7 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
               <div className="execution-graph-empty">
                 {graphError
                   ? "运行图暂时无法加载"
-                  : "当前还没有可展示的执行节点"}
+                  : received ? "当前还没有可展示的执行节点" : "正在加载运行图…"}
               </div>
             )}
           </section>
