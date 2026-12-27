@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-import argparse,ast,json,os,re,signal,subprocess,sys,urllib.error,urllib.request,zipfile
+from . import tool_io
+
+import ast,json,os,re,signal,subprocess,sys,urllib.error,urllib.request,zipfile
 from pathlib import Path
 
 
@@ -85,11 +87,14 @@ def request(path:str,body:dict|None=None,*,timeout:int=30):
     value=urllib.request.Request("http://127.0.0.1:8080"+path,data=encoded,
         method="POST" if body is not None else "GET",
         headers={"Content-Type":"application/json"} if body is not None else {})
-    with urllib.request.urlopen(value,timeout=timeout) as response:return json.loads(response.read())
+    tool_io.writing(body is not None)
+    with urllib.request.urlopen(value,timeout=timeout) as response:
+        return tool_io.decode(response.read(),headers=getattr(response,"headers",{}))
 
 
+@tool_io.guarded("skill")
 def main(argv:list[str]|None=None)->int:
-    parser=argparse.ArgumentParser(prog="sandbox-skill",
+    parser=tool_io.Parser(prog="sandbox-skill",
         description="Discover and activate owner-scoped frozen private Skills")
     sub=parser.add_subparsers(dest="command",required=True)
     sub.add_parser("list")
@@ -107,8 +112,8 @@ def main(argv:list[str]|None=None)->int:
     args,extra=parser.parse_known_args(argv)
     if args.command=="run" and not 1<=args.timeout<=3600:
         parser.error("--timeout must be between 1 and 3600 seconds")
-    if args.command.endswith("-request") and extra:
-        parser.error(args.command+" accepts only the Skill slug")
+    if args.command!="run" and extra:
+        parser.error("unexpected arguments")
     try:
         if args.command=="audit":value=audit_skill(args.root)
         elif args.command=="pack":value=pack_skill(args.root,args.output)
@@ -140,10 +145,10 @@ def main(argv:list[str]|None=None)->int:
                     os.killpg(process.pid,signal.SIGKILL);process.wait()
                     print(json.dumps({"error":"user_skill_script_timeout"}),file=sys.stderr);return 124
         print(json.dumps(value,ensure_ascii=False,indent=2));return 0
-    except urllib.error.HTTPError as exc:
-        print(exc.read().decode(),file=sys.stderr);return 1
     except ValueError as exc:
-        print(json.dumps({"error":str(exc)}),file=sys.stderr);return 1
+        code=str(exc).partition(":")[0]
+        if not re.fullmatch("user_skill_[a-z_]{1,64}",code):code="tool_input_invalid"
+        raise tool_io.ToolFailure(code,phase="input_validation") from None
 
 
 if __name__=="__main__":raise SystemExit(main())

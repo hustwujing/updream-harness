@@ -43,7 +43,7 @@ from sandbox_harness.common.jobs.job_coordinator import (JobCoordinator, JobGrou
 from sandbox_harness.services.api.execution_graph import (ExecutionGraphProjector)
 from sandbox_harness.common.catalog.execution_readiness import (ExecutionReadiness)
 from sandbox_harness.common.contracts.job_contracts import (JobArtifactInput, JobGroupCreate, JobKind, JobRequest, JobView)
-from sandbox_harness.common.contracts.public_errors import public_job_result
+from sandbox_harness.common.contracts.public_errors import public_job_view, public_cleanup
 from sandbox_harness.common.db.models import canonical_digest, media_draft_version, media_batch_version
 from sandbox_harness.common.execution.internal_task_view import (
     internal_task_view,task_action_detail,task_actions)
@@ -52,7 +52,7 @@ from sandbox_harness.common.execution.task_projection_cache import (
 from sandbox_harness.common.execution.request_admission import (
     RequestAdmission,RequestAdmissionMiddleware,process_share)
 from sandbox_harness.common.contracts.domain import TurnPriorityUpdate, TurnState
-from sandbox_harness.common.contracts.errors import error_reference, public_exception_code
+from sandbox_harness.common.contracts.errors import public_exception_code
 from sandbox_harness.common.configuration.config import (
     Settings,load_persistent_workspace_policy,load_settings,sandbox_duration,
     validate_service_settings)
@@ -195,12 +195,6 @@ class UserSkillUrlImport(BaseModel):
     url:str=Field(min_length=8,max_length=2000)
 
 
-def public_job_view(value: JobView) -> dict:
-    result=value.model_dump(mode="json")
-    result["result"]=public_job_result(value.result,identity=value.id,origin="job-worker")
-    return result
-
-
 def public_job_response(value):
     if isinstance(value,JobView):return public_job_view(value)
     if isinstance(value,dict):
@@ -208,15 +202,6 @@ def public_job_response(value):
             if key=="jobs" and isinstance(item_value,list) else public_job_response(item_value)
             if isinstance(item_value,JobView) else item_value) for key,item_value in value.items()}
     return value
-
-
-def public_cleanup(value: dict | None, job_id: str) -> dict | None:
-    if value is None:return None
-    result={key:item for key,item in value.items() if key!="last_error"}
-    if value.get("last_error"):
-        result["error_code"]="cleanup_failed"
-        result["troubleshooting_id"]=error_reference("job-worker",job_id,"cleanup_failed")
-    return result
 
 
 def transcript_delta(items, base: str) -> dict:

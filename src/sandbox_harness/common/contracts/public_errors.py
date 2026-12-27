@@ -127,6 +127,21 @@ def public_job_result(value: dict | None, *, identity: str, origin: str) -> dict
     return safe
 
 
+def public_job_view(value) -> dict:
+    result=value.model_dump(mode="json")
+    result["result"]=public_job_result(value.result,identity=value.id,origin="job-worker")
+    return result
+
+
+def public_cleanup(value: dict | None, job_id: str) -> dict | None:
+    if value is None:return None
+    result={key:item for key,item in value.items() if key!="last_error"}
+    if value.get("last_error"):
+        result["error_code"]="cleanup_failed"
+        result["troubleshooting_id"]=error_reference("job-worker",job_id,"cleanup_failed")
+    return result
+
+
 _SITE_BUNDLE_ERRORS = frozenset({
     "invalid_site_path", "invalid_site_slug", "site_archive_duplicate_path",
     "site_archive_invalid", "site_archive_member_overflow", "site_archive_size_invalid",

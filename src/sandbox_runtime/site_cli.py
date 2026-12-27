@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-import argparse
+from . import tool_io
+
 import json
 import os
 from pathlib import Path
-import uuid
+import hashlib
 
 import httpx
 
@@ -12,8 +13,9 @@ from sandbox_harness.common.sites.site_bundle import (build_site_archive, normal
 from .state import capability_token_file
 
 
+@tool_io.guarded("site")
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="sandbox-site")
+    parser = tool_io.Parser(prog="sandbox-site")
     sub = parser.add_subparsers(dest="command", required=True)
     prepare = sub.add_parser("prepare", help="Validate a static site and create a deployment draft")
     prepare.add_argument("--source", required=True)
@@ -31,8 +33,7 @@ def main(argv: list[str] | None = None) -> int:
     headers = {"Authorization":"Bearer " + token}
     if args.command == "status":
         response = httpx.get(base + f"/v1/sites/jobs/{args.job_id}", headers=headers, timeout=20)
-        print(response.text)
-        return 0 if response.is_success else 1
+        return tool_io.checked_output(response,validate=lambda row:row.get("id")==args.job_id)
     source = Path(args.source).resolve()
     allowed = Path(os.environ.get("SANDBOX_SITE_OUTPUT_ROOT", "/workspace/outputs")).resolve()
     if source != allowed and allowed not in source.parents:
@@ -44,16 +45,18 @@ def main(argv: list[str] | None = None) -> int:
         archive, files = build_site_archive(source)
     except ValueError as exc:
         parser.error(str(exc))
+    identity=json.dumps([os.getenv("HARNESS_TURN_ID",""),args.name.strip(),slug,
+        hashlib.sha256(archive).hexdigest()],separators=(",",":")).encode()
     params = {"name":args.name.strip(), "slug":slug,
-        "idempotency_key":args.idempotency_key or "sandbox-site-" + uuid.uuid4().hex}
+        "idempotency_key":args.idempotency_key or "sandbox-site-" + hashlib.sha256(identity).hexdigest()}
+    tool_io.writing()
     response = httpx.post(base + "/v1/sites/drafts", headers={**headers,
         "Content-Type":"application/x-tar"}, params=params, content=archive, timeout=120)
-    if response.is_success:
-        value = response.json(); value["validated_files"] = len(files)
-        print(json.dumps(value, ensure_ascii=False))
-    else:
-        print(response.text)
-    return 0 if response.is_success else 1
+    value=tool_io.checked(response)
+    if not value.get("id"):tool_io.invalid_receipt()
+    value["validated_files"]=len(files)
+    print(json.dumps(value,ensure_ascii=False))
+    return 0
 
 
 if __name__ == "__main__":

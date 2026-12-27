@@ -15,7 +15,7 @@ class Response:
     def text(self):
         if self.status_code>=400 and not self.was_read:raise RuntimeError("ResponseNotRead")
         return self._text
-    def iter_bytes(self):yield self.data[:3];yield self.data[3:]
+    def iter_bytes(self):self.was_read=True;yield self.data[:3];yield self.data[3:]
 
 
 class Stream:

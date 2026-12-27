@@ -139,6 +139,29 @@ def control_interaction_response(interaction_id: str, response: dict) -> bytes:
         ensure_ascii=False, separators=(",", ":")) + "\n").encode()
 
 
+def normalize_many(harness, line, state=None, *, native=None):
+    """One native Claude message can close multiple distinct tool calls."""
+    if harness=="claude":
+        if native is None:
+            try:native=json.loads(line)
+            except (TypeError,ValueError):native=None
+        if isinstance(native,dict) and native.get("type")=="user":
+            results=[part for part in (native.get("message") or {}).get("content",[])
+                     if isinstance(part,dict) and part.get("type")=="tool_result"]
+            if len(results)>1:
+                return [{"kind":"tool_finished","payload":{"name":"tool",
+                    "tool_use_id":part.get("tool_use_id",""),"result":part.get("content",""),
+                    "is_error":bool(part.get("is_error"))}} for part in results]
+    event=normalize(harness,line,state)
+    return [event] if event is not None else []
+
+
+def _tool_failed(item):
+    return bool(item.get("is_error") or item.get("isError") or
+        item.get("status") in ("failed","declined","error") or
+        item.get("exitCode",item.get("exit_code")) not in (None,0))
+
+
 def normalize(harness: str, line: str, state: dict | None = None) -> dict:
     try:
         value = json.loads(line)
@@ -174,7 +197,7 @@ def normalize(harness: str, line: str, state: dict | None = None) -> dict:
             payload = {"name": item_type, "tool_use_id": identity}
             payload["detail" if method == "item/started" else "result"] = item
             if method == "item/completed":
-                payload["is_error"] = item.get("status") in {"failed", "declined"} or item.get("exitCode") not in (None, 0)
+                payload["is_error"] = _tool_failed(item)
             return {"kind": "tool_started" if method == "item/started" else "tool_finished", "payload": payload}
         return None
     if harness == "codex" and method in {"item/commandExecution/outputDelta", "item/fileChange/outputDelta"}:
@@ -196,7 +219,7 @@ def normalize(harness: str, line: str, state: dict | None = None) -> dict:
             return {"kind": "step_finished", "payload": {"name": item.get("text", "Reasoning")}}
         if item.get("type") == "error" and "fallback metadata" in item.get("message", ""):
             return {"kind": "warning", "payload": {"text": item.get("message", ""), "code": "model_metadata_fallback"}}
-        return {"kind": "tool_finished", "payload": {"name": item.get("type", "tool"), "tool_use_id": item.get("id", ""), "result": item}}
+        return {"kind": "tool_finished", "payload": {"name": item.get("type", "tool"), "tool_use_id": item.get("id", ""), "result": item, "is_error":_tool_failed(item)}}
     if harness == "codex" and kind == "item.started":
         item = value.get("item") or {}
         return {"kind": "tool_started", "payload": {"name": item.get("type", "tool"), "tool_use_id": item.get("id", ""), "detail": item}}
@@ -237,7 +260,7 @@ def normalize(harness: str, line: str, state: dict | None = None) -> dict:
         if event_type in {"tool/start", "tool/call", "tool_use"}:
             return {"kind": "tool_started", "payload": {"name": data.get("name", "tool"), "tool_use_id": tool_use_id, "detail": data}}
         if event_type in {"tool/end", "tool/result", "tool_result"}:
-            return {"kind": "tool_finished", "payload": {"name": data.get("name", "tool"), "tool_use_id": tool_use_id, "result": data, "is_error": bool(message.get("isError"))}}
+            return {"kind": "tool_finished", "payload": {"name": data.get("name", "tool"), "tool_use_id": tool_use_id, "result": data, "is_error": _tool_failed(message) or _tool_failed(data)}}
         return None
     if harness == "claude" and kind == "stream_event":
         native = value.get("event") or {}
@@ -298,9 +321,10 @@ def normalize(harness: str, line: str, state: dict | None = None) -> dict:
             payload["snapshot"] = True
         return {"kind": "text_delta", "payload": payload}
     if kind in {"tool_started", "tool_use", "item.started"}:
-        return {"kind": "tool_started", "payload": {"name": value.get("name") or value.get("tool") or "tool", "detail": value.get("input") or {}}}
+        return {"kind": "tool_started", "payload": {"name": value.get("name") or value.get("tool") or "tool", "tool_use_id":value.get("tool_use_id") or value.get("id",""), "detail": value.get("input") or {}}}
     if kind in {"tool_finished", "tool_result", "item.completed"}:
-        return {"kind": "tool_finished", "payload": {"name": value.get("name") or value.get("tool") or "tool", "result": value.get("result") or value.get("output") or {}}}
+        return {"kind": "tool_finished", "payload": {"name": value.get("name") or value.get("tool") or "tool", "tool_use_id":value.get("tool_use_id") or value.get("id",""),
+            "is_error":_tool_failed(value),"result": value.get("result") or value.get("output") or {}}}
     if kind in {"step_started", "step_progress", "step_finished", "artifact_created", "warning", "error", "waiting_user"}:
         return {"kind": kind, "payload": value.get("payload") or value}
     return {"kind": "tool_output", "payload": {"event": value}}

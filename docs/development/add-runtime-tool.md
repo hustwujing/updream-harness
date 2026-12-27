@@ -65,3 +65,41 @@ Contract/unit tests cover invalid arguments, path escape, timeout, cancellation
 and cleanup. Image contract tests prove installation. A real sandbox case runs
 the tool, verifies output, cancels or fails it once, checkpoints the workspace
 and confirms sandbox cleanup.
+
+## CLI receipts and recovery
+
+Use sandbox_runtime/tool_io.py for handled failures, JSON validation and
+verified binary downloads. Mark a write before dispatch. A timeout, connection
+loss or invalid success receipt on a write requires checking the original
+operation. Do not automatically replay it. Keep stdout for successful results.
+Usage errors exit 2, handled remote failures normally exit 1. Background and
+preview preserve their existing status/error forms and Skill scripts keep
+their process return codes. Handle bounded, registered fields only. Do not
+pass exception messages, response bodies, credentials, input values or arbitrary
+commands to diagnostics.
+
+Generate default draft keys from the Turn and normalized intent. Only the
+first request creates a deadline. Reuse it under the Thread lock on an exact
+retry. Preserve full handoff identity checks and do not extend expiry. A new
+intent with identical input in the same Turn needs its own explicit key.
+
+The Runtime consumes normalize_many in source order. Preserve native call IDs,
+execution identity, the durable cursor and the original error state. A process
+exit and a business outcome are separate. Tool output is untrusted data and
+must never authorize a retry, confirmation, charge or state change. Keep
+the CLI names and diagnostic codes in common/observability/observability.py
+bounded. Add safe user guidance in web/src/ToolFailure.jsx. Never display
+arbitrary error bodies or use them as actions.
+
+Check tests/test_tool_receipts.py, tests/test_cross_domain_commands.py,
+tests/test_observability.py, tests/test_runtime_code_bundle.py and the
+affected browser tests. For an isolated PostgreSQL run set
+SCOPE_TEST_POSTGRES_URL only to an empty disposable database. Verify the
+packaged CLI on a real Runtime before declaring rollout.
+
+For a local operational summary use
+`PYTHONPATH=src .venv/bin/python tools/tool_call_report.py --logs .data/logs`.
+Use --since with an ISO 8601 timestamp. It counts finished spans, including
+interrupted calls, and reports P50/P95 and errors per directly recognized CLI.
+Unrecognized shell wrappers are grouped as native. Missing telemetry cannot
+prove success. The report does not include command arguments or tool output.

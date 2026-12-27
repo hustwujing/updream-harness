@@ -35,7 +35,12 @@ def test_runtime_rejects_source_changed_during_staging_and_cleans_snapshot(tmp_p
 
 def test_artifact_cli_posts_metadata_to_runtime_without_reading_file(tmp_path,monkeypatch,capsys):
     calls=[]
-    class Response:is_success=True;text='{"artifact_id":"a"}'
+    import json
+    class Response:
+        is_success=True
+        text=json.dumps({"artifact_id":"b"*32,"job_id":"a"*32,"generation":2,
+            "artifact_role":"report","item_key":"main","position":0,"output_disposition":"delivery",
+            "sha256":"c"*64,"size":40,"object_ref":"sha256:"+"c"*64,"mime":"application/pdf"})
     monkeypatch.setattr(artifact_cli.httpx,'post',lambda url,**kwargs:calls.append((url,kwargs)) or Response())
     monkeypatch.setenv('SANDBOX_RUNTIME_URL','http://runtime.test')
     result=artifact_cli.main(['emit','--job-id','a'*32,'--generation','2','--path','/workspace/outputs/a.pdf',

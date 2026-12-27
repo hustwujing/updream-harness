@@ -123,11 +123,7 @@ class EventsTransactions:
                             '_runtime_sequence':value.runtime_sequence},ensure_ascii=False)
                         item.updated_at=timestamp
                 elif value.kind == EventKind.TOOL_FINISHED and payload.get("tool_use_id"):
-                    candidates = (await db.execute(select(ItemRow).where(ItemRow.turn_id == turn_id,
-                        ItemRow.type == ItemType.TOOL.value).order_by(ItemRow.sequence.desc()))).scalars().all()
-                    item = next((row for row in candidates if
-                        json.loads(row.payload_json).get("tool_use_id") == payload["tool_use_id"] and
-                        json.loads(row.payload_json).get("_execution_id", execution_id) == execution_id), None)
+                    item=await self._tool_row(db,turn_id,payload["tool_use_id"],execution_id)
                     if item:
                         item.status = status
                         if payload.get("name") not in (None, "", "tool"):
@@ -477,14 +473,24 @@ class EventsTransactions:
                 row.updated_at = now()
 
 
+    @staticmethod
+    async def _tool_row(db,turn_id,tool_use_id,execution_id):
+        # Keep large command/output payloads out of Python until the exact
+        # tool is selected. Prefer a matching execution over a legacy row.
+        def field(name):
+            if db.get_bind().dialect.name=="postgresql":
+                return func.jsonb_extract_path_text(ItemRow.payload_json,name)
+            return func.json_extract(ItemRow.payload_json,"$."+name)
+        query=select(ItemRow).where(ItemRow.turn_id==turn_id,ItemRow.type==ItemType.TOOL.value,
+            field("tool_use_id")==tool_use_id)
+        if execution_id is not None:
+            source=field("_execution_id")
+            query=query.where(func.coalesce(source,execution_id)==execution_id).order_by(source.is_(None))
+        return await db.scalar(query.order_by(ItemRow.sequence.desc()).limit(1))
+
     async def finish_tool_item(self, turn_id: str, tool_use_id: str, payload: dict) -> Item | None:
         async with self.connections.begin() as db:
-            rows = (await db.execute(select(ItemRow).where(
-                ItemRow.turn_id == turn_id,
-                ItemRow.type == ItemType.TOOL.value,
-            ).order_by(ItemRow.sequence.desc()))).scalars().all()
-            row = next((candidate for candidate in rows
-                        if json.loads(candidate.payload_json).get("tool_use_id") == tool_use_id), None)
+            row=await self._tool_row(db,turn_id,tool_use_id,payload.get("_execution_id"))
             if not row:
                 return None
             row.status = "failed" if payload.get("is_error") else "completed"

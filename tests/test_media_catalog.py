@@ -482,7 +482,7 @@ def test_media_cli_downstream_is_preflight_only(monkeypatch,tmp_path,capsys):
     received = []
     def post(url, **kwargs):
         received.append(kwargs['json'])
-        return SimpleNamespace(is_success=True,text='{}')
+        return SimpleNamespace(is_success=True,text='{"requires_confirmation":true,"id":"draft"}')
     monkeypatch.setattr(media_cli.httpx,'post',post)
     args = ['prepare','image','--model','seedream-5.0','--parameters','{"prompt":"test"}']
     assert media_cli.main(args) == 0

@@ -36,7 +36,7 @@ async def test_media_draft_and_terminal_seal_cross_databases(tmp_path):
         first,_=await commands.create_media_draft("owner",thread.id,value,
             expires_at=now()+timedelta(hours=1),provider_spec=spec)
         second,_=await commands.create_media_draft("owner",thread.id,value,
-            expires_at=first.expires_at,provider_spec=spec)
+            expires_at=first.expires_at+timedelta(seconds=1),provider_spec=spec)
         assert first.id==second.id
         await core.set_turn_state(turn.id,TurnState.COMPLETED)
         await commands.relay_pending()
@@ -108,7 +108,8 @@ async def test_site_draft_cross_database_is_idempotent(tmp_path):
             "size":12,"mime":"text/html","object_ref":"sha256:"+"b"*64}]}
     try:
         first,_=await commands.create_site_draft("owner",thread.id,turn.id,**values)
-        second,_=await commands.create_site_draft("owner",thread.id,turn.id,**values)
+        second,_=await commands.create_site_draft("owner",thread.id,turn.id,**{**values,
+            "expires_at":values["expires_at"]+timedelta(seconds=1)})
         assert first.id==second.id and first.project_id==second.project_id
         assert (await sites.get_site_draft_file(first.id,"index.html","owner"))["sha256"]=="b"*64
     finally:

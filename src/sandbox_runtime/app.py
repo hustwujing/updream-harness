@@ -31,9 +31,9 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from sandbox_harness.common.observability.observability import (RequestLoggingMiddleware, observed, event, enrich, telemetry, ToolObservations)
+from sandbox_harness.common.observability.observability import (RequestLoggingMiddleware, observed, event, enrich, telemetry, ToolObservations, tool_diagnostic)
 
-from .adapters import (command,control_interaction_response,control_user_message,normalize,
+from .adapters import (command,control_interaction_response,control_user_message,normalize_many,
     normalize_error_code,streaming_user_message)
 from .instructions import RUNTIME_GUIDANCE, runtime_guidance
 from .runtime_bundle import (MAX_BUNDLE_BYTES,activate_runtime_bundle,
@@ -1092,14 +1092,16 @@ def create_app() -> FastAPI:
                         recorded=execution.interaction_responses.get(public_id)
                         if recorded is not None:recorded["state"]="delivered"
                         native={**native,"id":public_id}
-                event = normalize(harness, decoded, execution.protocol_state)
                 if native.get("type")=="harness.interaction.applied":
-                    event=normalize(harness,json.dumps(native),execution.protocol_state)
+                    decoded=json.dumps(native)
+                events=normalize_many(harness,decoded,execution.protocol_state,native=native)
                 terminal_input = (
                     native.get("type") == "harness.input.completed"
                     if execution.selected.control_input else native.get("type") == "result"
                 )
-                if event is not None:
+                for event in events:
+                    if event.get("kind")=="tool_finished" and event.get("payload",{}).get("is_error"):
+                        event["payload"].update(tool_diagnostic(event["payload"]))
                     execution.tools.observe(event.get("kind"),event.get("payload",{}),execution.id)
                     if event.get('kind')=='error':
                         payload=event.get('payload') or {}
@@ -1705,8 +1707,13 @@ def create_app() -> FastAPI:
                         "output_disposition":value.output_disposition,"mime":value.mime},
                     content=content())
             if not response.is_success:
-                raise HTTPException(response.status_code, response.text[:2000])
-            return response.json()
+                try:detail=response.json().get("detail")
+                except (ValueError,AttributeError):detail=None
+                if not isinstance(detail,str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,79}",detail):
+                    detail="artifact_stage_failed"
+                raise HTTPException(response.status_code,detail)
+            data=response.json()
+            return {**data,"job_id":value.job_id,"generation":value.generation}
         finally:
             staged.unlink(missing_ok=True)
 
@@ -2543,6 +2550,13 @@ def create_app() -> FastAPI:
             "replacement_targets":[job.public(log_tail=job_log_tail(job))
                 for job in unresolved_replacement_targets(jobs)]}
 
+    @app.get("/v1/background-jobs/{job_id}")
+    async def background_job_status(job_id:str):
+        job=app.state.background_jobs.get(job_id)
+        if not job:
+            background_problem(404,"background_job_not_found","Background job not found")
+        return job.public(log_tail=job_log_tail(job))
+
     @app.get("/v1/background-jobs/{job_id}/wait")
     async def wait_background_job(job_id:str,timeout_seconds:float|None=None,
                                   heartbeat_seconds:float=10):
@@ -2905,16 +2919,31 @@ def create_app() -> FastAPI:
             save_delivery_intents(intents);result["cleanup_source"]=True
         return result
 
+    def file_problem(exc):
+        code={
+            "Delivery source must be absolute":"file_source_absolute_required",
+            "Delivery source is outside controlled roots":"file_source_outside_workspace",
+            "Cleanup source must be inside /workspace/project/work":"file_cleanup_source_invalid",
+            "Delivery source traverses a link":"file_link_not_allowed",
+            "Workspace file path traverses a link":"file_link_not_allowed",
+            "Delivery source must be a regular independent file":"file_source_not_regular",
+            "Delivery source changed during copy":"file_source_changed",
+        }.get(str(exc),"file_path_invalid")
+        if isinstance(exc,FileNotFoundError):code="file_source_missing"
+        elif isinstance(exc,PermissionError):code="file_permission_denied"
+        elif isinstance(exc,OSError):code="file_storage_full" if exc.errno==28 else "file_io_failed"
+        return HTTPException(400,{"code":code,"retryable":False})
+
     @app.post("/v1/workspace/files/allocate")
     async def allocate_workspace_file(value:WorkspaceFileAllocate):
         try:path=controlled_file_path(value.role,value.name)
-        except (OSError,ValueError) as exc:raise HTTPException(400,str(exc))
+        except (OSError,ValueError) as exc:raise file_problem(exc) from None
         return {"role":value.role,"path":str(path)}
 
     @app.post("/v1/workspace/files/deliver")
     async def deliver_workspace_file(value:WorkspaceFileDeliver):
         try:return await asyncio.to_thread(deliver_file,value)
-        except (OSError,ValueError,RuntimeError) as exc:raise HTTPException(400,str(exc))
+        except (OSError,ValueError,RuntimeError) as exc:raise file_problem(exc) from None
 
     @app.post("/v1/projectfs/configure")
     async def configure_projectfs(value:ProjectFSConfigure):

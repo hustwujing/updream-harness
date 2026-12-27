@@ -117,7 +117,7 @@ def test_sandbox_job_cli_validates_complete_group_before_gateway_call(tmp_path,m
     monkeypatch.setenv('HARNESS_CAPABILITY_TOKEN_FILE',str(token))
     calls=[]
     class Result:
-        is_success=True;text='{"mode":"draft"}'
+        is_success=True;text='{"mode":"draft","draft":{"id":"draft-1"}}'
     monkeypatch.setattr(job_cli.httpx,'post',lambda url,**kwargs:calls.append((url,kwargs)) or Result())
     payload={'thread_id':'a'*32,'origin_turn_id':'b'*32,'idempotency_key':'cli-group-key',
         'jobs':[request('generate','provider','image.generate','c'*64,IMAGE_PARAMETERS)]}
@@ -135,7 +135,9 @@ def test_sandbox_job_cli_fills_frozen_identity_lists_catalog_and_blocks_child_de
     class Result:
         is_success=True;text='{"capabilities":[]}'
     monkeypatch.setattr(job_cli.httpx,'get',lambda url,**kwargs:calls.append(('get',url,kwargs)) or Result())
-    monkeypatch.setattr(job_cli.httpx,'post',lambda url,**kwargs:calls.append(('post',url,kwargs)) or Result())
+    class Draft:
+        is_success=True;text='{"mode":"draft","draft":{"id":"draft-1"}}'
+    monkeypatch.setattr(job_cli.httpx,'post',lambda url,**kwargs:calls.append(('post',url,kwargs)) or Draft())
     assert job_cli.main(['catalog'])==0 and calls[-1][1]=='http://gateway.test/v1/execution/catalog'
     payload={'idempotency_key':'cli-auto-identity','jobs':[
         request('generate','provider','image.generate','c'*64,IMAGE_PARAMETERS)],
@@ -169,7 +171,7 @@ def test_sandbox_job_delegate_compiles_metadata_free_tasks_from_catalog(tmp_path
     monkeypatch.setattr(job_cli.httpx,'get',lambda url,**kwargs:
         calls.append(('get',url,kwargs)) or Result(catalog))
     monkeypatch.setattr(job_cli.httpx,'post',lambda url,**kwargs:
-        calls.append(('post',url,kwargs)) or Result({'mode':'committed'}))
+        calls.append(('post',url,kwargs)) or Result({'mode':'committed','group':{'id':'group-1'}}))
     request={'tasks':[{'id':'analyze','objective':'Analyze the frozen input',
         'inputs':['assets/source.bin'],'skill_ids':['plain-skill'],
         'output_disposition':'candidate'}]}
@@ -229,7 +231,7 @@ def test_review_cli_uses_host_identity_and_refuses_child_mode(tmp_path,monkeypat
     monkeypatch.setenv('HARNESS_GATEWAY_URL','http://gateway.test')
     monkeypatch.setenv('HARNESS_CAPABILITY_TOKEN_FILE',str(token))
     monkeypatch.setenv('HARNESS_KIND','codex');monkeypatch.setenv('HARNESS_MODEL','gpt-5.6')
-    class Result:is_success=True;text='{"mode":"committed"}'
+    class Result:is_success=True;text='{"mode":"committed","group":{"id":"group-1"}}'
     monkeypatch.setattr(review_cli.httpx,'post',lambda url,**kwargs:calls.append((url,kwargs)) or Result())
     payload={'artifact_ids':['a'*32],'rubric':'Check it' if representation=='short_inline' else
         'Verify the complete ordered collection. '*150,'idempotency_key':'review-cli-key'}

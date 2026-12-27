@@ -2,6 +2,7 @@
 import json
 
 from sandbox_harness.common.contracts.domain import ItemType,TERMINAL,now
+from .handoff import DomainOutbox, Envelope
 from .models import ArtifactRow,ItemRow,ThreadRow,TurnRow,canonical_digest
 
 
@@ -27,6 +28,15 @@ class CrossDomainCommands:
             if turn.state in {state.value for state in TERMINAL}: raise RuntimeError("turn_terminal")
         return version
 
+    @staticmethod
+    async def _draft_expiry(db,command_id,expires_at):
+        # _turn_scope holds the Thread lock. Freeze the server-generated
+        # deadline only. DomainHandoff must still compare the complete intent.
+        existing=await db.get(DomainOutbox,command_id)
+        if existing:
+            return Envelope(**json.loads(existing.envelope_json)).payload["expires_at"]
+        return expires_at.isoformat()
+
     async def create_media_draft(self, owner_id, thread_id, value, *, expires_at,
                                  provider_spec, reference_snapshots=None):
         command_id=canonical_digest(["media.draft",thread_id,value.idempotency_key])
@@ -38,7 +48,7 @@ class CrossDomainCommands:
                 "draft_id":draft_id,"kind":value.kind,"model":value.model,
                 "generation_mode":value.generation_mode or "","parameters":value.parameters,
                 "references":reference_snapshots or [],"idempotency_key":value.idempotency_key,
-                "output_role":value.output_role,"expires_at":expires_at.isoformat()}
+                "output_role":value.output_role,"expires_at":await self._draft_expiry(db,command_id,expires_at)}
             await self.core.enqueue_remote(db,command_id=command_id,target="media",
                 kind="media.turn.draft",aggregate_id=canonical_digest([owner_id,thread_id]),
                 owner_id=owner_id,thread_id=thread_id,generation=version.thread_generation,payload=payload)
@@ -75,7 +85,7 @@ class CrossDomainCommands:
             payload.update({"owner_id":owner_id,"thread_id":thread_id,"turn_id":turn_id,
                 "owner_generation":version.owner_generation,"thread_generation":version.thread_generation,
                 "draft_id":draft_id,"project_id":project_id,"requested_slug":requested_slug,
-                "expires_at":expires_at.isoformat()})
+                "expires_at":await self._draft_expiry(db,command_id,expires_at)})
             await self.core.enqueue_remote(db,command_id=command_id,target="sites",
                 kind="site.turn.draft",aggregate_id=canonical_digest([owner_id,thread_id]),
                 owner_id=owner_id,thread_id=thread_id,generation=version.thread_generation,payload=payload)

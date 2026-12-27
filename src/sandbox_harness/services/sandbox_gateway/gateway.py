@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from sandbox_harness.common.configuration.resources import resource_path
+from sandbox_harness.common.contracts.public_errors import public_job_view, public_cleanup
 from sandbox_harness.common.contracts.errors import public_exception_code
 from sandbox_harness.services.sandbox_gateway.input_estimate import InputCalibration
 
@@ -729,6 +730,11 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
             start=start,end=end if value.size else None),media_type=value.mime,headers=headers,
             status_code=206 if selected is not None else 200)
 
+    def prepared_receipt(value):
+        receipt=value.model_dump(mode="json")
+        receipt["jobs"]=[public_job_view(job) for job in value.jobs]
+        return receipt
+
     @app.post("/v1/job-group-drafts")
     async def runtime_prepare_job_group(value: JobGroupCreate, request: Request):
         claims = await authorize_runtime_request(request, "/v1/job-group-drafts")
@@ -739,7 +745,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(403, "JobGroup identity is outside Turn capability")
         try:
             owner_id = await activity_store.owner_id_for_thread(claims.thread_id)
-            return await job_coordinator.prepare_group(owner_id, value)
+            return prepared_receipt(await job_coordinator.prepare_group(owner_id,value))
         except KeyError as exc:
             raise HTTPException(404, public_exception_code(exc,"resource_not_found")) from exc
         except ValueError as exc:
@@ -820,7 +826,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
         claims=await authorize_runtime_request(request,"/v1/reviews")
         owner_id=await activity_store.owner_id_for_thread(claims.thread_id)
         if not owner_id:raise HTTPException(404,"Thread not found")
-        try:return await reviewer.prepare_submission(owner_id,claims.thread_id,claims.turn_id,value)
+        try:return prepared_receipt(await reviewer.prepare_submission(owner_id,claims.thread_id,claims.turn_id,value))
         except KeyError as exc:raise HTTPException(404,public_exception_code(exc,"resource_not_found")) from exc
         except ValueError as exc:raise HTTPException(422,public_exception_code(exc,"request_invalid")) from exc
         except RuntimeError as exc:raise HTTPException(409,public_exception_code(exc,"request_conflict")) from exc
@@ -854,7 +860,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
         group = await activity_store.get_job_group(group_id)
         if not group or group.thread_id != claims.thread_id:
             raise HTTPException(404, "JobGroup not found")
-        return {"group": group, "jobs": await activity_store.list_jobs_for_group(group.id)}
+        return {"group": group, "jobs": [public_job_view(job) for job in await activity_store.list_jobs_for_group(group.id)]}
 
     @app.post("/v1/job-groups/{group_id}/cancel")
     async def runtime_cancel_job_group(group_id: str, request: Request):
@@ -862,7 +868,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
         group = await activity_store.get_job_group(group_id)
         if not group or group.thread_id != claims.thread_id:
             raise HTTPException(404, "JobGroup not found")
-        return {"jobs": await job_coordinator.cancel_group(group_id, group.owner_id)}
+        return {"jobs": [public_job_view(job) for job in await job_coordinator.cancel_group(group_id,group.owner_id)]}
 
     @app.get("/v1/jobs/{job_id}")
     async def runtime_get_job(job_id: str, request: Request):
@@ -870,7 +876,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
         value = await activity_store.get_job(job_id)
         if not value or value.thread_id != claims.thread_id:
             raise HTTPException(404, "Job not found")
-        return {**value.model_dump(mode="json"),"cleanup":await activity_store.get_job_cleanup(job_id)}
+        return {**public_job_view(value),"cleanup":public_cleanup(await activity_store.get_job_cleanup(job_id),job_id)}
 
     @app.post("/v1/jobs/{job_id}/cancel")
     async def runtime_cancel_job(job_id: str, request: Request):
@@ -878,7 +884,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
         value = await activity_store.get_job(job_id)
         if not value or value.thread_id != claims.thread_id:
             raise HTTPException(404, "Job not found")
-        return await job_coordinator.cancel_job(job_id, value.owner_id)
+        return public_job_view(await job_coordinator.cancel_job(job_id,value.owner_id))
 
     @app.get("/v1/media/catalog")
     async def runtime_media_catalog(request: Request, kind: str | None = None):
@@ -923,6 +929,10 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
             draft, _ = await activity_store.create_media_draft(owner_id, claims.thread_id, value,
                 expires_at=now() + timedelta(seconds=settings.media_draft_ttl_seconds), provider_spec=spec,
                 reference_snapshots=references)
+        except ValueError as exc:
+            if str(exc)=="handoff_identity_conflict":
+                raise HTTPException(409,"media_draft_idempotency_conflict") from None
+            raise HTTPException(422,public_exception_code(exc,"request_invalid")) from None
         except KeyError:
             raise HTTPException(404, "Media Turn not found")
         except RuntimeError as exc:
@@ -941,6 +951,10 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, "Thread not found")
         try:
             return await activity_store.seal_media_batch(claims.turn_id, claims.thread_id, owner_id)
+        except ValueError as exc:
+            if str(exc)=="handoff_identity_conflict":
+                raise HTTPException(409,"media_batch_identity_conflict") from None
+            raise HTTPException(422,public_exception_code(exc,"request_invalid")) from None
         except KeyError:
             raise HTTPException(404, "Media Turn not found")
         except RuntimeError as exc:
@@ -962,17 +976,22 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
         output = await activity_store.media_job_output_for_thread(job_id, claims.thread_id)
         if not output:
             raise HTTPException(404, "Media output not found")
+        reference=output["object_ref"]
+        if not re.fullmatch(r"sha256:[a-f0-9]{64}",reference):
+            raise HTTPException(409,"artifact_digest_mismatch")
         try:
-            data = await asyncio.to_thread(objects.get, output["object_ref"], maximum=settings.max_artifact_bytes)
-        except (KeyError, ValueError, OSError):
-            raise HTTPException(404, "Media output not found")
+            size=await asyncio.to_thread(objects.size,reference,maximum=settings.max_artifact_bytes)
+        except KeyError:
+            raise HTTPException(404,"media_output_not_found")
         except Exception as exc:
-            event("media.output.read_failed", level=40, job_id=job_id, exc=exc)
-            raise HTTPException(502, "Media output is temporarily unavailable")
-        if len(data) != output["size"]:
-            raise HTTPException(409, "Media output size mismatch")
-        return Response(data, media_type=output["mime"] or "application/octet-stream",
-            headers={"X-Media-Filename": output["filename"]})
+            event("media.output.read_failed",level=40,job_id=job_id,exc=exc)
+            raise HTTPException(502,"media_output_unavailable")
+        if size!=output["size"]:
+            raise HTTPException(409,"artifact_size_mismatch")
+        return StreamingResponse(objects.iter_bytes(reference,maximum=size),
+            media_type=output["mime"] or "application/octet-stream",
+            headers={"Content-Length":str(size),"X-Media-Filename":output["filename"],
+                "X-Updream-Artifact-Sha256":reference.removeprefix("sha256:")})
 
     @app.post("/v1/media/jobs/{job_id}/promote")
     async def runtime_promote_media_job(job_id: str, request: Request):
@@ -1038,6 +1057,8 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                 expires_at=now() + timedelta(seconds=settings.site_draft_ttl_seconds),
                 public_base_path=settings.site_public_base_path, files=staged)
         except ValueError as exc:
+            if str(exc)=="handoff_identity_conflict":
+                raise HTTPException(409,"site_draft_idempotency_conflict") from None
             raise HTTPException(422, public_exception_code(exc,"request_invalid"))
         except KeyError:
             raise HTTPException(404, "Site Turn not found")

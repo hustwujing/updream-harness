@@ -883,3 +883,17 @@ async def test_reused_runtime_configuration_logs_the_new_turn_not_the_previous_o
 ])
 def test_local_model_ingress_failure_origin_preserves_upstream_distinction(code,status,origin):
     assert obs.failure_origin(code,status)==origin
+
+
+def test_cli_metrics_use_only_registered_names_and_codes(telemetry):
+    tools=obs.ToolObservations()
+    tools.observe("tool_started",{"tool_use_id":"tool-cli","name":"commandExecution",
+        "detail":{"command":"/bin/bash -lc 'sandbox-job catalog PRIVATE_ARGUMENT'"}},"execution")
+    tools.observe("tool_finished",{"tool_use_id":"tool-cli","is_error":True,
+        "error_code":"tool_timeout","result":{"stderr":"PRIVATE_BODY"}},"execution")
+    records=rows(telemetry)
+    finished=next(r for r in records if r["event_name"]=="runtime.tool.finished")
+    assert finished["attributes"]["updream.operation"]=="job"
+    assert finished["attributes"]["updream.error_code"]=="tool_timeout"
+    assert finished["attributes"]["updream.outcome"]=="failed"
+    assert "PRIVATE_" not in json.dumps(records)

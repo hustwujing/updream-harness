@@ -653,9 +653,13 @@ async def test_gateway_media_candidate_content_and_promotion_are_thread_scoped(t
             promoted.append((job_id, thread_id, role))
             return {"job_id": job_id, "output_role": role, "project_path": "artifacts/media/job-1.png"}
     class Objects:
-        def get(self, reference, *, maximum):
+        def size(self, reference, *, maximum):
             assert reference == "sha256:" + "1" * 64 and maximum > 9
-            return b"candidate"
+            return 9
+        def iter_bytes(self,reference,*,maximum):
+            assert maximum==9
+            yield b"candi"
+            yield b"date"
     monkeypatch.setattr(gateway.Redis, "from_url", lambda *args, **kwargs: Redis())
     monkeypatch.setattr(gateway, "gateway_repositories", Store)
     monkeypatch.setattr(gateway, "object_store", lambda settings: Objects())
@@ -670,7 +674,8 @@ async def test_gateway_media_candidate_content_and_promotion_are_thread_scoped(t
         if getattr(route, "path", None) == "/v1/media/jobs/{job_id}/content")
     response = await content_endpoint("job-1", Request({"type": "http", "method": "GET",
         "path": "/v1/media/jobs/job-1/content", "query_string": b"", "headers": headers}))
-    assert response.body == b"candidate" and response.media_type == "image/png"
+    assert response.headers["x-updream-artifact-sha256"]=="1"*64
+    assert b"".join([part async for part in response.body_iterator]) == b"candidate" and response.media_type == "image/png"
     body = json.dumps({"output_role": "delivery"}).encode()
     async def receive(): return {"type": "http.request", "body": body, "more_body": False}
     promote_endpoint = next(route.endpoint for route in app.routes

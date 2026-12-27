@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class Response:
     is_success = True
-    text = '{"ok":true}'
+    text = '{"id":"job-1","requires_confirmation":true}'
 
 
 def test_media_batch_confirm_api_creates_all_jobs_once(tmp_path):
@@ -145,7 +145,7 @@ def test_media_cli_prepare_creates_confirmation_draft_only(tmp_path, monkeypatch
         "kind": "image", "model": "seedream-5.0", "parameters": {"prompt": "test"},
         "references": [], "idempotency_key": "prepare-key-1", "output_role": "workspace",
     })]
-    assert '{"ok":true}' in capsys.readouterr().out
+    assert '"requires_confirmation":true' in capsys.readouterr().out
 
 
 def test_media_cli_default_idempotency_key_is_stable_for_identical_retry(tmp_path,monkeypatch):
@@ -381,10 +381,16 @@ def test_media_cli_fetch_and_promote_candidate(tmp_path, monkeypatch, capsys):
     class Response:
         def __init__(self, *, content=b"", text="{}"):
             self.is_success = True; self.content = content; self.text = text
-    monkeypatch.setattr(media_cli.httpx, "get", lambda *args, **kwargs: Response(content=b"candidate"))
+    import hashlib,httpx
+    from contextlib import contextmanager
+    @contextmanager
+    def stream(*args,**kwargs):
+        yield httpx.Response(200,content=b"candidate",headers={
+            "x-updream-artifact-sha256":hashlib.sha256(b"candidate").hexdigest()})
+    monkeypatch.setattr(media_cli.httpx,"stream",stream)
     posts = []
     monkeypatch.setattr(media_cli.httpx, "post", lambda url, **kwargs:
-        posts.append((url, kwargs)) or Response(text='{"output_role":"delivery"}'))
+        posts.append((url, kwargs)) or Response(text='{"job_id":"job-1","output_role":"delivery"}'))
     output = tmp_path / "candidate.png"
     assert media_cli.main(["fetch", "--job-id", "job-1", "--output", str(output)]) == 0
     assert output.read_bytes() == b"candidate"

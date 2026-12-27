@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from . import tool_io
+
 import argparse
 import json
 import os
@@ -13,7 +15,7 @@ from .background_cli import BackgroundCLIError, call
 def local_json(path: str) -> dict:
     request=Request("http://127.0.0.1:8080"+path,method="GET")
     with build_opener(ProxyHandler({})).open(request,timeout=10) as response:
-        return json.loads(response.read())
+        return tool_io.decode(response.read())
 
 
 def wait_ready(port: int, timeout: float) -> None:
@@ -39,8 +41,9 @@ def wait_ready(port: int, timeout: float) -> None:
             "retryable":False,"allowed_actions":["restart"]})
 
 
+@tool_io.guarded("preview")
 def main() -> None:
-    parser=argparse.ArgumentParser(description="Start a supervised owner-previewable service")
+    parser=tool_io.Parser(description="Start a supervised owner-previewable service")
     commands=parser.add_subparsers(dest="command",required=True)
     start=commands.add_parser("start")
     start.add_argument("--name",required=True);start.add_argument("--port",type=int,required=True)
@@ -61,18 +64,25 @@ def main() -> None:
                 "cwd":args.cwd or os.getcwd(),"replaces":args.replaces,
                 "lifecycle":"service","preview_port":args.port,
                 "timeout_seconds":args.timeout})
+            if not job.get("id"):tool_io.invalid_receipt()
             try:wait_ready(args.port,args.ready_timeout)
-            except BaseException:
-                try:call("POST","/"+job["id"]+"/stop")
-                except Exception:pass
-                raise
+            except BaseException as failure:
+                try:
+                    stopped=call("POST","/"+job["id"]+"/stop")
+                    confirmed=stopped.get("status") in {"completed","cancelled","failed","timed_out","stopped","interrupted"}
+                except Exception:
+                    confirmed=False
+                if isinstance(failure,(KeyboardInterrupt,SystemExit)):raise
+                detail=(failure.value if isinstance(failure,BackgroundCLIError)
+                        else {"code":"preview_readiness_failed"})
+                raise BackgroundCLIError({**detail,"job_id":job["id"],"cleanup_confirmed":confirmed,
+                    "allowed_actions":["restart"] if confirmed else ["status","stop"],
+                    "retryable":False}) from None
             result={**job,"ready":True,"preview_available":True}
         elif args.command=="stop":result=call("POST","/"+args.job_id+"/stop")
         else:
-            items=call("GET").get("items",[])
-            result=next((row for row in items if row.get("id")==args.job_id),None)
-            if result is None:raise BackgroundCLIError({"code":"background_job_not_found",
-                "message":"Preview service not found","retryable":False,"allowed_actions":[]})
+            result=call("GET","/"+args.job_id)
+            if result.get("id")!=args.job_id:tool_io.invalid_receipt()
         print(json.dumps(result,ensure_ascii=False))
     except BackgroundCLIError as exc:
         print(json.dumps(exc.value,ensure_ascii=False),file=os.sys.stderr)

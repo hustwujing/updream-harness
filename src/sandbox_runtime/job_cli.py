@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-import argparse
+from . import tool_io
+
 import base64
 import hashlib
 import json
@@ -186,8 +187,9 @@ def compile_delegation(value:dict,catalog:dict,environment:dict[str,str]|None=No
     return JobGroupCreate.model_validate(group).model_dump(mode="json")
 
 
+@tool_io.guarded("job")
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="sandbox-job")
+    parser = tool_io.Parser(prog="sandbox-job")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("catalog", help="Show registered Operations, Capabilities, Skills and Child Profiles")
     prepare = sub.add_parser("prepare", help="Validate and submit one complete parallel JobGroup",
@@ -249,9 +251,7 @@ def main(argv: list[str] | None = None) -> int:
             payload=_value(args.request)
             if args.command=="delegate":
                 catalog_response=httpx.get(base+"/v1/execution/catalog",headers=headers,timeout=20)
-                if not catalog_response.is_success:
-                    print(catalog_response.text);return 1
-                payload=compile_delegation(payload,json.loads(catalog_response.text))
+                payload=compile_delegation(payload,tool_io.checked(catalog_response))
             else:
                 # Runtime initialization is the authority for the current Turn.
                 # A resumed native Harness may repeat a prior Turn identity from
@@ -264,6 +264,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.public_title:
                 payload["public_title"]=args.public_title
             JobGroupCreate.model_validate(payload)
+            tool_io.writing()
             response = httpx.post(base + "/v1/job-group-drafts", headers=headers, json=payload, timeout=30)
         elif args.command == "edit":
             jobs_value = _json_value(args.jobs)
@@ -271,6 +272,7 @@ def main(argv: list[str] | None = None) -> int:
                 if isinstance(jobs_value, dict) and set(jobs_value) == {"jobs"} else jobs_value)
             if not isinstance(jobs, list):
                 raise ValueError("--jobs must contain a JSON array or {\"jobs\": [...]} object")
+            tool_io.writing()
             response = httpx.patch(base + f"/v1/job-group-drafts/{args.draft_id}", headers=headers,
                 json={"expected_digest": args.expected_digest, "jobs": jobs}, timeout=30)
         elif args.command == "inspect":
@@ -281,16 +283,29 @@ def main(argv: list[str] | None = None) -> int:
             response = httpx.get(base + f"/v1/job-group-drafts/{args.draft_id}", headers=headers, timeout=20)
         elif args.command in {"group", "cancel-group"}:
             path = f"/v1/job-groups/{args.group_id}" + ("/cancel" if args.command == "cancel-group" else "")
+            tool_io.writing(args.command.startswith("cancel-"))
             response = (httpx.post if args.command == "cancel-group" else httpx.get)(
                 base + path, headers=headers, timeout=20)
         else:
             path = f"/v1/jobs/{args.job_id}" + ("/cancel" if args.command == "cancel-job" else "")
+            tool_io.writing(args.command.startswith("cancel-"))
             response = (httpx.post if args.command == "cancel-job" else httpx.get)(
                 base + path, headers=headers, timeout=20)
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
-        parser.error(str(exc))
-    print(response.text)
-    return 0 if response.is_success else 1
+    except ValueError as exc:
+        from pydantic import ValidationError
+        if isinstance(exc,ValidationError):
+            fields=[".".join(map(str,e["loc"])) for e in exc.errors(include_input=False,include_context=False)[:8]]
+            parser.error("request_invalid: check "+", ".join(fields))
+        parser.error("request_invalid: check JSON, required fields and catalog compatibility")
+    def valid(row):
+        if args.command in {"prepare","delegate"}:return tool_io.prepared_group(row)
+        if args.command in {"job","cancel-job"}:return row.get("id")==args.job_id
+        if args.command in {"edit","draft"}:return row.get("id")==args.draft_id
+        if args.command=="group":
+            return isinstance(row.get("group"),dict) and row["group"].get("id")==args.group_id
+        if args.command=="cancel-group":return isinstance(row.get("jobs"),list)
+        return True
+    return tool_io.checked_output(response,validate=valid)
 
 
 if __name__ == "__main__":

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-import argparse
+from . import tool_io
+
 import hashlib
 import json
 import os
+from pathlib import Path
 
 import httpx
 from pydantic import ValidationError
@@ -29,13 +31,14 @@ def canonical_parameters(kind: str, generation_mode: str, parameters: dict) -> d
 
 
 def default_idempotency_key(payload: dict) -> str:
-    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True,
+    encoded = json.dumps([os.getenv("HARNESS_TURN_ID",""),payload], ensure_ascii=False, sort_keys=True,
         separators=(",", ":")).encode()
     return "sandbox-media-" + hashlib.sha256(encoded).hexdigest()
 
 
+@tool_io.guarded("media")
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="sandbox-media")
+    parser = tool_io.Parser(prog="sandbox-media")
     sub = parser.add_subparsers(dest="command", required=True)
     prepare = sub.add_parser("prepare", help="Emit a canonical confirmation payload")
     prepare.add_argument("kind", choices=("image", "video", "audio", "model3d"))
@@ -92,49 +95,45 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("invalid media parameters: " + str(exc))
     base = os.environ.get("HARNESS_GATEWAY_URL", "").rstrip("/")
     if not base:
-        print(json.dumps({"error": "HARNESS_GATEWAY_URL is not configured"}), ensure_ascii=False)
+        print(json.dumps({"error_code":"tool_access_denied","error":"HARNESS_GATEWAY_URL is not configured"}))
         return 2
     token = capability_token_file().read_text(encoding="utf-8").strip()
+    tool_io.writing(args.command in {"prepare","commit","promote","cancel"})
     if args.command == "catalog":
         response = httpx.get(base + "/v1/media/catalog", headers={"Authorization": "Bearer " + token},
             params={"kind": args.kind} if args.kind else None, timeout=20)
-        print(response.text)
-        return 0 if response.is_success else 1
+        return tool_io.checked_output(response,allow_list=True)
     if args.command == "commit":
         response = httpx.post(base + "/v1/media/batch/commit",
             headers={"Authorization": "Bearer " + token}, timeout=20)
-        print(response.text)
-        return 0 if response.is_success else 1
+        return tool_io.checked_output(response,validate=lambda row:(
+            row.get("status") in ("sealed","delivering","continued") and
+            type(row.get("draft_count")) is int and row["draft_count"]>0 and
+            (not os.getenv("HARNESS_TURN_ID") or row.get("turn_id")==os.getenv("HARNESS_TURN_ID"))))
     if args.command == "fetch":
-        response = httpx.get(base + f"/v1/media/jobs/{args.job_id}/content",
-            headers={"Authorization": "Bearer " + token}, timeout=120)
-        if not response.is_success:
-            print(response.text)
-            return 1
-        output = os.path.abspath(args.output)
-        os.makedirs(os.path.dirname(output), exist_ok=True)
-        with open(output, "wb") as handle:
-            handle.write(response.content)
-        print(json.dumps({"job_id": args.job_id, "path": output, "size": len(response.content)}, ensure_ascii=False))
+        output=Path(args.output).absolute()
+        output.parent.mkdir(parents=True,exist_ok=True)
+        size,digest=tool_io.download(base+f"/v1/media/jobs/{args.job_id}/content",
+            {"Authorization":"Bearer "+token},output,timeout=120)
+        print(json.dumps({"job_id":args.job_id,"path":str(output),"size":size,"sha256":digest},ensure_ascii=False))
         return 0
     if args.command == "promote":
         response = httpx.post(base + f"/v1/media/jobs/{args.job_id}/promote",
             headers={"Authorization": "Bearer " + token},
             json={"output_role": args.output_role}, timeout=20)
-        print(response.text)
-        return 0 if response.is_success else 1
+        return tool_io.checked_output(response,validate=lambda row:(
+            row.get("job_id")==args.job_id and row.get("output_role")==args.output_role))
     if args.command == "prepare":
         if downstream:
             payload["downstream"] = downstream
         response = httpx.post(base + "/v1/media/drafts", headers={"Authorization": "Bearer " + token},
             json=payload, timeout=120)
-        print(response.text)
-        return 0 if response.is_success else 1
+        return tool_io.checked_output(response,validate=lambda row:(
+            bool(row.get("id")) and row.get("requires_confirmation") is True))
     path = f"/v1/media/jobs/{args.job_id}" + ("/cancel" if args.command == "cancel" else "")
     request = httpx.get if args.command == "status" else httpx.post
     response = request(base + path, headers={"Authorization": "Bearer " + token}, timeout=20)
-    print(response.text)
-    return 0 if response.is_success else 1
+    return tool_io.checked_output(response,validate=lambda row:row.get("id")==args.job_id)
 
 
 if __name__ == "__main__":

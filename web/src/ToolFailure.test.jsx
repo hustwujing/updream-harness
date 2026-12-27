@@ -40,3 +40,13 @@ it('never renders sensitive command data or output from a truncated failure',()=
  expect(html.length).toBeLessThan(2048);
  expect(html).toContain('退出码 1');
 });
+
+it('keeps uncertainty and the request reference without echoing arbitrary tool text',()=>{
+ const payload={error_code:'tool_receipt_invalid',tool_outcome_unknown:true,tool_request_id:'c'.repeat(32),
+   result:{exit_code:1,stderr:'secret marker'}};
+ const html=renderToStaticMarkup(<ToolFailure item={{payload}}/>);
+ expect(html).toContain('请勿重复提交');
+ expect(html).toContain('c'.repeat(32));
+ expect(html).not.toContain('secret marker');
+ expect(failureDetail({payload:{result:{stderr:'{"error":{"code":"file_source_missing"}}'}}}).reason).toContain('源文件');
+});

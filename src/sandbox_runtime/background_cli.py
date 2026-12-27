@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from . import tool_io
+
 import argparse
 import json
 import os
 import sys
-from urllib.error import HTTPError,URLError
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 import urllib.request
 
@@ -18,42 +20,46 @@ class BackgroundCLIError(Exception):
 
 
 def api_error(exc:HTTPError)->BackgroundCLIError:
-    try:value=json.loads(exc.read())
+    try:value=json.loads(exc.read(8192))
     except (ValueError,TypeError):value={}
     detail=value.get("detail") if isinstance(value,dict) else None
-    if isinstance(detail,dict):result=dict(detail)
+    if isinstance(detail,dict):result={k:detail[k] for k in ("code","message","retryable","allowed_actions") if k in detail}
     else:result={"code":"background_request_failed",
-        "message":str(detail or exc.reason or "Background request failed"),
+        "message":"Background request failed",
         "retryable":exc.code>=500,"allowed_actions":[]}
+    request_id=exc.headers.get("x-request-id") if exc.headers else None
+    if tool_io.valid_request_id(request_id):result["request_id"]=request_id
+    if exc.code>=500 and tool_io.is_write():
+        result.update(side_effect_state="unknown",retryable=False,allowed_actions=["status"])
     result["http_status"]=exc.code
     return BackgroundCLIError(result)
 
 
 def call(method: str, path: str = "", value: dict | None = None):
+    tool_io.writing(method!="GET")
     data = json.dumps(value).encode() if value is not None else None
     request = urllib.request.Request(BASE + path, data=data, method=method,
         headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
-            return json.loads(response.read())
+            return tool_io.decode(response.read(),headers=getattr(response,"headers",{}))
     except HTTPError as exc:raise api_error(exc) from None
-    except URLError as exc:raise BackgroundCLIError({"code":"background_runtime_unavailable",
-        "message":str(exc.reason),"retryable":True,"allowed_actions":["status"]}) from None
+
 
 
 def stream(path:str):
     request=urllib.request.Request(BASE+path,method="GET")
     try:
-        with urllib.request.urlopen(request,timeout=None) as response:
+        with urllib.request.urlopen(request,timeout=45) as response:
             for raw in response:
-                if raw.strip():yield json.loads(raw)
+                if raw.strip():yield tool_io.decode(raw)
     except HTTPError as exc:raise api_error(exc) from None
-    except URLError as exc:raise BackgroundCLIError({"code":"background_runtime_unavailable",
-        "message":str(exc.reason),"retryable":True,"allowed_actions":["status"]}) from None
 
 
+
+@tool_io.guarded("background")
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Manage supervised background work in the current Sandbox")
+    parser = tool_io.Parser(description="Manage supervised background work in the current Sandbox")
     commands = parser.add_subparsers(dest="command", required=True)
     start = commands.add_parser("start")
     start.add_argument("--name", required=True)
@@ -101,11 +107,13 @@ def main() -> None:
                 "allowed_actions":["status","wait"]})
         elif args.command == "status":
             if not args.job_id and not args.name:parser.error("status requires a job_id or --name")
-            items = call("GET").get("items", [])
-            matches = [item for item in items if item.get("id") == args.job_id] if args.job_id else [
-                item for item in items if item.get("name") == args.name]
-            if not matches:parser.error("background job not found")
-            result = matches[-1]
+            if args.job_id:
+                result=call("GET","/"+args.job_id)
+                if result.get("id")!=args.job_id:tool_io.invalid_receipt()
+            else:
+                matches=[item for item in call("GET").get("items",[]) if item.get("name")==args.name]
+                if not matches:raise tool_io.ToolFailure("background_job_not_found",phase="status")
+                result=matches[-1]
         else:result = call("GET")
         print(json.dumps(result, ensure_ascii=False))
     except BackgroundCLIError as exc:

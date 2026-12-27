@@ -926,6 +926,10 @@
       "owner": "sandbox-runtime",
       "target": "src/sandbox_runtime/event_journal.py"
     },
+    "src/sandbox_runtime/tool_io.py": {
+      "owner": "sandbox-runtime",
+      "target": "src/sandbox_runtime/tool_io.py"
+    },
     "src/sandbox_runtime/artifact_cli.py": {
       "owner": "sandbox-runtime",
       "target": "src/sandbox_runtime/artifact_cli.py"

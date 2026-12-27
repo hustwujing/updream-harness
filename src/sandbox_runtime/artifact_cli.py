@@ -1,19 +1,20 @@
 from __future__ import annotations
 
-import argparse
-import hashlib
+from . import tool_io
+
 import json
 import os
+import re
 from pathlib import Path
-import uuid
 
 import httpx
 
 from .state import capability_token_file
 
 
+@tool_io.guarded("artifact")
 def main(argv: list[str] | None = None) -> int:
-    parser=argparse.ArgumentParser(prog='sandbox-artifact')
+    parser=tool_io.Parser(prog='sandbox-artifact')
     commands=parser.add_subparsers(dest='command',required=True)
     emit=commands.add_parser('emit')
     emit.add_argument('--job-id',required=True);emit.add_argument('--generation',type=int,required=True)
@@ -36,41 +37,26 @@ def main(argv: list[str] | None = None) -> int:
         if not gateway or not token_file.is_file():
             print(json.dumps({'error':'Harness Gateway capability is not configured'}))
             return 2
-        temporary=output.parent/('.'+output.name+'.'+uuid.uuid4().hex+'.partial')
-        try:
-            with httpx.stream('GET',gateway+f'/v1/job-artifacts/{args.artifact_id}/content',
-                    headers={'Authorization':'Bearer '+token_file.read_text().strip()},timeout=3600) as response:
-                if not response.is_success:
-                    response.read()
-                    print(response.text[:2000]);return 1
-                raw_size=response.headers.get('content-length','')
-                digest=response.headers.get('x-updream-artifact-sha256','')
-                if not raw_size.isdigit() or len(digest)!=64:
-                    print(json.dumps({'error':'Artifact identity headers are missing'}));return 1
-                expected_size=int(raw_size);hasher=hashlib.sha256();size=0
-                with temporary.open('xb') as stream:
-                    for chunk in response.iter_bytes():
-                        size+=len(chunk)
-                        if size>expected_size:raise ValueError('artifact_size_mismatch')
-                        hasher.update(chunk);stream.write(chunk)
-                    stream.flush();os.fsync(stream.fileno())
-                if size!=expected_size:raise ValueError('artifact_size_mismatch')
-                if hasher.hexdigest()!=digest:raise ValueError('artifact_digest_mismatch')
-            os.replace(temporary,output)
-            print(json.dumps({'artifact_id':args.artifact_id,'path':str(output),
-                'size':size,'sha256':digest}))
-            return 0
-        except (OSError,ValueError,httpx.HTTPError) as exc:
-            print(json.dumps({'error':str(exc) or type(exc).__name__}));return 1
-        finally:temporary.unlink(missing_ok=True)
+        size,digest=tool_io.download(gateway+f'/v1/job-artifacts/{args.artifact_id}/content',
+            {'Authorization':'Bearer '+token_file.read_text().strip()},output,timeout=3600)
+        print(json.dumps({'artifact_id':args.artifact_id,'path':str(output),
+            'size':size,'sha256':digest}))
+        return 0
+    tool_io.writing()
     runtime=os.environ.get('SANDBOX_RUNTIME_URL','http://127.0.0.1:8080').rstrip('/')
     response=httpx.post(runtime+'/v1/job-artifacts/stage',json={
         'job_id':args.job_id,'generation':args.generation,'path':args.path,
         'artifact_role':args.role,'item_key':args.item_key,'position':args.position,
         'filename':args.filename,'output_disposition':args.disposition,'mime':args.mime,
     },timeout=3600)
-    print(response.text)
-    return 0 if response.is_success else 1
+    return tool_io.checked_output(response,validate=lambda row:(
+        row.get("job_id")==args.job_id and row.get("generation")==args.generation and
+        re.fullmatch("[0-9a-f]{32}",str(row.get("artifact_id"))) and row.get("item_key")==args.item_key and
+        row.get("position")==args.position and row.get("artifact_role")==args.role and
+        row.get("output_disposition")==args.disposition and
+        type(row.get("size")) is int and row["size"]>=0 and
+        re.fullmatch("[0-9a-f]{64}",str(row.get("sha256"))) and
+        row.get("object_ref")=="sha256:"+row["sha256"]))
 
 
 if __name__=='__main__':raise SystemExit(main())
