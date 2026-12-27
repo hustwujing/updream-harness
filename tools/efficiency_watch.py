@@ -18,7 +18,8 @@ LIVE = """
 WITH active AS MATERIALIZED (
  SELECT t.id,t.state,t.created_at,c.token_consumed,c.token_budget
  FROM turns t LEFT JOIN capability_ledger c ON c.nonce=t.capability_nonce
- WHERE t.state IN ('RUNNING','RESTORING','STARTING') AND NOT t.cancel_requested
+ WHERE (t.state IN ('RUNNING','RESTORING','STARTING') AND NOT t.cancel_requested)
+    OR t.id IN (SELECT origin_turn_id FROM jobs WHERE terminal_at IS NULL AND kind='harness')
 ), signals AS (
  SELECT a.*,
    (SELECT sum(amount) FROM usage_ledger l WHERE l.turn_id=a.id AND l.kind='model_tokens'
@@ -32,7 +33,7 @@ SELECT count(*) active,
  count(*) FILTER(WHERE token_budget>0 AND token_consumed>=0.8*token_budget) low_budget,
  count(*) FILTER(WHERE recent>=250000) fast_usage,
  count(*) FILTER(WHERE repeated) repeated_failures,
- count(*) FILTER(WHERE recent>=100000 AND state='RUNNING' AND NOT EXISTS(
+ count(*) FILTER(WHERE recent>=100000 AND state NOT IN ('RESTORING','STARTING') AND NOT EXISTS(
    SELECT 1 FROM events e WHERE e.turn_id=signals.id AND e.created_at>=now()-interval '1 minute'
    AND (e.kind IN ('text_delta','artifact_created') OR
         (e.kind='tool_finished' AND e.payload_json->>'is_error'='false')))) high_usage_no_visible_progress,

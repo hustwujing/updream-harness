@@ -49,3 +49,40 @@ def test_matching_telemetry_required_and_duplicate_delivery_ignored(tmp_path,mon
         verify_runtime(0,'old','turn')
     with pytest.raises(AssertionError):
         verify_runtime(0,'new','different')
+
+
+async def verify_active_child(conn):
+    # Shadow only table names within this read-only query. No database writes.
+    fixture="""WITH turns AS (
+        SELECT 't' id,'COMPLETED' state,now() created_at,'cap' capability_nonce,false cancel_requested
+    ), capability_ledger AS (
+        SELECT 'cap' nonce,81 token_consumed,100 token_budget
+    ), jobs AS (
+        SELECT 't' origin_turn_id,'j' id,1 generation,'harness' kind,$1::timestamptz terminal_at
+    ), job_attempts AS (
+        SELECT 'j' job_id,1 generation,'INFRASTRUCTURE_WAIT' outcome,
+            NULL::timestamptz accepted_at,now()-interval '10 minutes' started_at
+    ), usage_ledger AS (
+        SELECT 't' turn_id,260000 amount,'model_tokens' kind,'gateway' source,now() created_at
+    ), events AS (
+        SELECT 't' turn_id,'tool_finished' kind,now() created_at,
+            '{"tool_recent_failures":2,"is_error":true}'::jsonb payload_json
+    ), """
+    sql=fixture+watch.LIVE.strip().removeprefix('WITH ')
+    row=await conn.fetchrow(sql,None)
+    assert row['active']==row['fast_usage']==row['low_budget']==row['prolonged_wait']==1
+    assert row['high_usage_no_visible_progress']==row['repeated_failures']==1
+    assert not any((await conn.fetchrow(sql,await conn.fetchval('select now()'))).values())
+
+
+async def test_child_after_parent_completion_postgres():
+    import os
+    import asyncpg
+    url=os.getenv('PARALLEL_TEST_POSTGRES_URL')
+    if not url:
+        pytest.skip('requires PostgreSQL')
+    conn=await asyncpg.connect(url.replace('+asyncpg',''),server_settings={'default_transaction_read_only':'on'})
+    try:
+        await verify_active_child(conn)
+    finally:
+        await conn.close()
