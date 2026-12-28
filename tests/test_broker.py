@@ -2205,3 +2205,75 @@ async def test_primary_unknown_sandbox_create_waits_for_reconciliation_without_t
         assert calls==2 and current.state==TurnState.COMPLETED
     finally:
         await broker.close();await pool.close();await store.close()
+
+
+@pytest.mark.parametrize("group_result",[False,True])
+async def test_request_only_broker_wakes_separate_live_writer_before_completion(tmp_path,group_result):
+    settings = Settings(data_root=tmp_path, database_url="sqlite+aiosqlite:///" + str(tmp_path / "input.db"),
+        backend="fake", gateway_signing_key="k"*32, gateway_url="http://127.0.0.1:9", session_keepalive_seconds=0)
+    store=Store(settings.database_url)
+    await store.initialize()
+    pool=SandboxPool(FakeSandboxBackend(),{h:'' for h in Harness},{h:0 for h in Harness})
+    runtime=LiveInputRuntime()
+    runtime.project_files=[]
+    catalog=HarnessCatalog()
+    worker=Broker(settings,store,ObjectStore(tmp_path/'objects'),pool,runtime,catalog)
+    api=Broker(settings,store,worker.objects,pool,runtime,catalog,execution_enabled=False)
+    profile=catalog.resolve('codex','gpt-5.6','standard')
+    thread=await store.create_thread(ThreadCreate(harness=Harness.CODEX,model=profile.model,
+        reasoning_level='standard',title='Steer'),profile,'owner')
+    ready=asyncio.Queue()
+    class Bus:
+        async def publish_turn_ready(self,tid):
+            await ready.put(tid)
+        async def wait_turn_ready(self,cursor):
+            return cursor,[await ready.get()]
+        async def publish(self,event):pass
+        async def publish_live(self,*args):pass
+        async def publish_job_ready(self,*args):pass
+    store.events=Bus()
+    loop=asyncio.create_task(worker._ready_loop('0-0'))
+    worker.recovery_task=asyncio.create_task(asyncio.sleep(60))
+    try:
+        turn=await worker.submit(thread.id,TurnCreate(message='first',idempotency_key='live-original'))
+        async with asyncio.timeout(6):
+            while turn.id not in worker.input_wakes:
+                await asyncio.sleep(.01)
+            await asyncio.sleep(.1)
+            assert not runtime.release.is_set()
+            if group_result:
+                from sandbox_harness.common.contracts.job_contracts import JobGroupCreate,JobRequest,JobState,JobKind
+                requests=[JobRequest(local_job_id=f'job-{i}',kind=JobKind.OPERATION,adapter='fake',
+                    descriptor_id='fake',descriptor_version='1',descriptor_digest='a'*64,
+                    idempotency_key=f'append-job-{i}',parameters={}) for i in range(2)]
+                group,jobs=await store.create_job_group('owner',JobGroupCreate(thread_id=thread.id,
+                    origin_turn_id=turn.id,idempotency_key='append-group-key',jobs=requests))
+                await store.transition_job(jobs[0].id,JobState.SUCCEEDED,expected_generation=0,result={})
+                await asyncio.sleep(.1)
+                assert not runtime.release.is_set()
+                await store.transition_job(jobs[1].id,JobState.SUCCEEDED,expected_generation=0,result={})
+                await runtime.release.wait()
+                while turn.id in worker.tasks:
+                    await asyncio.sleep(.02)
+                assert len(runtime.live_inputs)==1 and group.id in runtime.live_inputs[0]
+                assert (await store.get_job_outbox(group.id)).state=='delivered'
+                assert not await store.list_turn_inputs(turn.id)
+                assert (await store.get_turn(turn.id)).state==TurnState.COMPLETED
+                return
+            for text in ['one','two']:
+                await store.create_turn_input(turn.id,TurnInputCreate(message=text,
+                    idempotency_key='live-append-'+text),'owner')
+            appended=(await store.list_turn_inputs(turn.id))[-1]
+            assert not await api.try_deliver_input(appended)
+            await runtime.release.wait()
+            while turn.id in worker.tasks:
+                await asyncio.sleep(.02)
+            assert runtime.live_inputs[0]=='one'
+            assert runtime.live_inputs+runtime.messages[1:]==['one','two']
+            assert [r.status for r in await store.list_turn_inputs(turn.id)]==['applied','applied']
+    finally:
+        loop.cancel()
+        await asyncio.gather(loop,return_exceptions=True)
+        store.events=None
+        await worker.close()
+        await store.close()

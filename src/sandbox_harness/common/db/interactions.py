@@ -130,13 +130,17 @@ class InteractionsTransactions:
 
 
     async def claim_pending_interaction_responses(self, owner: str, *, limit: int = 20,
-                                                   lease_seconds: int = 30) -> list[Interaction]:
+                                                   lease_seconds: int = 30, turn_id: str = "",
+                                                   generation: int | None = None) -> list[Interaction]:
         if not owner or not 1 <= limit <= 100 or not 1 <= lease_seconds <= 300:
             raise ValueError("interaction_claim_invalid")
         timestamp=now()
         async with self.connections.begin() as db:
             rows=list((await db.scalars(select(InteractionRow).join(TurnRow,
                 TurnRow.id==InteractionRow.turn_id).where(
+                    *([TurnRow.id==turn_id,TurnRow.lease_owner==owner,
+                       TurnRow.lease_expires_at>timestamp,TurnRow.recovery_generation==generation]
+                      if turn_id else []),
                     InteractionRow.status=="responding",
                     or_(InteractionRow.response_expires_at.is_(None),
                         InteractionRow.response_expires_at<=timestamp),

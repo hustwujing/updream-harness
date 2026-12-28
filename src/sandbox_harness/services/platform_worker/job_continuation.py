@@ -22,6 +22,7 @@ class ContinuationDispatcher:
         self.owner = owner or "job-continuation-" + uuid.uuid4().hex
         self.after_submit = after_submit
         self.stop_event = asyncio.Event()
+        self.ready = getattr(broker, "continuation_ready", asyncio.Event())
 
     @staticmethod
     def _bounded_user_context(value:dict,max_bytes:int=64*1024)->str:
@@ -150,6 +151,7 @@ class ContinuationDispatcher:
 
     async def run(self) -> None:
         while not self.stop_event.is_set():
+            self.ready.clear()
             try:
                 count = await self.run_once()
             except Exception as exc:
@@ -158,6 +160,6 @@ class ContinuationDispatcher:
             if count:
                 continue
             try:
-                await asyncio.wait_for(self.stop_event.wait(), timeout=1)
+                await asyncio.wait_for(self.ready.wait(), timeout=1)
             except asyncio.TimeoutError:
                 pass

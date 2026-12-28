@@ -1106,3 +1106,33 @@ async def test_output_batches_rollback_on_error_and_replay_once(tmp_path):
                 if x.type==ItemType.ARTIFACT]==[e['path'] for e in entries]
     finally:
         await store.close()
+
+
+async def test_uncertain_live_write_never_replays_at_safe_point(tmp_path):
+    store=Store('sqlite+aiosqlite:///'+str(tmp_path/'uncertain.db'))
+    await store.initialize()
+    try:
+        profile=HarnessCatalog().resolve('codex','gpt-5.6','standard')
+        thread=await store.create_thread(ThreadCreate(harness=Harness.CODEX,model=profile.model,
+            title='Live receipts'),profile,'owner')
+        turn,_,_=await store.create_turn(thread.id,TurnCreate(message='first',
+            idempotency_key='receipt-turn'),profile,'owner')
+        lease=await store.claim_turn(turn.id,'worker',60)
+        await store.set_turn_state(turn.id,TurnState.RUNNING)
+        await store.start_runtime_execution(turn.id,'execution','worker',lease.recovery_generation)
+        value,_=await store.create_turn_input(turn.id,TurnInputCreate(message='second',
+            idempotency_key='receipt-input'),'owner')
+        async def reserve():
+            return await store.prepare_turn_input_artifacts(value.id,turn_id=turn.id,
+                execution_id='execution',lease_owner='worker',recovery_generation=lease.recovery_generation,
+                reserve_live=True)
+        assert await reserve()
+        assert not await reserve()
+        assert await store.next_pending_input(turn.id) is None
+        await store.release_rejected_input(value.id,turn.id,'execution','worker',lease.recovery_generation)
+        assert (await store.next_pending_input(turn.id)).id==value.id
+        assert await reserve()
+        await store.fail_unapplied_inputs(turn.id)
+        assert (await store.get_turn_input(value.id)).status=='unknown'
+    finally:
+        await store.close()

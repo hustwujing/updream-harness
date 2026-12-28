@@ -47,3 +47,19 @@ For an explicit delivery cleanup intent, PlatformWorker first persists the
 Artifact and artifact ProjectFile, then requests digest-bound Runtime source
 cleanup and only afterward commits the checkpoint. A cleanup error is a warning
 and leaves the source in the checkpoint; it never invalidates the delivery.
+
+## Live input delivery
+
+After commit, the API wakes the worker holding the Turn lease through the
+ready stream. The worker reads ordered input rows, freezes attached objects
+and reserves each live write before calling Runtime. Only explicit rejection
+returns an input to the safe-point queue. A lost acknowledgement cannot cause
+a fresh execution. A delivered input becomes applied only on a Runtime receipt.
+
+A job group wakes the thread only after all members reach terminal states.
+The active worker passes the sealed group to the current execution as a
+factual update. The outbox remains ready until the execution returns the
+matching input ID. Without a live consumer the continuation dispatcher
+creates an idempotent internal Turn. Individual completions update progress
+only. Nested groups retain the parent Job protocol. Interaction responses
+are delivered by interaction ID and never implicitly approved by chat text.

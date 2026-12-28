@@ -509,7 +509,11 @@ class ExecutionGraphProjector:
             barrier_id='wait_barrier:'+group.id
             nodes.append(wait_barrier(group,progress,remaining_jobs(remaining_by_group[group.id])))
             edges.append({'from':identity,'to':barrier_id,'kind':'waits_on'})
+        origins={group.id:group.origin_turn_id for group in groups}
         for outbox in outboxes:
+            # A receipt within the originating turn is not a new input node.
+            if outbox.continuation_turn_id==origins.get(outbox.group_id):
+                continue
             if outbox.continuation_turn_id in turn_ids and outbox.group_id in group_ids:
                 edges.append({'from':'wait_barrier:'+outbox.group_id,
                     'to':f'turn:{outbox.continuation_turn_id}:input','kind':'continued_by'})

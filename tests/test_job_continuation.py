@@ -294,3 +294,62 @@ def test_compaction_marks_missing_text_but_retains_references_and_order():
     assert first==original['applied_inputs'][0] and last['message_truncated']
     assert last['message'].endswith('last') and last['attachments']==[{'name':'new.png'}]
     assert original['applied_inputs'][1]['message'].count('改')==9000
+
+
+async def test_live_results_only_after_all_members_terminal_and_require_receipt(tmp_path):
+    store,_,thread,origin=await setup(tmp_path,active_origin=True)
+    try:
+        claim=await store.claim_turn(origin.id,'live',60)
+        gen=claim.recovery_generation
+        await store.set_turn_state(origin.id,TurnState.RUNNING)
+        await store.start_runtime_execution(origin.id,'execution','live',gen,input_id=origin.id)
+        requests=[JobRequest(local_job_id=f'live-{index}',kind=JobKind.OPERATION,adapter='fake',
+            descriptor_id='fake',descriptor_version='1',descriptor_digest='a'*64,
+            idempotency_key=f'live-job-{index}',parameters={}) for index in range(2)]
+        group,jobs=await store.create_job_group('owner',JobGroupCreate(thread_id=thread.id,
+            origin_turn_id=origin.id,idempotency_key='live-group-key',jobs=requests))
+        async def notices():
+            _,rows=await store.live_job_notices(origin.id,'execution','live',gen)
+            return rows
+        await store.transition_job(jobs[0].id,JobState.SUCCEEDED,expected_generation=0,
+            result={'value':'private-output'})
+        assert await notices()==[]
+        assert await store.get_job_outbox(group.id) is None
+        await store.transition_job(jobs[1].id,JobState.FAILED,expected_generation=0,
+            result={'error_code':'operation_failed'})
+        [(last,body)]=await notices()
+        assert 'private-output' not in body and all(job.id in body for job in jobs)
+        outbox=await store.get_job_outbox(group.id)
+        assert group.id in body and last=='group-result-'+outbox.id
+        assert outbox.state=='ready'
+        assert not await store.finish_live_job_notice(origin.id,'wrong','live',gen,outbox.id)
+        assert await store.finish_live_job_notice(origin.id,'execution','live',gen,outbox.id)
+        assert not await notices()
+        assert (await store.get_job_outbox(group.id)).continuation_turn_id==origin.id
+        await store.set_turn_state(origin.id,TurnState.COMPLETED)
+        await store.claim_next_turn(thread.id,origin.id)
+        assert await ContinuationDispatcher(store,StoreBroker(store)).run_once()==0
+    finally:
+        await store.close()
+
+
+async def test_finished_group_routes_to_newer_running_turn_not_an_extra_turn(tmp_path):
+    store,profile,thread,origin=await setup(tmp_path)
+    try:
+        other,_,_=await store.create_turn(thread.id,TurnCreate(
+            message='newer user message',idempotency_key='newer-user-key'),profile,'owner')
+        claim=await store.claim_turn(other.id,'worker',60)
+        await store.set_turn_state(other.id,TurnState.RUNNING)
+        await store.start_runtime_execution(other.id,'now','worker',claim.recovery_generation,input_id=other.id)
+        group,_=await terminal_group(store,thread,origin,'recent')
+        dispatcher=ContinuationDispatcher(store,StoreBroker(store))
+        assert await dispatcher.run_once()==0
+        _,notices=await store.live_job_notices(other.id,'now','worker',claim.recovery_generation)
+        assert len(notices)==1 and group.id in notices[0][1]
+        # No acceptance receipt: the durable outbox must still be available.
+        await store.set_turn_state(other.id,TurnState.COMPLETED)
+        await store.claim_next_turn(thread.id,other.id)
+        assert await dispatcher.run_once()==1
+        assert await dispatcher.run_once()==0
+    finally:
+        await store.close()

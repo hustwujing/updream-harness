@@ -135,6 +135,8 @@ class Broker:
         self.input_lock_users: dict[str, int] = defaultdict(int)
         self.input_lock_guard = asyncio.Lock()
         self.active_sandboxes = {}
+        self.input_wakes: dict[str, asyncio.Event] = {}
+        self.continuation_ready=asyncio.Event()
         self._runtime_diagnostics:OrderedDict[str,RuntimeDiagnosticState]=OrderedDict()
         self.instance_id = "broker-" + __import__("uuid").uuid4().hex
         self.leases: dict[str, int] = {}
@@ -359,6 +361,8 @@ class Broker:
     async def _recovery_loop(self) -> None:
         while True:
             await asyncio.sleep(self.settings.recovery_scan_seconds)
+            for wake in tuple(self.input_wakes.values()):
+                wake.set()
             try:
                 await self.reconcile()
                 await self.deliver_pending_interaction_responses()
@@ -368,6 +372,12 @@ class Broker:
     async def _ready_loop(self,cursor:str)->None:
         while True:
             cursor,turn_ids=await self.store.events.wait_turn_ready(cursor)
+            if turn_ids:
+                self.continuation_ready.set()
+            for turn_id in turn_ids:
+                wake=self.input_wakes.get(turn_id)
+                if wake:
+                    wake.set()
             if self.admits_ready_turns:
                 if turn_ids:
                     try:
@@ -543,10 +553,17 @@ class Broker:
 
     @observed("input.deliver")
     async def try_deliver_input(self, value) -> bool:
+        if not self.execution_enabled:
+            # The API never owns a sandbox. Wake the lease holder after commit.
+            if self.store.events:
+                await self.store.events.publish_turn_ready(value.turn_id)
+            return False
         async with self.input_lock(value.turn_id):
             sandbox = self.active_sandboxes.get(value.turn_id)
             turn = await self.store.get_turn(value.turn_id)
-            if not sandbox or not turn or turn.state != TurnState.RUNNING:
+            if (not sandbox or not turn or turn.state != TurnState.RUNNING or turn.cancel_requested
+                    or turn.lease_owner!=self.instance_id or turn.recovery_generation!=self.leases.get(turn.id)
+                    or not turn.runtime_execution_id):
                 return False
             project_files = await self._register_project_attachments(
                 turn.thread_id, turn.id, value.attachments,
@@ -555,20 +572,30 @@ class Broker:
             await self._materialize_attachments(sandbox, value.attachments)
             prepared=await self.store.prepare_turn_input_artifacts(value.id,
                 turn_id=turn.id,execution_id=turn.runtime_execution_id,
-                lease_owner=self.instance_id,recovery_generation=self.leases.get(turn.id))
+                lease_owner=self.instance_id,recovery_generation=turn.recovery_generation,reserve_live=True)
             if not prepared:return False
-            delivery_mode = await self.runtime.append_input(sandbox, message=value.message,
-                attachments=value.attachments, reasoning_effort=turn.reasoning_effort,
-                execution_id=turn.runtime_execution_id, input_id=value.id)
-            if delivery_mode:
-                current = await self.store.get_turn(value.turn_id)
-                # An HTTP acceptance is not a completion receipt. The result's
-                # explicit input_ids determine whether this input was applied.
-                if current and current.state in {TurnState.RUNNING, TurnState.AWAITING_USER}:
-                    await self.store.set_input_status(value.id, "delivered", delivery_mode,
-                        execution_id=turn.runtime_execution_id,
-                        lease_owner=self.instance_id,
-                        recovery_generation=self.leases.get(value.turn_id))
+            try:
+                delivery_mode = await self.runtime.append_input(sandbox, message=value.message,
+                    attachments=value.attachments, reasoning_effort=turn.reasoning_effort,
+                    execution_id=turn.runtime_execution_id, input_id=value.id)
+            except Exception:
+                # A lost HTTP acknowledgement is not a rejection.
+                await self.store.set_input_status(value.id,"unknown","delivery_unconfirmed",
+                    execution_id=turn.runtime_execution_id,lease_owner=self.instance_id,
+                    recovery_generation=turn.recovery_generation)
+                return False
+            if not delivery_mode:
+                await self.store.release_rejected_input(value.id,turn.id,turn.runtime_execution_id,
+                    self.instance_id,turn.recovery_generation)
+                return False
+            current = await self.store.get_turn(value.turn_id)
+            # An HTTP acceptance is not a completion receipt. The result's
+            # explicit input_ids determine whether this input was applied.
+            if current and current.state in {TurnState.RUNNING, TurnState.AWAITING_USER}:
+                await self.store.set_input_status(value.id, "delivered", delivery_mode,
+                    execution_id=turn.runtime_execution_id,
+                    lease_owner=self.instance_id,
+                    recovery_generation=self.leases.get(value.turn_id))
             return bool(delivery_mode)
 
     @observed("interaction.respond")
@@ -592,6 +619,8 @@ class Broker:
                 claim_owner=self.instance_id if self.execution_enabled else "")
             raise ValueError("Question requires at least one answer")
         if not self.execution_enabled:
+            if self.store.events:
+                await self.store.events.publish_turn_ready(interaction.turn_id)
             return interaction
         return await self._deliver_interaction_response(interaction,response,raise_errors=True)
 
@@ -623,6 +652,8 @@ class Broker:
         await self.store.finish_interaction_item(interaction.turn_id,interaction.id,response)
         if await self.store.resume_interaction_turn(interaction.turn_id, interaction.runtime_execution_id):
             await self.store.append_event(interaction.turn_id, EventKind.STATE, {"state": TurnState.RUNNING.value})
+            wake=self.input_wakes.get(interaction.turn_id)
+            if wake:wake.set()
         return current
 
     async def deliver_pending_interaction_responses(self,limit:int=20)->int:
@@ -1013,11 +1044,57 @@ class Broker:
             live_seconds=self.settings.stream_live_publish_seconds,
             publish_live=publish if live else None,acknowledge=acknowledge)
 
+    async def _forward_live_inputs(self,turn_id,execution_id,sandbox,wake,stop):
+        """One ordered writer per attached runtime. Hints carry no user data."""
+        sent=set()
+        generation=self.leases[turn_id]
+        while not stop.is_set():
+            await wake.wait()
+            wake.clear()
+            if stop.is_set():return
+            try:
+                turn=await self.store.get_turn(turn_id)
+                if not turn or turn.runtime_execution_id!=execution_id:return
+                if turn.state==TurnState.AWAITING_USER:
+                    values=await self.store.claim_pending_interaction_responses(
+                        self.instance_id,turn_id=turn_id,generation=generation)
+                    for interaction in values:
+                        await self._deliver_interaction_response(
+                            interaction,interaction.response,raise_errors=False)
+                    continue
+                if turn.state!=TurnState.RUNNING or turn.cancel_requested:continue
+                while not stop.is_set():
+                    pending=await self.store.next_pending_input(turn_id)
+                    if not pending:break
+                    if not await self.try_deliver_input(pending):
+                        break
+                if stop.is_set():return
+                if pending:continue
+                async with self.input_lock(turn_id):
+                    effort,notices=await self.store.live_job_notices(turn_id,execution_id,self.instance_id,generation)
+                    for identity,message in notices:
+                        if identity in sent:continue
+                        if stop.is_set():return
+                        mode=await self.runtime.append_input(sandbox,message=message,attachments=[],
+                            reasoning_effort=effort,execution_id=execution_id,input_id=identity)
+                        if not mode:break
+                        sent.add(identity)
+            except Exception as exc:
+                event("turn.live_input.deferred",turn_id=turn_id,level=logging.WARNING,exc=exc)
+
     async def _consume_runtime_stream(self,stream,*,thread_id:str,turn_id:str,
                                       execution_id:str,sandbox):
         task_lookup = getattr(self.store, "is_internal_task", None)
         live = not (task_lookup and await task_lookup(thread_id))
         buffer=self._runtime_stream_buffer(thread_id,turn_id,execution_id,sandbox,live=live)
+        writer=None
+        first=True
+        if self.recovery_task and turn_id in self.leases:
+            wake=asyncio.Event()
+            stop=asyncio.Event()
+            self.input_wakes[turn_id]=wake
+            writer=asyncio.create_task(self._forward_live_inputs(turn_id,execution_id,sandbox,wake,stop))
+            wake.set()
         try:
             async for value in stream:
                 if isinstance(value,RuntimeResult):
@@ -1028,12 +1105,23 @@ class Broker:
                             await self.store.update_runtime_sequence(turn_id,value.runtime_sequence,
                                 self.instance_id,generation)
                     return value
+                if first and writer:
+                    # The first frame proves Runtime acceptance after a startup race.
+                    first=False
+                    wake.set()
                 await buffer.add(value)
             await buffer.flush();return None
         except asyncio.CancelledError:
             await buffer.abandon();raise
         except BaseException:
             await buffer.flush();raise
+        finally:
+            if writer:
+                self.input_wakes.pop(turn_id,None)
+                stop.set()
+                wake.set()
+                if asyncio.current_task().cancelling():writer.cancel()
+                await asyncio.gather(writer,return_exceptions=True)
 
     @observed("input.materialize")
     async def _materialize_attachments(self,sandbox,attachments,turn_id="")->None:
@@ -1866,7 +1954,10 @@ class Broker:
                             execution_id=execution_id, lease_owner=self.instance_id,
                             recovery_generation=generation)
                     for input_id in result.input_ids:
-                        if input_id != turn.id:
+                        if input_id.startswith("group-result-") and result.status in ("completed","waiting_user"):
+                            await self.store.finish_live_job_notice(turn.id,execution_id,self.instance_id,
+                                generation,input_id.removeprefix("group-result-"))
+                        elif input_id!=turn.id:
                             await self.store.set_input_status(input_id,
                                 "applied",
                                 execution_id=execution_id, lease_owner=self.instance_id,

@@ -520,8 +520,12 @@ class TurnsTransactions:
     async def next_pending_input(self, turn_id: str) -> TurnInputView | None:
         async with self.connections.begin() as db:
             row = (await db.execute(select(TurnInputRow).where(TurnInputRow.turn_id == turn_id,
-                TurnInputRow.status == "pending").order_by(TurnInputRow.sequence).limit(1).with_for_update(skip_locked=True))).scalar_one_or_none()
+                TurnInputRow.status == "pending").order_by(TurnInputRow.sequence).limit(1).with_for_update())).scalar_one_or_none()
             if not row:
+                return None
+            # An interrupted live write may already have reached the runner.
+            # Never replay it as a fresh execution at the safe point.
+            if row.delivery_mode == "live_sending":
                 return None
             # Selection is not delivery. start_runtime_execution marks the input
             # only when its execution identity is durably assigned.
@@ -544,7 +548,8 @@ class TurnsTransactions:
 
 
     async def prepare_turn_input_artifacts(self,input_id:str,*,turn_id:str,
-            execution_id:str,lease_owner:str,recovery_generation:int)->bool:
+            execution_id:str,lease_owner:str,recovery_generation:int,
+            reserve_live:bool=False)->bool:
         """Bind materialized inputs before the Runtime can consume their message."""
         async with self.event_lock(turn_id):
             async with self.connections.begin() as db:
@@ -555,8 +560,24 @@ class TurnsTransactions:
                     return False
                 row=await db.get(TurnInputRow,input_id,with_for_update=True)
                 if not row or row.turn_id!=turn_id or row.status!='pending':return False
+                if reserve_live and row.delivery_mode == "live_sending":
+                    return False
                 await self._freeze_input_artifacts_locked(db,row)
+                if reserve_live:
+                    row.delivery_mode = "live_sending"
+                    row.updated_at = now()
         return True
+
+    async def release_rejected_input(self,input_id,turn_id,execution_id,owner,generation):
+        """Only an explicit non-acceptance may return a live write to the queue."""
+        async with self.connections.begin() as db:
+            turn=await db.get(TurnRow,turn_id,with_for_update=True)
+            self.require_lease_row(turn,owner,generation)
+            if turn.runtime_execution_id != execution_id:
+                return
+            await db.execute(update(TurnInputRow).where(TurnInputRow.id==input_id,
+                TurnInputRow.turn_id==turn_id,TurnInputRow.status=="pending",
+                TurnInputRow.delivery_mode=="live_sending").values(delivery_mode="pending",updated_at=now()))
 
 
     async def set_input_status(self, input_id: str, status: str,
@@ -655,7 +676,7 @@ class TurnsTransactions:
             input_ids = {row.id for row in rows}
             timestamp = now()
             for row in rows:
-                row.status = "failed" if row.status == "pending" else "unknown"
+                row.status = "failed" if row.status == "pending" and row.delivery_mode!="live_sending" else "unknown"
                 row.updated_at = timestamp
             items = (await db.execute(select(ItemRow).where(
                 ItemRow.turn_id == turn_id,
@@ -719,7 +740,7 @@ class TurnsTransactions:
         ).with_for_update())).scalars().all()
         ids = {value.id for value in inputs}
         for value in inputs:
-            value.status = "failed" if value.status == "pending" else "unknown"
+            value.status = "failed" if value.status == "pending" and value.delivery_mode!="live_sending" else "unknown"
             value.updated_at = now()
         await db.execute(update(InteractionRow).where(InteractionRow.turn_id == turn_id,
             InteractionRow.status.in_(["pending", "responding"])).values(status="expired", updated_at=now()))
