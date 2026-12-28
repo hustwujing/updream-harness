@@ -329,3 +329,28 @@ def test_web_artifact_skill_is_offline_and_profile_declares_complete_toolchain()
     image=(ROOT/'runtime/profiles/web-browser.Dockerfile').read_text()
     for package in required-{'typescript'}:
         assert package+'@' in image
+
+
+def test_model_skill_revision_preserves_changes_without_exposing_manifest():
+    rows=json.loads((ROOT/'runtime/skills/manifest.json').read_text())['skills']
+    digests={row['id']:row['content_sha256'] for row in rows}
+    first=next(iter(digests))
+    previous={**digests,first:'0'*64}
+    frame=dict(type='platform_capability_change',runtime_profile_id='primary-full-cpu',
+               previous_runtime_profile_id='old',skill_ids=sorted(digests),skill_digests=digests,
+               added_skill_ids=[],revoked_skill_ids=['old'])
+    original=json.dumps(frame)
+    projected=runtime_app._model_capability_frame(frame,previous)
+    assert json.dumps(frame)==original
+    assert projected['updated_skill_ids']==[first]
+    assert 'skill_digests' not in projected
+    assert all(projected[k]==v for k,v in frame.items() if k!='skill_digests')
+    assert len(json.dumps(projected))<len(original)-2000
+    reordered=dict(frame,skill_digests=dict(reversed(list(digests.items()))))
+    assert runtime_app._model_capability_frame(reordered,previous)==projected
+    changed=runtime_app._model_capability_frame(dict(frame,skill_digests=previous),previous)
+    assert projected['skill_set_revision']!=changed['skill_set_revision']
+    assert 'updated_skill_ids' not in changed
+    for small in ({},{first:digests[first]}):
+        request=dict(frame,skill_digests=small)
+        assert runtime_app._model_capability_frame(request,previous)==request

@@ -336,3 +336,7 @@ second mismatch still reaches the Host validation boundary. Check
 tests/test_runtime_boundaries.py and tests/test_harness_job.py. For long
 internal continuations preserve both ends of clipped inputs, explicit omission
 counts and the newest applied correction under the encoded JSON byte limit.
+
+### Skill version context
+
+Runtime keeps the exact per-skill digest map for configuration, installation and restore. For two or more signed system Skill digests, only the native input view substitutes a stable aggregate revision and identifies changed retained Skills by ID. It preserves current, added and revoked IDs, runtime profile changes and the separate private Skill frame. The revision is informational and never authorizes a Skill. Check projection size, ordering, revision changes and authoritative integrity in tests/test_runtime_skills.py.

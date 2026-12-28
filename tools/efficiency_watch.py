@@ -75,19 +75,27 @@ FROM overlap_rows
 """
 
 FIRST_REQUEST = """
-WITH requests AS (
- SELECT t.id,t.thread_id,t.created_at,t.internal,t.model,t.reasoning_effort,i.payload_json p,
+WITH timeline AS (
+ SELECT i.id,i.turn_id,i.created_at,i.payload_json,
+    i.created_at-lag(i.created_at) OVER (
+       PARTITION BY coalesce(nullif(i.payload_json->>'model',''),t.model)
+       ORDER BY i.created_at,i.id) AS gap
+ FROM items i JOIN turns t ON t.id=i.turn_id
+ WHERE i.created_at>=now()-make_interval(days=>$1)-interval '30 minutes'
+ AND i.type='plan' AND i.payload_json?'model_request_id'
+), requests AS (
+ SELECT t.id,t.thread_id,t.created_at,t.internal,t.model,t.reasoning_effort,i.payload_json p,i.gap,
  row_number() OVER (PARTITION BY t.id ORDER BY i.created_at,i.id) n,
  bool_or(i.payload_json->>'first_output_ms' IS NOT NULL) OVER (PARTITION BY t.id) output_seen
- FROM turns t JOIN items i ON i.turn_id=t.id
+ FROM turns t JOIN timeline i ON i.turn_id=t.id
  WHERE t.created_at>=now()-make_interval(days=>$1)
- AND i.type='plan' AND i.payload_json?'model_request_id'
  AND coalesce(i.payload_json->>'job_id','')=''
 ), firsts AS (
  SELECT CASE WHEN internal THEN 'internal'
     WHEN EXISTS (SELECT 1 FROM turns prior WHERE prior.thread_id=requests.thread_id
                  AND prior.created_at<requests.created_at) THEN 'followup'
     ELSE 'first' END cohort,
+ coalesce(gap<=interval '30 minutes',false) AS recent,
  CASE WHEN model ~ '^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,79}$' THEN model ELSE 'other' END model,
  CASE WHEN reasoning_effort IN ('none','minimal','low','medium','high','xhigh') THEN reasoning_effort ELSE 'other' END effort,
  (p->>'header_ms')::float header,(p->>'first_output_ms')::float first_ms,
@@ -97,6 +105,15 @@ WITH requests AS (
 )
 SELECT model,effort,count(*) requests,count(first_ms) timed,
  count(*) FILTER(WHERE cohort='first') first_requests,
+ count(*) FILTER(WHERE cohort='first' AND recent) first_recent,
+ count(*) FILTER(WHERE cohort='first' AND NOT recent) first_no_recent,
+ percentile_disc(.5) WITHIN GROUP(ORDER BY inp) FILTER(WHERE cohort='first') first_input_p50,
+ percentile_disc(.5) WITHIN GROUP(ORDER BY first_ms) FILTER(WHERE cohort='first' AND recent) recent_p50_ms,
+ percentile_disc(.5) WITHIN GROUP(ORDER BY first_ms) FILTER(WHERE cohort='first' AND NOT recent) no_recent_p50_ms,
+ round(100.0*sum(hits) FILTER(WHERE inp>0 AND cohort='first' AND recent)/
+   nullif(sum(inp) FILTER(WHERE hits IS NOT NULL AND inp>0 AND cohort='first' AND recent),0),1)::float recent_cache_pct,
+ round(100.0*sum(hits) FILTER(WHERE inp>0 AND cohort='first' AND NOT recent)/
+   nullif(sum(inp) FILTER(WHERE hits IS NOT NULL AND inp>0 AND cohort='first' AND NOT recent),0),1)::float no_recent_cache_pct,
  count(*) FILTER(WHERE cohort='followup') followup_requests,
  percentile_disc(.95) WITHIN GROUP(ORDER BY first_ms) FILTER(WHERE cohort='first') first_p95_ms,
  percentile_disc(.95) WITHIN GROUP(ORDER BY first_ms) FILTER(WHERE cohort='followup') followup_p95_ms,

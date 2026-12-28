@@ -142,6 +142,23 @@ async def stage_checkpoint_request(request: Request) -> Path:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
         raise
+
+
+def _model_capability_frame(frame: dict, previous_digests: dict[str, str]) -> dict:
+    """Compact only public skill version data in the native input."""
+    digests = frame["skill_digests"]
+    if len(digests) < 2:
+        return frame
+    encoded = json.dumps(digests, sort_keys=True, separators=(",", ":")).encode()
+    result = {key: value for key, value in frame.items() if key != "skill_digests"}
+    result["skill_set_revision"] = hashlib.sha256(encoded).hexdigest()
+    updated = sorted(key for key in digests.keys() & previous_digests.keys()
+                     if digests[key] != previous_digests[key])
+    if updated:
+        result["updated_skill_ids"] = updated
+    return result
+
+
 class Configure(BaseModel):
     thread_id: str = Field(default="",max_length=160)
     turn_id: str = Field(default="",max_length=160)
@@ -1528,6 +1545,7 @@ def create_app() -> FastAPI:
         app.state.harness = value.harness
         previous_profile = app.state.runtime_profile_id
         previous_skills = set(app.state.skill_ids)
+        previous_digests = app.state.skill_digests
         app.state.runtime_profile_id = value.runtime_profile_id
         app.state.skill_ids = list(value.skill_ids)
         app.state.skill_digests = dict(value.skill_digests)
@@ -1592,7 +1610,7 @@ def create_app() -> FastAPI:
                 value.skill_digests or None)
             event("runtime.skills.materialized", harness=value.harness,
                 bundle_version=skills["bundle_version"], skill_count=skills["skill_count"])
-        app.state.capability_change_frame = {
+        capability_change = {
             "type": "platform_capability_change",
             "runtime_profile_id": value.runtime_profile_id,
             "previous_runtime_profile_id": previous_profile,
@@ -1601,8 +1619,9 @@ def create_app() -> FastAPI:
             "added_skill_ids": sorted(set(value.skill_ids) - previous_skills),
             "revoked_skill_ids": sorted(previous_skills - set(value.skill_ids)),
         }
+        app.state.capability_change_frame = _model_capability_frame(capability_change, previous_digests)
         return {"configured": True, "skills": skills, "skills_deferred": value.defer_skill_install,
-            "capability_change": app.state.capability_change_frame}
+            "capability_change": capability_change}
 
     def checkpoint_upload_target(path:str)->Path:
         if path!='checkpoint.tar':raise ValueError('checkpoint_upload_path_invalid')

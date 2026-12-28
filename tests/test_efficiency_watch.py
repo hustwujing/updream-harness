@@ -112,3 +112,9 @@ async def verify_first_and_followup(conn):
     assert row['requests']==3 and row['first_requests']==row['followup_requests']==1
     assert row['first_p95_ms']==row['first_cache_pct']==30
     assert row['followup_p95_ms']==row['followup_cache_pct']==80
+    assert row['first_recent']==0 and row['first_no_recent']==1
+    assert row['no_recent_cache_pct']==30 and row['recent_cache_pct'] is None
+    near=fixture.replace("interval '3 hours'", "interval '150 minutes'")
+    row=await conn.fetchrow(near+watch.FIRST_REQUEST.strip().removeprefix('WITH '),1)
+    assert row['first_recent']==1 and row['first_no_recent']==0
+    assert row['recent_cache_pct']==30 and row['no_recent_cache_pct'] is None
