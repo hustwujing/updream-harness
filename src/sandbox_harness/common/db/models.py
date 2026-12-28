@@ -891,6 +891,8 @@ class OwnerAdmissionRow(Base):
 
 
 class SandboxAllocationRow(Base):
+    # No provider object remains. UNKNOWN must retain ownership until reconciled.
+    ABSENT_STATES = frozenset({"REJECTED", "CANCELLED", "RELEASED", "ABSENT"})
     __tablename__ = 'sandbox_allocations'
     id: Mapped[str] = mapped_column(String(64),primary_key=True)
     namespace: Mapped[str] = mapped_column(String(64),index=True)

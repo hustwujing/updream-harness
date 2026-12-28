@@ -303,7 +303,7 @@ async def test_resource_hold_covers_ttl_and_releases_exclusive_gpu_last(tmp_path
 
 
 @pytest.mark.parametrize('allocation_state',[None,'PENDING','SENDING','READY','UNKNOWN',
-    'REJECTED','CANCELLED','RELEASED'])
+    'REJECTED','CANCELLED','RELEASED','ABSENT','UNRECOGNIZED'])
 async def test_thread_delete_blocks_generic_cleanup_then_removes_complete_job_history(tmp_path,allocation_state):
     store=Store("sqlite+aiosqlite:///"+str(tmp_path/"delete-jobs.db"));await store.initialize()
     profile=HarnessCatalog().resolve("codex","gpt-5.6","standard")
@@ -332,7 +332,13 @@ async def test_thread_delete_blocks_generic_cleanup_then_removes_complete_job_hi
                     allocation_id=job.id,job_id=job.id,job_generation=attempt.generation,
                     request_json='{}',request_digest='b'*64,state=allocation_state,
                     created_at=now(),updated_at=now()))
-            if allocation_state not in {'REJECTED','CANCELLED','RELEASED'}:
+            from sandbox_harness.common.db.core_lifecycle import CoreThreadLifecycle
+            safe = allocation_state in {'REJECTED','CANCELLED','RELEASED','ABSENT'}
+            async with store.connections() as db:
+                result = await CoreThreadLifecycle()._thread_jobs_quiescent(db, thread.id)
+                assert (result is not None) == safe
+                assert (await db.get(SandboxAllocationRow, 'a'*64)).state == allocation_state
+            if not safe:
                 with pytest.raises(RuntimeError,match='active_jobs_prevent_thread_delete'):
                     await store.delete_thread(thread.id,'owner')
                 async with store.connections.begin() as db:

@@ -22,7 +22,7 @@ from sandbox_harness.common.db.models import (JobRow, JobLeaseRow, JobAttemptRow
 
 REJECTIONS={kind.code:kind for kind in (SandboxCapacityUnavailable,SandboxRateLimited,
     SandboxAuthenticationFailed,SandboxProfileUnavailable)}
-ABSENT_STATES={'REJECTED','CANCELLED','RELEASED','ABSENT'}
+ABSENT_STATES = SandboxAllocationRow.ABSENT_STATES
 
 
 class AllocationAbsent(RuntimeError):

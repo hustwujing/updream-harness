@@ -201,7 +201,7 @@ class ThreadsTransactions:
             if (any(JobState(job.state) not in TERMINAL_JOB_STATES for job in jobs)
                     or any(row.state!="completed" for row in cleanups)
                     or any(row.state!="released" for row in resource_rows)
-                    or any(row.state not in {'REJECTED','CANCELLED','RELEASED'} for row in allocations)
+                    or any(row.state not in SandboxAllocationRow.ABSENT_STATES for row in allocations)
                     or any(row.consumed+row.released<row.reserved for row in reservations)
                     or any(row.state in {"ready","claimed","blocked"} for row in outboxes)):
                 raise RuntimeError("active_jobs_prevent_thread_delete")
