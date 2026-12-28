@@ -15,6 +15,7 @@
     "src/sandbox_runtime/user_skill_cli.py",
     "src/sandbox_runtime/output_check.py",
     "src/sandbox_runtime/catalog_output.py",
+    "src/sandbox_runtime/tool_guides.py",
     "src/sandbox_runtime/tool_io.py",
     "src/sandbox_runtime/artifact_cli.py",
     "src/sandbox_runtime/background_cli.py",

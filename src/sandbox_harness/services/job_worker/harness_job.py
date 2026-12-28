@@ -502,6 +502,7 @@ class SandboxChildBackend(SandboxAllocationOwner):
                 skill_ids=list(context.request.skill_ids),
                 skill_digests=dict(context.request.parameters.get('skill_digests',{})),
                 defer_skill_install=restoring,child_mode=True,delegation_depth=1,
+                reviewer_mode=context.request.adapter=="reviewer-harness",
                 logical_thread_id=context.job.thread_id,
                 logical_turn_id=context.job.origin_turn_id,
                 logical_job_id=context.job.id,

@@ -359,3 +359,35 @@ Runtime content before deployment. From the Ali checkout, use
 for a real isolated guest check, repeating for claude and deepseek. This uses
 model calls and requires access to the local Core read connection and Runtime
 telemetry. Check Skill count, guide read, script execution and result separately.
+
+### Prompt and tool-output gates
+
+The Runtime keeps the signed security block first. New Primary sessions use
+the shared execution contract plus orchestration. Task mode appends its
+decision protocol. Host JobWorker sets reviewer mode only for the registered
+reviewer adapter under child mode. Other Children receive the frozen-output
+rules. A mismatched older signed content bundle retains its own instructions.
+These prompts are guidance only. Authorization remains in the gateway and
+frozen contracts. Keep the DeepSeek security reinjection on every later input.
+
+`sandbox-job guide` lists offline procedures. Read a named topic with
+`sandbox-job guide files` or `sandbox-media guide audio`. These are local
+commands requiring no model request, token file or network. Use catalog
+`--summary --fields id` and `--offset` for discovery. Fetch exact schemas by
+ID before submission. Read job and group status with `--summary`, following
+`next_offset` for groups. Full authorized results remain available by removing
+the option. Summaries do not grant authority to replay an operation.
+
+Before rollout run `bash tests/prompt_release.sh` for size, template,
+capability, summary, role and cache-prefix checks. Set PROMPT_PREVIOUS to an
+earlier bytes.json to report deltas. From the Ali host run
+`bash tests/prompt_release.sh --baseline .data/NAME.json` before switching
+and `bash tests/prompt_release.sh --candidate .data/NAME.json` on the
+candidate. The live stages create temporary guest Threads and use real model
+calls. Stop promotion on a failed gate. Compare the same fresh plain and
+catalog lookup requests. Check answers, errors, request counts, total input,
+first input, cache reads and first output latency. Single-sample latency and
+cache changes are observations, not thresholds. Keep cohort tracking in the
+daily efficiency report. Never use the same measurements as proof of long-run
+quality or cost. A prompt change requires Code and Content bundle convergence
+and a fresh API, Worker and Runtime check.

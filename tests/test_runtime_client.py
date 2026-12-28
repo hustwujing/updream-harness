@@ -998,3 +998,16 @@ async def test_rate_limited_checkpoint_waits_without_rotating_endpoint(tmp_path)
     reference,_=store.put(b"checkpoint")
     await client.restore(sandbox,object_chunks(store,reference,maximum=10),size=10)
     assert calls==[False] and bodies==[b"checkpoint",b"checkpoint"]
+
+
+@pytest.mark.parametrize('child,reviewer',[(True,True),(True,False),(False,True)])
+async def test_only_reviewer_children_receive_review_instructions(child,reviewer):
+    payloads=[]
+    def respond(request):
+        payloads.append(json.loads(request.content))
+        return httpx.Response(200,json={'configured':True})
+    runtime=RuntimeClient(transport=httpx.MockTransport(respond))
+    sandbox=Sandbox(id='test',harness=Harness.CODEX,image='image',runtime_url='http://runtime',metadata={})
+    await runtime.inject(sandbox,capability_token='x'*32,gateway_url='http://gateway',
+        proxy_url='http://proxy',harness='codex',model='model',child_mode=child,reviewer_mode=reviewer)
+    assert payloads[0].get('reviewer_mode',False)==(child and reviewer)

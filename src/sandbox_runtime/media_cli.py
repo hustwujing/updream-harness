@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from . import tool_io, catalog_output
+from . import tool_io, catalog_output, tool_guides
 
 import hashlib
 import json
@@ -40,6 +40,7 @@ def default_idempotency_key(payload: dict) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = tool_io.Parser(prog="sandbox-media")
     sub = parser.add_subparsers(dest="command", required=True)
+    tool_guides.add_guide(sub, media=True)
     prepare = sub.add_parser("prepare", help="Emit a canonical confirmation payload")
     prepare.add_argument("kind", choices=("image", "video", "audio", "model3d"))
     prepare.add_argument("--model", required=True)
@@ -68,6 +69,7 @@ def main(argv: list[str] | None = None) -> int:
     promote.add_argument("--job-id", required=True)
     promote.add_argument("--output-role", choices=("workspace", "delivery"), required=True)
     args = parser.parse_args(argv)
+    if args.command=="guide":return tool_guides.show_guide(args)
     if args.command=="catalog":catalog_output.validate(parser,args)
     if args.command == "prepare":
         try:

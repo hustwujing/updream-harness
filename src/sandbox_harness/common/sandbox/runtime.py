@@ -291,7 +291,7 @@ class RuntimeClient:
                      defer_skill_install: bool = False, runtime_bundle_digest: str = "",
                      runtime_code_bundle_digest: str = "", runtime_profile_id: str = "",
                      skill_ids: list[str] | None = None, skill_digests: dict[str, str] | None = None,
-                     child_mode: bool = False, delegation_depth: int = 0,
+                     child_mode: bool = False, reviewer_mode: bool = False, delegation_depth: int = 0,
                      task_mode: bool = False,
                      telemetry_metrics_enabled: bool = False,
                      stderr_log_max_bytes: int = 1024,
@@ -317,6 +317,8 @@ class RuntimeClient:
             "thread_id":logical_thread_id or sandbox.thread_id,
             "turn_id":logical_turn_id or sandbox.turn_id,"sandbox_id":sandbox.id,
             "job_id":logical_job_id}
+        if child_mode and reviewer_mode:
+            payload["reviewer_mode"] = True
         if child_mode and child_output_checks:
             payload["child_output_checks"]=child_output_checks
         if persistent_workspace:

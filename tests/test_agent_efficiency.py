@@ -129,3 +129,20 @@ def test_context_summary_deduplicates_and_omits_raw_data(tmp_path):
     result=context_usage([path],now-timedelta(hours=1))
     assert result["measured"]==result["standalone_compactions"]==1
     assert result["tool_output_estimate"]==3 and "private" not in str(result)
+
+
+def test_job_status_and_catalog_fields_are_opt_in(capability,monkeypatch,capsys):
+    job={'id':'abc','state':'FAILED','result':{'error_code':'invalid','error_detail':'internal'}}
+    catalog={'capabilities':[{'id':'alpha','kind':'sample','billable':True}]}
+    def response(url,**kwargs):
+        return httpx.Response(200,json=catalog if url.endswith('catalog') else job)
+    monkeypatch.setattr(job_cli.httpx,'get',response)
+    assert job_cli.main(['job','--job-id','abc'])==0
+    assert json.loads(capsys.readouterr().out)==job
+    assert job_cli.main(['job','--job-id','abc','--summary'])==0
+    assert json.loads(capsys.readouterr().out)['job']=={
+        'id':'abc','state':'FAILED','result_available':True,'error_code':'invalid'}
+    assert job_cli.main(['catalog','--summary','--fields','id'])==0
+    assert json.loads(capsys.readouterr().out)['items']==[{'section':'capabilities','id':'alpha'}]
+    with pytest.raises(SystemExit):
+        job_cli.main(['catalog','--summary','--fields','parameter_schema'])

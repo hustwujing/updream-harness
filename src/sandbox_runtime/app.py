@@ -177,6 +177,7 @@ class Configure(BaseModel):
     skill_ids: list[str] = Field(default_factory=list, max_length=64)
     skill_digests: dict[str, str] = Field(default_factory=dict)
     child_mode: bool = False
+    reviewer_mode: bool = False
     child_output_checks: list[JobExpectedOutput] = Field(default_factory=list)
     task_mode: bool = False
     delegation_depth: int = Field(default=0, ge=0, le=4)
@@ -1540,6 +1541,7 @@ def create_app() -> FastAPI:
         os.environ["HARNESS_SANDBOX_ID"] = value.sandbox_id
         os.environ["HARNESS_JOB_ID"] = value.job_id
         os.environ["HARNESS_RUNTIME_PROFILE_ID"] = value.runtime_profile_id
+        os.environ["HARNESS_REVIEWER_MODE"] = "1" if value.child_mode and value.reviewer_mode else "0"
         os.environ["HARNESS_CHILD_MODE"] = "1" if value.child_mode else "0"
         os.environ["HARNESS_TASK_MODE"] = "1" if value.task_mode else "0"
         app.state.harness = value.harness

@@ -11,10 +11,10 @@ COMMANDS = {
     "file": {"allocate":"path role","deliver":"path size sha256 cleanup_source",
              "checkout":"checkout_id path source_path","publish":"source_path sha256 size staged"},
     "interact": {"approval":"interaction_id action","question":"interaction_id action"},
-    "job": {"catalog":"capabilities","prepare":"mode","delegate":"mode","edit":"id",
+    "job": {"guide":"@local","catalog":"capabilities","prepare":"mode","delegate":"mode","edit":"id",
             "draft":"id","group":"group jobs","job":"id","inspect":"artifact_id sha256 size",
             "cancel-group":"jobs","cancel-job":"id"},
-    "media": {"prepare":"id requires_confirmation","commit":"status draft_count","status":"id",
+    "media": {"guide":"@local","prepare":"id requires_confirmation","commit":"status draft_count","status":"id",
               "catalog":"models","cancel":"id","fetch":"@stream","promote":"job_id output_role"},
     "preview": {"start":"id status","status":"id status","stop":"id status"},
     "progress": {"publish":"accepted replayed"},
@@ -27,7 +27,7 @@ COMMANDS = {
 }
 READS = frozenset("""
 artifact.fetch background.list background.status background.wait job.catalog job.draft job.group
-job.job job.inspect media.catalog media.status media.fetch preview.status site.status skill.list skill.audit
+job.job job.inspect job.guide media.guide media.catalog media.status media.fetch preview.status site.status skill.list skill.audit
 """.split())
 TOOLS = frozenset(COMMANDS) | {"browser-screenshot","browser-render","transcribe"}
 PHASES = frozenset(("input_validation","submission","status","execution","collection","validation","cleanup"))

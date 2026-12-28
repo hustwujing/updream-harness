@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from . import tool_io, catalog_output
+from . import tool_io, catalog_output, tool_guides
 
 import base64
 import hashlib
@@ -191,6 +191,7 @@ def compile_delegation(value:dict,catalog:dict,environment:dict[str,str]|None=No
 def main(argv: list[str] | None = None) -> int:
     parser = tool_io.Parser(prog="sandbox-job")
     sub = parser.add_subparsers(dest="command", required=True)
+    tool_guides.add_guide(sub, media=False)
     catalog=sub.add_parser("catalog", help="Show registered Operations, Capabilities, Skills and Child Profiles")
     catalog_output.options(catalog)
     prepare = sub.add_parser("prepare", help="Validate and submit one complete parallel JobGroup",
@@ -217,12 +218,18 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--draft-id", required=True)
     group = sub.add_parser("group"); group.add_argument("--group-id", required=True)
     job = sub.add_parser("job"); job.add_argument("--job-id", required=True)
+    for command in (job,group):
+        command.add_argument("--summary", action="store_true", help="Status and public failure reasons without full results")
+    group.add_argument("--offset", type=int, default=0, help="Continue group --summary from next_offset")
     inspect = sub.add_parser("inspect",help="Run the frozen artifact.inspect inline Operation")
     inspect.add_argument("--artifact-id",required=True)
     cancel_job = sub.add_parser("cancel-job"); cancel_job.add_argument("--job-id", required=True)
     cancel_group = sub.add_parser("cancel-group"); cancel_group.add_argument("--group-id", required=True)
     args = parser.parse_args(argv)
+    if args.command=="guide":return tool_guides.show_guide(args)
     if args.command=="catalog":catalog_output.validate(parser,args)
+    if args.command=="group" and (args.offset<0 or (args.offset and not args.summary)):
+        parser.error("offset requires --summary and must be nonnegative")
     if args.command in {"prepare", "delegate"}:
         if args.example:
             example = PREPARE_EXAMPLE if args.command == "prepare" else DELEGATION_EXAMPLE
@@ -312,6 +319,14 @@ def main(argv: list[str] | None = None) -> int:
             return isinstance(row.get("group"),dict) and row["group"].get("id")==args.group_id
         if args.command=="cancel-group":return isinstance(row.get("jobs"),list)
         return True
+    if args.command in {"job","group"} and args.summary:
+        if not response.is_success:
+            tool_io.reject(response.status_code,getattr(response,"headers",{}),response.text)
+        value=tool_io.receipt(response.text,headers=getattr(response,"headers",{}))
+        if not valid(value):
+            tool_io.invalid_receipt()
+        print(catalog_output.encode(catalog_output.status_summary(value,args.command,getattr(args,"offset",0))))
+        return 0
     return tool_io.checked_output(response,validate=valid)
 
 

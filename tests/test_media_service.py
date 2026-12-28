@@ -111,20 +111,22 @@ def test_media_worker_is_a_separate_service():
     adapters = (ROOT / "src/sandbox_runtime/adapters.py").read_text()
     codex = (ROOT / "src/sandbox_runtime/codex_runner.py").read_text()
     deepseek = (ROOT / "src/sandbox_runtime/deepseek_runner.py").read_text()
-    assert "sandbox-media prepare" in instructions and "sandbox-image" in instructions
-    assert "Never copy a role name into usage" in instructions and "usage=composition" in instructions
+    from sandbox_runtime.tool_guides import GUIDES
+    assert "sandbox-media prepare" in instructions and "sandbox-media guide" in instructions
+    assert "sandbox-image" in GUIDES["media"]
+    assert "Never copy a role name into usage" in GUIDES["audio"] and "usage=composition" in GUIDES["audio"]
     assert "never reuse a Job ID from another Thread" in instructions
     assert "Never use `sandbox-interact approval` as a replacement" in instructions
     assert "non-empty Job ID" in instructions
     assert "one short public progress sentence" in instructions
     assert "current files are authoritative" in instructions
-    assert "compatibility location only" in instructions
+    assert "compatibility location only" in GUIDES["files"]
     assert "Markdown link" in instructions
-    assert "current-Turn publication" in instructions and "verify every input path exists" in instructions
-    assert "`apply_patch` is rooted at the current working directory" in instructions
-    assert "Copy finished regular deliverables into `/workspace/outputs`" in instructions
-    assert "temporary directory allocated with `sandbox-file`" in instructions
-    assert "setsar=1" in instructions
+    assert "current-Turn publication" in GUIDES["files"] and "verify every input path exists" in instructions
+    assert "`apply_patch` is rooted at the current working directory" in GUIDES["files"]
+    assert "Copy finished regular deliverables into `/workspace/outputs`" in GUIDES["files"]
+    assert "temporary directory allocated with `sandbox-file`" in GUIDES["files"]
+    assert "setsar=1" in GUIDES["video"]
     assert "--append-system-prompt" in adapters
     assert '"developerInstructions"' in codex and "runtime_instructions()" in codex
     assert 'runtime_instructions() + "\\nUser request:' in deepseek

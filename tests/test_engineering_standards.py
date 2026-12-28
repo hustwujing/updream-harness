@@ -19,18 +19,19 @@ def budget(name, value, baseline, ceiling):
 
 
 def test_prompt_components(monkeypatch):
+    monkeypatch.delenv('HARNESS_CHILD_MODE', raising=False)
     monkeypatch.delenv('SANDBOX_RUNTIME_BUNDLE_ROOT', raising=False)
     monkeypatch.delenv('HARNESS_TASK_MODE', raising=False)
     base = instructions.runtime_instructions()
     security = instructions.runtime_security_instructions()
     assert base.startswith(security)
     budget('security', security, 2392, 2560)
-    budget('instructions', base, 34211, 35840)
+    budget('instructions', base, 32052, 14000)
     budget('guidance', instructions.runtime_guidance(), 7254, 7680)
     monkeypatch.setenv('HARNESS_TASK_MODE', '1')
     task = instructions.runtime_instructions()
     assert task == base + instructions.TASK_MODE_INSTRUCTIONS
-    budget('task instructions', task, 35817, 37888)
+    budget('task instructions', task, 33658, 15800)
 
 
 @pytest.mark.parametrize('command,baseline,ceiling', [('prepare',5217,4864),('delegate',1899,1792)])
@@ -121,7 +122,7 @@ def test_native_guidance_only_elides_reviewed_duplicates(tmp_path,monkeypatch,ha
         (tmp_path/'runtime_guidance.txt').write_text(full)
         value=instructions.input_guidance(harness)
         assert value==instructions.NATIVE_GUIDANCE and value.endswith('User message:\n')
-        budget('native input guidance',value,2345,1664)
+        budget('native input guidance',value,1559,1000)
         assert instructions.runtime_instructions().startswith(instructions.RUNTIME_SECURITY_INSTRUCTIONS)
         for term in ('--replaces FAILED_JOB_ID','sandbox-background wait JOB_ID','sandbox-preview stop JOB_ID',
                      'sandbox-interact question','sandbox-browser-screenshot','sandbox-file allocate',

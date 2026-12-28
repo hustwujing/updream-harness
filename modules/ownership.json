@@ -942,6 +942,10 @@
       "owner": "sandbox-runtime",
       "target": "src/sandbox_runtime/catalog_output.py"
     },
+    "src/sandbox_runtime/tool_guides.py": {
+      "owner": "sandbox-runtime",
+      "target": "src/sandbox_runtime/tool_guides.py"
+    },
     "src/sandbox_runtime/tool_io.py": {
       "owner": "sandbox-runtime",
       "target": "src/sandbox_runtime/tool_io.py"
