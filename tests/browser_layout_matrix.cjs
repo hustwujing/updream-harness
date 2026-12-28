@@ -23,7 +23,7 @@ const path=require('node:path');
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/api/**',route=>{
    const req=route.request(),url=new URL(req.url()).pathname;
-   if(req.method()!=='GET'&&url!=='/api/threads/demo/read')writes.push(url);
+   if(req.method()!=='GET'&&!url.endsWith('/api/threads/demo/read'))writes.push(url);
    const both=mode==='stack';
    const routes={
     session:{ready:true},'catalog/harnesses':[{id:'codex',label:'Codex',default_model:'gpt-6',
