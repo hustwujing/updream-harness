@@ -1,0 +1,50 @@
+.composer-bar .composer-config .model-trigger {
+  flex:1.65; min-width:0; height:34px; display:flex; align-items:center; gap:4px;
+  padding:0 9px; border:1px solid #c7e5e2; border-radius:10px;
+  background:#edf9f6; color:#11665f; font-size:13px; cursor:pointer;
+}
+.model-trigger strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600 }
+.model-trigger svg,.mp-list svg { flex:none; margin-left:auto }
+.composer-bar .composer-config .model-trigger:hover { background:#def4ed }
+.composer-bar .composer-config select { cursor:pointer; font-weight:500 }
+@supports (appearance:base-select) {
+  .composer-bar .composer-config select,.composer-bar .composer-config select::picker(select) { appearance:base-select }
+  .composer-bar .composer-config select { align-items:center; min-width:0 }
+  .composer-bar .composer-config select::picker(select) {
+    border:1px solid #deeaeb; border-radius:14px; padding:5px; margin-block:5px;
+    box-shadow:0 10px 32px #11344821; background:white; min-width:132px;
+  }
+  .composer-bar .composer-config option { border-radius:9px; padding:9px; color:#254654; font-size:13px }
+  .composer-bar .composer-config option:is(:checked,:hover) { background:#edf9f6; color:#11665f }
+}
+dialog.model-picker {
+  position:fixed; inset:0; margin:auto; padding:0; width:min(420px,94vw); max-width:94vw;
+  border:none; background:white; border-radius:20px; color:#163946;
+  box-shadow:0 20px 80px #13324338; text-align:left;
+}
+.model-picker::backdrop { background:#102f4038; backdrop-filter:blur(3px) }
+.mp-panel { display:flex; flex-direction:column; max-height:min(580px,85dvh); padding:16px 0 0 }
+.mp-panel :is(.mp-head,.mp-search,.mp-foot,button) { display:flex; align-items:center; gap:9px }
+.mp-panel button { background:none; border:0; font:inherit; height:auto; width:auto; color:inherit; cursor:pointer; padding:6px; border-radius:9px }
+.mp-head { padding:0 18px 12px; font-size:16px }
+.mp-head button,.mp-foot button { margin-left:auto }
+.mp-panel small { color:#637e89; font-size:12px; line-height:1.5 }
+.mp-search { margin:0 16px 8px; background:#f4f8fa; border:1px solid #e0ebef; padding:0 12px; border-radius:12px; color:#557683 }
+.mp-search:focus-within { border-color:#38a79a; box-shadow:0 0 0 3px #139e8811 }
+.mp-search input { border:0; outline:none; box-shadow:none; color:#193c47; background:transparent; min-width:0; flex:1; height:40px; font-size:14px }
+.mp-list { overflow:auto; overscroll-behavior:contain; min-height:0; padding:0 10px }
+.mp-panel .mp-list button { width:100%; padding:10px 12px; text-align:left; border-radius:12px; font-size:14px }
+.mp-list div { flex:1; min-width:0; overflow-wrap:anywhere }
+.mp-list small { display:block; font-family:ui-monospace,monospace; margin-top:2px }
+.mp-list em { font-weight:500; font-style:normal; font-size:11px; padding:3px 7px; border-radius:7px; background:#dbf3ee; color:#096b5c }
+.mp-panel button:hover,.mp-panel button[data-active=true] { background:#f2f7f9 }
+.mp-panel button[aria-selected=true] { background:#eaf8f4; color:#086e60 }
+.mp-panel button:disabled,.composer-bar .model-trigger:disabled { cursor:not-allowed; opacity:.55 }
+.mp-list p { padding:22px; text-align:center; font-size:13px }
+.mp-foot { padding:9px 16px; margin-top:8px; border-top:1px solid #eaf0f2; color:#11665f; font-size:13px }
+@media(max-width:600px){
+  .composer-bar .composer-config .model-trigger { padding:0 5px; font-size:12px }
+  .mp-search input { font-size:16px }
+  dialog.model-picker { width:100vw; max-width:100vw; margin:auto auto 0; border-radius:20px 20px 0 0 }
+  .mp-foot { padding-bottom:max(10px,env(safe-area-inset-bottom)) }
+}

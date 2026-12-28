@@ -110,7 +110,7 @@ export const disableUserSkill=id=>api(`user-skills/${id}/disable`,{method:'POST'
 export const enableUserSkill=id=>api(`user-skills/${id}/enable`,{method:'POST'});
 export const restoreUserSkill=id=>api(`user-skills/${id}/restore`,{method:'POST'});
 export const installUserSkillArtifact=id=>api(`artifacts/${id}/install-user-skill`,{method:'POST'});
-export const getHarnessCatalog=()=>api('catalog/harnesses');
+export const getHarnessCatalog=(force=false)=>api('catalog/harnesses'+(force?'?refresh='+Date.now():'?view=picker'),{cache:'no-store'});
 export const getMediaCatalog=(kind='')=>api(`catalog/media${kind?`?kind=${encodeURIComponent(kind)}`:''}`);
 export const listJobGroupDrafts=(threadId,signal)=>api(`threads/${threadId}/job-group-drafts`,{signal});
 export const editJobGroupDraft=(draftId,value)=>api(`job-group-drafts/${draftId}`,{method:'PATCH',body:JSON.stringify(value)});

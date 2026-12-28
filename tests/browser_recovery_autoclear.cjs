@@ -52,7 +52,7 @@ const assert=require('node:assert/strict');
    const beforeCatalog=catalogCalls;catalogFailure=false;await tick(35);
    assert.equal(await page.locator('.catalog-stale').count(),0,'catalog retry clears warning without a click');
    assert(catalogCalls>beforeCatalog&&catalogCalls<20,'catalog retries stay bounded');
-   assert.equal(await page.getByLabel('模型',{exact:true}).inputValue(),'gpt-6');
+   assert.equal(await page.getByLabel('模型',{exact:true}).getAttribute('data-model'),'gpt-6');
 
    workspaceFailure=true;thread.latest_turn_state='RUNNING';await tick(12);
    assert.equal(await page.locator('.workspace-stale').count(),0,'short workspace outage stays silent');

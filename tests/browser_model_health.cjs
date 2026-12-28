@@ -4,6 +4,14 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  try{
   const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>{window.EventSource=class{addEventListener(){}close(){}}});
+  async function chooseModel(id){
+   await page.getByLabel('模型',{exact:true}).click();
+   await page.getByRole('combobox',{name:'搜索模型'}).fill(id);
+   const choice=page.locator('.mp-list [data-model="'+id+'"]');
+   assert.equal(await page.locator('.mp-list [role=option]').count(),1);
+   await choice.click();
+   await page.getByRole('dialog',{name:'选择模型'}).waitFor({state:'hidden'});
+  }
   const catalogSuccessAt='2026-11-17T08:00:00Z';let phase='available',thread=null,turnState='COMPLETED',submitted=null,appends=0,cancelling=false,pauseState='RUNNING',catalogFailure=false,inventoryStale=false;
   const levels=[{id:'quick',label:'快速'},{id:'standard',label:'标准'},{id:'maximum',label:'最大'}];
   await page.route('**/api/**',async route=>{
@@ -22,24 +30,35 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)});
   });
   const refreshCatalog=()=>page.evaluate(()=>window.dispatchEvent(new Event('online')));
-  await page.goto(process.env.TEST_BASE_URL||'http://127.0.0.1:22892/');await page.getByLabel('模型',{exact:true}).selectOption('gpt-6-astra');await page.getByLabel('推理强度').selectOption('maximum');
+  await page.goto(process.env.TEST_BASE_URL||'http://127.0.0.1:22892/');await chooseModel('gpt-6-astra');await page.getByLabel('推理强度').selectOption('maximum');
+  await page.getByLabel('模型',{exact:true}).click();
+  await Promise.all([
+   page.waitForResponse(r=>r.url().includes('/catalog/harnesses?refresh=')&&r.ok()),
+   page.getByText('刷新目录',{exact:true}).click()
+  ]);
+  const search=page.getByRole('combobox',{name:'搜索模型'});
+  await search.fill('nothing-matches');
+  assert.equal(await page.locator('.mp-list [role=option]').count(),0);
+  await search.fill('6 Astra');
+  await search.press('Enter');
+  assert.equal(await page.getByLabel('推理强度').inputValue(),'maximum');
   phase='unknown';await refreshCatalog();
   await page.waitForTimeout(300);
   assert.equal(await page.locator('.model-health-note').count(),0);
   phase='busy';await refreshCatalog();await page.waitForSelector('.model-health-note');
-  assert.equal(await page.getByLabel('模型',{exact:true}).inputValue(),'gpt-6-astra');
+  assert.equal(await page.getByLabel('模型',{exact:true}).getAttribute('data-model'),'gpt-6-astra');
   assert.equal(await page.getByLabel('推理强度').inputValue(),'maximum');
   assert.match(await page.locator('.model-health-note').innerText(),/可尝试/);
-  catalogFailure=true;await refreshCatalog();await page.waitForSelector('.catalog-stale',{timeout:45000});assert.match(await page.locator('.catalog-stale').textContent(),/服务暂时不可用，正在恢复/);assert.equal(await page.getByLabel('模型',{exact:true}).inputValue(),'gpt-6-astra');catalogFailure=false;inventoryStale=true;await page.locator('.catalog-stale button').click();await page.waitForFunction(()=>document.querySelector('.catalog-stale')?.textContent.includes('Codex'));inventoryStale=false;await page.locator('.catalog-stale').waitFor({state:'detached',timeout:35000});assert.equal(await page.getByLabel('模型',{exact:true}).inputValue(),'gpt-6-astra');
-  inventoryStale=true;await page.reload();await page.waitForSelector('.catalog-stale',{timeout:45000});assert.match(await page.locator('.catalog-stale').textContent(),/上次成功/);assert.equal(await page.getByLabel('模型',{exact:true}).inputValue(),'gpt-6-astra');inventoryStale=false;await page.locator('.catalog-stale').waitFor({state:'detached',timeout:35000});
-  await page.reload();await page.waitForSelector('.model-health-note');assert.equal(await page.getByLabel('模型',{exact:true}).inputValue(),'gpt-6-astra');
+  catalogFailure=true;await refreshCatalog();await page.waitForSelector('.catalog-stale',{timeout:45000});assert.match(await page.locator('.catalog-stale').textContent(),/服务暂时不可用，正在恢复/);assert.equal(await page.getByLabel('模型',{exact:true}).getAttribute('data-model'),'gpt-6-astra');catalogFailure=false;inventoryStale=true;await page.locator('.catalog-stale button').click();await page.waitForFunction(()=>document.querySelector('.catalog-stale')?.textContent.includes('Codex'));inventoryStale=false;await page.locator('.catalog-stale').waitFor({state:'detached',timeout:35000});assert.equal(await page.getByLabel('模型',{exact:true}).getAttribute('data-model'),'gpt-6-astra');
+  inventoryStale=true;await page.reload();await page.waitForSelector('.catalog-stale',{timeout:45000});assert.match(await page.locator('.catalog-stale').textContent(),/上次成功/);assert.equal(await page.getByLabel('模型',{exact:true}).getAttribute('data-model'),'gpt-6-astra');inventoryStale=false;await page.locator('.catalog-stale').waitFor({state:'detached',timeout:35000});
+  await page.reload();await page.waitForSelector('.model-health-note');assert.equal(await page.getByLabel('模型',{exact:true}).getAttribute('data-model'),'gpt-6-astra');
   await page.locator('textarea').fill('hello');await page.getByRole('button',{name:'发送',exact:true}).click();
   await page.waitForURL('**/?thread=health-thread');await page.waitForTimeout(200);
   assert.equal(submitted.model,'gpt-6-astra');assert.equal(submitted.reasoning_level,'maximum');
-  await page.getByLabel('模型',{exact:true}).selectOption('gpt-5.6');await page.getByLabel('推理强度').selectOption('quick');
-  await page.reload();await page.waitForSelector('.thread-config');assert.equal(await page.getByLabel('模型',{exact:true}).inputValue(),'gpt-5.6');assert.equal(await page.getByLabel('推理强度').inputValue(),'quick');
-  await page.getByLabel('模型',{exact:true}).selectOption('gpt-6-astra');phase='unavailable';await refreshCatalog();await page.waitForFunction(()=>document.querySelector('.model-health-note')?.textContent.includes('不支持'));
-  assert.equal(await page.getByLabel('模型',{exact:true}).inputValue(),'gpt-6-astra');await page.locator('textarea').fill('hello');assert(await page.getByRole('button',{name:'发送',exact:true}).isDisabled());
+  await chooseModel('gpt-5.6');await page.getByLabel('推理强度').selectOption('quick');
+  await page.reload();await page.waitForSelector('.thread-config');assert.equal(await page.getByLabel('模型',{exact:true}).getAttribute('data-model'),'gpt-5.6');assert.equal(await page.getByLabel('推理强度').inputValue(),'quick');
+  await chooseModel('gpt-6-astra');phase='unavailable';await refreshCatalog();await page.waitForFunction(()=>document.querySelector('.model-health-note')?.textContent.includes('不支持'));
+  assert.equal(await page.getByLabel('模型',{exact:true}).getAttribute('data-model'),'gpt-6-astra');await page.locator('textarea').fill('hello');assert(await page.getByRole('button',{name:'发送',exact:true}).isDisabled());
   turnState='RUNNING';await page.reload();await page.waitForSelector('.thread-config');await page.locator('textarea').fill('append');await page.getByRole('button',{name:'追加消息',exact:true}).click();await page.waitForTimeout(150);assert.equal(appends,1);
   await page.locator('.composer .send.stop').click();await page.waitForFunction(()=>document.querySelector('.topbar')?.textContent.includes('正在暂停'));
   assert(await page.locator('.composer .send.stop').isDisabled());assert(await page.locator('textarea').isDisabled());
