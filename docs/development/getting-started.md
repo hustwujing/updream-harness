@@ -1,4 +1,4 @@
-# Getting Started
+# Getting started with Vela
 
 ## Applies to
 
@@ -12,7 +12,7 @@ Read this before the first code change or when setting up a new checkout.
 - Dependencies and build output stay inside the project checkout on `/data/wujing02`;
   runtime state, caches, logs, databases and test temporaries belong under
   the selected checkout's `.data` directory. The isolated Ali checkout is
-  `/data/wujing02/sandbox-harness-platform-parallel-ali`; its state must never
+  `/data/wujing02/vela`; its state must never
   use the original checkout's `.data` tree. Other explicit writable paths for
   this work must also stay under `/data/wujing02`.
 - Reuse shared binaries and existing infrastructure services. The deployment
@@ -63,8 +63,7 @@ module resolution needs the project dependency directory.
 
 1. Check `pwd`, `git worktree list`, `git branch --show-current` and
    `git status --short`; preserve unrelated work. Ali edits belong only in
-   `/data/wujing02/sandbox-harness-platform-parallel-ali` on branch
-   `sandbox-harness-platform-parallel-ali`. The sibling original project is
+   `/data/wujing02/vela` on the deployment branch defined in `deploy/ali/identity.py`. The sibling original project is
    read-only for this work.
 2. Prefer CodeGraph when `.codegraph/` exists; otherwise locate the current
    implementation with `rg`. Do not infer it from an old report.

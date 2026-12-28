@@ -1,4 +1,4 @@
-# Client API
+# Vela · Client API
 
 See [Internal Task API](internal-task-api.md) for signed application requests
 and the standalone task mode.

@@ -1,4 +1,4 @@
-# Capability Gateway
+# Vela · Capability Gateway
 
 Each sandbox receives a signed, short-lived token bound to the Session, Turn, sandbox ID, Harness, model, network access, allowed route prefixes, request limit, token budget and expiration. The token is written to `/run/harness/capability-token`, excluded from checkpoints and revoked before cleanup.
 

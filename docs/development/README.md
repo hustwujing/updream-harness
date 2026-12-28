@@ -1,4 +1,4 @@
-# Development Guide Index
+# Vela · Development Guide Index
 
 The ongoing [2026-12-16 production watch](../test-evidence/ali-live-watch-20261216.md)
 records workspace saturation recovery, cross-domain retention metrics and

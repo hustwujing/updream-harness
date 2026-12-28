@@ -1,6 +1,6 @@
-# Internal Task API
+# Vela · Internal Task API
 
-Use the browser's **任务模式** entry to open the independent example B-side page.
+Open the Vela task center at `/vela/task-client/` or choose **任务模式** in chat.
 Its server holds an app credential, signs this API and injects the required
 external-user identity. The page polls the B-side server; it never receives an
 appkey or calls an Ali Session task route. It shows the position in the current

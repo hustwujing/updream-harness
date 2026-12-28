@@ -1,4 +1,4 @@
-# Runtime Skill Bundle
+# Vela · Runtime Skill Bundle
 
 The immutable Runtime bundle contains 34 filesystem Skills. The exact source
 commit, content digest, license, dependency profile, runtime requirements and test

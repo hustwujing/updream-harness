@@ -62,7 +62,7 @@ Authoritative code:
 - Deployed mobile Playwright showed `准备 Runtime` instead of a long-lived zero
   counter, then observed the first response/public counts animate from zero.
 - Prefixed-ingress Playwright verified that preview links remain below
-  `/sandbox-harness-platform-parallel-ali/` rather than resolving to the domain
+  the application prefix rather than resolving to the domain
   root JSON API.
 
 ## Deployment

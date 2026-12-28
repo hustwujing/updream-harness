@@ -1,4 +1,4 @@
-# Architecture
+# Vela · Architecture
 
 ## Non-goals
 

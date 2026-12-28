@@ -1,13 +1,24 @@
 # Vela
 
-A thin, stateful sandbox platform that sends every user message to a Codex,
-Claude or DeepSeek Primary Harness. The Primary Harness owns the conversation
-and may delegate one dependency-free JobGroup to parallel Child Harnesses,
-Operations or Providers. Durable Continuations return bounded results to the
-same native session; optional Reviewer Jobs gate publication without becoming a
-second planner. The platform restores the workspace, streams public output and
-semantic steps, exports files, checkpoints the environment and removes the
-sandbox.
+Vela is a general-purpose AI agent platform. Ask a question in chat, analyze
+a spreadsheet, debug a program, build a website, prepare a report or edit
+media. The agent chooses tools for the goal and verifies the result in an
+isolated workspace.
+
+| Start here | What you can do |
+| --- | --- |
+| [Chat](http://updream-lab.bilibili.co/vela/) | Ask follow-up questions, attach files and preview results in a shared conversation. |
+| [Task center](http://updream-lab.bilibili.co/vela/task-client/) | Submit a standalone task, check progress, respond to confirmations and collect deliverables. |
+| [Developer guide](docs/development/README.md) | Set up the project, run tests and understand the service boundaries. |
+| [Deployment](docs/deployment.md) | Configure Vela on Ali and verify the running services. |
+
+## How Vela works
+
+Each message runs in a Codex, Claude or DeepSeek session. The primary agent
+can delegate independent work in parallel, use approved providers and request
+an independent review. Vela preserves conversation history and checkpoints,
+streams progress and publishes verified files. Actions that require approval
+use a platform confirmation card.
 
 The configured `SandboxBackend` supports OpenSandbox and Ali Sandbox. Lifecycle,
 submission, recovery and cleanup state belongs to the platform database; a
@@ -15,16 +26,9 @@ provider failure never falls back to a host Agent.
 To add another sandbox backend, follow
 [Adding a Sandbox Provider](docs/development/add-sandbox-provider.md).
 
-Video confirmation cards show the configured models and explain incompatible
-generation modes or reference duration limits. Compatible models may be changed
-before confirmation; saving a choice blocks confirmation until it completes.
-See the [ongoing production watch](docs/test-evidence/ali-live-watch-20261216.md)
-for affected browser, Provider-contract and deployed-version evidence.
-
 ## Verified Ali baseline
 
-The public repository is [hustwujing/vela](https://github.com/hustwujing/vela)
-on branch `sandbox-harness-platform-parallel-ali`.
+Source code and issues are hosted in [hustwujing/vela](https://github.com/hustwujing/vela).
 
 The current runnable modular Ali catalog contains 249 cases. It includes the prior 235
 cases plus `P32` for three dialogue-triggered concurrent JobGroup batches and
@@ -179,10 +183,9 @@ singleton background loops. PlatformWorker replicas claim durable Turn and
 continuation work. One database-fenced leader owns warm-pool convergence,
 cross-domain relay, expiry, orphan cleanup, model discovery and object GC.
 
-The Ali checkout is `vela` on the `sandbox-harness-platform-parallel-ali` branch.
-Its working directory is `/data/wujing02/vela`,
+The Vela working directory is `/data/wujing02/vela`,
 API is `127.0.0.1:24767`, PostgreSQL is `127.0.0.1:28433`, and ingress is
-`/vela/`. The previous URL remains available. Use `deploy/ali/` for this deployment.
+`/vela/`. Use `deploy/ali/` for this deployment.
 Database identity, Redis prefix, namespace, object prefix, ports and service
 units are isolated. Shared executables may be reused; writable state, caches,
 logs and temporary files stay in this checkout's `.data` or another explicit

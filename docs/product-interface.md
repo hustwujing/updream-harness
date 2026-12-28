@@ -1,4 +1,6 @@
-# Product Interface
+# Vela · Product Interface
+
+Open `/vela/` for chat or `/vela/task-client/` for standalone tasks. A conversation link uses `/vela/?thread=<id>`. A task link uses `/vela/task-client/?task=<id>`.
 
 The web client follows the interaction hierarchy of an agent work client rather than a workflow dashboard. It is informed by the official Codex thread/turn model, streamed item events, queued and steering prompts, attachments and on-demand review surfaces.
 

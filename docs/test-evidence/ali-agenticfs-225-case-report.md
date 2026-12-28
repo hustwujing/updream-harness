@@ -10,7 +10,7 @@ revision; the report is therefore `composite_verified`, not a fabricated
 single-revision clean run.
 
 The final source revision is `ef8d489a793bcfdfb29a03632fbf56d497d1b334`.
-The public repository is `hustwujing/updream-harness`, branch
+The public repository is `hustwujing/vela`, branch
 `sandbox-harness-platform-parallel-ali`.
 
 Release gates:
@@ -130,4 +130,4 @@ Every ID below has classification `success` in the final report.
 | Web distribution | `9648513af4df7309a1538ad03d651c2208f3e15336288cc77aecb24ac443022b` |
 
 The public ingress is
-`http://updream-lab.bilibili.co/sandbox-harness-platform-parallel-ali/`.
+`http://updream-lab.bilibili.co/vela/`.

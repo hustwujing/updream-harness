@@ -1,8 +1,6 @@
-# Deployment
+# Vela deployment
 
-The Vela checkout is `/data/wujing02/vela`. Existing service units and immutable release descriptors retain the compatible deployment alias
-`/data/wujing02/sandbox-harness-platform-parallel-ali`. All mutable state is
-under its `.data` directory.
+The Vela checkout is `/data/wujing02/vela`. Mutable state lives in `.data`.
 
 | Resource | Current identity |
 | --- | --- |
@@ -10,9 +8,9 @@ under its `.data` directory.
 | Example B-side task client instances | `127.0.0.1:24768`, `127.0.0.1:24770` |
 | PostgreSQL | `127.0.0.1:28433` |
 | Databases | `sandbox_harness_ali_accounts`, `sandbox_harness_ali_core`, `sandbox_harness_ali_media`, `sandbox_harness_ali_sites`, `sandbox_harness_ali_gpu` |
-| Namespace | `sandbox-harness-platform-parallel-ali` |
+| Namespace | See `NAMESPACE` in `deploy/ali/identity.py` |
 | Gateway / proxy | `29882` / `29883` on the selected provider host |
-| Public path | `/vela/` (legacy `/sandbox-harness-platform-parallel-ali/` remains served) |
+| Public path | `/vela/` |
 
 ## Services
 
@@ -42,7 +40,7 @@ its role in `DatabaseSettings.SERVICE_DOMAINS`.
 ## Commands
 
 ```bash
-cd /data/wujing02/sandbox-harness-platform-parallel-ali
+cd /data/wujing02/vela
 deploy/ali/start.sh
 deploy/ali/status.sh
 deploy/ali/stop.sh
