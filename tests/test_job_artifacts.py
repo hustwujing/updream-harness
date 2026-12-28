@@ -349,3 +349,22 @@ async def test_collection_rejects_cardinality_order_and_aggregate_limits(tmp_pat
         with pytest.raises(ValueError,match='collection_too_large'):
             await store.finalize_job_artifact_collection(job.id,attempt.generation,'parts')
     finally:await store.close()
+
+
+def test_web_artifact_template_is_accepted_only_as_declared_document(tmp_path):
+    from pathlib import Path
+    from sandbox_harness.services.api.app import SAFE_INLINE_MIMES
+
+    template=Path(__file__).resolve().parents[1]/'runtime/skills/web-artifacts-builder/template/index.html'
+    page=tmp_path/'bundle.html'
+    page.write_text(template.read_text().replace('</body>','<script>const value=42;</script></body>'))
+    assert MimeRegistry.detect(page,'text/html; charset=UTF-8')=='text/html'
+    assert MimeRegistry.detect(page)=='text/plain'
+    assert 'text/html' not in SAFE_INLINE_MIMES
+    page.write_text('\ufeff  <HTML lang="zh"><body>测试</body></HTML>\n')
+    assert MimeRegistry.detect(page,'text/html')=='text/html'
+    for invalid in ('just text','<htmlish>text</html>', '<!DOCTYPE html>', '<html>missing end',
+                    'prefix<html></html>', '{"type":"html"}', '<svg/>', '%PDF-1.7'):
+        page.write_text(invalid)
+        with pytest.raises(ValueError,match='does not match'):
+            MimeRegistry.detect(page,'text/html')

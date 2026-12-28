@@ -142,6 +142,13 @@ class MimeRegistry:
             try:
                 text = path.read_text(encoding="utf-8")
                 if all(character in "\n\r\t" or ord(character) >= 32 for character in text):
+                    # An explicit HTML contract requires a document, not a fragment.
+                    # Never promote untyped text to active content.
+                    if (normalized == "text/html" and
+                            re.match(r"^\ufeff?\s*(?:<!doctype\s+html\s*>\s*)?<html(?:\s[^<>]*)?>",
+                                     text, re.IGNORECASE | re.ASCII) and
+                            text.rstrip()[-7:].lower() == "</html>"):
+                        return normalized
                     try:is_json=isinstance(json.loads(text),(dict,list))
                     except (json.JSONDecodeError,ValueError):is_json=False
                     try:root=ElementTree.fromstring(text)
