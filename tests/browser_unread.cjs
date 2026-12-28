@@ -18,11 +18,12 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  await page.getByRole('button',{name:/Unread test/}).click();await page.waitForFunction(()=>!document.querySelector('.thread-status.done'));
  assert.equal(read,'turn-1');assert.equal(reads,1);
  await page.reload();await page.waitForSelector('.agent-message');assert.equal(await page.locator('.thread-status.done').count(),0);
- await page.locator('.new-thread').click();generation=2;state='RUNNING';await page.waitForSelector('.thread-status.running',{timeout:5000});
+ // Idle sidebar refresh is 5s with ±20% jitter. Allow the full interval plus rendering time.
+ await page.locator('.new-thread').click();generation=2;state='RUNNING';await page.waitForSelector('.thread-status.running',{timeout:7000});
  const before=reads;await page.getByRole('button',{name:/Unread test/}).click();await page.waitForTimeout(100);assert.equal(reads,before);
  state='COMPLETED';await page.waitForFunction(()=>!document.querySelector('.thread-status.running'),null,{timeout:5000});await page.waitForTimeout(150);
  assert.equal(read,'turn-2');assert.equal(await page.locator('.thread-status.done').count(),0);
- await page.locator('.new-thread').click();generation=3;await page.waitForSelector('.thread-status.done',{timeout:5000});
+ await page.locator('.new-thread').click();generation=3;await page.waitForSelector('.thread-status.done',{timeout:7000});
  itemDelay=250;const previous=reads;await page.getByRole('button',{name:/Unread test/}).click();await page.waitForTimeout(25);assert.equal(await page.locator('.new-thread').isEnabled(),true);await page.locator('.new-thread').click();await page.waitForTimeout(400);
  assert.equal(reads,previous);assert.equal(await page.locator('.thread-status.done').count(),1);
  await page.getByRole('button',{name:/Unread test/}).click();await page.waitForFunction(()=>!document.querySelector('.thread-status.done'));assert.equal(read,'turn-3');
