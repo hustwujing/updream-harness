@@ -1,0 +1,129 @@
+@font-face{font-family:Instrument;src:url('./assets/brand/InstrumentSans-Bold.ttf');font-weight:700;font-display:swap}
+@font-face{font-family:VelaSC;src:url('./assets/brand/VelaSC.woff2');font-weight:100 900;font-display:swap}
+:root{--ink:#112f3c;--teal:#0b6c65;font-family:VelaSC,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink)}
+.sidebar{background:radial-gradient(ellipse at top left,#195057,transparent 55%),linear-gradient(155deg,#103641,#071d2b);color:#deefef;border:0;padding:0 13px 14px;min-height:0}
+.sidebar-head{height:84px;flex:none}
+.sidebar .brand{color:white;text-decoration:none}
+.sidebar .brand b{font:700 29px Instrument;letter-spacing:-1px}
+.sidebar .brand-mark{width:40px;height:40px;border-radius:11px;border:1px solid #97e1d454}
+.sidebar :is(.new-thread,.mode-link){display:flex;align-items:center;gap:8px;justify-content:center;font-size:15px;border:0;background:#9eeedd;color:#0d4044;border-radius:12px;height:47px;flex:none;margin-bottom:8px;text-decoration:none;transition:background .2s}
+.sidebar .secondary{background:transparent;color:#b4cdd1}
+.sidebar :is(.new-thread,.mode-link):hover{background:#c0f9ec;color:#0c4043}
+.sidebar .secondary:hover,.sidebar .icon-button:hover,.sidebar .archive-link:hover,.sidebar .archive-link.active,.sidebar .thread-entry:hover,.sidebar .thread-entry.active,.sidebar .thread-list button:hover,.sidebar .task-history button[aria-pressed=true],.sidebar details>a:hover{background:#ffffff14;color:white}
+.sidebar .icon-button,.sidebar .archive-link,.sidebar .thread-search,.sidebar .thread-empty,.sidebar .thread-search input::placeholder{color:#a4c1c8}
+.sidebar .thread-search{border:1px solid #bcdfe435;border-radius:11px;background:#ffffff09;height:39px;flex:none}
+.sidebar .thread-search input,.sidebar .archive-link{font-size:13px}
+.sidebar .thread-search:focus-within{border-color:#8ed4ca}
+.sidebar .thread-list{margin-top:18px;scrollbar-width:thin;scrollbar-color:#ffffff30 transparent}
+.sidebar summary{list-style:none;cursor:pointer;color:#a5c6cb;display:flex;align-items:center;gap:10px;padding:10px 7px;font-size:14px;font-weight:600}
+.sidebar summary:after{content:'›';margin-left:auto;font:18px sans-serif}
+.sidebar details[open]>summary:after{transform:rotate(90deg)}
+.sidebar .thread-list h2,.sidebar .thread-list small,.sidebar .thread-list p,.sidebar .thread-list .thread-actions button{font-size:11px;color:#91b3bc}
+.sidebar .thread-list h2,.sidebar .thread-list p{margin:6px 9px}
+.sidebar .thread-list b{font-size:13px;font-weight:480}
+.sidebar .thread-list .thread-select{min-width:0;background:transparent}
+.sidebar .thread-status.running{border-color:#ffffff42;border-top-color:#80f8db}
+.sidebar details>a{display:block;color:inherit;padding:9px;text-decoration:none;border-radius:8px}
+.sidebar .task-history{border:none;padding:0;margin:0}
+.sidebar .task-history button{display:grid;align-items:center;color:inherit}
+.sidebar .task-history-status{font-size:10px;color:#9fe5d8}
+.sidebar .thread-list .task-history-more{font-size:11px;color:#a7c7ca}
+.app>main.vela-home,.vela-tasks .task-mode{background:radial-gradient(#bed5dc66 .8px,transparent 1px) 0 0/22px 22px,radial-gradient(ellipse at center,#fff,#f3f8fa);color:var(--ink)}
+.app>main.vela-home{overflow:auto;isolation:isolate;position:relative}
+.vela-home>.topbar{position:sticky;top:0;z-index:4;background:#ffffffed;border-bottom:1px solid #dfeaec}
+.vela-home .topbar h1{font-size:15px}
+.vela-home .topbar h1+span{display:none}
+.vela-home .conversation-controls{width:min(830px,calc(100% - 32px));margin:auto;padding:56px 0 30px}
+.vela-scene{text-align:center}
+.vela-scene>canvas{position:absolute;top:20%;left:0;width:100%;height:56%;z-index:-1;pointer-events:none}
+.vela-scene>button{position:absolute;top:72px;right:18px;background:none;color:#587c82;border:none;border-radius:50%;padding:7px;display:grid}
+.vela-scene>button:hover{background:#39958920}
+.vela-orbit{width:76px;height:76px;position:relative;margin:0 auto 33px}
+.vela-orbit img{width:100%;border-radius:28%;box-shadow:0 16px 36px #0a76622a;animation:vela-float 5s ease-in-out infinite}
+.vela-orbit:before,.vela-orbit:after{content:"";position:absolute;inset:-12px;border:1px solid #28b19c32;border-radius:50%;background:radial-gradient(circle at 50% 2%,#27b09e 2px,transparent 3px);animation:spin 14s linear infinite}
+.vela-orbit:before{inset:-23px;background:none;border-style:dashed;animation-duration:66s}
+.still .vela-orbit:before,.still .vela-orbit:after,.still img{animation-play-state:paused}
+@keyframes vela-float{50%{transform:translateY(-4px)}}
+.vela-scene h2{margin:0;font-size:clamp(26px,3.2vw,42px);font-weight:670;letter-spacing:.04em}
+.vela-scene p{color:#527684;letter-spacing:.05em;font-size:16px;margin:13px 0 33px}
+.composer-shell .composer{border-radius:21px;border:1px solid #c4dce1;box-shadow:0 16px 45px #1547560d;padding:6px 12px 10px}
+.composer-shell .composer:focus-within{border-color:#8ecfc7;box-shadow:0 0 0 4px #358b8209,0 18px 46px #15475610}
+.composer-shell .composer textarea{background:transparent;padding:12px;font-size:15px}
+.vela-home .composer textarea{height:100px;font-size:17px;color:var(--ink)}
+.vela-home .composer textarea:not(:placeholder-shown){height:155px}
+.vela-home .composer textarea::placeholder{color:#7795a2}
+.composer .composer-bar{gap:7px;height:auto;min-height:44px;flex-wrap:wrap}
+.composer-bar .composer-config{display:flex;gap:7px;background:transparent;padding:0;min-width:0;border:none;flex:0 1 355px}
+.composer-bar .composer-config label{flex:1}
+.composer-bar .composer-config label:nth-last-child(2){flex:1.35}
+.composer-bar .composer-config span{display:none}
+.composer-bar .composer-config select{height:34px;border:1px solid #e1edef;border-radius:10px;background:#f3f7f8;color:#35525e;font-size:13px}
+.composer-bar .composer-config select:focus-visible{outline:2px solid var(--teal)}
+.composer .attach-button,.composer .composer-skill-picker>summary{font-size:13px;color:#345460}
+.composer .send:not(.stop){background:var(--teal);border-radius:14px;width:40px;height:40px;color:white}
+.vela-examples,.vela-book{color:var(--ink)}
+.vela-examples button,.vela-book button{display:flex;justify-content:center;align-items:center;border:none;border-radius:10px;gap:6px;background:transparent;transition:transform .2s,background .2s}
+.vela-examples :is(#chips,#more) button{background:#ffffffdf;border-radius:30px;border:1px solid #d5e6ea;color:#345664}
+.vela-examples :is(#chips,#more) button:hover,.vela-book button:hover{background:#e3f7f2}
+.vela-examples svg{color:#0b9183}
+.vela-undo{border:0;background:none;padding:8px;color:var(--teal);font-size:13px}
+@keyframes enter{from{opacity:0;transform:translateY(6px)}}
+.vela-tasks{display:grid;grid-template-columns:248px minmax(0,1fr);height:100dvh;overflow:hidden}
+.vela-tasks .task-header{justify-content:flex-start;border-color:#dce8eb}
+.vela-tasks .task-header :is(a,span){font-size:13px;color:#315461}
+.vela-new{background:var(--teal);color:white;border-radius:10px;padding:7px 14px;border:none;margin-left:auto;font-size:13px}
+.vela-tasks .task-grid{width:min(1060px,calc(100% - 32px));padding:38px 4px;gap:22px;grid-template-columns:minmax(320px,1fr) minmax(0,1fr)}
+.vela-tasks .task-grid.has-selected{grid-template-columns:minmax(0,1fr);max-width:900px}
+.vela-tasks .task-card{border-radius:21px;border-color:#d8e7eb;padding:24px;box-shadow:0 12px 26px #11425409}
+.vela-tasks .task-card h1{font-size:23px}
+.vela-tasks .task-sidebar label{font-size:14px;gap:8px;color:var(--ink);margin-bottom:14px}
+.vela-tasks .task-sidebar :is(textarea,select,input:not([type=file])){background:#f6f9fa;font-size:14px;border-color:#d5e5e9;border-radius:10px;height:42px}
+.vela-tasks .task-sidebar label small,.vela-tasks .task-sidebar .task-muted{font-size:12px;color:#567580}
+.vela-tasks .task-sidebar .task-primary{width:100%;background:var(--teal);height:44px;font-size:15px;border:0;border-radius:12px}
+.vela-console{position:relative;isolation:isolate;padding:22px 24px 54px;margin:-24px -24px 20px;border-radius:21px;color:#efffff;background:radial-gradient(ellipse at bottom right,#135965,transparent 70%),linear-gradient(130deg,#103f48,#091e31);min-height:210px}
+.vela-console .vela-scene canvas{top:auto;bottom:0;height:115px}
+.vela-console .vela-scene button{top:14px;right:12px;color:#b2e5dd}
+.vela-console .task-detail-heading{margin-right:27px}
+.vela-console .task-detail-heading h2{font-size:21px}
+.vela-console .task-detail-heading small,.vela-console .task-overview-top time,.vela-console .execution-graph-trigger{color:#a5d3d3;font-size:12px}
+.vela-console .task-overview{background:none;border:none;margin:0;padding:0}
+.vela-console .task-overview>p,.vela-console>p{font-size:14px;color:#c5e6e9}
+.vela-console .task-overview h3{font-size:17px}
+.vela-tasks #samples{grid-template-columns:1fr}
+.vela-tasks #samples button{min-height:88px;padding:14px;border-radius:14px}
+@media(max-width:1000px){
+ .vela-tasks .task-grid{grid-template-columns:minmax(0,1fr)}
+ .composer .composer-bar{gap:4px;padding:0}
+ .composer-bar .composer-config{order:-1;flex-basis:100%}
+ .vela-home .conversation-controls{padding-top:48px}
+}
+@media(max-width:700px){
+ .vela-tasks{grid-template-columns:100%}
+ .vela-tasks .task-grid{padding-top:18px;width:calc(100% - 18px)}
+ .vela-tasks .task-header{gap:5px;padding:0 8px}
+ .vela-tasks .task-header span{display:none}
+ .vela-tasks .task-card{padding:16px}
+ .vela-console{margin:-16px -16px 15px;padding:16px 16px 44px}
+ .vela-home .conversation-controls{width:calc(100% - 24px);padding:42px 0 22px}
+ .vela-home .composer textarea,.composer-shell .composer textarea{font-size:16px;padding:10px 4px}
+ .vela-home .composer textarea:not(:placeholder-shown){height:184px}
+ .vela-orbit{width:56px;height:56px;margin-bottom:28px}
+ .vela-scene p{font-size:13px;margin:9px 0 22px}
+ .vela-scene>button{right:10px;top:65px}
+ .composer-bar .composer-config select{padding:0 3px;font-size:12px}
+ .composer-shell .composer{padding:4px 10px 8px}
+ .composer .attach-button{padding:0 4px}
+}
+@media(prefers-reduced-motion:reduce){
+ .vela-examples *,.vela-book[open],.vela-examples #more{transition:none!important;animation:none!important}
+}
+.vela-home .welcome{display:block;height:auto}
+.vela-console .task-work-heading h4,.vela-console .task-work-row b{font-size:13px}
+.vela-console .task-work-row small,.vela-console .task-work-row em,.vela-console .task-work-more summary,.vela-console .task-work-heading>span{font-size:12px;color:#bce0e3}
+.vela-console .task-work-row,.vela-console .task-work-summary{border-color:#a8eee533}
+.vela-console .task-work-facts span,.vela-console .task-facts span{font-size:11px}
+.vela-tasks .vela-console .vela-scene button,.vela-tasks .vela-console .execution-graph-trigger{background:transparent;border:0;padding:5px;color:#9ee9e0}
+.vela-tasks .vela-console .vela-scene button:hover,.vela-tasks .vela-console .execution-graph-trigger:hover{background:#ffffff22}
+.vela-tasks .vela-progress .hint-title button{border:none;font-size:13px;color:var(--teal)}
+.vela-tasks .task-progress-history>summary h3,.vela-tasks .task-agent-update .markdown-copy,.vela-tasks .task-progress-steps li{font-size:13px}
+@media(prefers-reduced-motion:reduce){.sidebar{transition:none}}

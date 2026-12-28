@@ -1,0 +1,66 @@
+#chips,#more{width:min(830px,100%);display:flex;flex-wrap:wrap;gap:9px;justify-content:center}
+#chips{margin-top:22px}
+#more{margin-top:10px;animation:enter .23s ease-out}
+#chips button,#more button{padding:9px 14px;white-space:nowrap;font-size:14px;gap:7px}
+#chips #expand{width:40px;padding:0}
+#expand svg{transition:transform .24s}
+#expand[aria-expanded=true] svg{transform:rotate(180deg)}
+#inspiration{margin:30px auto 0;width:min(830px,100%)}
+.hint-title{display:flex;align-items:center;justify-content:space-between;font-size:13px;letter-spacing:.06em;color:#5c747d;margin:0 1px 11px;font-weight:520}
+.hint-title button{color:#106f69;font-size:13px;padding:3px 5px}
+.hint-title svg{width:14px}
+#samples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#samples button{flex-direction:column;align-items:start;text-align:left;justify-content:start;padding:15px 17px 16px;gap:6px;border-radius:15px;border:1px solid #dce8ec;background:#ffffffc9;font-size:14px;color:#213d4b;line-height:1.6}
+#samples button:hover{transform:translateY(-3px);box-shadow:0 9px 23px #31556810;border-color:#8abfb7}
+#samples small{color:#23766e;font-size:12px;display:flex;align-items:center;justify-content:space-between;width:100%}
+#samples svg{width:15px;color:#769fa0}
+dialog.vela-book{color:var(--ink);border:none;background:#fcfefe;width:min(770px,94vw);border-radius:24px;padding:0;margin:auto;max-height:92dvh;box-shadow:0 30px 120px #001d3440}
+dialog.vela-book[open]{animation:enter .25s ease-out}
+dialog.vela-book::backdrop{background:#071f2d64;backdrop-filter:blur(5px)}
+body:has(dialog.vela-book[open]){overflow:hidden}
+.booktop{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:21px 25px;border-bottom:1px solid #e1ebef}
+.booktop b{display:flex;align-items:center;gap:10px;font-size:20px;letter-spacing:.025em;font-weight:620}
+.booktop svg{color:var(--teal);width:22px;height:22px}
+.booktop button{padding:6px}
+#category{font-weight:590;color:#0a5955;border-radius:10px;background:#f1f8f7;border:1px solid #d7ebe7;padding:8px 12px;font-size:15px;margin-left:auto;max-width:47%}
+.bookbody{display:grid;grid-template-columns:170px 1fr}
+#pick{display:flex;flex-direction:column;gap:5px;padding:21px 14px;background:#f3f8f9;border-right:1px solid #e1ebef}
+#pick button{justify-content:start;gap:12px;color:#49606a;font-size:14px;padding:12px 14px}
+#pick small{color:#86a5ab;font:700 12px Instrument}
+#pick button[aria-pressed=true]{color:#0b6457;background:#d9f2eb;font-weight:590}
+#pick button[aria-pressed=true] small{color:#208b7c}
+.bookdetail{padding:26px 28px;min-width:0}
+#subject{font-size:22px;font-weight:640;letter-spacing:.02em}
+.book-meta{display:flex;flex-wrap:wrap;gap:6px 17px;margin:13px 0 20px;color:#46616a;font-size:13px}
+.book-meta span{display:flex;gap:6px;align-items:center}
+.book-meta svg{width:15px;color:#0d8578}
+#prompt{font-size:16px;line-height:1.95;letter-spacing:.02em;min-height:166px;color:#25424e}
+.bookbar{display:flex;align-items:center;justify-content:space-between;margin-top:20px;gap:12px}
+.bookbar small{color:#64808a;font-size:13px}
+#apply{flex:none;padding:11px 17px;background:var(--teal);color:#fff}
+#apply:hover{background:#0a514c}
+@media(max-width:1100px){#chips button,#more button{font-size:13px;padding:9px 10px}#chips,#more{gap:7px}}
+@media(max-width:730px){
+ #chips,#more{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));max-width:460px;width:100%}
+ #chips button,#more button{font-size:13px;padding:9px 3px;gap:5px}
+ #chips #expand{grid-column:1/-1;width:auto;justify-self:center;padding:4px 12px;background:none;border:none;color:#48747b}
+ #expand:before{content:'更多方向'}
+ #expand[aria-expanded=true]:before{content:'收起'}
+ #inspiration{margin-top:19px}
+ #samples{grid-template-columns:1fr;gap:8px}
+ #samples button{padding:12px 14px;gap:3px}
+ .bookbody{display:block}
+ #pick{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:9px;border:0}
+ #pick button{font-size:13px;justify-content:center;padding:8px 0}
+ #pick small{display:none}
+ .booktop{padding:14px 15px;gap:5px}
+ .booktop b{font-size:16px;gap:6px}
+ #category{font-size:14px;padding:6px}
+ .bookdetail{padding:18px 20px}
+ #prompt{font-size:15px;min-height:0;line-height:1.85}
+ #subject{font-size:20px}
+ .book-meta{font-size:12px;margin-bottom:14px}
+ .bookbar small{font-size:12px}
+ #apply{font-size:14px;padding:10px 13px}
+}
+@media(max-width:380px){#chips button,#more button{font-size:12px}#chips button svg,#more button svg{width:14px}}

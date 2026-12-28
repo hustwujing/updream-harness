@@ -1,3 +1,7 @@
+import {ModeLink,HistorySearch,OtherHistory,Motion,Examples} from './Vela';
+import {Menu,PanelsTopLeft,X as CloseMenu} from 'lucide-react';
+import brand from './assets/brand/vela-mark.svg?no-inline';
+import {formatDuration,timestamp} from './activity-time';
 import {failureText,errorPhaseLabels} from './failure-display';
 import {distinctAttachments} from './attachment-names';
 import React,{useEffect,useRef,useState} from 'react';
@@ -163,6 +167,7 @@ function TaskOverview({task}){
  const hasProgress=!hasWork&&subtasks.total>0;
  const progress=hasProgress?Math.min(100,Math.round(subtasks.finished/subtasks.total*100)):0;
  const updated=task.progress?.last_activity_at||task.updated_at;
+ const elapsed=timestamp(task.completed_at||task.updated_at)-timestamp(task.created_at);
  return <section className="task-overview" aria-label="当前任务状态">
   <div className="task-overview-top">
    <div className={'task-status '+String(task.status).toLowerCase()} role="status">
@@ -173,6 +178,8 @@ function TaskOverview({task}){
   <h3>{taskHeadline(task)}</h3>
   <p>{taskDetail(task)}</p>
   <div className="task-facts">
+   {elapsed>=0&&<span>提交至最近更新 {formatDuration(elapsed)}</span>}
+   {task.pending_actions?.length>0&&<span>{task.pending_actions.length} 项待确认</span>}
    {task.status==='QUEUED'&&<span>{queueText(task.queue)}</span>}
    {hasProgress&&<span>{subtasks.finished}/{subtasks.total} 项处理已返回</span>}
    {hasProgress&&subtasks.succeeded>0&&<span>{subtasks.succeeded} 项成功</span>}
@@ -325,6 +332,13 @@ export default function TaskMode(){
  const [task,setTask]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [formError,setFormError]=useState('');
  const [preview,setPreview]=useState(null);
+ const [drawer,setDrawer]=useState(false),[query,setQuery]=useState('');
+ const [previous,setPrevious]=useState(null),input=useRef(null);
+ function fillDraft(draft){
+  setCasesKey(draft.casesKey);setTitle(draft.title);setMessage(draft.message);
+  request.current=null;setFormError('');
+  requestAnimationFrame(()=>input.current?.focus());
+ }
  const [creating,setCreating]=useState(!selected);
  const [submissions,setSubmissions]=useState({});
  const [refresh,setRefresh]=useState(0),request=useRef(null),decisions=useRef(new Map()),taskRef=useRef(null),mutationEpoch=useRef(0),historyMore=useRef(null),historyLoading=useRef(false);
@@ -461,6 +475,7 @@ export default function TaskMode(){
    ...row,status:task.status}:row));
  },[task?.task_id,task?.status]);
  function selectTask(id){
+  setDrawer(false);
   if(id===selected&&!creating){setRefresh(value=>value+1);return;}
   mutationEpoch.current+=1;
   setError('');
@@ -474,11 +489,13 @@ export default function TaskMode(){
   history.replaceState(null,'',url);
  }
  function beginCreate(){
+  setDrawer(false);
   mutationEpoch.current+=1;
   taskRef.current=null;setTask(null);setSubmissions({});setSelected('');setCreating(true);setError('');
   const url=new URL(location.href);url.searchParams.delete('task');history.replaceState(null,'',url);
  }
  function loadCase(id){
+  setPrevious(null);
   const entry=taskCases.find(value=>value.id===id);
   setCasesKey(id);
   if(entry){setTitle(entry.title);setMessage(entry.input);setFiles(distinctAttachments(caseFiles(entry)).map(fileEntry));request.current=null;}
@@ -561,16 +578,43 @@ export default function TaskMode(){
   });
  }
  const selectedTitle=tasks.find(row=>row.task_id===selected)?.title||'任务详情';
- return <main className="task-mode">
+ const matches=tasks.filter(row=>row.title?.toLowerCase().includes(query.trim().toLowerCase()));
+ return <div className="vela-tasks">
+  <aside className={'sidebar '+(drawer?'open':'')}>
+   <div className="sidebar-head"><a href="../" className="brand"><img className="brand-mark" src={brand} alt=""/><b>Vela</b></a>
+    <button className="icon-button mobile-only" aria-label="关闭任务列表" onClick={()=>setDrawer(false)}><CloseMenu size={17}/></button></div>
+   <ModeLink task/>
+   <button className="new-thread" disabled={busy} onClick={beginCreate}><PanelsTopLeft size={17}/>任务中心</button>
+   <HistorySearch query={query} setQuery={setQuery}/>
+   <nav className="thread-list">
+    <details open><summary>任务列表 <small>{matches.length}{tasksHasMore?'+':''}</small></summary>
+    {!matches.length&&<p>{query?'没有匹配的任务':'暂无任务'}</p>}
+    {(tasks.length>0||tasksHasMore)&&<section className="task-history">
+
+     {matches.map(row=><button key={row.task_id} type="button" aria-pressed={selected===row.task_id}
+      onClick={()=>selectTask(row.task_id)}><span><b>{row.title}</b><small>
+       {row.created_at?relativeTime(row.created_at):'查看任务'}
+      </small></span><em className={'task-history-status '+String(row.status||'').toLowerCase()+
+       (activeTaskStatuses.has(row.status)?' active':'')}><i aria-hidden="true"/>
+       {statusLabels[row.status]||'查看'}</em></button>)}
+     {(tasksHasMore||tasksLoading)&&<button type="button" className="task-history-more" ref={historyMore}
+      disabled={tasksLoading} onClick={loadMoreTasks}>{tasksLoading?'正在加载更多':'继续下拉加载更多'}</button>}
+    </section>}
+    </details>
+    <OtherHistory task query={query}/>
+   </nav>
+  </aside>
+  <main className="task-mode">
   <header className="task-header">
+   <button className="icon-button mobile-only" aria-label="打开任务列表" onClick={()=>setDrawer(true)}><Menu size={18}/></button>
    <a href={globalThis.__ALI_CHAT_URL__||'../'}><ArrowLeft size={16}/>返回聊天</a>
-   <span><ClipboardList size={17}/>Vela 任务中心</span>
+   <span><ClipboardList size={17}/>Vela 任务中心</span>{!creating&&<button className="vela-new" onClick={beginCreate}>新建任务</button>}
   </header>
   <div className={`task-grid ${selected?'has-selected':''}`}>
-   <section className="task-card task-sidebar">
+   {creating&&<section className="task-card task-sidebar">
     <div className="task-card-heading">
      <h1>{creating?'提交任务':'任务列表'}</h1>
-     {!creating&&<button type="button" onClick={beginCreate}>新建任务</button>}
+
     </div>
     {creating&&<form onSubmit={submit}>
      <label>加载案例<select value={casesKey} disabled={busy} onChange={event=>loadCase(event.target.value)}>
@@ -588,8 +632,9 @@ export default function TaskMode(){
      </option>)}</select><small className="task-field-hint">数字越大，优先级越高；仅影响本次任务。</small></label>
      <label>任务标题（可选）<input maxLength={80} value={title} disabled={busy}
       placeholder="未填写时从任务要求生成" onChange={event=>{setTitle(event.target.value);request.current=null}}/></label>
-     <label>任务要求<textarea rows={7} required value={message} disabled={busy}
+     <label>任务要求<textarea ref={input} rows={7} required value={message} disabled={busy}
       onChange={event=>{setMessage(event.target.value);request.current=null}}/></label>
+     {previous&&<button type="button" className="vela-undo" disabled={busy} onClick={()=>{fillDraft(previous);setPrevious(null)}}>恢复原草稿</button>}
      <label className="task-file"><Paperclip size={16}/>{files.some(entry=>entry.status==='uploading')?'正在上传附件':'添加附件'}
       <input type="file" multiple disabled={busy} onChange={event=>{
        const selected=distinctAttachments([...event.target.files],files.map(entry=>entry.file.name));
@@ -609,29 +654,27 @@ export default function TaskMode(){
       <Play size={15}/>{busy?(files.some(entry=>entry.status==='uploading')?'正在上传附件':'正在提交'):'提交任务'}
      </button>
     </form>}
-    {(tasks.length>0||tasksHasMore)&&<section className="task-history">
-     <h2>最近任务</h2>
-     {tasks.map(row=><button key={row.task_id} type="button" aria-pressed={selected===row.task_id}
-      onClick={()=>selectTask(row.task_id)}><span><b>{row.title}</b><small>
-       {row.created_at?relativeTime(row.created_at):'查看任务'}
-      </small></span><em className={'task-history-status '+String(row.status||'').toLowerCase()+
-       (activeTaskStatuses.has(row.status)?' active':'')}><i aria-hidden="true"/>
-       {statusLabels[row.status]||'查看'}</em></button>)}
-     {(tasksHasMore||tasksLoading)&&<button type="button" className="task-history-more" ref={historyMore}
-      disabled={tasksLoading} onClick={loadMoreTasks}>{tasksLoading?'正在加载更多':'继续下拉加载更多'}</button>}
-    </section>}
-   </section>
-   <section className="task-card" aria-label="任务进度">
+
+   </section>}
+   <section className="task-card vela-progress" aria-label="任务进度">
+    <div className="vela-console">
+     <Motion task/>
     <div className="task-detail-heading"><div><small>任务进度</small><h2>{selected?selectedTitle:'任务详情'}</h2></div>
      {selected&&<ExecutionGraph key={selected} thread={{id:selected}} loadGraph={loadTaskGraph}
       loadActivities={loadTaskActivities} artifactHref={taskGraphArtifact} active={task?.task_id===selected&&task.status==="RUNNING"}
       pollMinMs={polling.debug_min_ms} pollMaxMs={polling.debug_max_ms}
       maxOpenSeconds={polling.debug_session_seconds}/>}</div>
+    {task&&<TaskOverview task={task}/>}
+    {!selected&&<p>提交或选择一条任务查看进度。</p>}
+    </div>
+    {creating&&<Examples task disabled={busy} apply={({title:sample,prompt})=>{
+     setPrevious(previous??{casesKey,title,message});fillDraft({casesKey:'',title:sample,message:prompt});
+    }}/>}
     {error&&<p className="task-error" role="alert">{error}</p>}
-    {!selected&&<p className="task-muted">提交或选择一条任务查看进度。</p>}
+
     {selected&&!task&&<p role="status">正在读取任务状态</p>}
     {task&&<>
-     <TaskOverview task={task}/>
+
      {task.pending_actions?.length>0&&<section className="task-actions" aria-label="待确认事项">
       {task.pending_actions.map((action,index)=><TaskAction key={action.action_id+action.version}
        taskId={task.task_id} action={action} onRespond={respond} busy={busy} position={index+1}
@@ -677,5 +720,5 @@ export default function TaskMode(){
    </section>
   </div>
   <MediaPreview value={preview} onClose={()=>setPreview(null)}/>
- </main>;
+ </main></div>;
 }
