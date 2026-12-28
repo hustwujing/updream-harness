@@ -131,17 +131,21 @@ class ApiRepositories:
         jobs = await self.core.list_jobs_for_thread(thread_id) if dynamic else []
         media = await self.media.list_media_jobs(thread_id,owner_id) if dynamic else []
         sites = await self.sites.list_site_jobs(thread_id,owner_id) if dynamic else []
-        preparing = [t.id for t,stage in zip(turns,stages) if stage in {"sandbox_wait","environment_restore"}]
+        preparing = [t.id for t,stage in zip(turns,stages) if stage in {"sandbox_wait","environment_restore"} or t.state.value=="CHECKPOINTING"]
         phases = await self.core.latest_turn_environment_phases(preparing) if preparing else {}
         result=[]
         for turn,stage in zip(turns,stages):
             if stage == "harness":
                 stage = self.execution_stage(turn,jobs,media,sites)
             phase=phases.get(turn.id,{})
+            closing=phase.get('environment_phase') in {
+                'saving_outputs','saving_checkpoint','verifying_checkpoint'}
+            if closing!=(turn.state.value=="CHECKPOINTING"):
+                phase={}
             detail=({key:phase.get(key,0 if key!="environment_phase" else "")
                 for key in ("environment_phase","environment_current","environment_total",
                     "environment_bytes_current","environment_bytes_total")}
-                if stage in {"sandbox_wait","environment_restore"} else {})
+                if stage in {"sandbox_wait","environment_restore","collection"} else {})
             result.append(turn.model_copy(update={"execution_stage":stage,**detail}))
         return result
 

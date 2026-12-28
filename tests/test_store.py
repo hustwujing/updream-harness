@@ -1076,3 +1076,33 @@ async def test_thread_deletion_rejects_active_work_and_removes_owned_records(tmp
         assert await store.current_project_files(thread.id, owner) == []
     finally:
         await store.close()
+
+
+async def test_output_batches_rollback_on_error_and_replay_once(tmp_path):
+    store=Store("sqlite+aiosqlite:///"+str(tmp_path/"output-batch.db"))
+    await store.initialize()
+    try:
+        profile=HarnessCatalog().resolve('codex','gpt-5.6','standard')
+        thread=await store.create_thread(ThreadCreate(harness=Harness.CODEX,model=profile.model,
+            reasoning_level='standard',title='Batch'),profile,'owner')
+        turn,_,_=await store.create_turn(thread.id,TurnCreate(message='batch',
+            idempotency_key='output-batch'),profile,'owner')
+        claim=await store.claim_turn(turn.id,'worker',30)
+        fence=dict(lease_owner='worker',recovery_generation=claim.recovery_generation,partial=False)
+        entries=[dict(path=f'{i}.txt',sha256=str(i)*64,size=1,mime='text/plain',
+                      object_ref='sha256:'+str(i)*64) for i in range(3)]
+        with pytest.raises(KeyError):
+            await store.publish_artifacts(thread.id,turn.id,[entries[0],{'path':'bad'}],**fence)
+        assert not await store.artifacts(turn.id)
+        assert not await store.current_project_files(thread.id)
+        with pytest.raises(RuntimeError,match='stale_turn_lease'):
+            await store.publish_artifacts(thread.id,turn.id,entries,**dict(fence,lease_owner='stale'))
+        first=await store.publish_artifacts(thread.id,turn.id,entries,**fence)
+        again=await store.publish_artifacts(thread.id,turn.id,entries,**fence)
+        assert [a.id for a,_,_ in first]==[a.id for a,_,_ in again]
+        assert all(created for _,_,created in first) and not any(created for _,_,created in again)
+        assert [p.version for p in await store.current_project_files(thread.id)]==[1,1,1]
+        assert [x.summary for x in await store.items_after(thread.id)
+                if x.type==ItemType.ARTIFACT]==[e['path'] for e in entries]
+    finally:
+        await store.close()

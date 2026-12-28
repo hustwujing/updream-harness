@@ -654,3 +654,35 @@ retains the last eight visible entries through the selected Turn. Distinguish
 reported tokens from budget units or cost. Do not add tool durations to
 model token totals. See tests/test_gateway_security.py, tests/test_job_worker.py,
 tests/test_execution_graph.py and tests/browser_execution_graph.cjs.
+
+### Finalization, snapshots and delivery counts
+
+Measure finalization from the first CHECKPOINTING event through COMPLETED.
+Report the cleanup interval separately. The lease owner emits saving_outputs
+only for real Runtime output entries, saving_checkpoint for validated range
+assembly, and verifying_checkpoint before CAS persistence, verification and
+activation. Counts include verified reused bytes. These events do not imply
+terminal success. The daily efficiency report uses the same phase boundaries.
+
+An Artifact path beginning with `input/` represents a frozen input identity
+in the project-file flow. Do not count it as a new output or as proof of a
+byte transfer. A non-input row may still be an intermediate. For a visible
+record join the artifact to its transcript item. Preserve historical versions,
+immutable snapshots, partial flags and user-requested redelivery.
+
+The primary worker reuses only the same Thread's previous CAS object and
+same Turn's frozen artifact references. Only independently verified bytes
+can be reused. Unavailable prior data falls back to the current Runtime.
+The optional snapshot index contains up to 4096 SHA-256 values, one per
+1 MiB block. A missing or malformed index uses normal range download.
+The initial implementation compares equal offsets, so a shifted archive can
+miss most blocks. Full size, digest and archive verification still precede
+activation. After activation the persistent mirror can copy the retained
+snapshot, verifies the destination, and has no authority over the Thread
+pointer. Cleanup releases the temporary snapshot on success or failure.
+
+Check tests/test_runtime_client.py, tests/test_runtime_persistent_workspace.py,
+tests/test_store.py and web/src/turn-state.test.js for fallback, identity,
+transaction failure and progress. Verify a real two-Turn fixture with an
+unchanged large source except for one byte, then compare transfer counters
+and committed versions. A trace time improvement alone does not prove reuse.

@@ -37,3 +37,13 @@ For new events, the live watch counts three consecutive tool errors or three ide
 Optional local file `.data/config/model-rates.json` maps each exact model name to nonnegative prices per million tokens in a single currency for `ordinary_input`, `cache_read`, `cache_write`, `output`. The daily report and high_usage_audit read this file when present. For ad hoc estimates provide --rates to model_usage_report or either operations report. Never infer prices, currencies or historical discounts. A missing price or incomplete group leaves the total unpriced. Failed cost is a subset. Compare estimates against Provider billing separately.
 
 The daily report uses retained Gateway telemetry to supplement missing ledger classifications with exact matching Turn, request, input component and total counts. Conflicting receipts are discarded. For a manual report pass `--logs .data/logs` to model_usage_report. These joins never update the authoritative ledger or restore deleted user content.
+
+### Delivery correction
+
+In high_usage_audit, input_snapshots are frozen input records, artifacts counts
+non-partial non-input records, and visible_outputs counts distinct artifacts
+linked to the Turn's transcript. Missing retained Turns have null counts.
+These metrics do not prove download or user acceptance. Earlier reports
+including input records in delivery counts should not be used to infer
+redundant transfers. Stage percentiles now include output collection,
+checkpoint assembly, verification, total workspace save and cleanup.

@@ -382,7 +382,7 @@ class EventsTransactions:
             "verifying_project_files","reusing_project_files","updating_project_files",
             "adding_project_files","deleting_project_files","materializing_project_files",
             "mounting_project_files","restoring_user_skills",
-            "materializing_input","starting_harness"}
+            "materializing_input","starting_harness","saving_outputs","saving_checkpoint","verifying_checkpoint"}
         if (phase not in allowed or min(current,total,bytes_current,bytes_total)<0
                 or current>total or bytes_current>bytes_total):
             raise ValueError("turn_environment_phase_invalid")
@@ -396,10 +396,13 @@ class EventsTransactions:
     async def latest_turn_environment_phases(self,turn_ids:list[str])->dict[str,dict]:
         if not turn_ids:return {}
         async with self.connections() as db:
-            rows=list((await db.scalars(select(EventRow).where(
-                EventRow.turn_id.in_(turn_ids),EventRow.kind==EventKind.STATE.value,
-                EventRow.payload_json.like('%"environment_phase"%')).order_by(
-                    EventRow.turn_id,EventRow.sequence))).all())
+            latest=(select(EventRow.turn_id,func.max(EventRow.sequence).label("last_sequence"))
+                .where(EventRow.turn_id.in_(turn_ids),EventRow.kind==EventKind.STATE.value,
+                    EventRow.payload_json.like('%"environment_phase"%'))
+                .group_by(EventRow.turn_id).subquery())
+            rows=(await db.scalars(select(EventRow).join(latest,
+                (latest.c.turn_id==EventRow.turn_id)&
+                (latest.c.last_sequence==EventRow.sequence)))).all()
         result={}
         for row in rows:
             try:value=json.loads(row.payload_json)

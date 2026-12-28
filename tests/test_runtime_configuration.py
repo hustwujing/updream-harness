@@ -827,6 +827,7 @@ def test_checkpoint_snapshot_is_immutable_range_readable_and_deletable(tmp_path,
         assert first.status_code == 200
         metadata = first.json()
         assert metadata["snapshot_id"] == snapshot_id
+        assert len(metadata["block_sha256"])==(metadata["size"]+1048575)//1048576
         assert metadata["chunk_bytes"] == 1024 * 1024
         source.write_bytes(b"changed" * 150000)
         assert client.post(f"/v1/checkpoint/snapshots/{snapshot_id}").json() == metadata

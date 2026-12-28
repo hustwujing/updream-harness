@@ -1011,3 +1011,48 @@ async def test_only_reviewer_children_receive_review_instructions(child,reviewer
     await runtime.inject(sandbox,capability_token='x'*32,gateway_url='http://gateway',
         proxy_url='http://proxy',harness='codex',model='model',child_mode=child,reviewer_mode=reviewer)
     assert payloads[0].get('reviewer_mode',False)==(child and reviewer)
+
+
+@pytest.mark.parametrize('mode,downloads',[('delta',1),('bad-index',8),('missing',8),('tampered',8)])
+async def test_checkpoint_reuses_only_verified_same_thread_ranges(tmp_path, mode, downloads):
+    from contextlib import AsyncExitStack
+    chunk=1024*1024
+    source=[bytes([i])*chunk for i in range(8)]
+    payload=b''.join(source)
+    digest=hashlib.sha256(payload).hexdigest()
+    hashes=[hashlib.sha256(block).hexdigest() for block in source]
+    ranges=[];deleted=[];ticks=[]
+    class Stream(httpx.AsyncByteStream):
+        def __init__(self,body):self.body=body
+        async def __aiter__(self):yield self.body
+    async def base():
+        if mode=='missing':raise OSError('fixture unavailable')
+        for i,block in enumerate(source):
+            yield b'z'*chunk if mode=='tampered' or i==3 else block
+    async def progress(current,total):
+        assert total==len(payload)
+        ticks.append(current)
+    def respond(request):
+        if request.method=='POST':
+            return httpx.Response(200,json={'snapshot_id':request.url.path.split('/')[-1],
+                'size':len(payload),'sha256':digest,'chunk_bytes':chunk,
+                'block_sha256':hashes if mode!='bad-index' else ['wrong']})
+        if request.method=='DELETE':
+            deleted.append(request.url.path)
+            return httpx.Response(200,json={'deleted':True})
+        first,last=map(int,request.headers['range'][6:].split('-'))
+        ranges.append(first)
+        return httpx.Response(206,headers={'content-range':f'bytes {first}-{last}/{len(payload)}',
+            'x-checkpoint-sha256':digest},stream=Stream(payload[first:last+1]))
+    runtime=RuntimeClient(transport=httpx.MockTransport(respond),staging_root=tmp_path/'stage')
+    sandbox=Sandbox(id='s',harness=Harness.CODEX,image='image',runtime_url='http://runtime',metadata={})
+    async with AsyncExitStack() as scope:
+        staged=await runtime.checkpoint(sandbox,maximum=16*chunk,base=base(),progress=progress,scope=scope)
+        try:
+            assert staged.path.read_bytes()==payload
+            assert len(ranges)==downloads and staged.reused_bytes==(8-downloads)*chunk
+            assert ticks==[0,len(payload)] and not deleted
+            if mode=='delta':assert ranges==[3*chunk]
+        finally:
+            staged.remove()
+    assert len(deleted)==1 and deleted[0].endswith(staged.snapshot_id)

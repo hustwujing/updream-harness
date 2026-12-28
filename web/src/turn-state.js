@@ -14,11 +14,18 @@ function applyPayload(turn,payload){
  if(Object.hasOwn(terminalStages,turn.state))return turn;
  let next={...turn};
  if(typeof payload?.environment_phase==='string'&&payload.environment_phase){
+  const saving=['saving_outputs','saving_checkpoint','verifying_checkpoint'].includes(payload.environment_phase);
+  if(turn.state==='CLEANING'||(turn.state==='CHECKPOINTING'&&!saving))return turn;
   next.environment_phase=payload.environment_phase;
   for(const key of environmentFields.slice(1)){
    if(Number.isFinite(Number(payload[key])))next[key]=Number(payload[key]);
   }
   const waitingForSandbox=sandboxWaitPhases.includes(payload.environment_phase);
+  if(saving){
+   next.state='CHECKPOINTING';
+   next.execution_stage='collection';
+   return next;
+  }
   next.execution_stage=waitingForSandbox?'sandbox_wait':'environment_restore';
   if(next.state==='QUEUED')next.state=waitingForSandbox?'RESTORING':'STARTING';
  }
@@ -26,7 +33,7 @@ function applyPayload(turn,payload){
   next.state=payload.state;
   next.execution_stage=payload.state==='QUEUED'?'queued':payload.state==='RESTORING'
    ?'sandbox_wait':payload.state==='STARTING'?'environment_restore':payload.state==='RUNNING'
-   ?'harness':terminalStages[payload.state]||next.execution_stage;
+   ?'harness':['CHECKPOINTING','CLEANING'].includes(payload.state)?'collection':terminalStages[payload.state]||next.execution_stage;
   if(!['RESTORING','STARTING'].includes(payload.state)){
    for(const key of environmentFields)delete next[key];
   }

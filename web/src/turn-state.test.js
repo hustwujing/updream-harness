@@ -69,3 +69,19 @@ describe('chat delivery while finishing a Turn',()=>{
   expect(mergeTurnStateEvents([turn],events)[0]).toBe(turn);
  });
 });
+
+it('shows committed collection progress and never reopens a closing or terminal turn',()=>{
+ const base={id:'turn',state:'RUNNING',execution_stage:'harness'};
+ function apply(turn,payload){
+  const events=recordTurnStateEvent(new Map(),{turn_id:'turn',sequence:12,payload});
+  return mergeTurnStateEvents([turn],events)[0];
+ }
+ const saving=apply(base,{environment_phase:'saving_outputs',environment_current:4,environment_total:8});
+ expect(shouldQueueNextTurn(saving)).toBe(true);
+ expect(environmentStageLabel(saving)).toContain('保存成果 4/8');
+ const snapshot={environment_phase:'saving_checkpoint',environment_bytes_current:1048576,environment_bytes_total:2097152};
+ expect(environmentStageLabel(apply(saving,snapshot))).toMatch(/保存工作区.*1.*2/);
+ const cleanup=apply(saving,{state:'CLEANING'});
+ expect(environmentStageLabel(apply(cleanup,snapshot))).toBe('');
+ expect(apply({...base,state:'COMPLETED'},snapshot).state).toBe('COMPLETED');
+});

@@ -14,6 +14,9 @@ const labels={
  restoring_user_skills:'恢复个人 Skill',
  materializing_input:'准备本轮输入',
  starting_harness:'启动 Harness',
+ saving_outputs:'保存成果',
+ saving_checkpoint:'保存工作区',
+ verifying_checkpoint:'校验并提交工作区',
 };
 
 function bytes(value){
@@ -25,7 +28,9 @@ function bytes(value){
 }
 
 export function environmentStageLabel(turn){
- if(!turn||!['sandbox_wait','environment_restore'].includes(turn.execution_stage))return '';
+ if(!turn||!['sandbox_wait','environment_restore','collection'].includes(turn.execution_stage))return '';
+ const closing=['saving_outputs','saving_checkpoint','verifying_checkpoint'].includes(turn.environment_phase);
+ if(closing!==(turn.execution_stage==='collection')||closing&&turn.state!=='CHECKPOINTING')return '';
  const label=labels[turn.environment_phase];if(!label)return '';
  const current=Number(turn.environment_current||0),total=Number(turn.environment_total||0),
   byteCurrent=Number(turn.environment_bytes_current||0),byteTotal=Number(turn.environment_bytes_total||0);
@@ -36,7 +41,8 @@ export function environmentStageLabel(turn){
   return `${label} ${current}/${total}${size}`;
  }
  if(turn.environment_phase==='restoring_checkpoint'&&byteTotal>0)return `${label} · ${bytes(byteTotal)}`;
- if(turn.environment_phase==='materializing_input'&&total>0){
+ if(turn.environment_phase==='saving_checkpoint'&&byteTotal>0)return label+' · '+bytes(byteCurrent)+'/'+bytes(byteTotal);
+ if(['saving_outputs','materializing_input'].includes(turn.environment_phase)&&total>0){
   const size=byteTotal>0?` · ${bytes(byteCurrent)}/${bytes(byteTotal)}`:'';
   return `${label} ${current}/${total}${size}`;
  }

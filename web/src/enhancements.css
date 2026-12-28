@@ -632,3 +632,8 @@ main.thread-opening > :not(.topbar),main.thread-opening .top-actions {visibility
 .older-messages:disabled {opacity:.65;cursor:progress}
 
 .message-text-preview { white-space:pre-wrap; overflow-wrap:anywhere }
+
+.project-filter { display:flex; align-items:center; gap:8px; margin:6px 0 10px; }
+.project-filter input { flex:1; min-width:0; padding:7px 9px; border:1px solid #ccd9d6; border-radius:7px; }
+.project-filter small { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.project-more { width:100%; margin:8px 0; padding:8px; border-radius:7px; background:#edf4f2; color:#13564e; }

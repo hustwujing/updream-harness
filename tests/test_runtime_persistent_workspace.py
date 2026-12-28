@@ -160,3 +160,18 @@ async def test_host_runtime_client_surfaces_stable_quota_error():
         runtime_url='http://runtime',metadata={})
     with pytest.raises(RuntimeTransferError,match='persistent_workspace_quota_exceeded'):
         await runtime.publish_persistent_checkpoint(sandbox,'sha256:'+'c'*64,10)
+
+
+async def test_persistent_mirror_uses_verified_snapshot_not_second_workspace_walk(tmp_path):
+    value,workspace,mount=mirror(tmp_path)
+    (workspace/'project/source.txt').write_text('v1')
+    source=tmp_path/'snapshot.tar'
+    value.build_archive(source)
+    digest=hashlib.sha256(source.read_bytes()).hexdigest()
+    (workspace/'project/source.txt').write_text('v2')
+    value.build_archive=lambda path:pytest.fail('workspace repacked')
+    result=await value.publish(digest,source.stat().st_size,source)
+    assert result['sha256']==digest
+    assert value._paths(digest)[0].read_bytes()==source.read_bytes()
+    with pytest.raises(ValueError,match='persistent_workspace_checkpoint_changed'):
+        await value.publish('f'*64,source.stat().st_size,source)

@@ -73,8 +73,11 @@ FACTS = COHORT + """
 )
 SELECT h.turn_id,t.internal,t.state,t.error_code,calls,comparable,errors,repeats,result_bytes,jobs,failed_jobs,overlap,
  coalesce(shared_inputs,0) shared_inputs,
- (SELECT count(*) FROM artifacts a WHERE a.turn_id=h.turn_id AND NOT a.partial) artifacts,
- (SELECT count(*) FROM artifacts a WHERE a.turn_id=h.turn_id AND NOT a.partial
+ (SELECT count(*) FROM artifacts a WHERE a.turn_id=h.turn_id AND a.path LIKE 'input/%') input_snapshots,
+ (SELECT count(*) FROM artifacts a WHERE a.turn_id=h.turn_id AND NOT a.partial AND a.path NOT LIKE 'input/%') artifacts,
+ (SELECT count(distinct a.id) FROM items i JOIN artifacts a ON i.payload_json->>'artifact_id'=a.id
+    WHERE i.turn_id=h.turn_id AND i.type='artifact' AND NOT a.partial AND a.path NOT LIKE 'input/%') visible_outputs,
+ (SELECT count(*) FROM artifacts a WHERE a.turn_id=h.turn_id AND NOT a.partial AND a.path NOT LIKE 'input/%'
      AND a.mime ~ '^(video|audio|image)/') media_files
 FROM high h LEFT JOIN turns t ON t.id=h.turn_id LEFT JOIN tools x ON x.turn_id=h.turn_id
 LEFT JOIN jobs_data j ON j.origin_turn_id=h.turn_id LEFT JOIN bindings b ON b.origin_turn_id=h.turn_id
@@ -95,6 +98,7 @@ def analyze(rows, facts, rates=None):
         data['error']=code if code in ERRORS else 'other' if code else None
         if data['state'] is None:
             data['artifacts']=data['media_files']=data['shared_inputs']=None
+            data['input_snapshots']=data['visible_outputs']=None
         usage=summarize([(key,bool(job),*tail) for key,job,*tail in items],rates)
         prev={}
         increases=[]

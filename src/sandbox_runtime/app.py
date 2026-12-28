@@ -191,6 +191,7 @@ class Configure(BaseModel):
 
 
 class PersistentCheckpoint(BaseModel):
+    snapshot_id:str=Field(default="",pattern=r"^(?:[0-9a-f]{32})?$")
     sha256:str=Field(pattern=r'^[0-9a-f]{64}$')
     size:int=Field(ge=0,le=MAX_CHECKPOINT_BYTES)
 
@@ -2063,7 +2064,15 @@ def create_app() -> FastAPI:
 
     @app.post('/v1/persistent-workspace/checkpoints')
     async def publish_persistent_checkpoint(value:PersistentCheckpoint):
-        try:return await persistent_workspace.publish(value.sha256,value.size)
+        try:
+            source=None
+            if value.snapshot_id:
+                selected=checkpoint_snapshots.get(value.snapshot_id)
+                if selected is not None:
+                    source,meta=selected
+                    if meta["sha256"]!=value.sha256 or meta["size"]!=value.size:
+                        raise ValueError("persistent_workspace_checkpoint_changed")
+            return await persistent_workspace.publish(value.sha256,value.size,source)
         except ValueError as exc:raise HTTPException(409,str(exc)) from None
 
     @app.post('/v1/persistent-workspace/restore')

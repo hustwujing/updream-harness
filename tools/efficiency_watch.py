@@ -150,6 +150,9 @@ WITH cohort AS MATERIALIZED (
  FROM events e JOIN cohort c ON c.id=e.turn_id WHERE kind='state'
 ), milestones AS (
  SELECT turn_id,
+  min(e.created_at) FILTER(WHERE kind='state' AND payload_json->>'state'='CHECKPOINTING') saving_at,
+  min(e.created_at) FILTER(WHERE kind='state' AND payload_json->>'state'='CLEANING') cleaning_at,
+  max(e.created_at) FILTER(WHERE kind='state' AND payload_json->>'state'='COMPLETED') completed_at,
   min(e.created_at) FILTER(WHERE kind='state' AND payload_json->>'state'='RUNNING') running_at,
   min(e.created_at) FILTER(WHERE kind='step_started' AND payload_json?'model_request_id') requested_at,
   min(e.created_at) FILTER(WHERE kind='step_progress' AND payload_json->>'phase'='streaming'
@@ -162,11 +165,15 @@ WITH cohort AS MATERIALIZED (
 ), samples AS (
  SELECT turn_id,phase,sum(end_at-created_at) elapsed FROM boundaries
  WHERE phase IN ('allocating_sandbox','configuring_runtime','restoring_checkpoint',
-   'mounting_project_files','materializing_input','materializing_project_files','starting_harness')
+   'mounting_project_files','materializing_input','materializing_project_files','starting_harness',
+   'saving_outputs','saving_checkpoint','verifying_checkpoint')
  GROUP BY turn_id,phase HAVING bool_and(end_at IS NOT NULL)
  UNION ALL SELECT id,'admission',admitted_at-created_at FROM cohort
  UNION ALL SELECT turn_id,'first_public_text',text_at-c.created_at FROM milestones JOIN cohort c ON c.id=turn_id
  UNION ALL SELECT turn_id,'admitted_to_running',running_at-c.admitted_at FROM milestones JOIN cohort c ON c.id=turn_id
+ UNION ALL SELECT turn_id,'finish_total',completed_at-saving_at FROM milestones
+ UNION ALL SELECT turn_id,'workspace_save',cleaning_at-saving_at FROM milestones WHERE completed_at IS NOT NULL
+ UNION ALL SELECT turn_id,'cleanup',completed_at-cleaning_at FROM milestones
  UNION ALL SELECT turn_id,'running_to_request',requested_at-running_at FROM milestones
  UNION ALL SELECT turn_id,'request_to_first_stream',streaming_at-requested_at FROM milestones
  UNION ALL SELECT turn_id,'stream_to_text',text_at-streaming_at FROM milestones

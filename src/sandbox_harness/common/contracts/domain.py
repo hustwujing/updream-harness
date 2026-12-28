@@ -328,7 +328,7 @@ class TurnView(BaseModel):
         "restoring_checkpoint","verifying_project_files","reusing_project_files",
         "updating_project_files","adding_project_files","deleting_project_files",
         "materializing_project_files","mounting_project_files","restoring_user_skills","materializing_input",
-        "starting_harness"] = ""
+        "starting_harness","saving_outputs","saving_checkpoint","verifying_checkpoint"] = ""
     environment_current: int = Field(default=0, ge=0)
     environment_total: int = Field(default=0, ge=0)
     environment_bytes_current: int = Field(default=0, ge=0)

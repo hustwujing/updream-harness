@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from sqlalchemy import (select, update)
+from sqlalchemy import (func, select, update)
 from sqlalchemy.ext.asyncio import (AsyncSession)
 from sqlalchemy.dialects.postgresql import (insert as postgresql_insert)
 from sqlalchemy.dialects.sqlite import (insert as sqlite_insert)
@@ -33,76 +33,101 @@ class FilesTransactions:
     async def publish_artifact(self, thread_id: str, turn_id: str, *, path: str, sha256: str,
                                size: int, mime: str, object_ref: str, partial: bool,
                                lease_owner: str, recovery_generation: int) -> tuple[Artifact, ProjectFile, bool]:
+        rows=await self.publish_artifacts(thread_id,turn_id,[
+            dict(path=path,sha256=sha256,size=size,mime=mime,object_ref=object_ref)],
+            partial=partial,lease_owner=lease_owner,recovery_generation=recovery_generation)
+        return rows[0]
+
+    @observed("db.artifacts.publish_batch")
+    async def publish_artifacts(self,thread_id:str,turn_id:str,entries:list[dict],*,
+                                partial:bool,lease_owner:str,recovery_generation:int):
+        """One ordered, fenced transaction. Cleanup is permitted only after return."""
+        if not 1<=len(entries)<=32 or len({r['path'] for r in entries})!=len(entries):
+            raise ValueError("artifact_batch_invalid")
+        results=[]
+        loaded=False
+        artifact_items={}
         async with self.connections.begin() as db:
             await self.require_lease(db, turn_id, lease_owner, recovery_generation)
             turn = await db.get(TurnRow, turn_id, with_for_update=True)
             if not turn or turn.thread_id != thread_id:
                 raise KeyError("turn_not_found")
-            artifact_row = (await db.execute(select(ArtifactRow).where(
-                ArtifactRow.turn_id == turn_id,
-                ArtifactRow.path == path,ArtifactRow.sha256 == sha256).order_by(
-                ArtifactRow.created_at,ArtifactRow.id).limit(1).with_for_update())).scalar_one_or_none()
-            authoritative = None
-            if artifact_row is None and not partial:
-                base = select(JobArtifactRow).join(JobRow,JobRow.id==JobArtifactRow.job_id).where(
-                    JobRow.thread_id==thread_id,JobArtifactRow.filename==path,
-                    JobArtifactRow.output_disposition==OutputDisposition.DELIVERY.value,
-                    JobArtifactRow.state=='reviewed')
-                authoritative=(await db.execute(base.where(JobArtifactRow.sha256==sha256,
-                    JobArtifactRow.size==size,JobArtifactRow.mime==mime).order_by(
-                    JobArtifactRow.created_at,JobArtifactRow.id).limit(1).with_for_update()
-                )).scalar_one_or_none()
-                if authoritative is None:
-                    query=base if turn.internal else base.where(JobRow.origin_turn_id==turn_id)
-                    candidates=list((await db.execute(query.order_by(
-                        JobArtifactRow.created_at,JobArtifactRow.id).limit(2).with_for_update()
-                    )).scalars().all())
-                    if len(candidates)==1:authoritative=candidates[0]
-            if authoritative is not None:
-                artifact_row=await db.get(ArtifactRow,authoritative.artifact_id,with_for_update=True)
-                project_row,_=await self._register_project_file_locked(db,thread_id,
-                    path='artifacts/'+path,source_type='artifact',source_turn_id=turn_id,
-                    sha256=authoritative.sha256,size=authoritative.size,mime=authoritative.mime,
-                    object_ref=authoritative.object_ref)
-            else:
-                project_row, project_created = await self._register_project_file_locked(db, thread_id,
-                    path="artifacts/" + path, source_type="artifact", source_turn_id=turn_id,
-                    sha256=sha256, size=size, mime=mime, object_ref=object_ref)
-                if artifact_row is None and not project_created and project_row.source_turn_id != turn_id:
-                    artifact_row = (await db.execute(select(ArtifactRow).where(
-                        ArtifactRow.turn_id == project_row.source_turn_id,
-                        ArtifactRow.path == path, ArtifactRow.sha256 == sha256,
-                        ArtifactRow.partial == False).order_by(
-                        ArtifactRow.created_at, ArtifactRow.id).limit(1).with_for_update()
+            for entry in entries:
+                path,sha256,size,mime,object_ref=(entry[k] for k in
+                    ('path','sha256','size','mime','object_ref'))
+                artifact_row = (await db.execute(select(ArtifactRow).where(
+                    ArtifactRow.turn_id == turn_id,
+                    ArtifactRow.path == path,ArtifactRow.sha256 == sha256).order_by(
+                    ArtifactRow.created_at,ArtifactRow.id).limit(1).with_for_update())).scalar_one_or_none()
+                authoritative = None
+                if artifact_row is None and not partial:
+                    base = select(JobArtifactRow).join(JobRow,JobRow.id==JobArtifactRow.job_id).where(
+                        JobRow.thread_id==thread_id,JobArtifactRow.filename==path,
+                        JobArtifactRow.output_disposition==OutputDisposition.DELIVERY.value,
+                        JobArtifactRow.state=='reviewed')
+                    authoritative=(await db.execute(base.where(JobArtifactRow.sha256==sha256,
+                        JobArtifactRow.size==size,JobArtifactRow.mime==mime).order_by(
+                        JobArtifactRow.created_at,JobArtifactRow.id).limit(1).with_for_update()
                     )).scalar_one_or_none()
-            created = artifact_row is None
-            if created:
-                artifact_row = ArtifactRow(id=identifier(), turn_id=turn_id, path=path,
-                    sha256=sha256, size=size, mime=mime, object_ref=object_ref,
-                    partial=partial, created_at=now())
-                db.add(artifact_row)
-            elif partial and not artifact_row.partial:
-                artifact_row.partial = True
-            artifact_items = (await db.execute(select(ItemRow).where(
-                ItemRow.thread_id == thread_id, ItemRow.type == ItemType.ARTIFACT.value
-            ).with_for_update())).scalars().all()
-            item = next((row for row in artifact_items
-                if json.loads(row.payload_json).get("artifact_id") == artifact_row.id), None)
-            if item is None:
-                timestamp = now(); sequence = await self.next_item_sequence(db, thread_id)
-                db.add(ItemRow(id=identifier(), thread_id=thread_id, turn_id=turn_id,
-                    sequence=sequence, type=ItemType.ARTIFACT.value, status="completed",
-                    summary=path, payload_json=json.dumps({"artifact_id":artifact_row.id,
-                        "mime":artifact_row.mime,"size":artifact_row.size,
-                        "partial":artifact_row.partial}),
-                    created_at=timestamp, updated_at=timestamp))
-            else:
-                payload = json.loads(item.payload_json)
-                if payload.get("partial") is not artifact_row.partial:
-                    payload["partial"] = artifact_row.partial
-                    item.payload_json = json.dumps(payload); item.updated_at = now()
-        artifact = Artifact.model_validate({key:getattr(artifact_row,key) for key in Artifact.model_fields})
-        return artifact, self.project_file_view(project_row), created
+                    if authoritative is None:
+                        query=base if turn.internal else base.where(JobRow.origin_turn_id==turn_id)
+                        candidates=list((await db.execute(query.order_by(
+                            JobArtifactRow.created_at,JobArtifactRow.id).limit(2).with_for_update()
+                        )).scalars().all())
+                        if len(candidates)==1:authoritative=candidates[0]
+                if authoritative is not None:
+                    artifact_row=await db.get(ArtifactRow,authoritative.artifact_id,with_for_update=True)
+                    project_row,_=await self._register_project_file_locked(db,thread_id,
+                        path='artifacts/'+path,source_type='artifact',source_turn_id=turn_id,
+                        sha256=authoritative.sha256,size=authoritative.size,mime=authoritative.mime,
+                        object_ref=authoritative.object_ref)
+                else:
+                    project_row, project_created = await self._register_project_file_locked(db, thread_id,
+                        path="artifacts/" + path, source_type="artifact", source_turn_id=turn_id,
+                        sha256=sha256, size=size, mime=mime, object_ref=object_ref)
+                    if not partial and artifact_row is None and not project_created and project_row.source_turn_id != turn_id:
+                        artifact_row = (await db.execute(select(ArtifactRow).where(
+                            ArtifactRow.turn_id == project_row.source_turn_id,
+                            ArtifactRow.path == path, ArtifactRow.sha256 == sha256,
+                            ArtifactRow.partial == False).order_by(
+                            ArtifactRow.created_at, ArtifactRow.id).limit(1).with_for_update()
+                        )).scalar_one_or_none()
+                created = artifact_row is None
+                if created:
+                    artifact_row = ArtifactRow(id=identifier(), turn_id=turn_id, path=path,
+                        sha256=sha256, size=size, mime=mime, object_ref=object_ref,
+                        partial=partial, created_at=now())
+                    db.add(artifact_row)
+                elif partial and not artifact_row.partial:
+                    artifact_row.partial = True
+                if not created and not loaded:
+                    rows=(await db.execute(select(ItemRow).where(
+                        ItemRow.thread_id==thread_id,ItemRow.type==ItemType.ARTIFACT.value
+                    ).with_for_update())).scalars()
+                    for row in rows:
+                        artifact_items[json.loads(row.payload_json).get("artifact_id")]=row
+                    loaded=True
+                item=artifact_items.get(artifact_row.id)
+                if item is None:
+                    timestamp = now(); sequence = await self.next_item_sequence(db, thread_id)
+                    item=ItemRow(id=identifier(), thread_id=thread_id, turn_id=turn_id,
+                        sequence=sequence, type=ItemType.ARTIFACT.value, status="completed",
+                        summary=path, payload_json=json.dumps({"artifact_id":artifact_row.id,
+                            "mime":artifact_row.mime,"size":artifact_row.size,
+                            "partial":artifact_row.partial}),
+                        created_at=timestamp, updated_at=timestamp)
+                    db.add(item)
+                    artifact_items[artifact_row.id]=item
+                else:
+                    payload = json.loads(item.payload_json)
+                    if payload.get("partial") is not artifact_row.partial:
+                        payload["partial"] = artifact_row.partial
+                        item.payload_json = json.dumps(payload); item.updated_at = now()
+                results.append((Artifact.model_validate({key:getattr(artifact_row,key)
+                    for key in Artifact.model_fields}),self.project_file_view(project_row),created))
+            await db.flush()
+            self.require_lease_row(turn,lease_owner,recovery_generation)
+        return results
 
 
     async def mark_turn_artifacts_partial(self, turn_id: str, *, lease_owner: str,
@@ -217,18 +242,23 @@ class FilesTransactions:
         return self.project_file_view(row),True
 
 
+    @staticmethod
+    def _latest_files_query(thread_id:str):
+        # Include tombstones in the max; otherwise a deleted path would reappear.
+        versions=(select(ProjectFileRow.path,func.max(ProjectFileRow.version).label("version"))
+            .where(ProjectFileRow.thread_id==thread_id).group_by(ProjectFileRow.path).subquery())
+        return (select(ProjectFileRow).join(versions,
+            (ProjectFileRow.path==versions.c.path)&(ProjectFileRow.version==versions.c.version))
+            .where(ProjectFileRow.thread_id==thread_id).order_by(ProjectFileRow.path))
+
     async def current_project_files(self, thread_id: str, owner_id: str | None = None) -> list[ProjectFile]:
         async with self.connections() as db:
-            query = select(ProjectFileRow).join(ThreadRow, ThreadRow.id == ProjectFileRow.thread_id).where(
-                ProjectFileRow.thread_id == thread_id)
+            query=self._latest_files_query(thread_id)
             if owner_id is not None:
-                query = query.where(ThreadRow.owner_id == owner_id)
-            rows = (await db.execute(query.order_by(ProjectFileRow.path, ProjectFileRow.version.desc()))).scalars().all()
-        current = {}
-        for row in rows:
-            current.setdefault(row.path, row)
-        return [self.project_file_view(current[path]) for path in sorted(current)
-            if not current[path].deleted and valid_project_file_path(current[path].path, current[path].source_type)]
+                query=query.join(ThreadRow,ThreadRow.id==ProjectFileRow.thread_id).where(ThreadRow.owner_id==owner_id)
+            rows=(await db.execute(query)).scalars().all()
+        return [self.project_file_view(row) for row in rows
+                if not row.deleted and valid_project_file_path(row.path,row.source_type)]
 
 
     async def freeze_turn_project_files(self, turn_id: str, thread_id: str, *,
@@ -242,16 +272,11 @@ class FilesTransactions:
                 TurnProjectFileRow.turn_id == turn_id).order_by(TurnProjectFileRow.path))).scalars().all()
             if turn.project_files_frozen:
                 return [self.turn_project_file_view(row) for row in existing]
-            rows = (await db.execute(select(ProjectFileRow).where(
-                ProjectFileRow.thread_id == thread_id).order_by(
-                ProjectFileRow.path, ProjectFileRow.version.desc()).with_for_update())).scalars().all()
-            current: dict[str, ProjectFileRow] = {}
-            for row in rows:
-                current.setdefault(row.path, row)
+            rows=(await db.execute(self._latest_files_query(thread_id)
+                .with_for_update(of=ProjectFileRow))).scalars().all()
             timestamp = now()
             snapshots = []
-            for path in sorted(current):
-                source = current[path]
+            for source in rows:
                 if source.deleted or not valid_project_file_path(source.path, source.source_type):
                     continue
                 snapshot = TurnProjectFileRow(id=identifier(), turn_id=turn_id,

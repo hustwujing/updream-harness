@@ -11,7 +11,7 @@ import mimetypes
 import re
 from pathlib import PurePosixPath
 from collections import defaultdict,OrderedDict
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 import httpx
@@ -1343,43 +1343,89 @@ class Broker:
     async def _persist_checkpoint(self,sandbox,thread_id:str,turn_id:str,
             native_thread_id:str,partial:bool,downloads:list)->str:
         generation=self.leases.get(turn_id)
-        archive=await self.runtime.checkpoint(sandbox,maximum=self.settings.max_checkpoint_bytes)
-        downloads.append(archive)
-        checkpoint_ref, _ = await asyncio.to_thread(self.objects.put_file, archive.path,
-            digest=archive.sha256, size=archive.size)
-        staged=await self.store.stage_checkpoint_version(thread_id,checkpoint_ref,
-            native_thread_id,size=archive.size,source_turn_id=turn_id,partial=partial,
-            lease_owner=self.instance_id,recovery_generation=generation)
-        try:
-            verification=await asyncio.to_thread(verify_checkpoint_archive,archive.path,
-                expected_size=archive.size,expected_sha256=archive.sha256,
-                harness=sandbox.harness.value,native_thread_id=native_thread_id)
-        except ValueError as exc:
-            await self.store.invalidate_checkpoint_version(staged['id'],str(exc))
-            raise
-        await self.store.verify_checkpoint_version(staged['id'],verification)
-        await self.store.activate_checkpoint_version(staged['id'],
-            lease_owner=self.instance_id,recovery_generation=generation)
-        try:
-            accelerated=await self.runtime.publish_persistent_checkpoint(
-                sandbox,checkpoint_ref,archive.size)
-            if accelerated:event('persistent_workspace.checkpoint_published',
-                thread_id=thread_id,turn_id=turn_id,bytes=archive.size)
-        except Exception as exc:
-            if (isinstance(exc,RuntimeTransferError)
-                    and exc.error_code=='persistent_workspace_quota_exceeded'
-                    and self.workspace_policy):
-                try:
-                    thread=await self.store.get_thread(thread_id)
-                    if thread:await self.store.request_persistent_workspace_expand(
-                        thread.owner_id,self.workspace_policy)
-                except Exception as scheduling:
-                    event('persistent_workspace.expand_schedule_failed',level=logging.WARNING,
-                        thread_id=thread_id,turn_id=turn_id,exc=scheduling)
-            event('persistent_workspace.checkpoint_publish_failed',level=logging.WARNING,
-                thread_id=thread_id,turn_id=turn_id,exc=exc)
-        event("workspace.checkpoint.persisted",bytes=archive.size,partial=partial)
-        return checkpoint_ref
+        async def progress(done,total):
+            await self._environment_phase(turn_id,"saving_checkpoint",
+                bytes_current=done,bytes_total=total)
+        async with AsyncExitStack() as scope:
+            options={}
+            if isinstance(self.runtime,RuntimeClient):
+                thread=await self.store.get_thread(thread_id)
+                previous=thread.checkpoint_ref if thread else None
+                options=dict(scope=scope,progress=None if partial else progress)
+                if previous:
+                    options["base"]=object_chunks(self.objects,previous,
+                        maximum=self.settings.max_checkpoint_bytes)
+            archive=await self.runtime.checkpoint(sandbox,maximum=self.settings.max_checkpoint_bytes,**options)
+            downloads.append(archive)
+            if not partial:
+                await self._environment_phase(turn_id,"verifying_checkpoint",bytes_total=archive.size)
+            checkpoint_ref, _ = await asyncio.to_thread(self.objects.put_file, archive.path,
+                digest=archive.sha256, size=archive.size)
+            staged=await self.store.stage_checkpoint_version(thread_id,checkpoint_ref,
+                native_thread_id,size=archive.size,source_turn_id=turn_id,partial=partial,
+                lease_owner=self.instance_id,recovery_generation=generation)
+            try:
+                verification=await asyncio.to_thread(verify_checkpoint_archive,archive.path,
+                    expected_size=archive.size,expected_sha256=archive.sha256,
+                    harness=sandbox.harness.value,native_thread_id=native_thread_id)
+            except ValueError as exc:
+                await self.store.invalidate_checkpoint_version(staged['id'],str(exc))
+                raise
+            await self.store.verify_checkpoint_version(staged['id'],verification)
+            await self.store.activate_checkpoint_version(staged['id'],
+                lease_owner=self.instance_id,recovery_generation=generation)
+            try:
+                accelerated=await self.runtime.publish_persistent_checkpoint(
+                    sandbox,checkpoint_ref,archive.size,
+                    **({"snapshot_id":archive.snapshot_id} if getattr(archive,"snapshot_id","") else {}))
+                if accelerated:event('persistent_workspace.checkpoint_published',
+                    thread_id=thread_id,turn_id=turn_id,bytes=archive.size)
+            except Exception as exc:
+                if (isinstance(exc,RuntimeTransferError)
+                        and exc.error_code=='persistent_workspace_quota_exceeded'
+                        and self.workspace_policy):
+                    try:
+                        thread=await self.store.get_thread(thread_id)
+                        if thread:await self.store.request_persistent_workspace_expand(
+                            thread.owner_id,self.workspace_policy)
+                    except Exception as scheduling:
+                        event('persistent_workspace.expand_schedule_failed',level=logging.WARNING,
+                            thread_id=thread_id,turn_id=turn_id,exc=scheduling)
+                event('persistent_workspace.checkpoint_publish_failed',level=logging.WARNING,
+                    thread_id=thread_id,turn_id=turn_id,exc=exc)
+            event("workspace.checkpoint.persisted",bytes=archive.size,partial=partial)
+            return checkpoint_ref
+
+    async def _stage_delivery(self,sandbox,item,downloads,prior):
+        path=item["path"]
+        size=item["size"]
+        digest=item["sha256"]
+        mime=item.get("mime") or mimetypes.guess_type(path)[0] or "application/octet-stream"
+        entry=dict(path=path,size=size,sha256=digest,mime=mime)
+        if prior and (prior.sha256,prior.size,prior.mime)==(digest,size,mime):
+            # Never resolve an object reference from untrusted Runtime metadata.
+            # The frozen same-Turn file is the only authorized reuse candidate.
+            def verify_prior():
+                hasher=hashlib.sha256()
+                count=0
+                for block in self.objects.iter_bytes(prior.object_ref,maximum=size):
+                    count+=len(block)
+                    hasher.update(block)
+                return count==size and hasher.hexdigest()==digest
+            try:
+                if await asyncio.to_thread(verify_prior):
+                    return {**entry,"object_ref":prior.object_ref},None
+            except Exception:
+                event("artifact.reuse.unavailable",reason="prior_unavailable")
+        value=await self.runtime.artifact(sandbox,path,maximum=size)
+        downloads.append(value)
+        if size!=value.size or digest!=value.sha256:
+            raise ValueError("runtime_artifact_identity_mismatch")
+        ref,stored=await asyncio.to_thread(self.objects.put_file,value.path,
+            digest=digest,size=size)
+        if stored!=digest:
+            raise ValueError("runtime_artifact_identity_mismatch")
+        return {**entry,"object_ref":ref},value
 
     @observed("workspace.save")
     async def _save_workspace(self, sandbox, thread_id: str, turn_id: str,
@@ -1396,45 +1442,78 @@ class Broker:
             site_roots = {PurePosixPath(item["path"]).parent.as_posix()
                 for item in runtime_artifacts if PurePosixPath(item["path"]).name.lower() == "index.html"}
             site_files: dict[str, dict[str, object]] = {root:{} for root in site_roots}
-            for item in runtime_artifacts:
-                path = item["path"]
-                remaining = self.settings.max_artifact_bytes - total
-                value = await self.runtime.artifact(sandbox, path, maximum=remaining)
-                downloads.append(value); total += value.size
-                if item.get("size") != value.size or item.get("sha256") != value.sha256:
-                    raise ValueError("runtime_artifact_identity_mismatch")
-                object_ref, digest = await asyncio.to_thread(self.objects.put_file, value.path,
-                    digest=value.sha256, size=value.size)
-                artifact, _, _ = await self.store.publish_artifact(thread_id, turn_id, path=path,
-                    sha256=digest, size=value.size, mime=item.get("mime") or
-                    mimetypes.guess_type(path)[0] or "application/octet-stream", object_ref=object_ref,
-                    partial=partial, lease_owner=self.instance_id, recovery_generation=generation)
-                event("artifact.persisted",artifact_id=artifact.id,bytes=value.size,partial=partial)
-                cleanup=item.get("cleanup_source")
-                if not partial and isinstance(cleanup,dict):
-                    try:
-                        receipt=await self.runtime.cleanup_artifact_source(sandbox,
-                            output_path=path,output_sha256=digest,
-                            source_path=str(cleanup.get("source_path") or ""),
-                            source_sha256=str(cleanup.get("source_sha256") or ""))
-                        if not isinstance(receipt,dict) or not (
-                                receipt.get("cleaned") or receipt.get("absent")):
-                            raise ValueError("delivery_source_cleanup_receipt_invalid")
-                        event("artifact.source.cleaned",artifact_id=artifact.id,
-                            reason="delivery_cleanup_source")
-                    except Exception as exc:
-                        logger.warning("Delivery source cleanup retained turn=%s error=%s",
-                            turn_id,type(exc).__name__)
-                        await self.store.append_event(turn_id,EventKind.WARNING,{
-                            "code":"delivery_source_cleanup_failed",
-                            "detail":"交付成果已保存，但工作区源副本暂未清理。"},
-                            lease_owner=self.instance_id,recovery_generation=generation)
-                pure = PurePosixPath(path)
-                for root in site_roots:
-                    root_path = PurePosixPath(root)
-                    try: relative = pure.relative_to(root_path).as_posix()
-                    except ValueError: continue
-                    site_files[root][relative] = value.path
+            sizes=[item.get("size") for item in runtime_artifacts]
+            if any(type(n) is not int or n<0 for n in sizes):
+                raise ValueError("runtime_artifact_identity_mismatch")
+            if sum(sizes)>self.settings.max_artifact_bytes:
+                raise RuntimeTransferError("artifact_too_large")
+            count=len(runtime_artifacts)
+            if len({item["path"] for item in runtime_artifacts})!=count:
+                raise ValueError("runtime_artifact_identity_mismatch")
+            frozen={}
+            if count and not partial:
+                await self._environment_phase(turn_id,"saving_outputs",total=count,bytes_total=sum(sizes))
+                if not site_roots:
+                    frozen={f.path:f for f in await self.store.turn_project_files(turn_id)
+                            if f.source_type=="artifact"}
+            width=min(16,max(1,self.settings.runtime_project_file_concurrency))
+            reused=0
+            last_progress=0
+            total_size=sum(sizes)
+            for offset in range(0,count,width):
+                batch=runtime_artifacts[offset:offset+width]
+                tasks=[asyncio.create_task(self._stage_delivery(sandbox,item,downloads,
+                    None if item.get("cleanup_source") else frozen.get("artifacts/"+item["path"])))
+                    for item in batch]
+                try:
+                    staged=await asyncio.gather(*tasks)
+                except BaseException:
+                    for task in tasks:task.cancel()
+                    await asyncio.gather(*tasks,return_exceptions=True)
+                    raise
+                published=await self.store.publish_artifacts(thread_id,turn_id,
+                    [entry for entry,_ in staged],partial=partial,
+                    lease_owner=self.instance_id,recovery_generation=generation)
+                for item,(entry,value),(artifact,project_file,_) in zip(batch,staged,published,strict=True):
+                    path=entry["path"]
+                    digest=entry["sha256"]
+                    total+=entry["size"]
+                    reused+=int(value is None)
+                    event("artifact.persisted",artifact_id=artifact.id,bytes=entry["size"],partial=partial)
+                    cleanup=item.get("cleanup_source")
+                    if not partial and isinstance(cleanup,dict):
+                        try:
+                            if (artifact.sha256!=digest or project_file.sha256!=digest
+                                    or artifact.size!=entry["size"] or project_file.size!=entry["size"]):
+                                raise ValueError("delivery_source_identity_mismatch")
+                            receipt=await self.runtime.cleanup_artifact_source(sandbox,
+                                output_path=path,output_sha256=digest,
+                                source_path=str(cleanup.get("source_path") or ""),
+                                source_sha256=str(cleanup.get("source_sha256") or ""))
+                            if not isinstance(receipt,dict) or not (
+                                    receipt.get("cleaned") or receipt.get("absent")):
+                                raise ValueError("delivery_source_cleanup_receipt_invalid")
+                            event("artifact.source.cleaned",artifact_id=artifact.id,
+                                reason="delivery_cleanup_source")
+                        except Exception as exc:
+                            logger.warning("Delivery source cleanup retained turn=%s error=%s",
+                                turn_id,type(exc).__name__)
+                            await self.store.append_event(turn_id,EventKind.WARNING,{
+                                "code":"delivery_source_cleanup_failed",
+                                "detail":"交付成果已保存，但工作区源副本暂未清理。"},
+                                lease_owner=self.instance_id,recovery_generation=generation)
+                    pure = PurePosixPath(path)
+                    for root in site_roots:
+                        root_path = PurePosixPath(root)
+                        try: relative = pure.relative_to(root_path).as_posix()
+                        except ValueError: continue
+                        site_files[root][relative] = value.path
+                completed=offset+len(batch)
+                if not partial and (completed==count or completed-last_progress>=max(1,count//10)):
+                    await self._environment_phase(turn_id,"saving_outputs",current=completed,
+                        total=count,bytes_current=total,bytes_total=total_size)
+                    last_progress=completed
+            event("workspace.outputs.saved",count=count,bytes=total,reused_count=reused)
             if not partial:
                 owner_id = await self.store.owner_id_for_thread(thread_id)
                 for root, files in site_files.items():

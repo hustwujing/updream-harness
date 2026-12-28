@@ -58,7 +58,7 @@ class PersistentWorkspaceMirror:
     def _digest(path:Path)->str:
         with path.open('rb') as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
 
-    def _publish(self,digest:str,size:int)->dict:
+    def _publish(self,digest:str,size:int,source:Path|None=None)->dict:
         archive,manifest=self._paths(digest)
         if manifest.is_file() and archive.is_file() and not manifest.is_symlink() and not archive.is_symlink():
             value=json.loads(manifest.read_text())
@@ -67,12 +67,19 @@ class PersistentWorkspaceMirror:
         self._prune(digest)
         temporary=archive.with_name('.'+archive.name+'.'+uuid.uuid4().hex)
         try:
-            try:self.build_archive(temporary)
+            def stage_archive():
+                if source is None:
+                    self.build_archive(temporary)
+                else:
+                    shutil.copyfile(source,temporary,follow_symlinks=False)
+                    if temporary.is_symlink():
+                        raise ValueError('persistent_workspace_checkpoint_changed')
+            try:stage_archive()
             except OSError as exc:
                 if exc.errno not in {errno.ENOSPC,getattr(errno,'EDQUOT',errno.ENOSPC)}:raise
                 temporary.unlink(missing_ok=True)
                 self._prune(digest,retain=0)
-                try:self.build_archive(temporary)
+                try:stage_archive()
                 except OSError as retry:
                     if retry.errno in {errno.ENOSPC,getattr(errno,'EDQUOT',errno.ENOSPC)}:
                         raise ValueError('persistent_workspace_quota_exceeded') from retry
@@ -104,8 +111,8 @@ class PersistentWorkspaceMirror:
             archive.unlink(missing_ok=True);manifest.unlink(missing_ok=True);deleted+=1
         return deleted
 
-    async def publish(self,digest:str,size:int)->dict:
-        async with self.lock:return await asyncio.to_thread(self._publish,digest,size)
+    async def publish(self,digest:str,size:int,source:Path|None=None)->dict:
+        async with self.lock:return await asyncio.to_thread(self._publish,digest,size,source)
 
     @staticmethod
     def _safe_member(member:tarfile.TarInfo,_destination):

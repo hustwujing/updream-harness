@@ -56,9 +56,17 @@ class CheckpointSnapshots:
                     filter=include_safe)
 
     @staticmethod
-    def _sha256(path: Path) -> str:
-        with path.open("rb") as stream:
-            return hashlib.file_digest(stream, "sha256").hexdigest()
+    def _describe(path: Path) -> tuple[str, list[str]]:
+        # The block index is optional and bounded. The full digest remains authoritative.
+        whole = hashlib.sha256()
+        blocks = []
+        indexed = path.stat().st_size <= 4096 * CHUNK_BYTES
+        with path.open("rb") as source:
+            while data := source.read(CHUNK_BYTES):
+                whole.update(data)
+                if indexed:
+                    blocks.append(hashlib.sha256(data).hexdigest())
+        return whole.hexdigest(), blocks
 
     def _manifest(self, snapshot_id: str) -> dict | None:
         archive, metadata = self._paths(snapshot_id)
@@ -92,9 +100,10 @@ class CheckpointSnapshots:
         archive, metadata = self._paths(snapshot_id)
         existing = self._manifest(snapshot_id)
         if existing:
-            if self._sha256(archive) != existing["sha256"]:
+            digest, blocks = self._describe(archive)
+            if digest != existing["sha256"]:
                 raise ValueError("checkpoint_snapshot_changed")
-            return self._public(existing)
+            return {**self._public(existing), "block_sha256": blocks}
         if archive.exists() or archive.is_symlink():
             if archive.is_symlink():
                 raise ValueError("checkpoint_snapshot_changed")
@@ -106,7 +115,7 @@ class CheckpointSnapshots:
             info = temporary.stat()
             if info.st_size > self.maximum:
                 raise ValueError("checkpoint_too_large")
-            digest = self._sha256(temporary)
+            digest, blocks = self._describe(temporary)
             temporary.chmod(0o400)
             temporary.replace(archive)
             info = archive.stat()
@@ -116,7 +125,7 @@ class CheckpointSnapshots:
             stage.write_text(json.dumps(value, sort_keys=True, separators=(",", ":")))
             stage.chmod(0o400)
             stage.replace(metadata)
-            return self._public(value)
+            return {**self._public(value), "block_sha256": blocks}
         finally:
             temporary.unlink(missing_ok=True)
 
