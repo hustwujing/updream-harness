@@ -413,6 +413,8 @@ class SandboxPool:
                     self._creating[harness] -= 1
 
     def _schedule_refill(self, harness: Harness) -> None:
+        if self._closed or self.targets[harness]<=len(self._warm[harness])+self._creating[harness]:
+            return
         task = asyncio.create_task(self._fill_harness(harness), name="sandbox-refill-" + harness.value)
         self._refill.add(task)
         task.add_done_callback(self._refill.discard)
@@ -522,6 +524,10 @@ class SandboxPool:
                       ownership_owner_id:str="",
                       workspace:PersistentWorkspaceMount|None=None,
                       minimum_remaining_seconds:float=0) -> Sandbox:
+        started=time.monotonic()
+        def acquired(source):
+            event("sandbox.acquisition.completed",turn_id=turn_id,harness=harness.value,
+                  operation=source,reused=source!="cold",duration_ms=round((time.monotonic()-started)*1000,3))
         async with self._thread_lock(thread_id):
             desired_image = image or self.images[harness]
             desired_profile=self.profile_resolver.resolve(harness,desired_image,
@@ -572,6 +578,7 @@ class SandboxPool:
                     attached.health_state = "ready"
                     attached.state=SandboxState.READY
                     attached.health_error = ""
+                    acquired("attached")
                     return attached
                 except SandboxNotFound:
                     async with self._lock:
@@ -653,6 +660,7 @@ class SandboxPool:
                             self._attached[thread_id]=sandbox
                             self._pending_allocations.pop(pending_key,None)
                             self._retained_allocations.pop(pending_key,None)
+                        acquired("retained")
                         return sandbox
                     except SandboxNotFound:
                         self._release_user_slot()
@@ -683,8 +691,19 @@ class SandboxPool:
                         if value.compatibility_key!=desired_profile.compatibility_key]
                     self._warm[harness]=[value for value in self._warm[harness]
                         if value.compatibility_key==desired_profile.compatibility_key]
-                    sandbox = (self._warm[harness].pop() if self._warm[harness]
-                        and not retain_unresolved_allocation and workspace is None else None)
+                    # Prefer the compatible instance closest to expiry that still
+                    # has enough local TTL. Provider verification remains mandatory.
+                    warm=self._warm[harness]
+                    if warm and not retain_unresolved_allocation and workspace is None:
+                        def priority(item):
+                            remaining=SandboxRenewal.remaining(item)
+                            if remaining is None:return (1,0)
+                            if remaining<=minimum_remaining_seconds:return (2,-remaining)
+                            return (0,remaining)
+                        sandbox=warm.pop(min(range(len(warm)),key=lambda i:priority(warm[i])))
+                    else:
+                        sandbox=None
+                    used_warm=sandbox is not None
                 for stale in incompatible_warm:
                     await self._delete_tracked(stale,user_slot=False)
                 if sandbox:
@@ -712,6 +731,7 @@ class SandboxPool:
                             minimum_remaining_seconds=minimum_remaining_seconds)
                         sandbox.warm = False
                     except SandboxNotFound:
+                        used_warm=False
                         sandbox=await self._create_for_owner(SandboxCreateRequest(harness=harness,
                             profile=desired_profile,environment=environment,
                             ttl_seconds=self.ttl_seconds,allocation_id=allocation_id,
@@ -761,6 +781,7 @@ class SandboxPool:
                     self._capacity_changed.set()
                 raise
             self._schedule_refill(harness)
+            acquired("warm" if used_warm else "cold")
             return sandbox
 
     @observed("sandbox.adopt")

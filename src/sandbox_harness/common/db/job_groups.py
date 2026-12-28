@@ -458,6 +458,13 @@ class JobGroupsTransactions:
             return [self.job_view(row) for row in rows]
 
 
+    async def list_jobs_for_thread_stages(self,thread_id,owner_id,turn_ids):
+        async with self.connections() as db:
+            rows=await db.execute(select(JobRow.origin_turn_id,JobRow.state,JobRow.kind).where(
+                JobRow.thread_id==thread_id,JobRow.owner_id==owner_id,
+                JobRow.origin_turn_id.in_(turn_ids)))
+            return rows.all()
+
     async def list_jobs_for_thread(self, thread_id: str) -> list[JobView]:
         async with self.connections() as db:
             rows = (await db.execute(select(JobRow,JobGroupRow.public_title).join(

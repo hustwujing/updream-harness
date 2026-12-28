@@ -310,6 +310,13 @@ class MediaJobsTransactions:
             return {"job_id": row.id, "output_role": role, "project_path": primary_path}
 
 
+    async def list_media_jobs_stages(self,thread_id,owner_id,turn_ids):
+        async with self.connections() as db:
+            rows=await db.execute(select(MediaJobRow.turn_id,MediaJobRow.status,MediaJobRow.phase).where(
+                MediaJobRow.thread_id==thread_id,MediaJobRow.owner_id==owner_id,
+                MediaJobRow.turn_id.in_(turn_ids)))
+            return rows.all()
+
     async def list_media_jobs(self, thread_id: str, owner_id: str) -> list[MediaJobView]:
         async with self.connections() as db:
             rows = (await db.execute(select(MediaJobRow).where(MediaJobRow.thread_id == thread_id,

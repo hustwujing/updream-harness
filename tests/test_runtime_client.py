@@ -1013,7 +1013,7 @@ async def test_only_reviewer_children_receive_review_instructions(child,reviewer
     assert payloads[0].get('reviewer_mode',False)==(child and reviewer)
 
 
-@pytest.mark.parametrize('mode,downloads',[('delta',1),('bad-index',8),('missing',8),('tampered',8)])
+@pytest.mark.parametrize('mode,downloads',[('delta',1),('reordered',0),('bad-index',8),('missing',8),('tampered',8)])
 async def test_checkpoint_reuses_only_verified_same_thread_ranges(tmp_path, mode, downloads):
     from contextlib import AsyncExitStack
     chunk=1024*1024
@@ -1027,6 +1027,9 @@ async def test_checkpoint_reuses_only_verified_same_thread_ranges(tmp_path, mode
         async def __aiter__(self):yield self.body
     async def base():
         if mode=='missing':raise OSError('fixture unavailable')
+        if mode=='reordered':
+            for part in reversed(source):yield part
+            return
         for i,block in enumerate(source):
             yield b'z'*chunk if mode=='tampered' or i==3 else block
     async def progress(current,total):

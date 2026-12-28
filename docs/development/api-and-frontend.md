@@ -454,3 +454,16 @@ return to latest and mobile layout as well as the initial load.
 GET and HEAD of flat public distribution files under /assets/ skip identity
 resolution. Preserve admission, StaticFiles checks and response security
 headers. Application routes and owner-scoped downloads still resolve identity.
+
+### Turn windows and timing
+
+`GET /api/threads/{id}/turns?overview=true&window=32` includes the active Turn,
+recent metadata and a next_before cursor. Older metadata is available through
+`?window=120&before_turn=ID` (exclusive, same visible Thread, maximum 240).
+Without window, existing callers retain their response. Use the transcript
+cursor independently, preserving the SSE high-water ordering and checking the
+view epoch after each asynchronous read. Missing dynamic states are projected
+from owner-scoped Job, Media and Site stage columns only. The direct Turn route
+does not rebuild the full thread. Stage durations in the graph use durable
+event boundaries; no open interval gets a fabricated end. Model and associated
+job durations are unions within each group and can overlap the main execution.

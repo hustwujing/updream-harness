@@ -438,6 +438,26 @@ class TurnsTransactions:
             row.updated_at = now()
 
 
+    async def turn_window(self,thread_id:str,owner_id:str,limit:int,*,before:str|None=None):
+        """Owner-scoped, backwards keyset page. Cursor is the oldest included Turn ID."""
+        if not 1<=limit<=240:
+            raise ValueError("invalid_turn_window")
+        async with self.connections() as db:
+            query=(select(TurnRow).join(ThreadRow,ThreadRow.id==TurnRow.thread_id)
+                .join(TurnOrderRow,TurnOrderRow.turn_id==TurnRow.id)
+                .where(ThreadRow.owner_id==owner_id,TurnRow.thread_id==thread_id,
+                       TurnOrderRow.thread_id==thread_id))
+            if before:
+                cursor=await db.scalar(select(TurnOrderRow.sequence).join(ThreadRow,
+                    ThreadRow.id==TurnOrderRow.thread_id).where(ThreadRow.owner_id==owner_id,
+                    TurnOrderRow.thread_id==thread_id,TurnOrderRow.turn_id==before))
+                if cursor is None:
+                    raise KeyError('turn_cursor_not_found')
+                query=query.where(TurnOrderRow.sequence<cursor)
+            values=(await db.scalars(query.order_by(TurnOrderRow.sequence.desc()).limit(limit+1))).all()
+            return ([self.turn_view(row) for row in reversed(values[:limit])],
+                    values[limit-1].id if len(values)>limit else None)
+
     async def list_turns(self, thread_id: str, owner_id: str | None = None) -> list[TurnView]:
         async with self.connections() as db:
             query = select(TurnRow).join(ThreadRow, ThreadRow.id == TurnRow.thread_id).where(TurnRow.thread_id == thread_id)

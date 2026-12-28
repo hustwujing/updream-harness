@@ -47,3 +47,29 @@ These metrics do not prove download or user acceptance. Earlier reports
 including input records in delivery counts should not be used to infer
 redundant transfers. Stage percentiles now include output collection,
 checkpoint assembly, verification, total workspace save and cleanup.
+
+### Operations patrol
+
+The daily service compares the latest rolling day with the prior day using
+retained state and receipt metadata. Look for unclassified failures, completed
+Turns exceeding ten minutes, million-token Turns, repeated failure bursts and
+changes in first-text P95. Model or tool mix can change. The patrol does not
+tune quotas, terminate work, scale pools, send external messages or identify
+users. Rates require at least 20 samples per period. The revision comparison
+is by Runtime code digest, not the host release. In the acquisition telemetry,
+cold, warm, attached and retained are separate execution paths. A repeated
+sandbox ID in historical Turn rows is only a same-thread reuse proxy.
+
+Run `PYTHONPATH=src .venv/bin/python tools/storage_preview.py --env-file .data/config/platform.env`
+on the Ali host for a standalone read-only inventory. This joins the existing
+cross-domain reference loader with the managed S3 prefix, using read-only SQL
+sessions. Outputs contain aggregate counts and bytes only. The single-scan
+candidate set is not deletion authorization. Concurrent writes or reference
+changes require rechecking. Uncompleted multipart uploads, external Provider
+storage and live filesystem mounts are outside this CAS listing.
+
+The isolated release gate is `bash tests/operations_release.sh`. It enforces
+switch P95 under 100 ms and API P95 under 300 ms, checks bounded heap/listener
+growth across 180 switches and advances a virtual clock in minute steps for
+two hours by default. This is an accelerated idle-timer test, not a wall-clock
+soak or a production SLA. Browser smoke uses an isolated API and disables models.

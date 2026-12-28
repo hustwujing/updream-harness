@@ -220,17 +220,49 @@ function uploadBody(file,onProgress){
 export const HISTORY_PAGE=120;
 export const workspaceSection=(id,section,signal)=>api(`threads/${id}/workspace/${section}`,{signal,cache:'no-store'});
 
+// Turn metadata follows the visible transcript window. Finished prefixes can
+// be reused only when they share a known boundary with the fresh page.
+export async function coverItemTurns(id,turns,before,items,signal){
+ const missing=new Set(items.map(item=>item.turn_id).filter(Boolean));
+ for(const row of turns)missing.delete(row.id);
+ const cursors=new Set();
+ while(before&&missing.size){
+  if(cursors.has(before))throw new Error('轮次分页未能继续');
+  cursors.add(before);
+  const result=await api(`threads/${id}/turns?window=120&before_turn=${encodeURIComponent(before)}`,
+   {signal,cache:'no-store'});
+  if(Array.isArray(result))return {turns:result,before:null};
+  if(!Array.isArray(result?.turns)||result.turns.some(r=>!r.id||r.thread_id!==id))
+   throw new Error('轮次分页响应无效');
+  const rows=result.turns;
+  const ids=new Set(rows.map(r=>r.id));
+  for(const item of ids)missing.delete(item);
+  turns=[...rows,...turns.filter(t=>!ids.has(t.id))];
+  before=result.next_before;
+ }
+ return {turns,before};
+}
+
 export async function threadOverview(id,count,signal,previous,progressOnly=false){
  const incremental=progressOnly&&count>HISTORY_PAGE&&previous?.id===id&&previous.items?.length>HISTORY_PAGE;
  const limit=incremental?HISTORY_PAGE+1:Math.min(240,count+1);
  const base=previous?.id===id?previous.pages[0]:null;
  const headers={};
  if(base?.revisions.length)headers['X-Transcript-Base']=base.revisions.join(',');
- const result=await api(`threads/${id}/turns?overview=true&limit=${limit}`,{signal,headers,cache:'no-store'});
+ const result=await api(`threads/${id}/turns?overview=true&limit=${limit}&window=32`,{signal,headers,cache:'no-store'});
  // During rolling upgrades an older replica can still return the legacy Turn array.
  const legacy=Array.isArray(result);
- const turns=legacy?result:result?.turns;
+ let turns=legacy?result:result?.turns;
+ let before=result?.next_before;
  if(!Array.isArray(turns))throw new Error('会话响应无效');
+ if(before&&previous?.id===id&&previous.turns?.length){
+  const overlap=previous.turns.findIndex(t=>t.id===before);
+  const prefix=previous.turns.slice(0,overlap);
+  if(overlap>0&&prefix.every(t=>['COMPLETED','FAILED','CANCELLED'].includes(t.state))){
+   turns=[...prefix,...turns];
+   before=previous.beforeTurn;
+  }
+ }
  const read=async()=>{
   const page=legacy?null:result.page;
   if(incremental&&page&&result.resume&&result.resume.turn_id===previous.active&&
@@ -256,6 +288,9 @@ export async function threadOverview(id,count,signal,previous,progressOnly=false
  const [messages]=await Promise.allSettled([read()]);
  if(messages.status==='fulfilled'){
   const {base,items,hasOlder}=messages.value;
+  const covered=await coverItemTurns(id,turns,before,items,signal);
+  turns=covered.turns;
+  base.beforeTurn=covered.before;
   base.active=result.resume?.turn_id;
   base.turns=turns;
   base.items=items;

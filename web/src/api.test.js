@@ -299,3 +299,18 @@ describe('write failures',()=>{
    code:'transfer_temporarily_unavailable',message:expect.stringContaining('保留原文件')});
  });
 });
+
+it('only pages for missing turn metadata and rejects stalled cursors',async()=>{
+ const {coverItemTurns}=await import('./api');
+ globalThis.document={baseURI:'https://local.test/'};
+ const existing=[{id:'c',thread_id:'t'}];
+ const older={id:'a',thread_id:'t'};
+ globalThis.fetch=vi.fn(async()=>new Response(JSON.stringify({turns:[older],next_before:null})));
+ expect((await coverItemTurns('t',existing,'c',[{turn_id:'c'}])).turns).toBe(existing);
+ expect(fetch).not.toHaveBeenCalled();
+ const page=await coverItemTurns('t',existing,'c',[{turn_id:'a'}]);
+ expect(page.turns.map(t=>t.id)).toEqual(['a','c']);
+ expect(fetch.mock.calls[0][0].toString()).toContain('before_turn=c');
+ globalThis.fetch=vi.fn(async()=>new Response(JSON.stringify({turns:[],next_before:'c'})));
+ await expect(coverItemTurns('t',existing,'c',[{turn_id:'a'}])).rejects.toThrow('分页');
+});

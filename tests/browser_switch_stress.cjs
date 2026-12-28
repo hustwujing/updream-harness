@@ -20,6 +20,14 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   threads.push(t.id);
   await post('threads/'+t.id+'/turns',{message:'Message'+i,idempotency_key:'isolated-journey-'+i});
  }
+ const hours=Number(process.env.BROWSER_VIRTUAL_HOURS||0);
+ if(hours)await p.clock.install();
+ const samples=[],apiTimes=[];
+ p.on('requestfinished',r=>{
+  const url=new URL(r.url()),t=r.timing();
+  if(url.pathname.includes('/api/')&&!url.pathname.endsWith('/events')&&t.responseEnd>0)
+   apiTimes.push(t.responseEnd);
+ });
  await p.goto('/');
  const ms=[];
  let lastPanel;
@@ -40,6 +48,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
    assert.ok(lastPanel?.includes(threads[which]),"the settled thread must receive its panels");
    await session.send('HeapProfiler.collectGarbage');
    let m=Object.fromEntries((await session.send('Performance.getMetrics')).metrics.map(v=>[v.name,v.value]));
+   samples.push(m);
    console.log(JSON.stringify({switches:i+1,requests,errors,failed,heap:m.JSHeapUsedSize,nodes:m.Nodes,listeners:m.JSEventListeners}));
   }
  }
@@ -57,5 +66,29 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  await p.waitForTimeout(6200);
  assert.equal(counts['execution-graph'],afterClose);
  console.log('first open and closed polling verified');
+ if(process.env.PERFORMANCE_GATE==='1'){
+  assert.ok(ms[170]<100,'switch P95 exceeded 100 ms');
+  assert.ok(apiTimes.length>=180,'insufficient API coverage');
+  apiTimes.sort((a,b)=>a-b);
+  const apiP95=apiTimes[Math.ceil(apiTimes.length*.95)-1];
+  console.log(JSON.stringify({apiP95,observed:apiTimes.length}));
+  assert.ok(apiP95<300,'local API P95 exceeded 300 ms');
+  assert.ok(samples.at(-1).JSHeapUsedSize-samples[1].JSHeapUsedSize<8*1024*1024,'retained heap grew');
+  assert.ok(samples.at(-1).JSEventListeners-samples[1].JSEventListeners<100,'listener leak');
+ }
+ if(hours){
+  const baseline=samples.at(-1);
+  for(let i=0;i<hours*60;i++){
+   await p.clock.fastForward(60000);
+   await p.waitForTimeout(35);
+  }
+  await session.send('HeapProfiler.collectGarbage');
+  const m=Object.fromEntries((await session.send('Performance.getMetrics')).metrics.map(v=>[v.name,v.value]));
+  console.log(JSON.stringify({virtualHours:hours,errors,failed,heap:m.JSHeapUsedSize,nodes:m.Nodes,listeners:m.JSEventListeners}));
+  assert.equal(errors+failed,0);
+  assert.equal(counts['execution-graph'],afterClose);
+  assert.ok(m.JSHeapUsedSize-baseline.JSHeapUsedSize<8*1024*1024);
+  assert.ok(m.JSEventListeners-baseline.JSEventListeners<100);
+ }
  }finally{await b.close()}
 })().catch(e=>{console.error(e.message.slice(0,120));process.exitCode=1});

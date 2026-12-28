@@ -22,7 +22,9 @@ def test_site_worker_is_independent_and_runtime_cli_is_installed():
     assert module["id"]=="site-worker" and module["location"]=="host"
     assert 'sandbox-harness-site-worker = "sandbox_harness.services.site_worker.site_service:run"' in project
     assert 'sandbox-site = "sandbox_runtime.site_cli:main"' in project
-    assert "sandbox-site prepare" in runtime and "temporary localhost" in runtime
+    from sandbox_runtime.tool_guides import GUIDES
+    assert "sites" in runtime and "sandbox-site" in runtime
+    assert "sandbox-site prepare" in GUIDES["sites"] and "temporary localhost" in GUIDES["sites"]
 
 
 def test_site_cli_validates_packages_and_creates_confirmation_only(tmp_path, monkeypatch, capsys):

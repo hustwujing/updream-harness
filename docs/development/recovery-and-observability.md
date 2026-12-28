@@ -675,7 +675,7 @@ same Turn's frozen artifact references. Only independently verified bytes
 can be reused. Unavailable prior data falls back to the current Runtime.
 The optional snapshot index contains up to 4096 SHA-256 values, one per
 1 MiB block. A missing or malformed index uses normal range download.
-The initial implementation compares equal offsets, so a shifted archive can
+The initial implementation compared equal offsets. A sub-block shift can
 miss most blocks. Full size, digest and archive verification still precede
 activation. After activation the persistent mirror can copy the retained
 snapshot, verifies the destination, and has no authority over the Thread
@@ -686,3 +686,15 @@ tests/test_store.py and web/src/turn-state.test.js for fallback, identity,
 transaction failure and progress. Verify a real two-Turn fixture with an
 unchanged large source except for one byte, then compare transfer counters
 and committed versions. A trace time improvement alone does not prove reuse.
+
+### Reattachment and offset-independent reuse
+
+After stream interruption refresh the same sandbox endpoint and its scoped
+headers. Retry only a GET of the existing execution after the last contiguous
+cursor. Never submit another POST for an uncertain execution. An authorized
+prior checkpoint block may now satisfy any equal-sized matching SHA-256 slot
+in the new manifest, consuming that slot once. Full snapshot verification,
+timeouts, early exit after eight misses and lease fencing remain mandatory.
+This optimization covers whole-block relocation; it cannot resynchronize
+arbitrary sub-block shifts. See tests/test_operations_ten.py and
+tests/test_runtime_client.py.

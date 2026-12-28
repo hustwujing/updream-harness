@@ -874,12 +874,18 @@ class RuntimeClient:
 
     async def _execution_stream(self, sandbox: Sandbox, execution_id: str, after_sequence: int,
                                 *, body: dict | None = None):
-        await self._resolve_endpoint(sandbox)
         cursor = after_sequence
-        async with observed_async_client('sandbox-runtime',base_url=sandbox.runtime_url, headers={**sandbox.runtime_headers,**carrier()},
-            timeout=self.timeout, trust_env=False, transport=self.transport) as client:
+        async with AsyncExitStack() as clients:
             for attempt in range(self.reattach_attempts):
                 try:
+                    # Re-resolve stale routing on the same handle, including its
+                    # scoped port headers. Never move a retry to another execution.
+                    await self._resolve_endpoint(sandbox,force_refresh=attempt>0)
+                    await clients.aclose()
+                    client=await clients.enter_async_context(observed_async_client(
+                        'sandbox-runtime',base_url=sandbox.runtime_url,
+                        headers={**sandbox.runtime_headers,**carrier()},timeout=self.timeout,
+                        trust_env=False,transport=self.transport))
                     # A lost POST reply is an unknown submission. Every retry only reads
                     # the same execution; it must never start another Harness invocation.
                     method = "POST" if attempt == 0 and body is not None else "GET"
@@ -1226,12 +1232,10 @@ class RuntimeClient:
             temporary=Path(stream.name)
             try:
                 os.ftruncate(stream.fileno(),size)
-                async def stage(offset,data,expected=None):
+                async def stage(offset,data):
                     # A cancelled timeout must not leave a pooled thread writing
                     # through a descriptor that has been closed or reused.
                     def write():
-                        if expected is not None and hashlib.sha256(data).hexdigest()!=expected:
-                            return False
                         written=0
                         while written<len(data):
                             count=os.pwrite(stream.fileno(),memoryview(data)[written:],offset+written)
@@ -1258,14 +1262,22 @@ class RuntimeClient:
                         re.fullmatch(r"[0-9a-f]{64}",x) for x in blocks)):
                     try:
                         async with asyncio.timeout(min(4,self.checkpoint_download_timeout_seconds/4)):
+                            # Locate a matching target even if its archive offset changed.
+                            # Consume each offset once; repeated hashes never amplify writes.
+                            targets={}
+                            for position,expected in enumerate(blocks):
+                                targets.setdefault(expected,[]).append(position*chunk_bytes)
                             index=0
                             async for block in base:
-                                if index>=len(blocks) or not block:break
-                                offset=index*chunk_bytes
-                                if (len(block)==min(chunk_bytes,size-offset)
-                                        and await stage(offset,block,blocks[index])):
-                                    reused.add(offset)
-                                    done+=len(block)
+                                if index>=min(4096,len(blocks)+8) or not block:break
+                                signature=await asyncio.to_thread(lambda: hashlib.sha256(block).hexdigest())
+                                matches=targets.get(signature)
+                                if matches:
+                                    offset=matches.pop()
+                                    if len(block)==min(chunk_bytes,size-offset):
+                                        await stage(offset,block)
+                                        reused.add(offset)
+                                        done+=len(block)
                                 index+=1
                                 if len(block)!=chunk_bytes or (index>=8 and not reused):
                                     break

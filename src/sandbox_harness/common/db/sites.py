@@ -379,6 +379,13 @@ class SitesTransactions:
         return self._site_job_view(row, project.public_url if project else "") if row else None
 
 
+    async def list_site_jobs_stages(self,thread_id,owner_id,turn_ids):
+        async with self.connections() as db:
+            rows=await db.execute(select(SiteDeployJobRow.turn_id,SiteDeployJobRow.phase).where(
+                SiteDeployJobRow.thread_id==thread_id,SiteDeployJobRow.owner_id==owner_id,
+                SiteDeployJobRow.turn_id.in_(turn_ids)))
+            return rows.all()
+
     async def list_site_jobs(self, thread_id: str, owner_id: str) -> list[SiteDeployJobView]:
         async with self.connections() as db:
             rows = (await db.execute(select(SiteDeployJobRow).where(

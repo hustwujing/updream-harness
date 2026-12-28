@@ -117,20 +117,20 @@ class ApiRepositories:
             return "collection"
         if any(value.status in {"submitted","running","unknown"} for value in media_rows):
             return "provider"
-        if any(value.state.value in {"WAITING_EXTERNAL","CANCELLING"}
-                or value.kind.value=="provider" and value.state.value=="RUNNING"
+        if any(value.state in {"WAITING_EXTERNAL","CANCELLING"}
+                or value.kind=="provider" and value.state=="RUNNING"
                 for value in job_rows):return "provider"
         return "harness"
 
-    async def project_turn_stages(self,thread_id,owner_id):
-        turns=await self.core.list_turns(thread_id,owner_id)
+    async def project_turn_stages(self,thread_id,owner_id,*,turns=None):
+        if turns is None:turns=await self.core.list_turns(thread_id,owner_id)
         # Fixed stages need no Job, Media or Sites scans. Load dynamic inputs
         # only if execution_stage can use them for at least one Turn.
         stages = [self.execution_stage(t, (), (), ()) for t in turns]
-        dynamic = "harness" in stages
-        jobs = await self.core.list_jobs_for_thread(thread_id) if dynamic else []
-        media = await self.media.list_media_jobs(thread_id,owner_id) if dynamic else []
-        sites = await self.sites.list_site_jobs(thread_id,owner_id) if dynamic else []
+        dynamic=[t.id for t,stage in zip(turns,stages) if stage=="harness"]
+        jobs=await self.core.list_jobs_for_thread_stages(thread_id,owner_id,dynamic) if dynamic else []
+        media=await self.media.list_media_jobs_stages(thread_id,owner_id,dynamic) if dynamic else []
+        sites=await self.sites.list_site_jobs_stages(thread_id,owner_id,dynamic) if dynamic else []
         preparing = [t.id for t,stage in zip(turns,stages) if stage in {"sandbox_wait","environment_restore"} or t.state.value=="CHECKPOINTING"]
         phases = await self.core.latest_turn_environment_phases(preparing) if preparing else {}
         result=[]

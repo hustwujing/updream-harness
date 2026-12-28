@@ -50,6 +50,38 @@ function ModelRounds({node,now}){
   </details></>;
 }
 
+const stageNames={queue:'排队',allocation:'沙箱分配',runtime:'运行环境配置',restore:'恢复工作区',
+ skills:'技能准备',files:'项目文件',attachments:'附件',startup:'启动执行器',execution:'执行阶段',
+ user_wait:'等待用户',drain:'处理追加输入',outputs:'保存成果',checkpoint:'组装检查点',commit:'校验提交',
+ save_other:'其他保存步骤',cleanup:'清理'};
+export function elapsedUnion(intervals){
+ const sorted=intervals.filter(([a,b])=>Number.isFinite(a)&&Number.isFinite(b)&&b>a).sort((a,b)=>a[0]-b[0]);
+ let end=-Infinity,total=0;
+ for(const [a,b] of sorted){total+=Math.max(0,b-Math.max(a,end));end=Math.max(b,end)}
+ return total;
+}
+export function StageTimes({node,nodes=[]}){
+ if(node.type!=='primary_harness'||!node.stage_ms)return null;
+ const stages=Object.entries(stageNames).filter(([key])=>Number.isFinite(node.stage_ms[key]));
+ const rounds=node.model_rounds||[];
+ const model=elapsedUnion(rounds.map(r=>[Date.parse(r.started_at),Date.parse(r.ended_at)]));
+ const first=rounds.find(r=>Number.isFinite(r.first_output_ms));
+ const jobs=nodes.filter(n=>n.type==='job'&&n.turn_id===node.turn_id);
+ const external=elapsedUnion(jobs.map(r=>[Date.parse(r.started_at),Date.parse(r.ended_at)]));
+ if(!stages.length&&!model&&!external)return null;
+ const max=Math.max(1,...stages.map(([key])=>node.stage_ms[key]));
+ return <details className="usage-trends"><summary>分阶段耗时</summary>
+  <div className="usage-inner">
+   {stages.map(([key,label])=><div key={key} className="phase-meter">
+    <span>{label}</span><div><i style={{width:(100*node.stage_ms[key]/max)+'%'}}/></div>
+    <b>{formatDuration(node.stage_ms[key])}</b></div>)}
+   {first&&<p>首个有输出记录的模型请求等待 {formatDuration(first.first_output_ms)}</p>}
+   {model>0&&<p>已结束模型请求覆盖 {formatDuration(model)}</p>}
+   {external>0&&<p>已结束关联任务覆盖 {formatDuration(external)}</p>}
+   <small>{node.stage_times_partial||node.model_rounds_truncated?'部分数据 · ':''}仅展示已记录的阶段。模型、工具和关联任务可能重叠，同类请求按时间区间去重，不能直接相加。</small>
+  </div></details>;
+}
+
 export default function HarnessRunDetails({node,nodes=[],partial=false,activities=[],progress=null,now=Date.now(),activityError=''}){
  const timeline=buildHarnessTimeline(activities,node,now),waitingCapacity=node.state==='WAITING_CAPACITY',
   current=waitingCapacity?{status:'pending',title:'等待可用执行环境'}:currentHarnessStage(timeline,node);
@@ -75,6 +107,7 @@ export default function HarnessRunDetails({node,nodes=[],partial=false,activitie
    <small>{progress.succeeded||0} 成功 · {progress.failed||0} 失败 · {Math.max(0,progress.total-progress.terminal)} 进行中</small>
   </section>}
   {node.error_summary&&<p className="execution-node-error" role="alert"><b>{node.error_summary}</b>{node.error_reason&&<span>{node.error_reason}</span>}{node.error_guidance&&<small>{node.error_guidance}</small>}{node.troubleshooting_id&&<small>排查编号 {node.troubleshooting_id}</small>}</p>}
+  <StageTimes node={node} nodes={nodes}/>
   <UsageTrends key={node.turn_id} nodes={nodes} turnId={node.turn_id} partial={partial}/>
   {node.partial_artifact_count>0&&<p className="retained-artifacts">已保留 {node.partial_artifact_count} 个待核验成果，未作为完整结果交付。</p>}
   <ToolTimeline key={node.id} activities={activities}/>

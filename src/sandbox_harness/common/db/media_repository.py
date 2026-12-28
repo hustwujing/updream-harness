@@ -3,13 +3,14 @@ from __future__ import annotations
 from sandbox_harness.common.contracts.public_errors import public_media_failure
 
 import json
+from collections import defaultdict
 import re
 from datetime import datetime, timedelta
 from pathlib import PurePosixPath
 
 from sqlalchemy import and_, delete, func, or_, select, update
 
-from sandbox_harness.common.contracts.domain import identifier, now
+from sandbox_harness.common.contracts.domain import MediaJobOutputView, identifier, now
 from sandbox_harness.common.contracts.media_provider import MediaCancellationRequested,MediaProviderCapacityWait
 from .domain_database import DomainDatabase
 from .lifecycle import LifecycleParticipant
@@ -104,7 +105,18 @@ class MediaRepository(DomainDatabase, MediaReferencesTransactions,
             rows=list((await db.scalars(select(MediaJobRow).where(
                 MediaJobRow.thread_id==thread_id,MediaJobRow.owner_id==owner_id)
                 .order_by(MediaJobRow.created_at.desc()))).all())
-            return [await self._local_media_view(db,row) for row in rows]
+            outputs=defaultdict(list)
+            for start in range(0,len(rows),400):
+                batch=rows[start:start+400]
+                result=await db.scalars(select(MediaJobOutputRow).where(
+                    MediaJobOutputRow.job_id.in_([row.id for row in batch])
+                ).order_by(MediaJobOutputRow.created_at,MediaJobOutputRow.id))
+                for item in result:
+                    outputs[item.job_id].append(MediaJobOutputView(id=item.id,role=item.role,
+                        filename=item.filename,mime=item.mime,size=item.size,
+                        artifact_id=item.artifact_id,project_file_id=item.project_file_id))
+            return [self._media_job_view(row,[v.artifact_id for v in outputs[row.id] if v.artifact_id],
+                                        outputs[row.id]) for row in rows]
 
     async def create_media_reference_upload(self, owner_id, thread_id, value, *, object_key,
                                             public_url, expires_at):

@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from sqlalchemy import (func, select, update)
+from sqlalchemy import (func, select, tuple_, update)
 from sqlalchemy.ext.asyncio import (AsyncSession)
 from sqlalchemy.dialects.postgresql import (insert as postgresql_insert)
 from sqlalchemy.dialects.sqlite import (insert as sqlite_insert)
@@ -44,90 +44,122 @@ class FilesTransactions:
         """One ordered, fenced transaction. Cleanup is permitted only after return."""
         if not 1<=len(entries)<=32 or len({r['path'] for r in entries})!=len(entries):
             raise ValueError("artifact_batch_invalid")
-        results=[]
-        loaded=False
-        artifact_items={}
         async with self.connections.begin() as db:
-            await self.require_lease(db, turn_id, lease_owner, recovery_generation)
-            turn = await db.get(TurnRow, turn_id, with_for_update=True)
-            if not turn or turn.thread_id != thread_id:
+            await self.require_lease(db,turn_id,lease_owner,recovery_generation)
+            turn=await db.get(TurnRow,turn_id,with_for_update=True)
+            if not turn or turn.thread_id!=thread_id:
                 raise KeyError("turn_not_found")
+            paths={r['path'] for r in entries}
+            deliveries={}
+            if not partial:
+                wanted={r['path']:r for r in entries}
+                if wanted:
+                    # Exact reviewed identity wins. Only a unique eligible
+                    # filename may stand in for a different content at that same path.
+                    candidates={}
+                    records=(await db.execute(select(JobArtifactRow.filename,JobArtifactRow.artifact_id,
+                        JobArtifactRow.sha256,JobArtifactRow.size,JobArtifactRow.mime,
+                        JobArtifactRow.object_ref,JobRow.origin_turn_id).join(JobRow,JobRow.id==JobArtifactRow.job_id)
+                        .where(JobRow.thread_id==thread_id,JobArtifactRow.filename.in_(wanted.keys()),
+                               JobArtifactRow.output_disposition==OutputDisposition.DELIVERY.value,
+                               JobArtifactRow.state=='reviewed')
+                        .order_by(JobArtifactRow.created_at,JobArtifactRow.id).with_for_update(of=JobArtifactRow))).all()
+                    for item in records:
+                        target=wanted[item.filename]
+                        if (item.sha256,item.size,item.mime)==(target['sha256'],target['size'],target['mime']):
+                            deliveries.setdefault(item.filename,item)
+                        if turn.internal or item.origin_turn_id==turn_id:
+                            candidates[item.filename]=None if item.filename in candidates else item
+                    for path,item in candidates.items():
+                        if item is not None:deliveries.setdefault(path,item)
+            authoritative={}
+            if deliveries:
+                authoritative={r.id:r for r in (await db.scalars(select(ArtifactRow).where(
+                    ArtifactRow.id.in_([item.artifact_id for item in deliveries.values()])).with_for_update())).all()}
+                if any(item.artifact_id not in authoritative for item in deliveries.values()):
+                    raise ValueError("reviewed_artifact_missing")
+            # Serialize version allocation once, including deleted versions.
+            await db.execute(update(ThreadRow).where(ThreadRow.id==thread_id)
+                .values(updated_at=ThreadRow.updated_at))
+            latest={row.path:row for row in (await db.scalars(self._latest_files_query(thread_id)
+                .where(ProjectFileRow.path.in_(['artifacts/'+path for path in paths]))
+                .with_for_update(of=ProjectFileRow))).all()}
+            identities={(turn_id,r['path'],r['sha256']) for r in entries}
+            if not partial:
+                identities.update((v.source_turn_id,v.path[len('artifacts/'):],v.sha256)
+                                  for v in latest.values() if not v.deleted and v.source_turn_id)
+            existing={}
+            for row in (await db.scalars(select(ArtifactRow).where(
+                    tuple_(ArtifactRow.turn_id,ArtifactRow.path,ArtifactRow.sha256).in_(identities))
+                    .order_by(ArtifactRow.created_at,ArtifactRow.id).with_for_update())).all():
+                if row.turn_id==turn_id or not row.partial:
+                    existing.setdefault((row.turn_id,row.path,row.sha256),row)
+            results=[]
             for entry in entries:
-                path,sha256,size,mime,object_ref=(entry[k] for k in
-                    ('path','sha256','size','mime','object_ref'))
-                artifact_row = (await db.execute(select(ArtifactRow).where(
-                    ArtifactRow.turn_id == turn_id,
-                    ArtifactRow.path == path,ArtifactRow.sha256 == sha256).order_by(
-                    ArtifactRow.created_at,ArtifactRow.id).limit(1).with_for_update())).scalar_one_or_none()
-                authoritative = None
-                if artifact_row is None and not partial:
-                    base = select(JobArtifactRow).join(JobRow,JobRow.id==JobArtifactRow.job_id).where(
-                        JobRow.thread_id==thread_id,JobArtifactRow.filename==path,
-                        JobArtifactRow.output_disposition==OutputDisposition.DELIVERY.value,
-                        JobArtifactRow.state=='reviewed')
-                    authoritative=(await db.execute(base.where(JobArtifactRow.sha256==sha256,
-                        JobArtifactRow.size==size,JobArtifactRow.mime==mime).order_by(
-                        JobArtifactRow.created_at,JobArtifactRow.id).limit(1).with_for_update()
-                    )).scalar_one_or_none()
-                    if authoritative is None:
-                        query=base if turn.internal else base.where(JobRow.origin_turn_id==turn_id)
-                        candidates=list((await db.execute(query.order_by(
-                            JobArtifactRow.created_at,JobArtifactRow.id).limit(2).with_for_update()
-                        )).scalars().all())
-                        if len(candidates)==1:authoritative=candidates[0]
-                if authoritative is not None:
-                    artifact_row=await db.get(ArtifactRow,authoritative.artifact_id,with_for_update=True)
-                    project_row,_=await self._register_project_file_locked(db,thread_id,
-                        path='artifacts/'+path,source_type='artifact',source_turn_id=turn_id,
-                        sha256=authoritative.sha256,size=authoritative.size,mime=authoritative.mime,
-                        object_ref=authoritative.object_ref)
+                path=entry['path']
+                # A replay of a committed result takes precedence over later Job output.
+                current=existing.get((turn_id,path,entry['sha256']))
+                source=None if current else deliveries.get(path)
+                data={key:getattr(source,key) if source else entry[key]
+                      for key in ('sha256','size','mime','object_ref')}
+                artifact=(authoritative[source.artifact_id] if source else
+                          existing.get((turn_id,path,data['sha256'])))
+                key='artifacts/'+path
+                previous=latest.get(key)
+                if previous and not previous.deleted and previous.sha256==data['sha256']:
+                    project=previous
+                    if not partial and artifact is None:
+                        artifact=existing.get((previous.source_turn_id,path,data['sha256']))
                 else:
-                    project_row, project_created = await self._register_project_file_locked(db, thread_id,
-                        path="artifacts/" + path, source_type="artifact", source_turn_id=turn_id,
-                        sha256=sha256, size=size, mime=mime, object_ref=object_ref)
-                    if not partial and artifact_row is None and not project_created and project_row.source_turn_id != turn_id:
-                        artifact_row = (await db.execute(select(ArtifactRow).where(
-                            ArtifactRow.turn_id == project_row.source_turn_id,
-                            ArtifactRow.path == path, ArtifactRow.sha256 == sha256,
-                            ArtifactRow.partial == False).order_by(
-                            ArtifactRow.created_at, ArtifactRow.id).limit(1).with_for_update()
-                        )).scalar_one_or_none()
-                created = artifact_row is None
+                    project=ProjectFileRow(id=identifier(),thread_id=thread_id,path=key,
+                        source_type='artifact',source_turn_id=turn_id,deleted=False,
+                        version=previous.version+1 if previous else 1,created_at=now(),**data)
+                    db.add(project)
+                created=artifact is None
                 if created:
-                    artifact_row = ArtifactRow(id=identifier(), turn_id=turn_id, path=path,
-                        sha256=sha256, size=size, mime=mime, object_ref=object_ref,
-                        partial=partial, created_at=now())
-                    db.add(artifact_row)
-                elif partial and not artifact_row.partial:
-                    artifact_row.partial = True
-                if not created and not loaded:
-                    rows=(await db.execute(select(ItemRow).where(
-                        ItemRow.thread_id==thread_id,ItemRow.type==ItemType.ARTIFACT.value
-                    ).with_for_update())).scalars()
-                    for row in rows:
-                        artifact_items[json.loads(row.payload_json).get("artifact_id")]=row
-                    loaded=True
-                item=artifact_items.get(artifact_row.id)
+                    artifact=ArtifactRow(id=identifier(),turn_id=turn_id,path=path,
+                        partial=partial,created_at=now(),**data)
+                    db.add(artifact)
+                elif partial:
+                    artifact.partial=True
+                results.append((artifact,project,created))
+
+            reused=[a.id for a,_,new in results if not new]
+            items={}
+            if reused:
+                lookup=(func.jsonb_extract_path_text if db.get_bind().dialect.name=="postgresql"
+                        else func.json_extract)
+                field='artifact_id' if db.get_bind().dialect.name=="postgresql" else '$.artifact_id'
+                for item in (await db.scalars(select(ItemRow).where(ItemRow.thread_id==thread_id,
+                        ItemRow.type==ItemType.ARTIFACT.value,lookup(ItemRow.payload_json,field).in_(reused)
+                        ).with_for_update())).all():
+                    items[json.loads(item.payload_json)['artifact_id']]=item
+            count=sum(a.id not in items for a,_,_ in results)
+            if count:
+                last=(await db.execute(update(ThreadRow).where(ThreadRow.id==thread_id)
+                    .values(next_item_sequence=ThreadRow.next_item_sequence+count)
+                    .returning(ThreadRow.next_item_sequence))).scalar_one()
+                sequence=last-count
+            for artifact,project,_ in results:
+                item=items.get(artifact.id)
                 if item is None:
-                    timestamp = now(); sequence = await self.next_item_sequence(db, thread_id)
-                    item=ItemRow(id=identifier(), thread_id=thread_id, turn_id=turn_id,
-                        sequence=sequence, type=ItemType.ARTIFACT.value, status="completed",
-                        summary=path, payload_json=json.dumps({"artifact_id":artifact_row.id,
-                            "mime":artifact_row.mime,"size":artifact_row.size,
-                            "partial":artifact_row.partial}),
-                        created_at=timestamp, updated_at=timestamp)
-                    db.add(item)
-                    artifact_items[artifact_row.id]=item
+                    sequence+=1
+                    stamp=now()
+                    db.add(ItemRow(id=identifier(),thread_id=thread_id,turn_id=turn_id,
+                        sequence=sequence,type=ItemType.ARTIFACT.value,status="completed",
+                        summary=artifact.path,payload_json=json.dumps({"artifact_id":artifact.id,
+                            "mime":artifact.mime,"size":artifact.size,"partial":artifact.partial}),
+                        created_at=stamp,updated_at=stamp))
                 else:
-                    payload = json.loads(item.payload_json)
-                    if payload.get("partial") is not artifact_row.partial:
-                        payload["partial"] = artifact_row.partial
-                        item.payload_json = json.dumps(payload); item.updated_at = now()
-                results.append((Artifact.model_validate({key:getattr(artifact_row,key)
-                    for key in Artifact.model_fields}),self.project_file_view(project_row),created))
+                    payload=json.loads(item.payload_json)
+                    if payload.get('partial') is not artifact.partial:
+                        payload['partial']=artifact.partial
+                        item.payload_json=json.dumps(payload)
+                        item.updated_at=now()
             await db.flush()
             self.require_lease_row(turn,lease_owner,recovery_generation)
-        return results
+            return [(Artifact.model_validate({k:getattr(row,k) for k in Artifact.model_fields}),
+                     self.project_file_view(project),created) for row,project,created in results]
 
 
     async def mark_turn_artifacts_partial(self, turn_id: str, *, lease_owner: str,

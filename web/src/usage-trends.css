@@ -18,3 +18,8 @@
 .usage-ledger{display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:6px;margin:10px 0}
 .usage-ledger span{padding:7px 9px;border-radius:6px;background:#f2f6fa;color:#45586b}
 .usage-ledger b{display:block;font-size:14px;color:#183b51}
+
+.phase-meter{display:grid;grid-template-columns:88px minmax(0,1fr) 72px;align-items:center;gap:6px;margin:5px 0}
+.phase-meter div{height:6px;background:#edf2f4;border-radius:3px;overflow:hidden}
+.phase-meter i{display:block;height:100%;background:#167a78}
+.phase-meter b{text-align:right;font-weight:500}

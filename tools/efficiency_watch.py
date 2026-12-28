@@ -2,6 +2,8 @@
 import argparse
 import asyncio
 import json
+import math
+from datetime import datetime,timezone,timedelta
 from pathlib import Path
 
 import asyncpg
@@ -259,6 +261,125 @@ async def snapshot(conn,days):
     return dict(days=days,queue=queue,first_request=routes,coverage=coverage,budgets=budgets,stages=stages,tools=tools,alerts=alerts)
 
 
+PATROL = """
+WITH recent AS MATERIALIZED (
+ SELECT t.id,t.thread_id,t.state,t.error_code,t.created_at,t.updated_at,
+        t.created_at>=now()-make_interval(days=>$1) AS current_window,
+        left(t.runtime_code_bundle_digest,12) AS revision,t.harness,t.sandbox_id
+ FROM turns t WHERE t.created_at>=now()-make_interval(days=>2*$1)
+), workload AS (
+ SELECT turn_id,sum(amount) tokens FROM usage_ledger
+ WHERE kind='model_tokens' AND unit='token' AND source='gateway'
+ AND created_at>=now()-make_interval(days=>2*$1) GROUP BY turn_id
+), by_turn AS (
+ SELECT r.*,w.tokens,extract(epoch FROM r.updated_at-r.created_at)::float seconds,
+   (r.sandbox_id<>'' AND r.sandbox_id=lag(r.sandbox_id) OVER
+      (PARTITION BY r.thread_id ORDER BY r.created_at,r.id)) repeated_sandbox,
+   (SELECT min(e.created_at) FROM events e WHERE e.turn_id=r.id AND e.kind='text_delta') first_text
+ FROM recent r LEFT JOIN workload w ON w.turn_id=r.id
+)
+SELECT current_window,count(*) turns,count(*) FILTER(WHERE state='FAILED') failed,
+ count(*) FILTER(WHERE state='FAILED' AND error_code IN ('other','harness_failed','')) unclassified,
+ count(*) FILTER(WHERE tokens>=1000000) high_usage,
+ count(*) FILTER(WHERE state='COMPLETED' AND seconds>600) slow,
+ count(distinct thread_id) FILTER(WHERE state='FAILED') affected_threads,
+ count(*) FILTER(WHERE repeated_sandbox) same_sandbox,
+ count(*) FILTER(WHERE sandbox_id<>'') allocated,
+ count(first_text) first_samples,
+ percentile_disc(.95) WITHIN GROUP(ORDER BY extract(epoch FROM first_text-created_at))::float first_p95_s,
+ percentile_disc(.95) WITHIN GROUP(ORDER BY seconds) FILTER(WHERE state='COMPLETED') duration_p95_s,
+ count(distinct revision) revisions
+ FROM by_turn GROUP BY current_window
+"""
+FAILURE_TREND = """
+SELECT created_at>=now()-make_interval(days=>$1) AS current_window,
+ CASE WHEN payload_json->>'tool_operation'=ANY($2::text[]) THEN payload_json->>'tool_operation'
+      ELSE 'native' END op,count(*) n,
+ count(*) FILTER(WHERE payload_json->>'is_error'='true') failed
+ FROM events WHERE kind='tool_finished' AND created_at>=now()-make_interval(days=>2*$1)
+ GROUP BY 1,2
+"""
+VERSIONS = """
+SELECT CASE WHEN runtime_code_bundle_digest ~ '^[0-9a-f]{64}$'
+             THEN left(runtime_code_bundle_digest,12) ELSE 'unknown' END revision,
+       count(*) samples,count(*) FILTER(WHERE state='FAILED') failed,
+       count(*) FILTER(WHERE state='COMPLETED') completed,
+       percentile_disc(.95) WITHIN GROUP(ORDER BY extract(epoch FROM updated_at-created_at))
+          FILTER(WHERE state='COMPLETED')::float duration_p95_s
+ FROM turns WHERE created_at>=now()-make_interval(days=>2*$1)
+ GROUP BY 1 ORDER BY max(created_at) DESC LIMIT 12
+"""
+
+
+def trend_alerts(current,prior,tools):
+    alerts=[]
+    if current.get('unclassified',0):alerts.append('unclassified_failures')
+    if current.get('slow',0):alerts.append('long_completed_turns')
+    if current.get('high_usage',0):alerts.append('high_usage_turns')
+    if min(current.get('turns',0),prior.get('turns',0))>=20:
+        if current['failed']/current['turns']-prior['failed']/prior['turns']>=.05:
+            alerts.append('failure_rate_increase')
+    if min(current.get('first_samples',0),prior.get('first_samples',0))>=20:
+        if current['first_p95_s']>max(prior['first_p95_s']*1.3,prior['first_p95_s']+3):
+            alerts.append('first_text_slowdown')
+    rates={(window,op):failed/n for window,op,n,failed in tools if n>=20}
+    for window,op in sorted(rates):
+        if window and (False,op) in rates and rates[True,op]-rates[False,op]>=.1:
+            alerts.append('tool_failure_increase_'+op)
+    return alerts
+
+
+async def patrol(conn,days):
+    periods={}
+    for row in await conn.fetch(PATROL,days):
+        data=dict(row)
+        period='current' if data.pop('current_window') else 'previous'
+        periods[period]=metrics(data)
+    tools=await conn.fetch(FAILURE_TREND,days,sorted(TOOLS))
+    alerts=trend_alerts(periods.get('current',{}),periods.get('previous',{}),tools)
+    releases=[]
+    for row in await conn.fetch(VERSIONS,days):
+        data=dict(row)
+        releases.append(dict(revision=data.pop('revision'),**metrics(data)))
+    if len(releases)>=2:
+        latest,prior=releases[:2]
+        if min(latest['completed'],prior['completed'])>=20 and latest['duration_p95_s']>max(
+                1.3*prior['duration_p95_s'],prior['duration_p95_s']+10):
+            alerts.append('runtime_revision_duration_increase')
+    return dict(periods=periods,versions=releases),alerts
+
+
+def acquisition_report(paths,since):
+    samples={}
+    seen=set()
+    for path in paths:
+        if path.is_symlink() or not path.is_file() or path.stat().st_mtime<since.timestamp():
+            continue
+        with path.open('rb') as stream:
+            for line in stream:
+                if b'sandbox.acquisition.completed' not in line:
+                    continue
+                try:
+                    r=json.loads(line)
+                    if (r.get('signal')!='log' or r.get('event_name')!='sandbox.acquisition.completed'
+                            or datetime.fromisoformat(r['timestamp'])<since):
+                        continue
+                    attrs=r['attributes']
+                    identity=attrs.get('updream.source_event_id') or r.get('event_id')
+                    harness=attrs.get('updream.harness')
+                    source=attrs.get('updream.operation')
+                    duration=attrs.get('updream.duration_ms')
+                    if (harness not in ('codex','claude','deepseek') or source not in
+                            ('cold','warm','attached','retained') or identity in seen
+                            or type(duration) not in (float,int) or not math.isfinite(duration) or duration<0):
+                        continue
+                    if identity:seen.add(identity)
+                    samples.setdefault(harness+'/'+source,[]).append(duration)
+                except (ValueError,KeyError,TypeError,AttributeError,OverflowError):
+                    continue
+    return {key:{'n':len(v),'p95_ms':sorted(v)[math.ceil(len(v)*.95)-1]} for key,v in samples.items()}
+
+
 async def run(args):
     url=dotenv_values(args.env_file,interpolate=False)['SANDBOX_HARNESS_CORE_DATABASE_URL']
     conn=await asyncpg.connect(url.replace('postgresql+asyncpg://','postgresql://',1),timeout=5,
@@ -268,6 +389,8 @@ async def run(args):
         async with conn.transaction(readonly=True,isolation='repeatable_read'):
             result=await snapshot(conn,args.days)
             if args.days:
+                result['patrol'],warnings=await patrol(conn,args.days)
+                result['alerts'].extend(warnings)
                 ledger=await conn.fetch(SQL_WITH_ID,args.days,None)
                 if len(ledger)>100000:
                     raise OverflowError("narrow_usage_window")
@@ -276,6 +399,9 @@ async def run(args):
             prices=json.loads(rates.read_text()) if rates.is_file() else None
             paths=args.logs.glob('gateway-*.jsonl') if args.logs else ()
             rows,matched=recover_from_logs(ledger,paths)
+            if args.logs:
+                result["acquisition"]=acquisition_report(args.logs.glob("platform-worker-*.jsonl"),
+                    datetime.now(timezone.utc)-timedelta(days=args.days))
             result['usage']=dict(telemetry_matched=matched,**summarize(rows,prices))
             if result['usage']['unattributed_tokens']:
                 result['alerts'].append('unattributed_after_reconciliation')

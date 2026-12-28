@@ -7,7 +7,7 @@ import ToolFailure, {laterSuccessfulCommands} from './ToolFailure';
 import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Archive,ArchiveRestore,ArrowDown,AudioLines,Box,ChevronDown,ChevronRight,CircleAlert,CircleCheck,CircleX,Clock3,Download,ExternalLink,EyeOff,File,Film,Globe2,Image as ImageIcon,KeyRound,LoaderCircle,LogIn,LogOut,Maximize2,Menu,MessageSquare,Paperclip,PanelRight,Pause,Pencil,Play,Plus,RotateCcw,Search,Send,Square,Trash2,Upload,UserRound,Workflow,X} from 'lucide-react';
-import {activateSiteVersion,apiUrl,appendTurnInput,cancelBackgroundJob,cancelMediaBatch,cancelMediaDraft,cancelSiteDraft,compareProjectFiles,confirmJobGroupDraft,confirmMediaBatch,confirmMediaDraft,confirmSiteDraft,createPortGrant,createThread,createTurn,deleteAccountAvatar,deleteProjectFile,deleteThread,editJobGroupDraft,ensureSession,getHarnessCatalog,getMediaJob,getThreadPause,installUserSkillArtifact,interruptTurn,listBackgroundJobs,listInteractions,recentItems,threadOverview,workspaceSection,toolItem,HISTORY_PAGE,listJobGroupDrafts,listJobWaits,listMediaDrafts,listMediaJobs,listProjectFiles,listSiteDrafts,listSiteJobs,listSiteProjects,listThreads,listTurnProjectFiles,listUserSkills,loginAccount,pauseThread,registerAccount,rejectJobGroupDraft,resumeThread,retrySiteJob,revokePortGrant,logoutAccount,markThreadRead,projectFileHistory,refreshMediaJob,renameProjectFile,respondInteraction,restoreProjectFile,setThreadArchived,stopAllThread,stopBackgroundService,unpublishSite,updateAccountProfile,getAccountTurnPriority,updateAccountTurnPriority,upload,uploadAccountAvatar,uploadProjectFile,cancelMediaJob} from './api';
+import {coverItemTurns,activateSiteVersion,apiUrl,appendTurnInput,cancelBackgroundJob,cancelMediaBatch,cancelMediaDraft,cancelSiteDraft,compareProjectFiles,confirmJobGroupDraft,confirmMediaBatch,confirmMediaDraft,confirmSiteDraft,createPortGrant,createThread,createTurn,deleteAccountAvatar,deleteProjectFile,deleteThread,editJobGroupDraft,ensureSession,getHarnessCatalog,getMediaJob,getThreadPause,installUserSkillArtifact,interruptTurn,listBackgroundJobs,listInteractions,recentItems,threadOverview,workspaceSection,toolItem,HISTORY_PAGE,listJobGroupDrafts,listJobWaits,listMediaDrafts,listMediaJobs,listProjectFiles,listSiteDrafts,listSiteJobs,listSiteProjects,listThreads,listTurnProjectFiles,listUserSkills,loginAccount,pauseThread,registerAccount,rejectJobGroupDraft,resumeThread,retrySiteJob,revokePortGrant,logoutAccount,markThreadRead,projectFileHistory,refreshMediaJob,renameProjectFile,respondInteraction,restoreProjectFile,setThreadArchived,stopAllThread,stopBackgroundService,unpublishSite,updateAccountProfile,getAccountTurnPriority,updateAccountTurnPriority,upload,uploadAccountAvatar,uploadProjectFile,cancelMediaJob} from './api';
 import {passwordError,passwordHint,repeatError,usernameError,usernameHint} from './account-fields';
 import MediaPreview from './MediaPreview';
 import MediaModelChoice from './MediaModelChoice';
@@ -641,6 +641,7 @@ function App(){
  const [openedAt,setOpenedAt]=useState(null);
  const lastSelection=useRef(-Infinity),deferPanelsUntil=useRef(0);
  const historyRequest=useRef(null),firstSequence=useRef(null);
+ const lastFullRefresh=useRef(-Infinity);
  const historyCount=useRef(HISTORY_PAGE),readController=useRef(null),transcriptBase=useRef(null);
  useEffect(()=>()=>readController.current?.abort(),[]);
  const [controlAction,setControlAction]=useState({busy:false,error:''}),controlBusy=useRef('');
@@ -801,6 +802,7 @@ function App(){
     ['项目文件',listProjectFiles,setProjectFiles,'files']]);
    if(!current())return;
    const blocking=!!failed.length;
+   if(!blocking)lastFullRefresh.current=performance.now();
    if(onOpen){
     publish(blocking);
     const remaining=deferPanelsUntil.current-performance.now();
@@ -843,6 +845,14 @@ function App(){
    if(before!==firstSequence.current)throw new Error('消息列表已更新');
    const base=transcriptBase.current;
    if(base?.id===thread.id&&base.items){
+    if(base.beforeTurn){
+     const covered=await coverItemTurns(thread.id,base.turns,base.beforeTurn,page.items,controller.signal);
+     if(epoch!==viewEpoch.current)return;
+     if(base!==transcriptBase.current||before!==firstSequence.current)throw new Error('会话已更新，请重试');
+     base.beforeTurn=covered.before;
+     base.turns=covered.turns;
+     setTurns(prev=>reuseSnapshotRows(prev,mergeTurnStateEvents(covered.turns,turnStateEvents.current)));
+    }
     base.items=[...page.items,...base.items];
     base.hasOlder=page.hasOlder;
    }
@@ -909,7 +919,8 @@ function App(){
   if(!thread||refreshState.stale||!needsWorkRefresh)return;
   let timer;
   const poll=()=>{
-   if(document.visibilityState==='visible'&&refreshing.current!==viewEpoch.current)void refresh(thread).catch(()=>{});
+   if(document.visibilityState==='visible'&&refreshing.current!==viewEpoch.current&&
+       !refreshTimer.current&&performance.now()-lastFullRefresh.current>=900)void refresh(thread).catch(()=>{});
   };
   const visibility=()=>{
    clearInterval(timer);

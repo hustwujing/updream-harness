@@ -12,7 +12,7 @@ from sqlalchemy import case,func,or_,select
 from sandbox_harness.common.contracts.domain import (TERMINAL, TurnState)
 from sandbox_harness.common.contracts.job_errors import (JOB_ERROR_CONTRACTS)
 from sandbox_harness.common.contracts.public_errors import (public_media_failure, public_job_result, public_turn_failure)
-from sandbox_harness.common.db.models import (InteractionRow, JobDisplayActivityRow, JobArtifactRow,
+from sandbox_harness.common.db.models import (EventRow, InteractionRow, JobDisplayActivityRow, JobArtifactRow,
     JobAttemptRow, JobGroupDraftRow, ItemRow, JobGroupRow, JobOutboxRow, JobRow, MediaBatchRow,
     MediaDraftRow, MediaJobRow, ResourceReservationRow, ReviewGateRow, ThreadRow, TurnOrderRow,
     TurnRow, utc_datetime)
@@ -84,6 +84,48 @@ def remaining_jobs(rows):
     return [{'job_id':row.id,'local_job_id':row.local_job_id,'descriptor_id':row.descriptor_id,
         'state':row.state,'started_at':iso(row.created_at)} for row in rows
         if row.state in RUNNING_JOB_STATES]
+
+
+# Only factual boundaries produce durations. Ignore the open edge rather
+# than moving the graph cursor on every refresh of a running Turn.
+MAX_STAGE_EVENTS=4096
+_STAGE_NAMES={
+    "allocating_sandbox":"allocation","reconciling_sandbox":"allocation",
+    "retiring_sandbox":"allocation","configuring_runtime":"runtime",
+    "restoring_checkpoint":"restore","restoring_user_skills":"skills",
+    "materializing_input":"attachments","starting_harness":"startup",
+    "saving_outputs":"outputs","saving_checkpoint":"checkpoint",
+    "verifying_checkpoint":"commit","CLEANING":"cleanup",
+    "RUNNING":"execution","DRAINING_INPUTS":"drain","AWAITING_USER":"user_wait",
+    "CHECKPOINTING":"save_other",
+}
+
+
+def aggregate_stage_times(turns,rows):
+    totals={t.id:({"queue":duration_ms(t.created_at,t.admitted_at)}
+                  if t.admitted_at else {}) for t in turns}
+    previous={}
+    for turn_id,created,payload in rows:
+        if turn_id not in totals:
+            continue
+        try:
+            body=json.loads(payload)
+        except (ValueError,TypeError):
+            previous.pop(turn_id,None)
+            continue
+        if not isinstance(body,dict):
+            continue
+        phase=body.get("environment_phase") or body.get("state")
+        if not isinstance(phase,str) or not phase:
+            continue
+        if turn_id in previous:
+            last,at=previous[turn_id]
+            if last:
+                group=totals[turn_id]
+                group[last]=group.get(last,0)+duration_ms(at,created)
+        key="files" if phase.endswith("_project_files") else _STAGE_NAMES.get(phase)
+        previous[turn_id]=key,created
+    return totals
 
 
 def aggregate_model_activity(rows):
@@ -299,6 +341,11 @@ class ExecutionGraphProjector:
             job_state_rows=(await db.execute(select(JobRow.group_id,JobRow.state,func.count()).where(
                 JobRow.group_id.in_(group_ids or {''})).group_by(JobRow.group_id,JobRow.state))).all()
             job_ids={row.id for row in jobs}
+            stage_rows=(await db.execute(select(EventRow.turn_id,EventRow.created_at,EventRow.payload_json)
+                .where(EventRow.turn_id.in_(turn_ids or {''}),EventRow.kind=='state')
+                .order_by(EventRow.created_at.desc(),EventRow.turn_id,EventRow.sequence.desc())
+                .limit(MAX_STAGE_EVENTS+1))).all()
+            stage_times=aggregate_stage_times(turns,reversed(stage_rows[:MAX_STAGE_EVENTS]))
             model_usage_rows=list((await db.execute(select(ItemRow).where(
                 ItemRow.turn_id.in_(turn_ids or {''}),ItemRow.type=='plan',
                 ItemRow.payload_json.like('%"model_request_id"%')).order_by(
@@ -425,6 +472,8 @@ class ExecutionGraphProjector:
                 'title':f'{turn.harness} · {turn.model}','state':turn.state,'visual_role':'primary_harness',
                 'harness_view':True,'objective':turn.public_message or turn.message,
                 'harness':turn.harness,'model':turn.model,
+                'stage_ms':stage_times.get(turn.id,{}),
+                'stage_times_partial':len(stage_rows)>MAX_STAGE_EVENTS,
                 'token_usage':activity['token_usage'],'model_rounds':activity['model_rounds'],
                 'model_rounds_truncated':usage_truncated,
                 'token_usage_truncated':usage_truncated,

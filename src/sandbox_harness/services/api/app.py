@@ -1604,22 +1604,41 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             raise HTTPException(409, public_exception_code(exc,"request_conflict"))
 
     @app.get("/api/threads/{thread_id}/turns")
-    async def list_turns(thread_id: str, request: Request, overview: bool = False, limit: int = 121):
+    async def list_turns(thread_id: str, request: Request, overview: bool = False, limit: int = 121,
+                         window:int=0, before_turn:str=""):
         owner = request.state.owner_id
         thread = await store.get_visible_thread(thread_id, owner)
         if not thread:
             raise HTTPException(404, "Thread not found")
+        if window<0 or window>240 or (before_turn and (not window or overview)):
+            raise HTTPException(422,"invalid_turn_window")
+        async def page():
+            try:
+                rows,cursor=await store.turn_window(thread_id,owner,window,before=before_turn)
+            except KeyError:
+                raise HTTPException(404,"Turn cursor not found") from None
+            if overview and thread.active_turn_id and all(t.id!=thread.active_turn_id for t in rows):
+                current=await store.get_turn_for_owner(thread.active_turn_id,owner)
+                if current and current.thread_id==thread_id:
+                    rows.insert(0,current)
+            return await store.project_turn_stages(thread_id,owner,turns=rows),cursor
         if not overview:
-            return await store.project_turn_stages(thread_id, owner)
+            if not window:
+                return await store.project_turn_stages(thread_id, owner)
+            values,cursor=await page()
+            return {"turns":values,"next_before":cursor}
         # Sample the committed sequence before either read. An event concurrent
         # with the snapshot can be seen twice but must never be skipped.
         active = thread.active_turn_id
         after = await store.event_high_water(active) if active else 0
         # Read items last. If the Turn just reached a terminal state, the
         # client will not open SSE and must already have its final transcript.
-        turns = await store.project_turn_stages(thread_id,owner)
+        if window:
+            turns,cursor=await page()
+        else:
+            turns,cursor=await store.project_turn_stages(thread_id,owner),None
         items = await store.items_after(thread_id,0,min(240,max(1,limit)),owner,latest=True,compact=True)
-        return {"turns":turns,"page":transcript_delta(items, request.headers.get("X-Transcript-Base","")),
+        return {"turns":turns,**({"next_before":cursor} if window else {}),"page":transcript_delta(items, request.headers.get("X-Transcript-Base","")),
                 "resume":{"turn_id":active,"after":after} if active else None}
 
     @app.get("/api/threads/{thread_id}/workspace/{section}")
@@ -1753,8 +1772,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         value = await store.get_turn_for_owner(turn_id, request.state.owner_id)
         if not value:
             raise HTTPException(404, "Turn not found")
-        projected=next((item for item in await store.project_turn_stages(
-            value.thread_id,request.state.owner_id) if item.id==turn_id),value)
+        projected,=await store.project_turn_stages(value.thread_id,request.state.owner_id,turns=[value])
         return {**projected.model_dump(mode="json"), "artifacts": [item.model_dump(mode="json") for item in await store.artifacts(turn_id)]}
 
     @app.get("/api/turns/{turn_id}/project-files")

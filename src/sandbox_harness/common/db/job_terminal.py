@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import hashlib
 from datetime import (timedelta)
-from sqlalchemy import (and_, or_, delete, select, update)
+from sqlalchemy import (and_, or_, delete, select, update, func)
 from sqlalchemy.ext.asyncio import (AsyncSession)
 from sandbox_harness.common.contracts.domain import (ItemType, ThreadControlState, TurnState, TERMINAL, identifier, now)
 from sandbox_harness.common.contracts.job_contracts import (JobGroupState, JobOutboxView, JobState, JobView, TERMINAL_JOB_STATES, OutputDisposition)
@@ -211,13 +211,29 @@ class JobTerminalTransactions:
                             JobArtifactRow.output_disposition==OutputDisposition.DELIVERY.value,
                         ).order_by(JobRow.local_job_id,JobArtifactRow.artifact_role,
                             JobArtifactRow.position).with_for_update())).all()
-                        existing_items=(await db.execute(select(ItemRow).where(
-                            ItemRow.thread_id==group.thread_id,
-                            ItemRow.type==ItemType.ARTIFACT.value).with_for_update())).scalars().all()
-                        visible_ids={json.loads(item.payload_json).get('artifact_id') for item in existing_items}
+                        visible_ids=set()
+                        if delivery_rows:
+                            # Serialize with Primary publication before inspecting transcript items.
+                            await db.execute(update(ThreadRow).where(ThreadRow.id==group.thread_id)
+                                .values(updated_at=ThreadRow.updated_at))
+                            pg=db.get_bind().dialect.name=="postgresql"
+                            lookup=func.jsonb_extract_path_text if pg else func.json_extract
+                            key=lookup(ItemRow.payload_json,'artifact_id' if pg else '$.artifact_id')
+                            ids=list(dict.fromkeys(row.artifact_id for row,_ in delivery_rows))
+                            for start in range(0,len(ids),400):
+                                visible_ids.update((await db.scalars(select(key).where(
+                                    ItemRow.thread_id==group.thread_id,ItemRow.type==ItemType.ARTIFACT.value,
+                                    key.in_(ids[start:start+400])))).all())
+                            needed=len(set(ids)-visible_ids)
+                            if needed:
+                                last=(await db.execute(update(ThreadRow).where(ThreadRow.id==group.thread_id)
+                                    .values(next_item_sequence=ThreadRow.next_item_sequence+needed)
+                                    .returning(ThreadRow.next_item_sequence))).scalar_one()
+                                sequence=last-needed
                         for artifact_row,artifact_job in delivery_rows:
                             if artifact_row.artifact_id in visible_ids:continue
-                            sequence=await self.next_item_sequence(db,group.thread_id);timestamp=now()
+                            sequence+=1
+                            timestamp=now()
                             db.add(ItemRow(id=identifier(),thread_id=group.thread_id,
                                 turn_id=artifact_job.origin_turn_id,sequence=sequence,
                                 type=ItemType.ARTIFACT.value,status='completed',
