@@ -7,7 +7,8 @@ initialization, Runtime images, environment changes and Git publication.
 
 ## Isolation
 
-Work only in `/data/wujing02/sandbox-harness-platform-parallel-ali` on branch
+Work in `/data/wujing02/vela` using its deployment alias
+`/data/wujing02/sandbox-harness-platform-parallel-ali` on branch
 `sandbox-harness-platform-parallel-ali`. All generated data, dependencies,
 caches, logs, databases and temporary files stay below this checkout's `.data`
 tree or another explicit `/data/wujing02` path.

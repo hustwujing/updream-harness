@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <title>Vela</title>
+  <defs>
+    <linearGradient id="sea" x1="8" y1="0" x2="56" y2="64" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#174D50"/><stop offset="1" stop-color="#082730"/>
+    </linearGradient>
+    <linearGradient id="sail" x1="18" y1="17" x2="39" y2="47" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F4FFFD"/><stop offset="1" stop-color="#92F4D7"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#sea)"/>
+  <path d="M10 17c8 2 14 7 18 15L41 12l-9 38a2 2 0 0 1-3.7.4Z" fill="url(#sail)"/>
+  <path d="M36 49c7-3 13-9 17-18-5 2-8 2-11 1Z" fill="#54CDB4"/>
+  <path d="m49 10 1.9 6.1L57 18l-6.1 1.9L49 26l-1.9-6.1L41 18l6.1-1.9Z" fill="#FFD588"/>
+</svg>

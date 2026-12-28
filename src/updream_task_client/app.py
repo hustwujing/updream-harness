@@ -142,7 +142,7 @@ def create_app(settings:ClientSettings|None=None,*,transport=None)->FastAPI:
         yield
         for client in clients:await client.aclose()
 
-    app=FastAPI(title="Updream Task Client",lifespan=lifespan)
+    app=FastAPI(title="Vela 任务中心",lifespan=lifespan)
     def admission_category(scope):
         path=scope.get("path","");method=scope.get("method","")
         if not path.startswith("/api/"):return None
@@ -178,7 +178,7 @@ def create_app(settings:ClientSettings|None=None,*,transport=None)->FastAPI:
             f"window.__TASK_CLIENT_DEFAULT_EXTERN_USER_ID__={json.dumps(settings.task_client_default_extern_user_id)};"
             "window.__ALI_CHAT_URL__='../';"
             "</script>")
-        return source.replace("</head>",injected+"</head>")
+        return source.replace("<title>Vela</title>","<title>Vela 任务中心</title>").replace("</head>",injected+"</head>")
 
     async def forward(request:Request,ali_path:str,*,body:bytes|None=None,query:dict|None=None,
                       buffer_response:bool=False):

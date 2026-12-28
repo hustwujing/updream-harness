@@ -13,7 +13,7 @@ import MediaPreview from './MediaPreview';
 import MediaModelChoice from './MediaModelChoice';
 import ChatSkillPicker from './ChatSkillPicker';
 import {modelHealthLabel,loadModelChoice,saveModelChoice} from './model-choice';
-import brandMark from './assets/brand/conductor-mark.svg?no-inline';
+import brandMark from './assets/brand/vela-mark.svg?no-inline';
 import codexIcon from './assets/harness/codex.png';
 import claudeIcon from './assets/harness/claude.svg';
 import deepseekIcon from './assets/harness/deepseek.ico';
@@ -111,7 +111,7 @@ function Sidebar({threads,readTurns,current,onSelect,onNew,onDelete,onArchive,ar
  const filtered=needle?threads.filter(thread=>searchText([thread.title,thread.harness,harnessLabels[thread.harness],thread.model,statusLabels[thread.latest_turn_state]].join(' ')).includes(needle)):threads;
  const groups=groupThreads(filtered);
  return <aside className={`sidebar ${open?'open':''}`}>
-  <div className="sidebar-head"><button className="brand" disabled={actionBusy} onClick={onNew}><img className="brand-mark" src={brandMark} alt=""/><b>Updream Conductor</b></button><button className="icon-button mobile-only" onClick={onClose} aria-label="关闭会话列表"><X size={17}/></button></div>
+  <div className="sidebar-head"><button className="brand" disabled={actionBusy} onClick={onNew}><img className="brand-mark" src={brandMark} alt=""/><b>Vela</b></button><button className="icon-button mobile-only" onClick={onClose} aria-label="关闭会话列表"><X size={17}/></button></div>
   <button className="new-thread" disabled={actionBusy} onClick={onNew}><Plus size={16}/>新对话</button>
   {error&&<p className="interaction-error sidebar-error" role="alert">{error}</p>}
   <label className="thread-search"><Search size={14}/><input type="search" aria-label="搜索对话" placeholder="搜索对话" value={query} onChange={event=>setQuery(event.target.value)}/></label>
@@ -565,7 +565,7 @@ function AccountPanel({session,required=false,onClose,onSession}){
  };
  const setAvatar=file=>{if(!file)return;if(file.size>5*1024*1024){setError('头像不能超过 5 MB');return}submit(async()=>{const result=await uploadAccountAvatar(file);onSession({...session,user:result.user});setNotice('头像已更新')})};
  const anonymous=<div className="auth-form">
-  <div className="auth-title"><img src={brandMark} alt=""/><div><h1>{registering?'注册':'登录'} Updream Conductor</h1><p>{registering?'创建账号并保存当前匿名数据':'登录后访问你的会话与工作区'}</p></div></div>
+  <div className="auth-title"><img src={brandMark} alt=""/><div><h1>{registering?'注册':'登录'} Vela</h1><p>{registering?'创建账号并保存当前匿名数据':'登录后访问你的会话与工作区'}</p></div></div>
   {direct&&<div className="auth-switch">
    <button type="button" disabled={busy} className={!registering?'active':''} onClick={()=>switchMode('login')}>登录</button>
    <button type="button" disabled={busy} className={registering?'active':''} onClick={()=>switchMode('register')}>注册</button>

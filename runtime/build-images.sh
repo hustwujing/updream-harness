@@ -2,6 +2,10 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
+# Existing service descriptors use the legacy alias. Require the same checkout.
+if [[ "$root" -ef /data/wujing02/sandbox-harness-platform-parallel-ali ]]; then
+  root=/data/wujing02/sandbox-harness-platform-parallel-ali
+fi
 [[ "$root" == /data/wujing02/sandbox-harness-platform-parallel-ali ]]
 docker=/data2/wujing03/opensandbox-stack/tools/docker-29.9.3/docker
 python=${SANDBOX_HARNESS_BUILD_PYTHON:-$root/.venv/bin/python}

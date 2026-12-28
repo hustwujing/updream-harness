@@ -51,7 +51,7 @@ def _updated_environment(source, values):
 
 
 async def provision(env_file=ENV,admin_env_file=ADMIN_ENV):
-    if ROOT != Path("/data/wujing02/sandbox-harness-platform-parallel-ali"):
+    if ROOT != Path("/data/wujing02/sandbox-harness-platform-parallel-ali").resolve():
         raise RuntimeError("unexpected_project_root")
     source=env_file.read_text();configured=dotenv_values(env_file)
     admin_configured=dotenv_values(admin_env_file)

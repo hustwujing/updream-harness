@@ -48,7 +48,7 @@ def _atomic_environment(path,values,uid,gid):
 
 
 async def harden():
-    if ROOT!=Path("/data/wujing02/sandbox-harness-platform-parallel-ali") or os.geteuid()!=0:
+    if ROOT!=Path("/data/wujing02/sandbox-harness-platform-parallel-ali").resolve() or os.geteuid()!=0:
         raise RuntimeError("database_role_hardening_context_invalid")
     platform_source=PLATFORM_ENV.read_text();platform=dotenv_values(PLATFORM_ENV)
     admin_values=dotenv_values(ADMIN_ENV) if ADMIN_ENV.exists() else {}

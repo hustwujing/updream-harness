@@ -2,6 +2,10 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
+# Existing service descriptors use the legacy alias. Require the same checkout.
+if [[ "$root" -ef /data/wujing02/sandbox-harness-platform-parallel-ali ]]; then
+  root=/data/wujing02/sandbox-harness-platform-parallel-ali
+fi
 if [[ "$root" != /data/wujing02/sandbox-harness-platform-parallel-ali ]]; then
   echo "unexpected_project_root:$root" >&2
   exit 1
@@ -19,7 +23,8 @@ set -a
 source "$env_file"
 set +a
 log_root=$(readlink -m "${SANDBOX_HARNESS_SERVICE_LOG_DIR:-$root/.data/service-logs}")
-case "$log_root" in "$root/.data"|"$root/.data/"*) ;; *) echo "service_log_directory_outside_data_root" >&2; exit 1 ;; esac
+physical_data=$(readlink -e "$root/.data")
+case "$log_root" in "$physical_data"|"$physical_data/"*) ;; *) echo "service_log_directory_outside_data_root" >&2; exit 1 ;; esac
 log_template=${SANDBOX_HARNESS_SERVICE_LOG_FILE_TEMPLATE:-\{component\}.log}
 [[ "$log_template" =~ ^[A-Za-z0-9_.{}-]+$ && "$log_template" != *".."* && "$log_template" != */* ]] || {
   echo "invalid_service_log_filename_template" >&2; exit 1; }

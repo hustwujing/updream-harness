@@ -1,6 +1,6 @@
 # Deployment
 
-The only supported deployment root is
+The Vela checkout is `/data/wujing02/vela`. Existing service units and immutable release descriptors retain the compatible deployment alias
 `/data/wujing02/sandbox-harness-platform-parallel-ali`. All mutable state is
 under its `.data` directory.
 
@@ -12,7 +12,7 @@ under its `.data` directory.
 | Databases | `sandbox_harness_ali_accounts`, `sandbox_harness_ali_core`, `sandbox_harness_ali_media`, `sandbox_harness_ali_sites`, `sandbox_harness_ali_gpu` |
 | Namespace | `sandbox-harness-platform-parallel-ali` |
 | Gateway / proxy | `29882` / `29883` on the selected provider host |
-| Public path | `/sandbox-harness-platform-parallel-ali/` |
+| Public path | `/vela/` (legacy `/sandbox-harness-platform-parallel-ali/` remains served) |
 
 ## Services
 

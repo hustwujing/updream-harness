@@ -429,7 +429,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         await pool.backend.aclose()
         await store.close()
 
-    app = FastAPI(title="Sandbox Harness Platform", lifespan=lifespan)
+    app = FastAPI(title="Vela", lifespan=lifespan)
     app.add_exception_handler(RequestValidationError, account_validation_error)
     app.add_middleware(RequestLoggingMiddleware,service="api")
     def admission_category(scope)->str:
@@ -464,6 +464,11 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         prefix = request.headers.get("x-forwarded-prefix", "").rstrip("/")
         return (prefix or "") + "/"
 
+    # Both routes belong to this app. Never widen a session cookie to the
+    # shared host root, which also serves unrelated applications.
+    legacy_path = "/sandbox-harness-platform-parallel-ali/"
+    vela_path = "/vela/"
+
     def secure_cookie(request: Request) -> bool:
         return request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
 
@@ -491,6 +496,13 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         ingress = request.headers.get("x-updream-ingress", "direct").strip().lower()
         # Only the trusted direct listener permits anonymous sessions.
         if ingress != "direct": ingress = "wj"
+        path = cookie_path(request)
+        # On first entry the browser only sends the old path-scoped cookies
+        # to the old path. Resolve them there before issuing a new identity.
+        if (path == vela_path and request.method == "GET" and request.url.path == "/api/session"
+                and not request.cookies.get(AUTH_COOKIE) and not request.cookies.get(COOKIE)):
+            return Response(status_code=307, headers={"Location":legacy_path+"api/session",
+                "Cache-Control":"no-store"})
         # Only the public distribution mount is identity independent. Keep
         # admission, security headers and StaticFiles path checks in force.
         public_asset = (request.method in {"GET", "HEAD"} and
@@ -519,9 +531,23 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             return JSONResponse({"detail":"authentication_required"},status_code=401,
                 headers={"Cache-Control":"no-store"})
         response = await call_next(request)
-        if new_session:
+        if new_session and not (path == vela_path and request.url.path == "/"):
             response.set_cookie(COOKIE, token, httponly=True, samesite="lax", secure=secure_cookie(request),
                 max_age=365 * 86400, path=cookie_path(request))
+        if path in (legacy_path, vela_path):
+            other = vela_path if path == legacy_path else legacy_path
+            # Mirror only our own login, logout and anonymous cookie changes.
+            for header in response.headers.getlist("set-cookie"):
+                if header.startswith((COOKIE + "=", AUTH_COOKIE + "=")) and f"Path={path}" in header:
+                    response.headers.append("set-cookie",header.replace(f"Path={path}",f"Path={other}",1))
+            if path == legacy_path and request.url.path == "/api/session":
+                if account:
+                    response.set_cookie(AUTH_COOKIE,request.cookies[AUTH_COOKIE],httponly=True,
+                        secure=secure_cookie(request),samesite="lax",path=vela_path,
+                        max_age=settings.auth_session_ttl_seconds)
+                elif not new_session and token and not getattr(request.state,"guest_principal_claimed",False):
+                    response.set_cookie(COOKIE,token,httponly=True,secure=secure_cookie(request),
+                        samesite="lax",path=vela_path,max_age=365*86400)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "same-origin"
         response.headers["X-Frame-Options"] = "SAMEORIGIN"

@@ -564,7 +564,7 @@ export default function TaskMode(){
  return <main className="task-mode">
   <header className="task-header">
    <a href={globalThis.__ALI_CHAT_URL__||'../'}><ArrowLeft size={16}/>返回聊天</a>
-   <span><ClipboardList size={17}/>任务中心</span>
+   <span><ClipboardList size={17}/>Vela 任务中心</span>
   </header>
   <div className={`task-grid ${selected?'has-selected':''}`}>
    <section className="task-card task-sidebar">

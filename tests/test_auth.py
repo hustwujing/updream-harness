@@ -414,3 +414,30 @@ async def test_expired_session_cannot_recover_account_identity(tmp_path):
         assert (await auth.resolve(token))[0] is None
     finally:
         await store.close()
+
+
+def test_vela_session_migration_preserves_owner_and_login_without_root_cookie(tmp_path):
+    from sandbox_harness.services.api.sessions import Sessions
+    app=create_app(Settings(data_root=tmp_path,database_url="sqlite+aiosqlite:///"+str(tmp_path/"vela.db"),
+        backend="fake",redis_url="",object_backend="local",model_catalog_discovery=False))
+    old="/sandbox-harness-platform-parallel-ali"
+    new="/vela"
+    with TestClient(app) as client:
+        def send(route,method="GET",path="/api/session",**kwargs):
+            return client.request(method,path,headers={"x-forwarded-prefix":route},follow_redirects=False,**kwargs)
+        assert send(new).headers["location"]==old+"/api/session"
+        _,token,_=Sessions(app.state.settings.session_signing_key).resolve(None)
+        client.cookies.set(COOKIE,token)
+        migrated=send(old)
+        assert migrated.status_code==200
+        assert any(f"{COOKIE}={token}" in header and "Path=/vela/" in header
+                   for header in migrated.headers.get_list("set-cookie"))
+        client.cookies.clear()
+        response=send(new,"POST","/api/auth/register",json={"username":"vela.user","password":"fixture-password"})
+        assert response.status_code==200
+        cookies=[cookie for cookie in client.cookies.jar if cookie.name==AUTH_COOKIE]
+        assert {cookie.path for cookie in cookies}=={old+"/",new+"/"}
+        assert len({cookie.value for cookie in cookies})==1
+        logout=send(new,"POST","/api/auth/logout")
+        assert logout.status_code==200
+        assert not [cookie for cookie in client.cookies.jar if cookie.name==AUTH_COOKIE]

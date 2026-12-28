@@ -96,3 +96,14 @@ queued Turns. Guest owners use level 1 by default.
 - Wrong-owner account operations return 404 at resource boundaries.
 - Nginx direct/WJ configs and PROXY v2 behavior are tested separately.
 - Turn network access follows the authenticated principal and remains frozen on replay/recovery.
+
+## Vela URL compatibility
+
+Serve `/vela/` and `/sandbox-harness-platform-parallel-ali/` through the same
+login rate-limit bucket and API pools. Preserve query parameters when adding
+the trailing slash. Keep task-client and published-site routes under both
+prefixes. On first entry without cookies, the Vela session check uses the
+legacy path to resolve pre-migration identities. Restrict mirrored HttpOnly
+session cookies to these two paths. Keep the WJ marker and PROXY protocol
+address handling on both. Test login, logout, existing thread and task links,
+plus the two Service Worker scopes whenever changing either mount.

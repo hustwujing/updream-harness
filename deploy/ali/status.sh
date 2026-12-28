@@ -2,6 +2,10 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
+# Existing service descriptors use the legacy alias. Require the same checkout.
+if [[ "$root" -ef /data/wujing02/sandbox-harness-platform-parallel-ali ]]; then
+  root=/data/wujing02/sandbox-harness-platform-parallel-ali
+fi
 [[ "$root" == /data/wujing02/sandbox-harness-platform-parallel-ali ]] || {
   echo "unexpected_project_root:$root" >&2; exit 1; }
 source "$root/.data/config/platform.env"

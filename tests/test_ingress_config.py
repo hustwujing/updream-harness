@@ -6,7 +6,7 @@ ROOT=Path(__file__).resolve().parents[1]
 
 def test_shared_wj_location_preserves_ali_prefix_and_isolated_upstream():
     source=(ROOT/"deploy/nginx-wj-ali-shared-location.conf").read_text()
-    assert source.count("gzip_proxied any;") == 2
+    assert source.count("gzip_proxied any;") == 4
     for part, pool in (("", "api"), ("task-client/", "task_client")):
         assert f"location ^~ /sandbox-harness-platform-parallel-ali/{part}assets/" in source
         assert f"proxy_pass http://sandbox_harness_parallel_ali_{pool}/assets/;" in source
@@ -65,3 +65,13 @@ def test_login_stays_on_one_process_local_rate_limit_bucket():
         source=(ROOT/"deploy"/name).read_text()
         assert "location = /sandbox-harness-platform-parallel-ali/api/auth/login" in source
         assert "proxy_pass http://127.0.0.1:24767/api/auth/login;" in source
+
+
+def test_vela_ingress_mirrors_legacy_security_and_preserves_query():
+    for name in ("nginx-ali.conf", "nginx-wj-ali-shared-location.conf"):
+        source=(ROOT/"deploy"/name).read_text()
+        legacy,vela=source.split("# Vela shares admission, identity and upstream routing with the legacy URL.\n")
+        assert legacy.strip().replace("/sandbox-harness-platform-parallel-ali","/vela")==vela.strip()
+        assert "return 308 /vela/$is_args$args;" in vela
+        assert "location = /vela/api/auth/login" in vela
+        assert "location ^~ /vela/task-client/" in vela
