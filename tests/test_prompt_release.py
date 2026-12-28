@@ -155,3 +155,32 @@ def test_all_cli_errors_have_local_recovery_guidance():
         assert failure['retryable'] is False
         assert 'Retry only' not in failure['action']
         assert len(failure['action'])<400
+
+
+@pytest.mark.parametrize("task", ["0", "1"])
+def test_general_role_and_on_demand_guides(monkeypatch, tmp_path, task):
+    monkeypatch.setenv("SANDBOX_RUNTIME_BUNDLE_ROOT", str(tmp_path))
+    monkeypatch.delenv("HARNESS_COMMAND_JSON", raising=False)
+    monkeypatch.setenv("HARNESS_TASK_MODE", task)
+    monkeypatch.setenv("HARNESS_CHILD_MODE", "0")
+    (tmp_path / "instructions.txt").write_text(prompts.RUNTIME_INSTRUCTIONS)
+    primary = prompts.runtime_instructions()
+    assert primary.startswith(prompts.RUNTIME_SECURITY_INSTRUCTIONS + prompts._GENERAL_ROLE)
+    assert "These are examples, not limits" in primary
+    assert "If an answer suffices" in primary
+    for content in (primary, prompts.deepseek_followup_instructions()):
+        assert content.count(prompts._GENERAL_ROLE) == 1
+        assert ("sandbox-task complete" in content) == (task == "1")
+    for harness in ("codex", "claude", "deepseek"):
+        for content in (primary, prompts.input_guidance(harness), prompts.RUNTIME_GUIDANCE):
+            for recipe in ("FFmpeg", "fc-match", "sandbox-transcribe", "fade=d=", "Python/Pillow"):
+                assert recipe not in content
+    assert "sandbox-media guide" in primary and "sandbox-job guide video" in primary
+    assert "sandbox-media commit" in GUIDES["media"]
+    assert "web-artifacts-builder" in GUIDES["jobs"]
+    for reviewer in ("0", "1"):
+        monkeypatch.setenv("HARNESS_CHILD_MODE", "1")
+        monkeypatch.setenv("HARNESS_REVIEWER_MODE", reviewer)
+        for content in (prompts.runtime_instructions(), prompts.deepseek_followup_instructions()):
+            assert prompts._GENERAL_ROLE not in content
+            assert "sandbox-task complete" not in content

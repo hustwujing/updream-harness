@@ -367,7 +367,12 @@ telemetry. Check Skill count, guide read, script execution and result separately
 ### Prompt and tool-output gates
 
 The Runtime keeps the signed security block first. New Primary sessions use
-the shared execution contract plus orchestration. Task mode appends its
+a general-purpose role, the shared execution contract and orchestration rules.
+The Primary chooses capabilities from the user goal. Examples of domains and
+outputs are illustrative. Keep tool-specific recipes in offline guides: jobs
+for Child dependencies, operations for remote capabilities, and media, audio
+and video for generation and processing. The host does not classify requests.
+DeepSeek resumes with a compact role reminder. Task mode appends its
 decision protocol. Host JobWorker sets reviewer mode only for the registered
 reviewer adapter under child mode. Other Children receive the frozen-output
 rules. The Reviewer gets signed security, a read-only role contract and the

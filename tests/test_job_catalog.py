@@ -160,15 +160,16 @@ def test_example_job_catalog_is_parseable_and_digest_verified():
 def test_runtime_instructions_route_controlled_operations_through_job_catalog():
     from sandbox_runtime.instructions import RUNTIME_INSTRUCTIONS
 
-    assert 'image.segment' in RUNTIME_INSTRUCTIONS
-    assert 'audio.transcribe' in RUNTIME_INSTRUCTIONS
+    from sandbox_runtime.tool_guides import GUIDES
+    assert 'image.segment' in GUIDES['operations']
+    assert 'audio.transcribe' in GUIDES['operations']
     assert 'sandbox-job catalog' in RUNTIME_INSTRUCTIONS
     assert 'sandbox-job delegate --request JSON' in RUNTIME_INSTRUCTIONS
     assert "must also be present in that task's frozen `inputs`" in RUNTIME_INSTRUCTIONS
     assert 'valid low-level `sandbox-job prepare` `input_artifacts`' in RUNTIME_INSTRUCTIONS
     assert 'do not copy the candidate into `/workspace/outputs`' in RUNTIME_INSTRUCTIONS
     assert 'each requested output filename has a matching MIME pattern' in RUNTIME_INSTRUCTIONS
-    assert 'sandbox-media catalog' in RUNTIME_INSTRUCTIONS
+    assert 'sandbox-media catalog' in GUIDES['media']
     assert 'ordinary Sandbox cannot see the host device' in RUNTIME_INSTRUCTIONS
     assert 'only confirmation channel' in RUNTIME_INSTRUCTIONS
     assert 'A progress sentence is not execution' in RUNTIME_INSTRUCTIONS
@@ -176,9 +177,9 @@ def test_runtime_instructions_route_controlled_operations_through_job_catalog():
     assert 'finite set of contract-derived acceptance checks' in RUNTIME_INSTRUCTIONS
     assert 'public delivery manifest, not an evidence or scratch directory' in RUNTIME_INSTRUCTIONS
     assert 'correct a faulty verification script at most once' in RUNTIME_INSTRUCTIONS
-    assert 'must not use Python/Pillow frame loops' in RUNTIME_INSTRUCTIONS
+    assert 'must not use Python/Pillow frame loops' in GUIDES['video']
     assert 'remove every undeclared file or directory from `/workspace/outputs`' in RUNTIME_INSTRUCTIONS
-    assert 'must select the `media-processing` Skill' in RUNTIME_INSTRUCTIONS
+    assert 'must select the `media-processing` Skill' in GUIDES['jobs']
     assert 'artifact boundary is an execution-planning responsibility' in RUNTIME_INSTRUCTIONS
     assert "inherit the origin Turn's Harness, model, and reasoning effort" in RUNTIME_INSTRUCTIONS
     assert 'never choose, invent, or retry with another child model' in RUNTIME_INSTRUCTIONS

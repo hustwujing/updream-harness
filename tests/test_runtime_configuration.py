@@ -31,10 +31,11 @@ def test_runtime_guidance_has_network_and_browser_fallbacks():
     assert "do not keep retrying the same site" in runtime_app.RUNTIME_GUIDANCE
     assert "sandbox-browser-screenshot URL OUTPUT" in runtime_app.RUNTIME_GUIDANCE
     assert "chromium" in runtime_app.RUNTIME_GUIDANCE and "Playwright scripts" in runtime_app.RUNTIME_GUIDANCE
-    assert "-ss 0.25" in runtime_app.RUNTIME_GUIDANCE
-    assert "fade=d=0.15" in runtime_app.RUNTIME_GUIDANCE
-    assert "fc-match" in runtime_app.RUNTIME_GUIDANCE
-    assert "ImageMagick (`convert` and `identify`)" in runtime_app.RUNTIME_GUIDANCE
+    from sandbox_runtime.tool_guides import GUIDES
+    assert "-ss 0.25" in GUIDES["video"]
+    assert "fade=d=0.15" in GUIDES["video"]
+    assert "fc-match" in GUIDES["video"]
+    assert "ImageMagick (`convert` and `identify`)" in GUIDES["media"]
     assert "current Turn's publication directory" in runtime_app.RUNTIME_GUIDANCE
     assert "--replaces FAILED_JOB_ID" in runtime_app.RUNTIME_GUIDANCE
     assert "sandbox-background wait JOB_ID" in runtime_app.RUNTIME_GUIDANCE

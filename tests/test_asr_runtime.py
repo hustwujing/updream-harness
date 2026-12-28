@@ -26,6 +26,7 @@ def test_profile_overlay_reuses_verified_offline_asr_model():
 
 
 def test_runtime_guidance_forbids_acoustic_guessing():
-    instructions=(ROOT/"src/sandbox_runtime/instructions.py").read_text()
+    from sandbox_runtime.tool_guides import GUIDES
+    instructions=GUIDES["audio"]
     assert "sandbox-transcribe SOURCE --output-dir DIRECTORY" in instructions
     assert "reverse-engineering audio, or guessing transcript content" in instructions

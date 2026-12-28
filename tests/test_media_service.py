@@ -112,7 +112,7 @@ def test_media_worker_is_a_separate_service():
     codex = (ROOT / "src/sandbox_runtime/codex_runner.py").read_text()
     deepseek = (ROOT / "src/sandbox_runtime/deepseek_runner.py").read_text()
     from sandbox_runtime.tool_guides import GUIDES
-    assert "sandbox-media prepare" in instructions and "sandbox-media guide" in instructions
+    assert "sandbox-media prepare" in GUIDES["media"] and "sandbox-media guide" in instructions
     assert "sandbox-image" in GUIDES["media"]
     assert "Never copy a role name into usage" in GUIDES["audio"] and "usage=composition" in GUIDES["audio"]
     assert "never reuse a Job ID from another Thread" in instructions
