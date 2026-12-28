@@ -13,7 +13,7 @@ from run_efficiency_release import submit, remove_thread
 
 
 MODELS={'codex':'gpt-6','claude':'claude-4.6-sonnet','deepseek':'deepseek-v4.1-flash'}
-PROMPT="""这是离线技能验收。请从当前安装的系统技能中找到数据质量审计技能，读取它的 SKILL.md。
+PROMPT="""这是离线技能验收。请从当前安装的系统技能中找到数据质量审计技能，使用本地文件读取工具或 shell 读取它的 SKILL.md 前 20 行，确认其中的步骤。
 在临时目录创建如下 CSV，并实际执行该技能自带的空值统计脚本读取它，使用默认阈值。
 id,amount
 1,5
@@ -29,8 +29,9 @@ WITH receipts AS (
  SELECT string_agg(payload_json->>'text','' ORDER BY sequence) body FROM events
  WHERE turn_id=$1 AND kind='text_delta'
 )
-SELECT EXISTS(SELECT 1 FROM receipts WHERE kind IN ('tool_started','tool_finished')
-  AND p::text ILIKE '%SKILL.md%') read_guide,
+SELECT EXISTS(SELECT 1 FROM receipts WHERE kind IN ('tool_output','tool_finished')
+  AND p::text LIKE '%Null and completeness audit%'
+  AND p::text LIKE '%Duplicate detection%') read_guide,
  EXISTS(SELECT 1 FROM receipts WHERE kind IN ('tool_started','tool_finished')
   AND p::text LIKE '%null_counter.py%') script_seen,
  EXISTS(SELECT 1 FROM receipts WHERE kind IN ('tool_output','tool_finished')
