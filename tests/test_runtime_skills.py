@@ -354,3 +354,35 @@ def test_model_skill_revision_preserves_changes_without_exposing_manifest():
     for small in ({},{first:digests[first]}):
         request=dict(frame,skill_digests=small)
         assert runtime_app._model_capability_frame(request,previous)==request
+
+
+def test_skill_smoke_isolates_probe_errors_and_omits_command_output():
+    spec=importlib.util.spec_from_file_location('skill_smoke',ROOT/'runtime/skill_smoke.py')
+    smoke=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(smoke)
+    first,second={},{}
+    with smoke.probe(first):
+        raise subprocess.CalledProcessError(2,['private-command'],output='private-output')
+    with smoke.probe(second):
+        pass
+    assert first=={'passed':False,'error':'CalledProcessError','error_code':'skill_command_failed','exit_code':2}
+    assert second=={'passed':True}
+    failed={}
+    with smoke.probe(failed):
+        raise subprocess.CalledProcessError(1,['hidden'],output='offline dependency unavailable: hidden')
+    assert failed['error_code']=='offline_dependency_unavailable'
+    assert 'hidden' not in json.dumps(failed)
+
+
+def test_mounted_smoke_reports_missing_entries_without_aborting_other_checks(tmp_path,monkeypatch):
+    spec=importlib.util.spec_from_file_location('skill_smoke',ROOT/'runtime/skill_smoke.py')
+    smoke=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(smoke)
+    def unavailable(*args,**kwargs):
+        raise FileNotFoundError('hidden')
+    monkeypatch.setattr(smoke,'run',unavailable)
+    results={'skills':{},'artifacts':{}}
+    smoke.audit(tmp_path/'missing',tmp_path,results)
+    assert set(results['skills'])==set(smoke.REQUIRED_FILES)
+    assert all(not row['passed'] for row in results['skills'].values())
+    assert 'hidden' not in json.dumps(results)
