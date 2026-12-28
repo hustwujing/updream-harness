@@ -121,7 +121,7 @@ def test_native_guidance_only_elides_reviewed_duplicates(tmp_path,monkeypatch,ha
         (tmp_path/'runtime_guidance.txt').write_text(full)
         value=instructions.input_guidance(harness)
         assert value==instructions.NATIVE_GUIDANCE and value.endswith('User message:\n')
-        budget('native input guidance',value,7000,2560)
+        budget('native input guidance',value,2345,1664)
         assert instructions.runtime_instructions().startswith(instructions.RUNTIME_SECURITY_INSTRUCTIONS)
         for term in ('--replaces FAILED_JOB_ID','sandbox-background wait JOB_ID','sandbox-preview stop JOB_ID',
                      'sandbox-interact question','sandbox-browser-screenshot','sandbox-file allocate',
