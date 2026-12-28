@@ -30,6 +30,7 @@ const assert=require('node:assert/strict');
    await page.locator('.sidebar').getByText('季度报告',{exact:true}).waitFor();
    const input=page.locator(task?'.task-sidebar textarea':'.composer textarea');
    await input.waitFor();
+   if(!task)assert.equal(await page.locator('.top-actions .execution-graph-trigger').count(),0);
    await page.evaluate(()=>document.fonts.ready);
    if(process.env.VELA_EVIDENCE)await page.screenshot({path:process.env.VELA_EVIDENCE+'/'+(task?'task':'home')+'.png'});
    await input.fill('保留这份草稿');

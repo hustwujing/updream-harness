@@ -119,6 +119,14 @@ const fs=require('node:fs');
  await page.screenshot({path:`${evidenceRoot}/character-progress-mobile.png`,fullPage:true});
  await page.getByRole('button',{name:'关闭运行图'}).click();
  await page.setViewportSize({width:1280,height:900});
+ await page.evaluate(()=>document.fonts.ready);
+ const offsets=await page.locator('.run-stats span').evaluateAll(nodes=>nodes.map(node=>{
+  const rect=element=>{const range=document.createRange();range.selectNodeContents(element.firstChild);return range.getBoundingClientRect()};
+  const label=rect(node),number=rect(node.querySelector('strong'));
+  return {offset:number.x-label.x,top:number.top,heading:label.top};
+ }));
+ assert.equal(offsets.length,4);
+ assert.ok(offsets.every(v=>Math.abs(v.offset)<1&&Math.abs(v.top-offsets[0].top)<1&&Math.abs(v.heading-offsets[0].heading)<1),JSON.stringify(offsets));
  await page.screenshot({path:`${evidenceRoot}/character-progress-chat-desktop.png`,fullPage:true});
  await page.locator('.execution-graph-trigger').click();
  await page.locator('[data-node-id="turn:primary"]').click();

@@ -19,15 +19,12 @@
 .run-label{display:flex;align-items:center;gap:10px;color:#9df7dd;font-size:13px;letter-spacing:.05em}
 .run-label i{width:7px;height:7px;border-radius:50%;background:#67ead0;box-shadow:0 0 11px #53ebc7}
 .run-hero h3{font-size:20px;margin:12px 0;overflow-wrap:anywhere;text-shadow:0 1px 5px #0a3046}
-.run-stats{display:flex;align-items:end;flex-wrap:wrap;row-gap:11px;margin-top:16px}
+.run-stats{display:flex;align-items:center;flex-wrap:wrap;row-gap:11px;margin-top:16px}
 .run-stats .agent-character-progress:not(.agent-environment-progress){display:contents}
-.run-stats span{padding:0 20px;border-left:1px solid #dcffff33;color:#bfdde1;font-size:12px;line-height:1.45}
+.run-stats span{display:flex;flex-direction:column;gap:4px;padding:0 20px;border-left:1px solid #dcffff33;color:#bfdde1;font-size:12px;line-height:1.45}
 .run-stats>span:first-child,.run-stats>small:first-child>span:first-child{padding-left:0;border:0}
-.run-stats span strong{display:inline-block;font:bold 20px Instrument;color:white;margin:3px 4px 0 0}
-.run-stats span strong:before{content:"";display:block}
-.run-stats span{display:grid;grid-template-columns:auto auto}
-.run-stats span strong{grid-area:2/1;font-variant-numeric:tabular-nums}
-.run-stats em{grid-area:2/2;font-style:normal;align-self:end}
+.run-stats span strong{display:flex;align-items:baseline;gap:5px;min-width:0;text-align:left;font:bold 20px/1.25 Instrument,VelaSC,sans-serif;color:white;font-variant-numeric:tabular-nums}
+.run-stats em{font:450 12px/1 VelaSC,sans-serif;color:#bfdde1}
 .run-stats .agent-environment-progress{color:#edffff;font-size:14px;margin:0 0 0 12px}
 .run-panel .activity{padding:0 19px 1px;margin:0;border:none}
 .run-panel .activity>summary{padding:13px 0;font-size:12px;color:#385662}
@@ -49,7 +46,7 @@
  .run-hero h3{font-size:16px}
  .run-stats span{padding:0 7px;font-size:11px}
  .run-stats span strong{font-size:15px}
- .run-stats em{display:none}
+ .run-stats .character-unit{display:none}
  .run-panel .activity{padding:0 12px}
  .run-panel .activity-row b,.run-panel .activity-row small,.run-panel .activity-row time{font-size:10px}
 }
@@ -117,4 +114,32 @@
  .run-graph{top:10px;right:44px}
  .graph-stages{display:none}
  .execution-graph-modal>header button[aria-label="恢复自动布局"]{margin-left:auto}
+}
+
+/* Execution records */
+.run-panel .activity[open]>summary{border-bottom:1px solid #dfebef}
+.run-panel .activity-group{margin:12px 0}
+.run-panel .activity-group h3{display:flex;align-items:center;gap:8px;margin:0 0 7px;font-size:12px;letter-spacing:.04em;color:#4e6b79}
+.run-panel .activity-group h3:before{content:"";width:3px;height:12px;border-radius:3px;background:#83b8bf}
+.run-panel .activity-group.running{padding:12px 14px 2px;background:#f0faf8;border-radius:13px}
+.run-panel .running h3{color:#106f66}
+.run-panel .running h3:before{background:#20b89f}
+.run-panel .activity-history>summary{color:#13766d;font-size:12px;padding:6px 0 9px}
+.run-panel .activity-history>summary:before{content:'›';font-size:16px;line-height:1}
+.run-panel .activity-history[open]>summary:before{transform:rotate(90deg)}
+.run-panel .activity-group .activity-row{gap:7px;line-height:1.55}
+.run-panel .activity-row:not(.failed,.interrupted) b{color:#183c4b;font-size:13px;font-weight:580}
+.run-panel .activity-status{margin:3px auto 0}
+.run-panel .activity-status.completed,.run-panel .activity-status.running{color:#0d907f}
+.run-panel .activity-row:not(.failed,.interrupted) small{color:#587480;margin-top:3px}
+.run-panel .activity-row time{font-size:11px;color:#577382;background:#f2f6f8;padding:2px 8px;border-radius:12px}
+.run-panel .activity-row time.running{color:#0b7469;background:#dbf4ed}
+.run-panel .tool-failure details>summary{font-size:12px;color:#446370}
+.run-panel .tool-failure pre{background:#102e3b;color:#d8f8ef;border-radius:10px}
+.is-running .tool-failure p{color:#96570e}
+@media(max-width:700px){
+ .run-panel .activity-group.running{padding:10px 8px 1px}
+ .run-panel .activity-group .activity-row{grid-template-columns:16px minmax(0,1fr);gap:3px 7px}
+ .run-panel .activity-row time{grid-column:2;justify-self:start;padding:0;background:transparent;font-size:11px}
+ .run-panel .activity-row small{font-size:12px}
 }

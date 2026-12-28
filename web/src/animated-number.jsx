@@ -70,5 +70,5 @@ export function ModelCharacterCount({identity,responseCount,outputCount,classNam
  const outputDisplay=useAnimatedNumber(`${identity}:output`,output,500,animateFromZero?0:null,true);
  const receivedDisplay=Math.max(received,outputDisplay);
  return <small className={className} data-response-character-count={Math.round(receivedDisplay)}
-  data-character-count={Math.round(outputDisplay)}>{metrics?<><span>已接收<strong>{Math.round(receivedDisplay).toLocaleString()}</strong><em>字符</em></span><span>正文<strong>{Math.round(outputDisplay).toLocaleString()}</strong><em>字符</em></span></>:<>{label} · 已接收 <strong>{Math.round(receivedDisplay).toLocaleString()}</strong> 字符 · 正文 <strong>{Math.round(outputDisplay).toLocaleString()}</strong> 字符</>}</small>
+  data-character-count={Math.round(outputDisplay)}>{metrics?<><span>已接收<strong>{Math.round(receivedDisplay).toLocaleString()}<em className="character-unit">字符</em></strong></span><span>正文<strong>{Math.round(outputDisplay).toLocaleString()}<em className="character-unit">字符</em></strong></span></>:<>{label} · 已接收 <strong>{Math.round(receivedDisplay).toLocaleString()}</strong> 字符 · 正文 <strong>{Math.round(outputDisplay).toLocaleString()}</strong> 字符</>}</small>
 }
