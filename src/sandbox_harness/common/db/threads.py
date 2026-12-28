@@ -1,6 +1,6 @@
 """Threads persistence; transaction boundaries are preserved."""
 from __future__ import annotations
-from sqlalchemy import (func, or_, delete, select, update)
+from sqlalchemy import (Text, cast, func, or_, delete, select, update)
 from sandbox_harness.common.contracts.domain import (ThreadCreate, ThreadView, TurnState, identifier, now)
 from sandbox_harness.common.catalog.catalog import (ResolvedProfile)
 from sandbox_harness.common.contracts.job_contracts import (JobGroupState, JobState, TERMINAL_JOB_STATES)
@@ -24,7 +24,8 @@ async def automatic_title_candidate(db, thread: ThreadRow) -> bool:
     # A valid summary may itself equal the initial prompt.
     prior = await db.scalar(select(EventRow.sequence).join(TurnRow,
         TurnRow.id == EventRow.turn_id).where(TurnRow.thread_id == thread.id,
-        EventRow.kind == "thread_title").limit(1))
+        EventRow.kind == "item.updated", EventRow.item_id == "",
+        cast(EventRow.payload_json, Text).contains('"thread_title"')).limit(1))
     return prior is None
 
 

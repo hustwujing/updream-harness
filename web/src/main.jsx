@@ -846,10 +846,10 @@ function App(){
    },100);
   };
   for(const event of ['item.created','item.updated','item.delta','text_delta','tool_started','tool_output','tool_finished','step_started','step_progress','step_finished','artifact_created','waiting_user','warning','error'])stream.addEventListener(event,update);
-  stream.addEventListener('thread_title',event=>{
+  stream.addEventListener('item.updated',event=>{
    if(epoch!==viewEpoch.current||source.current!==stream||selectedThread.current!==selected.id)return;
    try{
-    const {title}=JSON.parse(event.data);
+    const {thread_title:title}=JSON.parse(event.data);
     if(typeof title==='string'&&title)setThreads(rows=>rows.map(row=>row.id===selected.id?{...row,title}:row));
    }catch{} // Owner-scoped list refresh reconciles missing or malformed events.
   });

@@ -1139,7 +1139,8 @@ async def test_uncertain_live_write_never_replays_at_safe_point(tmp_path):
 
 
 async def test_title_is_owner_scoped_fenced_once_and_not_a_message(tmp_path):
-    store=Store("sqlite+aiosqlite:///"+str(tmp_path/"titles.db"))
+    import os
+    store=Store(os.environ.get('PARALLEL_TEST_POSTGRES_URL') or "sqlite+aiosqlite:///"+str(tmp_path/"titles.db"))
     await store.initialize()
     try:
         profile=HarnessCatalog().resolve("codex","gpt-5.6","standard")
@@ -1160,7 +1161,8 @@ async def test_title_is_owner_scoped_fenced_once_and_not_a_message(tmp_path):
             with pytest.raises(RuntimeError,match="stale_turn_lease"):
                 await save("不能接管",1,"other")
             event=await save("一季度销售趋势分析",1)
-            assert not event.item_id
+            assert not event.item_id and event.kind==EventKind.ITEM_UPDATED
+            assert event.payload==({"thread_title":"一季度销售趋势分析"} if index!=2 else {})
             assert event.sequence==(await save("重复标题",1)).sequence
             await save("另一个标题",2)
             assert not await store.needs_thread_title(thread.id)

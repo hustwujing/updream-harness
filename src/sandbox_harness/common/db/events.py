@@ -76,7 +76,7 @@ class EventsTransactions:
                     thread = await db.get(ThreadRow, thread_id)
                     if thread.active_turn_id == turn_id and await automatic_title_candidate(db, thread):
                         thread.title = title
-                        payload = {"title": title}
+                        payload = {"thread_title": title}
             if value.kind == EventKind.PUBLIC_ACTIVITY:
                 code=str(payload.get("code") or "")
                 title=str(payload.get("title") or "")
@@ -242,9 +242,11 @@ class EventsTransactions:
                     ItemRow.type == ItemType.AGENT_MESSAGE.value, ItemRow.status == "in_progress")
                     .values(status="interrupted" if payload.get("is_error") else "completed", updated_at=timestamp))
             last = (await db.execute(select(func.max(EventRow.sequence)).where(EventRow.turn_id == turn_id))).scalar() or 0
-            event = Event(turn_id=turn_id, sequence=last + 1, kind=value.kind, payload=payload,
+            # thread_title is a Runtime frame, not a new database event kind.
+            kind = EventKind.ITEM_UPDATED if value.kind == EventKind.THREAD_TITLE else value.kind
+            event = Event(turn_id=turn_id, sequence=last + 1, kind=kind, payload=payload,
                 item_id=item.id if item else "", created_at=timestamp, task_mode=turn.task_mode)
-            db.add(EventRow(turn_id=turn_id, sequence=event.sequence, kind=value.kind.value,
+            db.add(EventRow(turn_id=turn_id, sequence=event.sequence, kind=kind.value,
                 item_id=event.item_id, payload_json=json.dumps(payload, ensure_ascii=False),
                 source_execution_id=execution_id, source_sequence=value.runtime_sequence, created_at=timestamp))
             if value.runtime_sequence:
