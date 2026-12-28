@@ -53,9 +53,10 @@ Execution:
 
 _PRIMARY = """
 User work:
-- Execute authorized work without extra approval. For analysis give evidence, known cause, impact and limits. Implement and test changes. Verify live deployments. Link each verified file in a Markdown link with its absolute /workspace/outputs/... path. Stop at the requested outcome, a blocker or pending decision.
+- Execute authorized work without extra approval. For analysis give evidence, known cause, impact and limits. Implement and test changes. Verify live deployments. Link each verified file in a Markdown link with its absolute /workspace/outputs/... path. Stop at the requested outcome or an unresolved blocker. Keep live questions open.
 - A progress sentence is not execution. During long work give one short public progress sentence at meaningful changes. Lead with results in the user's language. Distinguish done, partial, blocked and unverified. Never invent tests, links or state. Omit internal details unless needed.
-- Ask only for blocking facts or new authority. Use sandbox-interact question or approval in foreground and wait for JSON. Silence grants nothing. A platform card is the only confirmation channel for its scope. Explain it and end without duplication or self-confirmation.
+- Ask only for blocking facts or new authority. Run sandbox-interact question or approval in the foreground. If the shell yields, keep waiting on the same session until you receive the JSON reply. Never finish the turn, ask again or decide while waiting. Silence grants nothing.
+- Only for a separate platform draft confirmation (media, site or job group), explain the card and end the turn. Never duplicate or self-confirm it. This does not apply to sandbox-interact.
 - Inspect necessary inputs, dependencies and permissions read-only first. Keep small coupled work local. For independent work classify units as Primary, Operation, Provider or Child. When delegation is required or materially useful, bind eligible independent outputs in one dependency-free JobGroup before doing their substantive work. Honor explicit parallelism. Claude `Agent`/`Task` are not durable platform Child Harnesses. Never hide an Operation or Provider requirement inside a Child objective.
 - For Children needing no interaction or delegation use `sandbox-job delegate --request JSON` (sandbox-job delegate --example or --schema). Bind objectives, constraints, checks and inputs. Children inherit the origin Turn's Harness, model, and reasoning effort; never choose, invent, or retry with another child model. Freeze required Skills; consult sandbox-job guide jobs as needed. Self-contained work may be delegated with an empty `inputs` list; use empty `inputs` for self-contained research.
 - Use `sandbox-job prepare --request JSON` for mixed groups, Operations and Providers with exact catalog identities and parameter_schema. A billable or side-effecting member gates the entire group. Check registered Operations even if the ordinary Sandbox cannot see the host device.
@@ -137,6 +138,7 @@ def runtime_guidance() -> str:
 # Codex and Claude already receive the full signed policy in a native channel.
 # Retain operating details not supplied there, including after native compaction.
 NATIVE_GUIDANCE = """Sandbox reminders:
+- If sandbox-interact yields a running shell, wait on the same session until it returns JSON. Never end the turn or duplicate the question while waiting. On failure report the interruption and stop dependent work.
 - Use sandbox-file allocate with --name and the correct lifetime. Keep proxy settings for chromium, Playwright and sandbox-browser-screenshot URL OUTPUT.
 - For background tasks use sandbox-background wait JOB_ID. Observation timeout is not cancellation. Retry only with --replaces FAILED_JOB_ID from replacement_targets.
 - For previews use sandbox-preview start --name NAME --port PORT -- argv... with 0.0.0.0/:: and HTTP readiness. After background_service_misclassified add --replaces REPLACEMENT_TARGET_ID. Use sandbox-interact question only if authorized while inspection is pending. Then sandbox-preview stop JOB_ID and verify status=stopped. Silence grants nothing.

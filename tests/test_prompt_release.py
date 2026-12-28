@@ -184,3 +184,15 @@ def test_general_role_and_on_demand_guides(monkeypatch, tmp_path, task):
         for content in (prompts.runtime_instructions(), prompts.deepseek_followup_instructions()):
             assert prompts._GENERAL_ROLE not in content
             assert "sandbox-task complete" not in content
+
+
+def test_live_question_wait_survives_native_guidance_compaction(monkeypatch):
+    for key in ('SANDBOX_RUNTIME_BUNDLE_ROOT', 'HARNESS_COMMAND_JSON', 'HARNESS_CHILD_MODE', 'HARNESS_TASK_MODE'):
+        monkeypatch.delenv(key, raising=False)
+    policy = prompts.runtime_instructions()
+    assert 'Never finish the turn' in policy
+    assert 'This does not apply to sandbox-interact' in policy
+    for harness in ('codex', 'claude', 'deepseek'):
+        reminder = prompts.input_guidance(harness)
+        assert 'wait on the same session until it returns JSON' in reminder
+        assert 'Never end the turn' in reminder
