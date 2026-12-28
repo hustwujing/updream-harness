@@ -45,7 +45,7 @@ const path=require('node:path');
  assert.ok(await page.getByRole('button',{name:'已保存'}).isVisible());
  await page.screenshot({path:path.join(process.cwd(),'.data/conversation-skills-mobile.png'),fullPage:true});
  await page.reload();
- await page.waitForSelector('.new-thread');
+ await page.getByLabel('打开会话列表').waitFor();
  await page.getByLabel('选择个人 Skill').click();
  page.once('dialog',dialog=>dialog.accept());
  await page.getByRole('button',{name:'删除 Conversation Python'}).click();

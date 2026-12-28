@@ -12,7 +12,7 @@ function matching(nodes,category,q,f){
 function StageStrip({node}){
  const rows=Object.entries(stageNames).filter(([key])=>node?.stage_ms?.[key]>0);
  if(!rows.length)return null;
- return <div className="graph-stages" aria-label="已记录阶段耗时">
+ return <div className="graph-stages" tabIndex={0} role="region" aria-label="已记录阶段耗时">
   {rows.map(([key,label])=><span key={key}>{label} <b>{formatDuration(node.stage_ms[key])}</b></span>)}
   {node.stage_times_partial&&<span>部分记录</span>}
  </div>

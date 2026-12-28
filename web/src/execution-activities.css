@@ -1,5 +1,5 @@
 .execution-activity-group {
-  border-bottom: 1px solid #ecece8;
+  border-bottom: 1px solid var(--rule);
 }
 
 .execution-activity-group > summary {
@@ -22,19 +22,19 @@
 }
 
 .execution-activity-group > summary b {
-  font-size: 10px;
+  font-size: var(--label);
   font-weight: 600;
 }
 
 .execution-activity-group > summary small,
 .execution-activity-group > summary time {
-  font-size: 9px;
+  font-size: var(--caption);
   color: #898983;
 }
 
 .execution-activity-children {
   margin: 0 0 8px 20px;
-  border-left: 1px solid #deded8;
+  border-left: 1px solid var(--line);
   padding-left: 10px;
 }
 
@@ -50,7 +50,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 9px;
+  font-size: var(--caption);
 }
 
 .execution-activity-children b {
@@ -64,7 +64,7 @@
 .execution-activity-detail {
   min-width: 0;
   color: #6f7771;
-  font-size: 8px;
+  font-size: var(--caption);
 }
 
 .execution-activity-detail > summary {

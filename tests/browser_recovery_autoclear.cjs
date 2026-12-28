@@ -66,7 +66,7 @@ const assert=require('node:assert/strict');
    assert.equal(await page.locator('.workspace-stale').count(),0,'idle workspace recovers with unchanged durable Turn');
    assert(workspaceCalls>beforeWorkspace&&workspaceCalls<25,'workspace retries stay bounded');
    running=true;thread.latest_turn_id='new-turn';thread.latest_turn_state='RUNNING';await tick(9);
-   const jobs=page.locator('.conversation-controls>.background-jobs');
+   const jobs=page.locator('.conversation-controls .background-jobs');
    assert.match(await jobs.innerText(),/运行中/);
    const pulse=async()=>{
     await page.evaluate(()=>window.stream.dispatchEvent(new Event('item.updated')));

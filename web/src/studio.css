@@ -55,11 +55,14 @@
 .execution-graph-modal>header{padding:12px 18px;border-bottom:1px solid #e1ecee}
 .execution-graph-modal .execution-graph-toolbar{font-size:12px;background:#f5f9fa;gap:10px}
 .execution-graph-toolbar .execution-turn-select{background:#fff;border-radius:9px;font-size:12px;border-color:#d8e8e9}
-.graph-stage{position:relative;min-height:0;min-width:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:#0a2130;color:#d9eff4}
+/* A long stage list must never determine canvas width or cover the inspector. */
+.graph-stage{grid-template-columns:minmax(0,1fr);isolation:isolate;position:relative;min-height:0;min-width:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:#0a2130;color:#d9eff4}
 .graph-stage .execution-graph-viewport{min-height:0;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#446673 #102c38;background:radial-gradient(#72bec836 1px,transparent 1px) center/21px 21px,radial-gradient(ellipse at 43% 42%,#123d47,#081e2d 80%)}
 .graph-stage .execution-graph-canvas{min-width:0;min-height:0}
-.graph-find,.graph-zoom{display:flex;align-items:center;gap:7px;padding:9px 14px;font-size:12px;color:#cee4e9}
+.graph-find,.graph-zoom{min-width:0;display:flex;align-items:center;gap:7px;padding:9px 14px;font-size:12px;color:#cee4e9}
 .graph-zoom{justify-content:flex-end}
+.graph-zoom button{flex:none}
+.graph-stage .execution-graph-viewport{min-width:0;max-width:100%}
 .graph-find :is(input,select){min-width:0;padding:6px 9px;border:1px solid #41616d;border-radius:9px;color:#d4eeef;background:#163341}
 .graph-find input{width:min(145px,32%)}
 .graph-find input::placeholder{color:#aecdd6}
@@ -103,7 +106,7 @@
 .run-finished{display:inline-flex;align-items:center;gap:5px;margin-right:10px;color:#0c806e;vertical-align:middle}
 .run-panel:not(.is-running):has(.run-finished)>.activity:not([open]){background:linear-gradient(115deg,#153e45,#0b293a);border-radius:15px}
 .run-panel:not(.is-running):has(.run-finished)>.activity:not([open])>summary,.activity:not([open]) .run-finished{color:#b2f2e7}
-.graph-stages{margin-right:auto;overflow:auto;display:flex;gap:15px;scrollbar-width:thin}
+.graph-stages{min-width:0;flex:1 1 0;overflow:auto;padding-block:3px;display:flex;gap:15px;scrollbar-width:thin}
 .graph-stages span{white-space:nowrap;color:#aad0d8}
 .graph-stages b{color:#94ebd7}
 .execution-details .harness-run-details :is(.harness-timeline-stage,.harness-timeline-group) b,.execution-details .harness-token-metric span{font-size:12px}

@@ -1,3 +1,4 @@
+import {createPortal} from 'react-dom';
 import {GraphNavigator} from './GraphNavigator';
 import {errorPhaseLabels} from "./failure-display";
 import ToolFailure from './ToolFailure';
@@ -731,7 +732,7 @@ export default function ExecutionGraph({thread,triggerRef,items=[],loadGraph=get
         <Workflow size={18} />
         {open && activeCount > 0 && <span>{activeCount}</span>}
       </button>
-      {open && (
+      {open && createPortal(
         <div
           className="execution-graph-backdrop"
           role="presentation"
@@ -998,7 +999,7 @@ export default function ExecutionGraph({thread,triggerRef,items=[],loadGraph=get
               </div>
             )}
           </section>
-        </div>
+        </div>, document.body
       )}
     </>
   );

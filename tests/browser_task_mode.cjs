@@ -10,6 +10,7 @@ const assert=require('node:assert/strict');
   page.on('pageerror',error=>errors.push(error.message));
   const id='saved-task';
   const olderRunning='1'.repeat(32),olderDone='2'.repeat(32);
+  let progressCaptured=false;
   let rejected=0,stage=0, submits=0, actionResponses=0, actionReads=0, staleAfterResponseReads=0;
   let responseAccepted=false,failedRead=false,failForegroundRead=false,streamRequests=0,listReads=0,statusReads=0,graphReads=0,detailReads=0;
   const catalog=[{id:'codex',label:'Codex',available:true,default_model:'gpt-5.6',models:[{id:'gpt-5.6',label:'GPT-5.6',available:true,reasoning:[{id:'standard',label:'标准'}]}]}];
@@ -83,7 +84,8 @@ const assert=require('node:assert/strict');
      public_activity:{code:'coordinating_subtasks',title:'正在协调并行任务',detail:'脚本核验和内容生成正在并行处理'},
      progress:{last_activity_at:new Date().toISOString(),latest_message:{id:'public',text:'正在核对数据',updated_at:new Date().toISOString()},
       recent_steps:[{id:'model',kind:'model',status:'in_progress',response_characters:120,output_characters:18,updated_at:new Date().toISOString()}]}});}
-    if(stage===3){stage++;return respond({task_id:id,status:'RUNNING',generation:4,poll_after_ms:250,stage:'harness',activity:'正在执行工具',pending_actions:[],work_summary:workSummary,
+    // Keep the running fixture stable during desktop and mobile geometry checks.
+    if(stage===3){if(progressCaptured)stage++;return respond({task_id:id,status:'RUNNING',generation:4,poll_after_ms:250,stage:'harness',activity:'正在执行工具',pending_actions:[],work_summary:workSummary,
      public_activity:{code:'coordinating_subtasks',title:'正在协调并行任务',detail:'脚本核验和内容生成正在并行处理'},
      progress:{last_activity_at:new Date().toISOString(),latest_message:{id:'public',text:'正在汇总结果',updated_at:new Date().toISOString()},
       recent_steps:[{id:'model',kind:'model',status:'in_progress',response_characters:240,output_characters:35,updated_at:new Date().toISOString()}]}});}
@@ -190,6 +192,7 @@ const assert=require('node:assert/strict');
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   assert.equal(await graphViewport.evaluate(node=>node.scrollLeft>40),true);
   await page.screenshot({path:'.data/evidence/task-graph-mobile.png'});
+  progressCaptured=true;
   await page.getByRole('button',{name:'关闭运行图'}).click();
   await page.setViewportSize({width:1180,height:860});
   await page.getByRole('heading',{name:'确认生成 3 项内容'}).waitFor();
@@ -232,6 +235,7 @@ const assert=require('node:assert/strict');
   await page.setViewportSize({width:390,height:844});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   assert.equal(actionResponses,1);
+  await page.getByLabel('打开任务列表').click();
   await page.locator('.task-history button',{hasText:'较早执行中任务'}).locator('.task-history-status.succeeded').waitFor();
   assert.ok(statusReads>=1);
   assert.equal(streamRequests,0);

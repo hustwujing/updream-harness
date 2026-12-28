@@ -7,7 +7,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 9px;
+  font-size: var(--caption);
 }
 
 .harness-token-usage > header b {
@@ -32,13 +32,13 @@
   min-width: 0;
   min-height: 43px;
   padding: 7px 6px;
-  background: #f8faf8;
+  background: var(--wash);
 }
 
 .harness-token-metric small {
   overflow: hidden;
   color: #7c847e;
-  font-size: 8px;
+  font-size: var(--caption);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -50,7 +50,7 @@
 }
 
 .harness-token-usage.active .harness-token-metric strong {
-  color: #4f735e;
+  color: var(--teal);
 }
 
 .harness-model-round-summary {
@@ -60,7 +60,7 @@
   gap: 5px;
   margin: 9px 0 0;
   color: #526b5b;
-  font-size: 9px;
+  font-size: var(--caption);
 }
 
 .harness-model-round-summary span {
@@ -70,7 +70,7 @@
 
 .harness-model-round-summary small {
   color: #8a7164;
-  font-size: 8px;
+  font-size: var(--caption);
 }
 
 .harness-model-rounds {
@@ -84,7 +84,7 @@
   justify-content: space-between;
   min-height: 31px;
   color: #6d766f;
-  font-size: 9px;
+  font-size: var(--caption);
   cursor: pointer;
 }
 
@@ -113,7 +113,7 @@
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 7px;
-  font-size: 9px;
+  font-size: var(--caption);
 }
 
 .model-round header b {
@@ -140,7 +140,7 @@
 .model-round time,
 .model-round small {
   color: #7d857f;
-  font-size: 8px;
+  font-size: var(--caption);
 }
 
 .model-round small {

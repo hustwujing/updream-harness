@@ -1,0 +1,262 @@
+/* Shared Vela surfaces, including lazy-loaded workspace and task panels. */
+:root {
+  --copy:#34515f;
+  --muted:#56717c;
+  --line:#cfdfe4;
+  --rule:#e3edef;
+  --wash:#f5f9fa;
+  --hover:#e8f3f4;
+  --mint:#def6ef;
+  --danger:#ad3e33;
+  --caption:11px;
+  --label:12px;
+  --control-radius:10px;
+  --panel-radius:18px;
+  --surface-shadow:0 8px 28px #123a490a;
+  --ring:0 0 0 3px #18aa9826;
+}
+:where(button,select,summary,a,[role=button]):focus-visible {
+  outline:2px solid #169f91;
+  outline-offset:2px;
+}
+:where(button,select,summary) {cursor:pointer}
+button:disabled,select:disabled{cursor:default}
+:where(.conversation-controls,.auth-panel,.inspector,.vela-tasks,.execution-details) {
+  scrollbar-color:#bed6da transparent;
+  scrollbar-width:thin;
+}
+:where(.conversation-controls,.auth-panel,.inspector,.vela-tasks) :is(input:not([type=checkbox],[type=file]),select,textarea):focus-visible {
+  border-color:#53b6ac;
+  box-shadow:var(--ring);
+  outline:none;
+}
+.composer-shell .composer textarea:focus-visible{box-shadow:none}
+
+/* A single approval surface for all externally visible actions. */
+.control-stack>:is(.media-confirmations,.site-confirmations,.job-group-confirmations){
+  margin:0 0 12px;
+  min-width:0;
+  max-height:min(47dvh,530px);
+  overflow:auto;
+  overscroll-behavior:contain;
+  padding:14px 18px;
+  background:linear-gradient(125deg,#f0fcf9,white 66%);
+  border:1px solid #bededc;
+  border-radius:var(--panel-radius);
+  box-shadow:var(--surface-shadow);
+  font-size:14px;
+  line-height:1.55;
+}
+.conversation-controls :is(.media-confirmations,.job-group-confirmations,.site-confirmations)>header{
+  display:flex;align-items:center;gap:9px;margin:0 0 11px;
+  color:var(--ink);font-size:15px;
+}
+.conversation-controls :is(.media-confirmations,.job-group-confirmations,.site-confirmations)>header>svg{
+  box-sizing:content-box;padding:6px;border-radius:10px;color:#996113;background:#fff0cc;flex:none;
+}
+.conversation-controls :is(.media-confirmations,.job-group-confirmations,.site-confirmations)>header b{font-size:15px;font-weight:620}
+.media-confirmations>header>div{flex-wrap:wrap}
+.media-confirmations>header small{font-size:12px;color:var(--teal)}
+.media-confirmations>header p{margin:0 0 0 auto;font-size:12px;color:var(--muted)}
+.media-confirmation-batch+.media-confirmation-batch{margin-top:13px}
+.media-confirmation-list{
+  background:#ffffffed;border:1px solid #dcebea;border-radius:13px;
+  max-height:min(29dvh,338px);overflow:auto;scrollbar-width:thin;
+}
+.media-confirmation{display:grid;grid-template-columns:38px minmax(0,1fr);gap:12px;align-items:start;padding:13px 15px}
+.media-confirmation+.media-confirmation{border-top:1px solid var(--rule)}
+.media-confirmation-icon{
+  display:grid;place-items:center;width:38px;height:38px;border-radius:12px;
+  background:var(--mint);color:var(--teal);
+}
+.media-confirmation-icon svg{width:20px;height:20px}
+.media-confirmation-video .media-confirmation-icon{background:#e5f1ff;color:#356c9f}
+.media-confirmation-audio .media-confirmation-icon{background:#f0eaff;color:#7255ab}
+.media-confirmation-model3d .media-confirmation-icon{background:#e6f5fa;color:#247089}
+.media-confirmation-copy{min-width:0;overflow-wrap:anywhere}
+.media-confirmation-title{display:flex;align-items:center;flex-wrap:wrap;gap:5px 10px}
+.media-confirmation-title b{min-width:0;font-size:14px;font-weight:620}
+.media-confirmation-title span{padding:2px 8px;border-radius:99px;color:#126c62;background:#e4f7f1;font-size:11px}
+.media-confirmation-copy>small{font-size:12px;color:var(--muted)}
+.media-prompt p{margin:7px 0 0;color:var(--copy);font-size:14px;line-height:1.65;white-space:pre-wrap}
+.media-prompt p:not(.expanded){display:-webkit-box;overflow:hidden;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.media-prompt button,.media-model-options button{
+  display:inline-flex;align-items:center;gap:4px;padding:4px 0;background:none;border:0;
+  color:var(--teal);font-size:12px;font-weight:550;
+}
+.media-prompt button[aria-expanded=true] svg{transform:rotate(180deg)}
+.media-confirmation .media-reference-strip{margin-top:6px}
+.media-confirmation .media-reference-strip article{border-radius:9px;padding:5px}
+.media-confirmation .media-reference-warning{display:block;color:#875811;font-size:12px;line-height:1.55;margin-top:6px}
+.media-model-choice select{max-width:100%;border:1px solid var(--line);border-radius:8px;padding:6px 8px;color:var(--ink);background:var(--wash)}
+.media-model-options .media-model-choice,.media-model-options>small,.media-model-options .media-model-restrictions{font-size:12px;color:var(--muted)}
+.media-model-options .media-model-restrictions summary{color:var(--teal)}
+.media-confirmation-actions{display:flex;align-items:center;justify-content:flex-end;gap:9px;padding-top:12px}
+.conversation-controls :is(.media-confirmation-actions,.job-group-confirmations :where(footer),.site-confirmations) button{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  height:auto;min-height:37px;padding:7px 16px;border:1px solid var(--line);border-radius:var(--control-radius);
+  color:var(--copy);background:white;font-size:13px;line-height:1.5;font-weight:540;
+}
+.conversation-controls :is(.media-confirmation-actions,.job-group-confirmations :where(footer),.site-confirmations) button:hover:not(:disabled){background:var(--wash);border-color:#85bcb7}
+.app .conversation-controls button:is(.media-confirmation-confirm,.site-deploy-confirm,.job-group-confirm){
+  background:var(--teal);border-color:var(--teal);color:white;box-shadow:0 3px 10px #10695e19;
+}
+.app .conversation-controls button:is(.media-confirmation-confirm,.site-deploy-confirm,.job-group-confirm):hover:not(:disabled){background:#095953;border-color:#095953}
+.media-confirmation-actions button:disabled{opacity:.52}
+.media-confirmation-confirm svg{animation:spin 1s linear infinite}
+.conversation-controls :is(.media-confirmations,.job-group-confirmations,.site-confirmations) .interaction-error{
+  margin:8px 0 0;background:#fff2ee;color:var(--danger);padding:9px 12px;border-radius:10px;font-size:13px;
+}
+.conversation-controls .job-group-member{border-radius:10px;min-height:44px;padding:7px 10px}
+.conversation-controls :is(.site-confirmations,.job-group-member) b{font-size:13px}
+.conversation-controls :is(.site-confirmations,.job-group-member) small{font-size:12px}
+
+/* Progress, alerts and handoff */
+.control-stack>:is(.media-progress,.site-progress,.background-jobs){
+  border:1px solid var(--line);border-radius:15px;background:white;box-shadow:var(--surface-shadow);
+  padding:10px 14px;max-height:35dvh;overflow:auto;scrollbar-width:thin;
+}
+.conversation-controls :is(.site-progress,.media-progress)>summary{padding:4px 0;min-width:0;color:var(--ink)}
+.conversation-controls :is(.media-progress,.site-progress)>summary b{font-size:13px}
+.conversation-controls :is(.media-progress,.site-progress) article{min-width:0;border-radius:10px}
+.conversation-controls .media-progress article>div{min-width:0}
+.conversation-controls .media-progress article i em,.resource-bars i em{background:var(--teal)}
+.conversation-controls :is(.media-progress,.site-progress) article i{height:4px;border-radius:8px;overflow:hidden}
+.app .workspace-stale,.app .turn-failure-tip{border-radius:12px;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.app .workspace-stale button,.app .turn-failure-tip button{border-radius:8px;flex:none}
+.turn .job-wait-step{border-left-color:#94d6cd;color:var(--copy)}
+.turn .job-wait-step b{color:var(--ink)}
+.composer .attachments button,.composer .attach-button,.composer .composer-skill-picker>summary{border-radius:9px}
+.composer .composer-skill-picker>div{border-radius:15px;border-color:var(--line);box-shadow:0 10px 30px #0c35441f}
+
+/* Account, login and private skills */
+.auth-overlay,.media-job-modal,.execution-graph-backdrop{background:#071e2c85;backdrop-filter:blur(5px)}
+.auth-overlay .auth-panel,.media-job-modal>div{border-radius:21px;box-shadow:0 18px 85px #061f3233}
+.auth-panel .auth-switch,.inspector .inspector-switch{background:#eaf3f4;border-radius:11px;padding:4px}
+.auth-switch button,.inspector .inspector-switch button{border-radius:8px}
+.auth-switch button.active,.inspector .inspector-switch button.active{color:var(--teal);box-shadow:0 1px 4px #1038461a}
+.auth-panel :is(.auth-form,.account-settings) input,.auth-panel select,.auth-panel .skill-create textarea{
+  border-radius:var(--control-radius);min-height:39px;background:#fcfefe;font-size:14px;
+}
+.auth-panel :is(.auth-primary,.auth-logout,.account-settings form button,.skill-toolbar button,.skill-new,.skill-publish,.skill-create button,.skill-code-head button){
+  min-height:34px;border-radius:var(--control-radius);font-size:13px;
+}
+.auth-panel .auth-primary{min-height:42px}
+.auth-panel :is(.auth-primary,.skill-new,.skill-publish,.account-settings form button):hover:not(:disabled){background:#085954;color:white}
+.account-workspace .account-workspace-header{background:linear-gradient(110deg,#edfaf7,#fff);border-color:var(--rule)}
+.account-workspace .account-nav button{border-radius:12px}
+.account-workspace .account-nav button.active{background:var(--mint);color:#095c53;box-shadow:none}
+.account-content .skill-editor,.account-content .skill-create,.account-content .skill-list article{border-radius:14px;border-color:var(--line)}
+.account-content :is(.skill-editor input,.skill-file-list button,.skill-card-icon,.skill-url-import button){border-radius:8px}
+.account-content .skill-code-editor{border-color:var(--line);border-radius:10px}
+.account-content .skill-editor-grid>aside{border-color:var(--line)}
+.account-content .skill-file-list button.active{background:var(--mint);color:var(--teal)}
+.account-content .skill-overview b,.account-content .skill-card-main b{color:var(--ink)}
+.account-content .skill-editor-grid,.account-content .skill-editor-grid>*{min-width:0}
+.account-content :is(.skill-new-file,.skill-url-import,.skill-toolbar){max-width:100%}
+
+/* Workspace, preview chrome and execution details */
+.app .inspector{background:#f8fbfc;border-color:var(--line)}
+.inspector>header{background:#fff;border-bottom-color:var(--rule)}
+.inspector .sandbox-tabs button{color:var(--muted)}
+.inspector .sandbox-tabs button.active,.inspector .sandbox-root-tabs button.active{background:var(--mint);color:var(--teal);border-color:var(--teal)}
+.inspector :is(.sandbox-toolbar,.sandbox-port-list,.sandbox-root-tabs,.background-job-actions,.project-file-history,.workspace-upload) button{
+  border-radius:8px;min-height:28px;
+}
+.inspector :is(.turn-file-snapshot,.sandbox-overview,.project-file-history,.sandbox-managed-dialog){border-radius:12px;border-color:var(--line)}
+.inspector :is(.project-file,.workspace-media-job,.project-filter,.project-more){border-radius:9px}
+.inspector .sandbox-content{scrollbar-width:thin}
+.media-preview>div,.execution-graph-modal{box-shadow:0 22px 80px #061d3130}
+.media-preview>div{border-radius:16px}
+.media-preview header b,.media-job-modal header b{font-size:14px}
+.media-preview header :is(button,a){font-size:12px;border-radius:8px;color:var(--teal)}
+.media-preview header :is(button,a):hover{background:var(--mint)}
+.execution-details :is(.usage-trends,.execution-activity-group,.harness-token-metric){border-color:var(--line);border-radius:11px}
+.execution-details :is(.execution-node-facts dd,.execution-files,.execution-activity-detail){overflow-wrap:anywhere}
+.execution-graph-modal .execution-graph-toolbar button{border-radius:8px;color:var(--teal)}
+.execution-graph-modal .execution-graph-toolbar select{min-width:0;max-width:100%}
+
+/* Task client also loads its own CSS when opened directly. */
+.vela-tasks .task-action{padding:16px;border-radius:15px;border-color:#c9e4e1;background:linear-gradient(130deg,#effaf8,#fcfefe)}
+.vela-tasks .task-action-eyebrow{font-size:13px;color:var(--teal)}
+.vela-tasks .task-action h3,.vela-tasks .task-result h3{font-size:15px}
+.vela-tasks .task-action :is(p,dt,dd,summary){font-size:13px;line-height:1.65}
+.vela-tasks .task-action-detail{border-color:var(--line)}
+.vela-tasks .task-action-detail summary{color:var(--teal)}
+.vela-tasks .task-action-detail-item,.vela-tasks .task-artifact-card{border-color:var(--line);border-radius:12px}
+.vela-tasks .task-action :is(input:not([type=file]),textarea,select){font-size:14px;border-radius:10px}
+.vela-tasks :is(.task-buttons,.task-artifact-card) button{min-height:34px;font-size:13px;border-radius:9px}
+.vela-tasks .task-card .task-buttons :is(.decision-approve,.decision-answer):hover:not(:disabled){background:#095953;color:white}
+.vela-tasks .task-result .markdown-copy{font-size:15px;line-height:1.8}
+
+@media(max-width:700px){
+ .auth-overlay .auth-panel:has(.account-workspace),.media-preview>div{border-radius:0}
+ .auth-panel :is(.auth-form,.account-settings) input,.auth-panel select{font-size:16px}
+ .control-stack>:is(.media-confirmations,.site-confirmations,.job-group-confirmations){padding:11px 12px;margin:0 0 9px;border-radius:16px}
+ .media-confirmations>header p{display:none}
+ .conversation-controls :is(.media-confirmations,.job-group-confirmations,.site-confirmations)>header{margin-bottom:8px;gap:7px}
+ .conversation-controls :is(.media-confirmations,.job-group-confirmations,.site-confirmations)>header b{font-size:14px}
+ .media-confirmation{grid-template-columns:32px minmax(0,1fr);gap:9px;padding:11px}
+ .media-confirmation-icon{height:32px;width:32px;border-radius:10px}
+ .media-confirmation-title{gap:4px 8px}
+ .media-confirmation-title b{font-size:13px}
+ .media-confirmation-copy>small{font-size:11px}
+ .media-prompt p{font-size:13px}
+ .media-confirmation-list{max-height:26dvh}
+ .media-confirmation-actions{padding-top:9px}
+ .media-confirmation-actions button{flex:1;min-width:0}
+ .conversation-controls :is(.media-confirmation-actions,.job-group-confirmations :where(footer),.site-confirmations) button{padding:7px 9px}
+ .media-confirmation-actions .media-confirmation-confirm{flex:1.45}
+ .vela-tasks .task-action{padding:12px}
+ .vela-tasks .task-action dl>div{grid-template-columns:minmax(0,1fr)}
+ .vela-tasks .task-action :is(textarea,select){font-size:16px}
+}
+@media(max-height:600px){
+ .control-stack>:is(.media-confirmations,.site-confirmations,.job-group-confirmations){max-height:37dvh}
+ .media-confirmation-list{max-height:none}
+}
+@media(prefers-reduced-motion:reduce){
+ .media-confirmation-confirm svg,.activity-status.running,.job-wait-spinner,.media-progress-spinner,.media-card-spinner{animation:none}
+}
+.account-workspace .skill-new{white-space:nowrap;flex:none}
+.account-workspace .user-skills-pane>header>div{min-width:0}
+.task-card .task-work-summary .task-work-row>span{min-width:0;overflow-wrap:anywhere}
+@media(max-width:700px){
+ .account-workspace .user-skills-pane>header{flex-wrap:wrap}
+ .account-workspace .skill-new{margin-left:auto}
+ .account-workspace .account-nav button{white-space:nowrap}
+}
+
+/* Keep title, network status and actions in distinct rows on compact screens. */
+.app .topbar>div:nth-child(2)>span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--muted)}
+@media(max-width:700px){
+ .sidebar:not(.open){visibility:hidden;pointer-events:none}
+ .app .topbar{padding-inline:10px;gap:5px}
+ .app .topbar .top-actions{gap:1px;flex:none}
+ .app .topbar .task-mode-link{padding-inline:5px}
+}
+@media(max-width:520px){
+ html:not(:has(> [data-wj-status][data-position="top-right"]:not([hidden]))) .app>main:not(.vela-home)>.topbar{
+   display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:0 4px;padding:4px 7px 7px;
+ }
+ html:not(:has(> [data-wj-status][data-position="top-right"]:not([hidden]))) .app>main:not(.vela-home)>.topbar>div:nth-child(2){display:contents}
+ .app>main:not(.vela-home)>.topbar h1+span{grid-column:1/-1;grid-row:2;margin:0 6px;font-size:11px}
+ html:not(:has(> [data-wj-status][data-position="top-right"]:not([hidden]))) .app>main:not(.vela-home)>.topbar .top-actions{grid-column:3;grid-row:1}
+ html:has(> [data-wj-status][data-position="top-right"]:not([hidden])) .app .topbar .top-actions{grid-row:2}
+}
+
+/* Multiple pending groups share the space above the composer. */
+.app>main:not(.vela-home)>.conversation-controls{
+  display:flex;flex-direction:column;max-height:calc(100dvh - 138px);
+}
+.control-stack{min-width:0;min-height:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+.control-stack:empty{display:none}
+.control-stack:has(>section+section)>section{max-height:none;overflow:visible}
+.control-stack:has(>section+section) .media-confirmation-list{max-height:none}
+.conversation-controls>.composer-shell{flex:none}
+.execution-graph-trigger>span{right:0;top:0}
+.graph-zoom button:disabled{opacity:.52;cursor:default}
+@media(max-height:560px){
+ .app>main:not(.vela-home)>.conversation-controls{max-height:calc(100dvh - 86px)}
+ .app>main:not(.vela-home) .composer textarea{min-height:42px;height:44px;padding-block:6px}
+}
