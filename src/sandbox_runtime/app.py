@@ -37,7 +37,7 @@ from sandbox_harness.common.contracts.job_contracts import JobExpectedOutput
 from .output_check import check_outputs
 from .adapters import (command,control_interaction_response,control_user_message,normalize_many,
     normalize_error_code,streaming_user_message)
-from .instructions import RUNTIME_GUIDANCE, runtime_guidance
+from .instructions import RUNTIME_GUIDANCE, input_guidance
 from .runtime_bundle import (MAX_BUNDLE_BYTES,activate_runtime_bundle,
     decode_runtime_bundle_transport,verify_runtime_bundle_signature)
 from .pty_service import PtyManager
@@ -2110,7 +2110,7 @@ def create_app() -> FastAPI:
                 if change_frame else "")
             skill_frame=(json.dumps(app.state.user_skill_change_frame,ensure_ascii=False,
                 sort_keys=True)+"\n\n" if initial and app.state.user_skill_change_frame else "")
-            prompt = prefix + (runtime_guidance() if initial else "") + skill_frame + value.message
+            prompt = prefix + (input_guidance(app.state.harness) if initial else "") + skill_frame + value.message
             if value.attachments:
                 prompt += "\n\nAttached files are available in /workspace/inbox. Their immutable records are listed in attachments.json."
                 (WORKSPACE / "inbox" / "attachments.json").write_text(json.dumps(value.attachments, ensure_ascii=False))

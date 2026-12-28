@@ -33,11 +33,12 @@ def test_prompt_components(monkeypatch):
     budget('task instructions', task, 35817, 37888)
 
 
-@pytest.mark.parametrize('command,baseline,ceiling', [('prepare',5217,5632),('delegate',1899,2048)])
+@pytest.mark.parametrize('command,baseline,ceiling', [('prepare',5217,4864),('delegate',1899,1792)])
 def test_job_schema_budget(capsys, command, baseline, ceiling):
     assert job_cli.main([command, '--schema']) == 0
     output = capsys.readouterr().out
-    assert 'properties' in json.loads(output)
+    model=job_cli.JobGroupCreate if command=='prepare' else job_cli.DelegationGroupSpec
+    assert json.loads(output)==model.model_json_schema()
     budget(command, output, baseline, ceiling)
 
 
@@ -106,3 +107,52 @@ def test_capacity_snapshot_accounts_for_projector_processes():
     projector = next(c for c in config['consumers'] if c['service'] == 'task-projector')
     projector['replicas']['normal'] += 1
     assert evaluate(config)['normal'] == -8
+
+
+@pytest.mark.parametrize('harness', ['codex','claude'])
+def test_native_guidance_only_elides_reviewed_duplicates(tmp_path,monkeypatch,harness):
+    monkeypatch.setenv('SANDBOX_RUNTIME_BUNDLE_ROOT', str(tmp_path))
+    monkeypatch.delenv('HARNESS_COMMAND_JSON',raising=False)
+    monkeypatch.delenv('HARNESS_TASK_MODE',raising=False)
+    full=instructions.RUNTIME_GUIDANCE
+    policy=instructions.RUNTIME_INSTRUCTIONS
+    for base in (policy,policy.replace(instructions.EFFICIENCY_GUIDANCE,'')):
+        (tmp_path/'instructions.txt').write_text(base)
+        (tmp_path/'runtime_guidance.txt').write_text(full)
+        value=instructions.input_guidance(harness)
+        assert value==instructions.NATIVE_GUIDANCE and value.endswith('User message:\n')
+        budget('native input guidance',value,7000,2560)
+        assert instructions.runtime_instructions().startswith(instructions.RUNTIME_SECURITY_INSTRUCTIONS)
+        for term in ('--replaces FAILED_JOB_ID','sandbox-background wait JOB_ID','sandbox-preview stop JOB_ID',
+                     'sandbox-interact question','sandbox-browser-screenshot','sandbox-file allocate',
+                     'status=stopped','--replaces REPLACEMENT_TARGET_ID','Silence grants nothing'):
+            assert term in value
+    for other in ('deepseek','future'):
+        assert instructions.input_guidance(other)==full
+    (tmp_path/'instructions.txt').write_text(policy+'new')
+    assert instructions.input_guidance(harness)==full
+    (tmp_path/'instructions.txt').write_text(policy)
+    (tmp_path/'runtime_guidance.txt').write_text(full+'new')
+    assert instructions.input_guidance(harness)==full+'new'
+    (tmp_path/'runtime_guidance.txt').write_text(full)
+    monkeypatch.setenv('HARNESS_COMMAND_JSON','{}')
+    assert instructions.input_guidance(harness)==full
+
+
+def test_runtime_prefix_stable_across_processes_and_hash_seeds(monkeypatch):
+    import os
+    import subprocess
+    import sys
+
+    monkeypatch.delenv('SANDBOX_RUNTIME_BUNDLE_ROOT', raising=False)
+    monkeypatch.delenv('HARNESS_COMMAND_JSON',raising=False)
+    script="""from sandbox_runtime import instructions as ref,job_cli
+import hashlib
+print(hashlib.sha256((ref.runtime_instructions()+ref.input_guidance('codex')).encode()).hexdigest())
+for name in ('prepare','delegate'):
+    assert job_cli.main([name,'--schema'])==0
+"""
+    results=[subprocess.check_output([sys.executable,'-B','-c',script],
+        env=dict(os.environ,PYTHONHASHSEED=seed,PYTHONPATH=str(ROOT/'src')),timeout=15)
+        for seed in ('13','71')]
+    assert results[0]==results[1]

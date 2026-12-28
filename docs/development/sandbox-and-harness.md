@@ -175,9 +175,15 @@ Context history belongs to the selected native Harness and remains below
 standalone Responses compaction. Claude Code owns micro-compaction, automatic
 compaction and transcript resume; its token-count request is a native auxiliary
 call. DeepSeek Harness owns `compaction-basic`, image offload, tool-result
-pruning and JSONL Session state. Platform developer instructions are added only
-to the first prompt of a new DeepSeek Session; resumed Sessions and later user
-inputs receive only their current message.
+pruning and JSONL Session state. DeepSeek receives full instructions on its first input and the signed security
+policy again on subsequent inputs, including resumed sessions. Each execution's
+initial input keeps the full Runtime guidance for DeepSeek and custom commands.
+Codex and Claude receive full native instructions on fresh and resumed sessions.
+For reviewed instruction and guidance pairs, their first user frame carries
+short operational reminders from signed Runtime code. Unknown bundle revisions
+retain full guidance. Capability and Skill changes remain outside the static
+native instruction prefix. Verify prefix stability and lossless CLI schemas
+with tests/test_engineering_standards.py and tests/test_gateway_input_estimate.py.
 
 Runtime Skill directories and uploaded files are filesystem capabilities, not
 text repeated by the host in every prompt. Each Harness decides when to read a

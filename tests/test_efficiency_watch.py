@@ -90,5 +90,25 @@ async def test_child_after_parent_completion_postgres():
     conn=await asyncpg.connect(url.replace('+asyncpg',''),server_settings={'default_transaction_read_only':'on'})
     try:
         await verify_active_child(conn)
+        await verify_first_and_followup(conn)
     finally:
         await conn.close()
+
+
+async def verify_first_and_followup(conn):
+    # A retained Turn outside the report window still makes this a followup.
+    fixture="""WITH turns(id,thread_id,created_at,internal,model,reasoning_effort) AS (VALUES
+      ('prior','a',now()-interval '3 days',false,'m','medium'),
+      ('next','a',now()-interval '3 hours',false,'m','medium'),
+      ('new','b',now()-interval '2 hours',false,'m','medium'),
+      ('auto','b',now()-interval '1 hour',true,'m','medium')
+    ), items AS (
+      SELECT id, id turn_id,created_at,'plan' AS type,jsonb_build_object(
+        'model_request_id',id,'input_tokens',100,'first_output_ms',n,
+        'cache_read_input_tokens',n) AS payload_json
+      FROM turns JOIN (VALUES ('next',80),('new',30),('auto',99)) data(id,n) USING(id)
+    ), """
+    row=await conn.fetchrow(fixture+watch.FIRST_REQUEST.strip().removeprefix('WITH '),1)
+    assert row['requests']==3 and row['first_requests']==row['followup_requests']==1
+    assert row['first_p95_ms']==row['first_cache_pct']==30
+    assert row['followup_p95_ms']==row['followup_cache_pct']==80

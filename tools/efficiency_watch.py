@@ -76,7 +76,7 @@ FROM overlap_rows
 
 FIRST_REQUEST = """
 WITH requests AS (
- SELECT t.id, t.model,t.reasoning_effort,i.payload_json p,
+ SELECT t.id,t.thread_id,t.created_at,t.internal,t.model,t.reasoning_effort,i.payload_json p,
  row_number() OVER (PARTITION BY t.id ORDER BY i.created_at,i.id) n,
  bool_or(i.payload_json->>'first_output_ms' IS NOT NULL) OVER (PARTITION BY t.id) output_seen
  FROM turns t JOIN items i ON i.turn_id=t.id
@@ -84,7 +84,11 @@ WITH requests AS (
  AND i.type='plan' AND i.payload_json?'model_request_id'
  AND coalesce(i.payload_json->>'job_id','')=''
 ), firsts AS (
- SELECT CASE WHEN model ~ '^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,79}$' THEN model ELSE 'other' END model,
+ SELECT CASE WHEN internal THEN 'internal'
+    WHEN EXISTS (SELECT 1 FROM turns prior WHERE prior.thread_id=requests.thread_id
+                 AND prior.created_at<requests.created_at) THEN 'followup'
+    ELSE 'first' END cohort,
+ CASE WHEN model ~ '^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,79}$' THEN model ELSE 'other' END model,
  CASE WHEN reasoning_effort IN ('none','minimal','low','medium','high','xhigh') THEN reasoning_effort ELSE 'other' END effort,
  (p->>'header_ms')::float header,(p->>'first_output_ms')::float first_ms,
  (p->>'input_tokens')::bigint inp,(p->>'cache_read_input_tokens')::bigint hits,
@@ -92,6 +96,14 @@ WITH requests AS (
  FROM requests WHERE n=1
 )
 SELECT model,effort,count(*) requests,count(first_ms) timed,
+ count(*) FILTER(WHERE cohort='first') first_requests,
+ count(*) FILTER(WHERE cohort='followup') followup_requests,
+ percentile_disc(.95) WITHIN GROUP(ORDER BY first_ms) FILTER(WHERE cohort='first') first_p95_ms,
+ percentile_disc(.95) WITHIN GROUP(ORDER BY first_ms) FILTER(WHERE cohort='followup') followup_p95_ms,
+ round(100.0*sum(hits) FILTER(WHERE inp>0 AND cohort='first')/
+   nullif(sum(inp) FILTER(WHERE hits IS NOT NULL AND inp>0 AND cohort='first'),0),1)::float first_cache_pct,
+ round(100.0*sum(hits) FILTER(WHERE inp>0 AND cohort='followup')/
+   nullif(sum(inp) FILTER(WHERE hits IS NOT NULL AND inp>0 AND cohort='followup'),0),1)::float followup_cache_pct,
  percentile_disc(.5) WITHIN GROUP(ORDER BY first_ms) p50_ms,
  percentile_disc(.95) WITHIN GROUP(ORDER BY first_ms) p95_ms,
  percentile_disc(.95) WITHIN GROUP(ORDER BY header) header_p95_ms,

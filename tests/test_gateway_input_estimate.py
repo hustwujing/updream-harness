@@ -83,7 +83,7 @@ async def test_runtime_prompt_prefix_and_mode_isolation(field, monkeypatch):
     monkeypatch.delenv('HARNESS_TASK_MODE', raising=False)
     cache = InputCalibration()
     scope = ('grant','turn','harness','model','route')
-    payload = {field:[{'role':'user','content':instructions.runtime_guidance()+'demo'}],
+    payload = {field:[{'role':'user','content':instructions.input_guidance('claude' if field=='messages' else 'codex')+'demo'}],
                'instructions':instructions.runtime_instructions()}
     cold = await cache.begin(scope,payload,21000,45000)
     assert not cold.matched

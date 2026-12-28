@@ -230,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.schema:
             spec = JobGroupCreate if args.command == "prepare" else DelegationGroupSpec
-            print(json.dumps(spec.model_json_schema(), ensure_ascii=False))
+            print(json.dumps(spec.model_json_schema(), ensure_ascii=False, separators=(",", ":")))
             return 0
     if args.command=="inspect" and os.environ.get("HARNESS_CHILD_MODE")!="1":
         print(json.dumps({"error":"sandbox-job inspect is Job-only; use sandbox-artifact fetch "
