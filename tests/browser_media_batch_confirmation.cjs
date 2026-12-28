@@ -20,7 +20,10 @@ const assert=require('node:assert/strict');
   return json(route,[])
  });
  await page.goto(new URL('?thread=batch-thread',process.env.TEST_BASE_URL||'http://127.0.0.1:24767/').toString());
- await page.waitForSelector('.media-confirmations');
+ await page.locator('.approval-toggle').waitFor();
+ assert.equal(await page.locator('.media-confirmation-confirm').isVisible(),false);
+ assert.equal(confirms,0);
+ await page.locator('.approval-toggle').click();await page.waitForSelector('.media-confirmations');
  assert.match(await page.locator('.topbar').textContent(),/等待确认 2 项媒体生成/);
  assert.match(await page.locator('.artifact-gallery').textContent(),/segment-dolphin-foreground\.png/);
  assert.match(await page.locator('.artifact-gallery').textContent(),/final\.pptx/);

@@ -9,8 +9,8 @@ Its overview renders the projection's bounded task composition summary: media,
 parallel/fixed work and site publication with factual counts and normalized
 states. It does not infer dependencies or progress from elapsed time.
 
-Active transcript output keeps one Turn-scoped cumulative public-character
-counter mounted across tool calls. Harness round details animate content-free
+The progress tab keeps one Turn-scoped cumulative public-character
+counter mounted across tool calls while visible. Harness round details animate content-free
 character totals received from the API's live model-progress projection.
 
 The top bar renders durable environment preparation phases: sandbox allocation,

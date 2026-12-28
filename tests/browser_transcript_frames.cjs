@@ -36,6 +36,8 @@ const assert=require('node:assert/strict');
    await page.goto((process.env.TEST_BASE_URL||'http://127.0.0.1:24767/')+'?thread=follow');
 
    await page.waitForFunction(()=>window.stream?.events.model_character_progress);
+   const progress=page.getByLabel('查看执行进度',{exact:true});
+   if(await progress.getAttribute('aria-expanded')!=='true')await progress.click();
    await page.waitForTimeout(750);
    const stats=await page.evaluate(async()=>{
     const intervals=[];let last=0,done=false;

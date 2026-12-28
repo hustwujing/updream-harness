@@ -12,20 +12,6 @@
 .turn .artifact-row small{font-size:11px}
 .turn .run-panel{margin:12px 0 14px 39px;border:1px solid #d6e7e9;background:white;border-radius:16px;box-shadow:0 8px 26px #11394208}
 .turn .run-panel.is-running{border-radius:20px;box-shadow:0 14px 38px #1139420e}
-.run-hero{position:relative;isolation:isolate;border-radius:19px 19px 0 0;background:radial-gradient(ellipse at 86% 50%,#14525f,transparent 53%),linear-gradient(125deg,#103d44,#081f32 80%);color:white;padding:21px 24px;overflow:hidden}
-.run-hero:last-child{border-radius:19px}
-.run-hero .vela-scene canvas{inset:0;height:100%}
-.run-hero .vela-scene button{top:13px;right:15px;color:#b2e5dd}
-.run-label{display:flex;align-items:center;gap:10px;color:#9df7dd;font-size:13px;letter-spacing:.05em}
-.run-label i{width:7px;height:7px;border-radius:50%;background:#67ead0;box-shadow:0 0 11px #53ebc7}
-.run-hero h3{font-size:20px;margin:12px 0;overflow-wrap:anywhere;text-shadow:0 1px 5px #0a3046}
-.run-stats{display:flex;align-items:center;flex-wrap:wrap;row-gap:11px;margin-top:16px}
-.run-stats .agent-character-progress:not(.agent-environment-progress){display:contents}
-.run-stats span{display:flex;flex-direction:column;gap:4px;padding:0 20px;border-left:1px solid #dcffff33;color:#bfdde1;font-size:12px;line-height:1.45}
-.run-stats>span:first-child,.run-stats>small:first-child>span:first-child{padding-left:0;border:0}
-.run-stats span strong{display:flex;align-items:baseline;gap:5px;min-width:0;text-align:left;font:bold 20px/1.25 Instrument,VelaSC,sans-serif;color:white;font-variant-numeric:tabular-nums}
-.run-stats em{font:450 12px/1 VelaSC,sans-serif;color:#bfdde1}
-.run-stats .agent-environment-progress{color:#edffff;font-size:14px;margin:0 0 0 12px}
 .run-panel .activity{padding:0 19px 1px;margin:0;border:none}
 .run-panel .activity>summary{padding:13px 0;font-size:12px;color:#385662}
 .run-panel .activity>summary svg{margin-left:auto}
@@ -42,11 +28,6 @@
  .app .topbar h1+span,.app .task-mode-link{font-size:10px}
  .transcript .user-message,.agent-message .markdown-copy{font-size:14px}
  .turn .run-panel{margin-left:0}
- .run-hero{padding:15px 13px}
- .run-hero h3{font-size:16px}
- .run-stats span{padding:0 7px;font-size:11px}
- .run-stats span strong{font-size:15px}
- .run-stats .character-unit{display:none}
  .run-panel .activity{padding:0 12px}
  .run-panel .activity-row b,.run-panel .activity-row small,.run-panel .activity-row time{font-size:10px}
 }
@@ -101,11 +82,7 @@
  .graph-stage .graph-find button{padding:5px 3px;font-size:11px}
 }
 @media(prefers-reduced-motion:reduce){.graph-stage .execution-edge[data-status] path{animation:none}}
-.run-graph{position:absolute;top:14px;right:55px;display:flex;align-items:center;gap:6px;border-radius:9px;border:1px solid #9deee538;background:#0c304399;padding:5px 10px;color:#daf9f6;font-size:12px}
-.run-graph:hover{background:#236065}
 .run-finished{display:inline-flex;align-items:center;gap:5px;margin-right:10px;color:#0c806e;vertical-align:middle}
-.run-panel:not(.is-running):has(.run-finished)>.activity:not([open]){background:linear-gradient(115deg,#153e45,#0b293a);border-radius:15px}
-.run-panel:not(.is-running):has(.run-finished)>.activity:not([open])>summary,.activity:not([open]) .run-finished{color:#b2f2e7}
 .graph-stages{min-width:0;flex:1 1 0;overflow:auto;padding-block:3px;display:flex;gap:15px;scrollbar-width:thin}
 .graph-stages span{white-space:nowrap;color:#aad0d8}
 .graph-stages b{color:#94ebd7}
@@ -114,7 +91,6 @@
 .execution-graph-modal .execution-graph-legend .running{background:#278bc5}
 .execution-graph-modal .execution-graph-legend .warning{background:#de892a}
 @media(max-width:700px){
- .run-graph{top:10px;right:44px}
  .graph-stages{display:none}
  .execution-graph-modal>header button[aria-label="恢复自动布局"]{margin-left:auto}
 }

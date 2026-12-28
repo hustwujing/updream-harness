@@ -38,7 +38,7 @@ const assert=require('node:assert/strict');
    await page.goto(process.env.TEST_BASE_URL||'http://127.0.0.1:24871/');
    if(width<700)await page.locator('.topbar button.mobile-only').click();
    await page.locator('.thread-select').first().click();
-   await page.waitForFunction(()=>document.querySelectorAll('.media-model-choice select option').length===12);
+   await page.locator('.approval-toggle').click();await page.waitForFunction(()=>document.querySelectorAll('.media-model-choice select option').length===12);
   };
   await open();assert.equal(catalogCalls,1,'four cards share one catalog request');
   const select=page.getByLabel('视频模型',{exact:true}).first();

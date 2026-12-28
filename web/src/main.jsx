@@ -6,7 +6,7 @@ import {distinctAttachments} from './attachment-names';
 import ToolFailure, {laterSuccessfulCommands} from './ToolFailure';
 import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {Archive,ArchiveRestore,ArrowDown,AudioLines,Box,ChevronDown,ChevronRight,CircleAlert,CircleCheck,CircleX,Clock3,Download,ExternalLink,EyeOff,File,Film,Globe2,Image as ImageIcon,KeyRound,LoaderCircle,LogIn,LogOut,Maximize2,Menu,MessageSquare,Paperclip,PanelRight,Pause,Pencil,Play,Plus,RotateCcw,Search,Send,Square,Trash2,Upload,UserRound,Workflow,X} from 'lucide-react';
+import {Archive,ArchiveRestore,ArrowDown,AudioLines,Box,ChevronDown,ChevronRight,CircleAlert,CircleCheck,CircleX,Clock3,Download,ExternalLink,EyeOff,File,Film,Globe2,Image as ImageIcon,KeyRound,LoaderCircle,LogIn,LogOut,Maximize2,Minimize2,Menu,MessageSquare,Paperclip,PanelRight,Pause,Pencil,Play,Plus,RotateCcw,Search,Send,Square,Trash2,Upload,UserRound,Workflow,X} from 'lucide-react';
 import {coverItemTurns,activateSiteVersion,apiUrl,appendTurnInput,cancelBackgroundJob,cancelMediaBatch,cancelMediaDraft,cancelSiteDraft,compareProjectFiles,confirmJobGroupDraft,confirmMediaBatch,confirmMediaDraft,confirmSiteDraft,createPortGrant,createThread,createTurn,deleteAccountAvatar,deleteProjectFile,deleteThread,editJobGroupDraft,ensureSession,getHarnessCatalog,getMediaJob,getThreadPause,installUserSkillArtifact,interruptTurn,listBackgroundJobs,listInteractions,recentItems,threadOverview,workspaceSection,toolItem,HISTORY_PAGE,listJobGroupDrafts,listJobWaits,listMediaDrafts,listMediaJobs,listProjectFiles,listSiteDrafts,listSiteJobs,listSiteProjects,listThreads,listTurnProjectFiles,listUserSkills,loginAccount,pauseThread,registerAccount,rejectJobGroupDraft,resumeThread,retrySiteJob,revokePortGrant,logoutAccount,markThreadRead,projectFileHistory,refreshMediaJob,renameProjectFile,respondInteraction,restoreProjectFile,setThreadArchived,stopAllThread,stopBackgroundService,unpublishSite,updateAccountProfile,getAccountTurnPriority,updateAccountTurnPriority,upload,uploadAccountAvatar,uploadProjectFile,cancelMediaJob} from './api';
 import {passwordError,passwordHint,repeatError,usernameError,usernameHint} from './account-fields';
 import MediaPreview from './MediaPreview';
@@ -36,6 +36,8 @@ import './vela.css';
 import './studio.css';
 import './examples.css';
 import './surfaces.css';
+import './workspace-layout.css';
+import {WorkspaceTabs,WorkspaceDivider,useWorkspace} from './WorkspaceLayout';
 import {ModeLink,HistorySearch,OtherHistory,Motion,Examples} from './Vela';
 
 const terminalStates=new Set(['COMPLETED','WAITING_USER','FAILED','CANCELLED','PAUSED']);
@@ -57,7 +59,7 @@ const SandboxWorkbench=React.lazy(()=>import('./SandboxWorkbench'));
 const TaskMode=React.lazy(()=>import('./TaskMode'));
 const UserSkillsPanel=React.lazy(()=>import('./UserSkillsPanel'));
 const ExecutionGraphModule=React.lazy(()=>import('./ExecutionGraph'));
-const GraphButton=React.createContext(null);
+
 function ExecutionGraph(props){
  const [requested,setRequested]=useState(false);
  if(!requested)return <button ref={props.triggerRef} type="button" className={`execution-graph-trigger ${props.active?'active':''}`} title="打开运行图" aria-label="打开运行图" onClick={()=>setRequested(true)}><Workflow size={18}/></button>;
@@ -140,39 +142,54 @@ function OlderSteps({items,renderRow}){
  </details>;
 }
 
-function RunClock({start,label}){
+function RunClock({start,label,compact=false}){
  const [now,setNow]=useState(Date.now);
  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer)},[]);
  const seconds=Math.max(0,Math.floor((now-start)/1000));
- return <span>{label}<strong>{String(Math.floor(seconds/60)).padStart(2,'0')}:{String(seconds%60).padStart(2,'0')}</strong></span>
+ const text=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+ return compact?<time>{text}</time>:<span>{label}<strong>{text}</strong></span>
 }
 
-function RunCard({turn,items,stage,children}){
- const graphButton=React.useContext(GraphButton);
+function StatusSignal({active}){
+ return active?<i className="workspace-signal" aria-hidden="true"><i/><i/><i/><i/><i/></i>:<Clock3 size={15}/>;
+}
+
+function WorkspaceProgress({turn,items,graphButton,preparation,waits,files,onFiles}){
+ const active=!terminalStates.has(turn.state);
+ const rows=items.filter(item=>item.turn_id===turn.id);
+ const activity=rows.filter(item=>activityTypes.has(item.type)).map(item=>displayItem(item,turn));
+ const generated=rows.reduce((sum,item)=>sum+(item.type==='agent_message'?unicodeCharacterCount(withoutCitationMarkers(item.summary)):0),0);
+ const counts=modelCharacterTotals(rows),received=Math.max(generated,counts.response);
+ const rounds=indexModelActivityRounds(activity);
+ const running=activity.filter(item=>item.status==='in_progress');
+ const step=running.at(-1);
  const queued=turn.state==='QUEUED'&&!turn.admitted_at;
  const start=timestamp(queued?turn.created_at:turn.admitted_at);
- const rounds=indexModelActivityRounds(items);
- const failure=items.some(item=>item.type==='tool'&&item.status==='failed');
- const running=items.filter(item=>item.status==='in_progress'),step=running.at(-1);
- const label=(turn.state==='RUNNING'&&turn.public_activity?.title)||(running.length>1?`正在执行 ${running.length} 个步骤`:
-  step?activityName(step,rounds.get(step.id)):stage?'':'正在处理任务');
- return <>
-  <div className="run-hero">
-   <Motion run/>
-   <button className="run-graph" type="button" onClick={()=>graphButton?.current?.click()}><Workflow size={15}/>运行图</button>
-   <div className="run-label"><i/>{statusLabels[turn.state]||'处理中'}</div>
-   {label&&<h3>{label}</h3>}
+ const elapsed=timestamp(turn.updated_at)-start;
+ const stage=preModelStageLabel(turn,preparation);
+ const phase=environmentStageLabel(turn)||queuedStageLabel(turn,preparation);
+ const label=phase||(turn.state==='RUNNING'&&turn.public_activity?.title)||
+  (running.length>1?`正在执行 ${running.length} 个步骤`:step?activityName(step,rounds.get(step.id)):received?'':stage);
+ return <div className={'workspace-progress run-panel'+(active?' is-running':'')}>
+  <div className="progress-intro">
+   <div className="run-label"><StatusSignal active={active}/>{statusLabels[turn.state]||turn.state}</div>
+   {active&&label&&<h3 className={!received?'agent-environment-progress':''}>{label}</h3>}
    <div className="run-stats">
-    {Number.isFinite(start)&&<RunClock start={start} label={queued?"已排队":"已运行"}/>}
+    {Number.isFinite(start)&&(active?<RunClock start={start} label={queued?'已排队':'已运行'}/>:elapsed>=0&&<span>本轮耗时<strong>{formatDuration(elapsed)}</strong></span>)}
     {rounds.size>0&&<span>模型调用<strong>{rounds.size}<em>轮</em></strong></span>}
-    {children}
+    {received>0&&<ModelCharacterCount identity={turn.id} responseCount={counts.response} outputCount={generated}
+      className="agent-character-progress" animateFromZero={active} metrics/>}
    </div>
+   <button type="button" className="run-graph" onClick={()=>graphButton.current?.click()}><Workflow size={15}/>查看运行图<ChevronRight size={14}/></button>
   </div>
-  {failure&&<div className="run-warning">有工具调用失败，详情见执行记录</div>}
- </>
+  {active&&activity.some(item=>item.type==='tool'&&item.status==='failed')&&<div className="run-warning">有工具调用失败，详情见执行记录</div>}
+  <Activity items={activity} active={active} endedAt={turn.updated_at} docked/>
+  <JobWaitSteps waits={waits.filter(item=>item.turn_id===turn.id)}/>
+  {files.length>0&&<button className="workspace-files-link" onClick={onFiles}><File size={15}/>查看项目文件 · {files.length}<ChevronRight size={14}/></button>}
+ </div>;
 }
 
-function Activity({items,active,endedAt,completed}){
+function Activity({items,active,endedAt,completed,docked=false}){
  const [now,setNow]=useState(Date.now());
  const successfulRetries=useMemo(()=>laterSuccessfulCommands(items),[items]);
  const timing=active&&items.some(item=>item.status==='in_progress');
@@ -185,7 +202,7 @@ function Activity({items,active,endedAt,completed}){
  const row=item=>{const failed=item.type==="tool"&&item.status==="failed",elapsed=activityTiming(item,active,now,endedAt),detail=failed?"":activityDetail(item),modelStreaming=item.payload?.model_request_id&&item.payload?.phase==='streaming';return <div className={`activity-row ${item.status}`} key={item.id}><ActivityStatus status={item.status} active={active}/><span><b>{activityName(item,modelRounds.get(item.id))}</b>{item.payload?._detail_deferred?<DeferredToolDetail item={item}/>:failed?<ToolFailure item={item} laterSuccess={successfulRetries.has(item.id)}/>:modelStreaming?<ModelCharacterCount identity={item.payload.model_request_id} responseCount={item.payload.response_characters} outputCount={item.payload.output_characters} label={detail} className="activity-model-progress"/>:<small title={detail}>{detail}</small>}</span><time className={`activity-duration ${elapsed.running?'running':''}`} aria-label={elapsed.label}>{elapsed.label}</time></div>};
  const runningMiddle=running.length>5?running.slice(2,-3):[],runningStart=runningMiddle.length?running.slice(0,2):running,runningEnd=runningMiddle.length?running.slice(-3):[];
  const olderHistory=history.length>8?history.slice(0,-8):[],recentHistory=olderHistory.length?history.slice(-8):history;
- return <details className="activity" open={active&&running.length>1}><summary><span className={running.length?'activity-pulse':''}></span>{completed&&<span className="run-finished"><CircleCheck size={14}/>已完成</span>}<b>{summary}</b><ChevronDown size={14}/></summary><div>
+ return <details className="activity" open={docked}><summary><span className={running.length?'activity-pulse':''}></span>{completed&&<span className="run-finished"><CircleCheck size={14}/>已完成</span>}<b>{summary}</b><ChevronDown size={14}/></summary><div>
   {running.length>0&&<section className="activity-group running"><h3>执行中</h3>{runningStart.map(row)}{runningMiddle.length>0&&<details className="activity-history"><summary>另有 {runningMiddle.length} 个正在执行</summary>{runningMiddle.map(row)}</details>}{runningEnd.map(row)}</section>}
   {history.length>0&&<section className="activity-group history"><h3>执行记录</h3>{olderHistory.length>0&&<OlderSteps items={olderHistory} renderRow={row}/>}{recentHistory.map(row)}</section>}
  </div></details>;
@@ -263,18 +280,16 @@ const TranscriptMarkdown=React.memo(AgentMarkdown,(a,b)=>a.text===b.text&&a.file
  a.onPreview===b.onPreview&&sameRows(a.artifacts,b.artifacts));
 
 // Live counts change a single request. Keep all other turns and markdown trees mounted.
-const TranscriptTurn=React.memo(function TranscriptTurn({group,turn,preModelLabel,projectFiles,
+const TranscriptTurn=React.memo(function TranscriptTurn({group,turn,inDock,projectFiles,
  turnWaits,turnInteractions,onInteraction,onArtifact}){
  const agentMessages=group.items.filter(item=>item.type==='agent_message') ,
-  activity=group.items.filter(item=>activityTypes.has(item.type)).map(item=>displayItem(item,turn)),active=turn&&!terminalStates.has(turn.state),generatedCharacters=agentMessages.reduce((total,item)=>total+unicodeCharacterCount(withoutCitationMarkers(item.summary)),0),modelCharacters=modelCharacterTotals(group.items),receivedCharacters=Math.max(modelCharacters.response,generatedCharacters),artifacts=group.items.filter(item=>item.type==='artifact'),userMessages=group.items.filter(item=>item.type==='user_message'&&!item.payload?.internal&&!item.summary.startsWith('[media_group_completed]'));
- return <section className="turn" >{userMessages.map(item=>{const inputStatus=item.payload?.input_status||(item.status==='failed'?'failed':item.status==='completed'?'applied':'pending'),laterFailure=inputStatus==='applied'&&item.payload?.input_id&&turn?.state==='FAILED',label=inputStatus==='failed'?'未能确认处理，请核对后重试':inputStatus==='unknown'?'送达状态待确认，请稍后检查':inputStatus==='pending'?'消息已记录，等待处理':laterFailure?(turn?.error_code==='model_rate_limited'?'消息已处理，但本轮后续执行因限流失败':'消息已处理，但本轮后续执行失败'):'';return <div className="user-message" key={item.id}>{item.summary}{label&&<small className={`input-status ${laterFailure?'applied-warning':inputStatus}`}>{label}</small>}</div>})}{agentMessages.map((item,index)=><div className={`agent-message ${item.status==='in_progress'?'streaming':''}`} key={item.id}>{index===0?<div className="agent-avatar"><HarnessIcon harness={turn?.harness}/></div>:<div className="agent-avatar-spacer" aria-hidden="true"/>}<TranscriptMarkdown text={item.summary} artifacts={artifacts} files={projectFiles||[]} onPreview={onArtifact}/></div>)}{(active||activity.length>0)&&<div className={'run-panel'+(active?' is-running':'')}>
-  {active&&<RunCard turn={turn} items={activity} stage={receivedCharacters>0?'':preModelLabel}>
-   {receivedCharacters>0?<ModelCharacterCount identity={group.turnId} responseCount={modelCharacters.response} outputCount={generatedCharacters} label="正在生成" className="agent-character-progress" animateFromZero metrics/>:
-    <small className="agent-character-progress agent-environment-progress"><LoaderCircle size={12}/>{preModelLabel}</small>}
-  </RunCard>}
-  <Activity items={activity} active={active} endedAt={turn?.updated_at} completed={turn?.state==='COMPLETED'}/>
- </div>}<JobWaitSteps waits={turnWaits}/>{turnInteractions.map(interaction=><InteractionCard key={interaction.id} interaction={interaction} onRespond={onInteraction}/>)}<ArtifactCollection items={artifacts} onOpen={onArtifact}/></section>;
-},(a,b)=>a.turn===b.turn&&a.preModelLabel===b.preModelLabel&&a.projectFiles===b.projectFiles&&
+  activity=group.items.filter(item=>activityTypes.has(item.type)).map(item=>displayItem(item,turn)),active=turn&&!terminalStates.has(turn.state),artifacts=group.items.filter(item=>item.type==='artifact'),userMessages=group.items.filter(item=>item.type==='user_message'&&!item.payload?.internal&&!item.summary.startsWith('[media_group_completed]'));
+ return <section className="turn" >{userMessages.map(item=>{const inputStatus=item.payload?.input_status||(item.status==='failed'?'failed':item.status==='completed'?'applied':'pending'),laterFailure=inputStatus==='applied'&&item.payload?.input_id&&turn?.state==='FAILED',label=inputStatus==='failed'?'未能确认处理，请核对后重试':inputStatus==='unknown'?'送达状态待确认，请稍后检查':inputStatus==='pending'?'消息已记录，等待处理':laterFailure?(turn?.error_code==='model_rate_limited'?'消息已处理，但本轮后续执行因限流失败':'消息已处理，但本轮后续执行失败'):'';return <div className="user-message" key={item.id}>{item.summary}{label&&<small className={`input-status ${laterFailure?'applied-warning':inputStatus}`}>{label}</small>}</div>})}{agentMessages.map((item,index)=><div className={`agent-message ${item.status==='in_progress'?'streaming':''}`} key={item.id}>{index===0?<div className="agent-avatar"><HarnessIcon harness={turn?.harness}/></div>:<div className="agent-avatar-spacer" aria-hidden="true"/>}<TranscriptMarkdown text={item.summary} artifacts={artifacts} files={projectFiles||[]} onPreview={onArtifact}/></div>)}{!inDock&&<JobWaitSteps waits={turnWaits}/>}{turnInteractions.map(interaction=><InteractionCard key={interaction.id} interaction={interaction} onRespond={onInteraction}/>)}<ArtifactCollection items={artifacts} onOpen={onArtifact}/>
+  {!inDock&&!active&&activity.length>0&&<div className="run-panel history-record">
+   <Activity items={activity} active={false} endedAt={turn?.updated_at} completed={turn?.state==='COMPLETED'}/>
+  </div>}
+ </section>;
+},(a,b)=>a.turn===b.turn&&a.inDock===b.inDock&&a.projectFiles===b.projectFiles&&
  a.onInteraction===b.onInteraction&&a.onArtifact===b.onArtifact&&sameRows(a.group.items,b.group.items)&&
  sameRows(a.turnWaits,b.turnWaits)&&sameRows(a.turnInteractions,b.turnInteractions));
 
@@ -287,7 +302,7 @@ function indexByTurn(rows){
  return index;
 }
 
-const Transcript=React.memo(function Transcript({clicked,hasOlder,loadOlder,loadingOlder,items,turns,interactions,projectFiles,jobWaits,onInteraction,onArtifact}){
+const Transcript=React.memo(function Transcript({dockedTurn,clicked,hasOlder,loadOlder,loadingOlder,items,turns,interactions,projectFiles,jobWaits,onInteraction,onArtifact}){
  const root=useRef(null),[readingHistory,setReadingHistory]=useState(false);
  useLayoutEffect(()=>observeConversation(root.current,clicked),[clicked]);
  useEffect(()=>{
@@ -306,7 +321,6 @@ const Transcript=React.memo(function Transcript({clicked,hasOlder,loadOlder,load
   return()=>document.removeEventListener('selectionchange',revealMatch);
  },[]);
  const turnById=useMemo(()=>new Map(turns.map(turn=>[turn.id,turn])),[turns]);
- const preparationTurn=turns.find(turn=>!terminalStates.has(turn.state)&&turn.execution_stage!=='queued')||turns.find(turn=>!terminalStates.has(turn.state));
  // The single content block stays in chronological DOM order. A reversed
  // scroll container has its origin at the newest edge, even before first paint.
  const onScroll=event=>setReadingHistory(event.currentTarget.scrollTop < -1);
@@ -333,7 +347,7 @@ const Transcript=React.memo(function Transcript({clicked,hasOlder,loadOlder,load
   <div className="transcript-inner">{hasOlder&&<button type="button" className="older-messages" disabled={loadingOlder==='loading'} onClick={loadOlder}>{loadingOlder==='loading'?'正在加载…':loadingOlder==='failed'?'历史消息加载失败，点击重试':'加载更早的消息'}</button>}{!items.length?<div className="welcome"><div className="welcome-mark"><img src={brandMark} alt=""/></div><h1>今天想做什么？</h1></div>:groups.map(group=>{
    const turn=turnById.get(group.turnId);
    return <TranscriptTurn key={group.turnId} group={group} turn={turn}
-    preModelLabel={preModelStageLabel(turn,preparationTurn)} projectFiles={projectFiles}
+    inDock={group.turnId===dockedTurn} projectFiles={projectFiles}
     turnInteractions={interactionsByTurn.get(group.turnId)||[]}
     turnWaits={waitsByTurn.get(group.turnId)||[]}
     onInteraction={onInteraction} onArtifact={onArtifact}/>;
@@ -482,6 +496,14 @@ function MediaProgress({jobs,turnId,onRefresh}){
 }
 
 function MediaReferenceStrip({references=[]}){if(!references.length)return null;return <div className="media-reference-strip">{references.map((reference,index)=>{const url=apiUrl(`project-files/${reference.project_file_id}`)+'?inline=true',image=reference.mime?.startsWith('image/'),video=reference.mime?.startsWith('video/'),model=reference.mime==='model/gltf-binary';return <article key={`${reference.project_file_id}-${reference.role}-${index}`} title={reference.path}>{image?<img src={mediaSource(url)} alt=""/>:video?<Film size={16}/>:model?<Box size={16}/>:<AudioLines size={16}/>}<span><b>{mediaReferenceLabels[reference.role]||reference.role}</b><small>{mediaUsageLabels[reference.usage]||reference.usage} · {reference.path.split('/').at(-1)}</small></span></article>})}</div>}
+
+function ApprovalToggle({media,groups,sites}){
+ const [expanded,setExpanded]=useState(false);
+ const label=[media&&`${media} 项媒体生成`,groups&&`${groups} 个任务组`,sites&&`${sites} 个站点`].filter(Boolean).join('、');
+ return <button type="button" className="approval-toggle" aria-expanded={expanded} onClick={()=>setExpanded(value=>!value)}>
+  <CircleAlert size={16}/><span>等待确认 · {label}</span><b>{expanded?'收起详情':'查看并确认'}</b><ChevronDown size={14}/>
+ </button>
+}
 
 function JobGroupConfirmations({drafts,onRefresh}){
  const pending=drafts.filter(value=>['DRAFT','AWAITING_CONFIRMATION'].includes(value.state)),[busy,setBusy]=useState(''),[error,setError]=useState('');if(!pending.length)return null;
@@ -755,8 +777,8 @@ function AccountPanel({session,required=false,onClose,onSession}){
  return <div className={`auth-overlay ${required?'required':''}`} role="dialog" aria-modal="true"><div className="auth-panel">{!required&&<button className="auth-close" aria-label="关闭账号设置" onClick={onClose}><X size={17}/></button>}{authenticated?settings:anonymous}</div></div>;
 }
 
-function Inspector({open,onClose,thread,turn,projectFiles,jobs,mediaJobs,siteProjects,onCancelJob,onRefresh,onMediaRefresh,onPreview,onSandboxControl}){
- const input=useRef(null),[view,setView]=useState('workspace'),[turnFiles,setTurnFiles]=useState([]),[uploadBusy,setUploadBusy]=useState(false),[uploadError,setUploadError]=useState(''),assets=projectFiles.filter(item=>item.path.startsWith('assets/')),artifacts=projectFiles.filter(item=>item.path.startsWith('artifacts/'));
+function Inspector({open,onClose,view,setView,progress,thread,turn,projectFiles,jobs,mediaJobs,siteProjects,onCancelJob,onRefresh,onMediaRefresh,onPreview,onSandboxControl}){
+ const input=useRef(null),[turnFiles,setTurnFiles]=useState([]),[uploadBusy,setUploadBusy]=useState(false),[uploadError,setUploadError]=useState(''),assets=projectFiles.filter(item=>item.path.startsWith('assets/')),artifacts=projectFiles.filter(item=>item.path.startsWith('artifacts/'));
  useEffect(()=>{let active=true;if(!open||view!=='workspace'||!turn?.id||!turn.project_files_frozen){setTurnFiles([]);return()=>{active=false}}listTurnProjectFiles(turn.id).then(value=>{if(active)setTurnFiles(value)}).catch(()=>{if(active)setTurnFiles([])});return()=>{active=false}},[open,view,turn?.id,turn?.project_files_frozen]);
  const rename=async(item,path)=>{await renameProjectFile(item.id,path);await onRefresh()};
  const remove=async item=>{await deleteProjectFile(item.id);await onRefresh()};
@@ -764,12 +786,14 @@ function Inspector({open,onClose,thread,turn,projectFiles,jobs,mediaJobs,sitePro
  const restore=async item=>{await restoreProjectFile(item.id);await onRefresh()};
  const compare=(left,right)=>compareProjectFiles(left.id,right.id);
  const add=async files=>{setUploadBusy(true);setUploadError('');let committed=0;const failures=[];try{for(const file of files){try{await uploadProjectFile(thread.id,file);committed+=1}catch(value){failures.push(`${file.name}：${value.message||'上传失败'}`)}}if(committed)await onRefresh();if(failures.length)setUploadError(failures.join('；'))}finally{setUploadBusy(false)}};
- return <aside className={`inspector ${open?'open':''}`}><header><div className="inspector-switch"><button className={view==='workspace'?'active':''} onClick={()=>setView('workspace')}>Workspace</button><button className={view==='sandbox'?'active':''} onClick={()=>setView('sandbox')}>Sandbox</button></div><button className="icon-button" onClick={onClose}><X size={17}/></button></header>{view==='sandbox'?<SandboxWorkbench thread={thread} turn={turn} onControlChange={onSandboxControl}/>:<><section><h2>运行配置</h2><dl><dt>Harness</dt><dd>{harnessLabels[turn?.harness||thread?.harness]||'—'}</dd><dt>Model</dt><dd>{turn?.model||thread?.model||'—'}</dd><dt>Status</dt><dd>{turn?statusLabels[turn.state]||turn.state:'Idle'}</dd></dl>{turn?.project_files_frozen&&<div className="turn-file-snapshot"><b>本轮实际输入</b>{turnFiles.length?turnFiles.map(item=><span key={item.id} title={item.path}>{item.path} · v{item.version} · {item.sha256.slice(0,8)}</span>):<span>本轮启动时没有项目文件</span>}</div>}</section><MediaJobs visible={open} jobs={mediaJobs} onRefresh={onMediaRefresh}/><SiteProjects projects={siteProjects} onRefresh={onRefresh}/><BackgroundJobs jobs={jobs} onCancel={onCancelJob}/>{uploadError&&<p className="interaction-error" role="alert">{uploadError}</p>}{thread&&<button className="workspace-upload" disabled={uploadBusy} onClick={()=>input.current.click()}><Upload size={14}/>{uploadBusy?'正在上传':'上传为项目输入新版本'}</button>}<input hidden multiple type="file" ref={input} onChange={event=>{add([...event.target.files]);event.target.value=''}}/><ProjectFiles title="项目素材" files={assets} onRename={rename} onDelete={remove} onHistory={history} onRestore={restore} onCompare={compare} onOpen={onPreview}/><ProjectFiles title="项目成果" files={artifacts} onRename={rename} onDelete={remove} onHistory={history} onRestore={restore} onCompare={compare} onOpen={onPreview}/></>}</aside>;
+ return <aside id="workspace" aria-label="工作区" className={`inspector ${open?'open':''}`}>
+ <WorkspaceTabs view={view} onChange={setView} onClose={onClose}/>
+ {view==='progress'?progress:view==='sandbox'?<SandboxWorkbench thread={thread} turn={turn} onControlChange={onSandboxControl}/>:<><section><h2>运行配置</h2><dl><dt>Harness</dt><dd>{harnessLabels[turn?.harness||thread?.harness]||'—'}</dd><dt>Model</dt><dd>{turn?.model||thread?.model||'—'}</dd><dt>Status</dt><dd>{turn?statusLabels[turn.state]||turn.state:'Idle'}</dd></dl>{turn?.project_files_frozen&&<div className="turn-file-snapshot"><b>本轮实际输入</b>{turnFiles.length?turnFiles.map(item=><span key={item.id} title={item.path}>{item.path} · v{item.version} · {item.sha256.slice(0,8)}</span>):<span>本轮启动时没有项目文件</span>}</div>}</section><MediaJobs visible={open} jobs={mediaJobs} onRefresh={onMediaRefresh}/><SiteProjects projects={siteProjects} onRefresh={onRefresh}/><BackgroundJobs jobs={jobs} onCancel={onCancelJob}/>{uploadError&&<p className="interaction-error" role="alert">{uploadError}</p>}{thread&&<button className="workspace-upload" disabled={uploadBusy} onClick={()=>input.current.click()}><Upload size={14}/>{uploadBusy?'正在上传':'上传为项目输入新版本'}</button>}<input hidden multiple type="file" ref={input} onChange={event=>{add([...event.target.files]);event.target.value=''}}/><ProjectFiles title="项目素材" files={assets} onRename={rename} onDelete={remove} onHistory={history} onRestore={restore} onCompare={compare} onOpen={onPreview}/><ProjectFiles title="项目成果" files={artifacts} onRename={rename} onDelete={remove} onHistory={history} onRestore={restore} onCompare={compare} onOpen={onPreview}/></>}</aside>;
 }
 
 function App(){
  const graphButton=useRef(null);
- const [session,setSession]=useState(null),[startup,setStartup]=useState({state:'loading',stage:'session',error:''}),[startupRetry,setStartupRetry]=useState(0),[authOpen,setAuthOpen]=useState(false),[threads,setThreads]=useState([]),[catalog,setCatalog]=useState([]),[thread,setThread]=useState(null),[threadControl,setThreadControl]=useState(null),[turns,setTurns]=useState([]),[items,setItems]=useState([]),[interactions,setInteractions]=useState([]),[projectFiles,setProjectFiles]=useState([]),[jobGroupDrafts,setJobGroupDrafts]=useState([]),[jobWaits,setJobWaits]=useState([]),[mediaDrafts,setMediaDrafts]=useState([]),[mediaJobs,setMediaJobs]=useState([]),[siteDrafts,setSiteDrafts]=useState([]),[siteJobs,setSiteJobs]=useState([]),[siteProjects,setSiteProjects]=useState([]),[sandboxControlled,setSandboxControlled]=useState(false),[archiveMode,setArchiveMode]=useState(false),[sidebar,setSidebar]=useState(false),[inspector,setInspector]=useState(false),[preview,setPreview]=useState(null),[settings,setSettings]=useState({harness:'claude',model:'',reasoning_level:''}),[refreshState,setRefreshState]=useState({stale:false,blocking:false,error:'',slices:[],lastSuccess:null}),[sidebarAction,setSidebarAction]=useState({busy:'',error:''});const source=useRef(null),refreshTimer=useRef(null),selectedThread=useRef(null),selectedRevision=useRef(''),viewEpoch=useRef(0),streamTurn=useRef(null),refreshing=useRef(false),refreshPending=useRef(false),readTurns=useRef(new Map()),reading=useRef(new Set()),sidebarBusy=useRef(''),liveTranscript=useRef(new Map()),modelProgress=useRef(new Map()),turnStateEvents=useRef(new Map());
+ const [session,setSession]=useState(null),[startup,setStartup]=useState({state:'loading',stage:'session',error:''}),[startupRetry,setStartupRetry]=useState(0),[authOpen,setAuthOpen]=useState(false),[threads,setThreads]=useState([]),[catalog,setCatalog]=useState([]),[thread,setThread]=useState(null),[threadControl,setThreadControl]=useState(null),[turns,setTurns]=useState([]),[items,setItems]=useState([]),[interactions,setInteractions]=useState([]),[projectFiles,setProjectFiles]=useState([]),[jobGroupDrafts,setJobGroupDrafts]=useState([]),[jobWaits,setJobWaits]=useState([]),[mediaDrafts,setMediaDrafts]=useState([]),[mediaJobs,setMediaJobs]=useState([]),[siteDrafts,setSiteDrafts]=useState([]),[siteJobs,setSiteJobs]=useState([]),[siteProjects,setSiteProjects]=useState([]),[sandboxControlled,setSandboxControlled]=useState(false),[archiveMode,setArchiveMode]=useState(false),[sidebar,setSidebar]=useState(false),[preview,setPreview]=useState(null),[settings,setSettings]=useState({harness:'claude',model:'',reasoning_level:''}),[refreshState,setRefreshState]=useState({stale:false,blocking:false,error:'',slices:[],lastSuccess:null}),[sidebarAction,setSidebarAction]=useState({busy:'',error:''});const source=useRef(null),refreshTimer=useRef(null),selectedThread=useRef(null),selectedRevision=useRef(''),viewEpoch=useRef(0),streamTurn=useRef(null),refreshing=useRef(false),refreshPending=useRef(false),readTurns=useRef(new Map()),reading=useRef(new Set()),sidebarBusy=useRef(''),liveTranscript=useRef(new Map()),modelProgress=useRef(new Map()),turnStateEvents=useRef(new Map());
  const setAvailableSkills=rows=>{cachedUserSkills=Array.isArray(rows)?rows:[];userSkillsLoaded=true};
  const deletedThreadIds=useRef(new Set());
  const [opening,setOpening]=useState(null),[hasOlder,setHasOlder]=useState(false),[loadingOlder,setLoadingOlder]=useState(false);
@@ -1170,6 +1194,11 @@ function App(){
  },[thread,refresh]);
  const cancelJob=async job=>{if(activeTurn){await (job.lifecycle==='service'?stopBackgroundService:cancelBackgroundJob)(activeTurn.id,job.id);await refresh(thread)}};
  const latest=turns.at(-1);
+ const currentTurn=activeTurn||latest;
+ const hasSteps=!!activeTurn&&items.some(item=>item.turn_id===activeTurn.id&&
+  (item.type==='tool'||item.type==='command'||item.type==='file_change'||item.type==='error'));
+ const workspace=useWorkspace(thread,activeTurn,opening,hasSteps);
+ const inspector=workspace.open;
  useEffect(()=>{setDismissedFailureTurn(latest?.state==='FAILED'&&failureTipDismissed(latest.id)?latest.id:'')},[latest?.id,latest?.state]);
  if(startup.state==='failed')return <div className="auth-loading startup-failed"><img src={brandMark} alt=""/><b>{startup.stage==='session'?'无法连接账号服务':'无法加载工作区'}</b><p>{startup.error}</p><button onClick={()=>setStartupRetry(value=>value+1)}><RotateCcw size={15}/>重试</button></div>;
  if(startup.state==='loading'||!session)return <div className="auth-loading"><img src={brandMark} alt=""/><span>{startup.stage==='session'?'正在连接':'正在加载工作区'}</span></div>;
@@ -1177,7 +1206,33 @@ function App(){
  const controlLabel={PAUSING:'正在暂停',PAUSED:'已暂停',RESUMING:'正在恢复'}[threadControl?.state];
  const waitingForJobs=jobWaits.some(wait=>wait.state==='RUNNING'),waitingForCapacity=jobWaits.some(wait=>{const progress=wait.progress||{},remaining=Math.max(0,(progress.total||0)-(progress.terminal||0)-(progress.paused||0));return remaining>0&&(progress.capacity_waiting||0)>=remaining}),pendingMediaCount=mediaDrafts.filter(value=>value.status==='awaiting_confirmation').length,workRunning=Boolean(activeTurn||waitingForJobs),workLabel=controlLabel||(pendingMediaCount?`等待确认 ${pendingMediaCount} 项媒体生成`:waitingForJobs&&!activeTurn?(waitingForCapacity?'等待子任务执行环境':'等待子任务返回'):environmentStageLabel(latest)||queuedStageLabel(latest,activeTurn)||stageLabels[latest?.execution_stage]||statusLabels[latest?.state]||latest?.state),failureItem=latest?.state==='FAILED'?[...items].reverse().find(item=>item.turn_id===latest.id&&item.type==='error'):null,failureMessage=latest?.error_message||failureItem?.summary||'本轮未能完成。请先查看运行图和已有成果，避免重复提交。',failureAction=latest?.error_action||'',failureReference=latest?.troubleshooting_id||'',showFailureTip=latest?.state==='FAILED'&&dismissedFailureTurn!==latest.id;
  const home=!thread&&!opening&&!archiveMode;
- return <div className={`app ${inspector?'with-inspector':''}`}><Sidebar threads={threads} busy={sidebarAction.busy} error={sidebarAction.error} readTurns={readTurns.current} current={opening||thread} onSelect={select} onNew={beginNew} onDelete={removeThread} onArchive={changeArchive} archived={archiveMode} onToggleArchive={toggleArchive} open={sidebar} onClose={()=>setSidebar(false)}/><main className={opening?'thread-opening':home?'vela-home':undefined} aria-busy={!!opening}><header className="topbar"><button className="icon-button mobile-only" aria-label="打开会话列表" onClick={()=>{setInspector(false);setSidebar(true)}}><Menu size={18}/></button><div><h1>{opening?.title||thread?.title||(archiveMode?'已归档':'新对话')}</h1><span>{opening?'正在加载对话…':sandboxControlled?'用户正在接管沙箱':latest?`${harnessLabels[latest?.harness||thread?.harness]} · ${latest?.model||thread?.model} · ${workLabel}`:archiveMode?'选择一个归档会话查看':'在下方选择 Harness、模型与推理强度'}</span></div><div className="top-actions"><a className="task-mode-link" href="task-client/">任务模式</a>{thread&&latest&&!opening&&<ExecutionGraph triggerRef={graphButton} key={thread.id} thread={thread} items={items} active={workRunning||mediaJobs.some(job=>!terminalMediaStatuses.has(job.status))||siteJobs.some(job=>!terminalSiteStatuses.has(job.status))}/>}{thread&&<button className="icon-button" disabled={controlAction.busy||refreshState.blocking||threadControl?.state==='PAUSING'||threadControl?.state==='RESUMING'} onClick={togglePause} title={threadControl?.state==='PAUSED'?'继续任务':'暂停任务'}>{threadControl?.state==='PAUSED'?<Play size={15}/>:<Pause size={15}/>}</button>}<button className="icon-button account-button" onClick={()=>setAuthOpen(true)} title={session.authenticated?session.user.username:'登录'}><UserRound size={17}/></button><button className="icon-button" onClick={()=>{setSidebar(false);setInspector(!inspector)}} title="Workspace 与 Sandbox"><PanelRight size={18}/></button></div></header>{controlAction.error&&<div className="workspace-stale" role="alert"><span>{controlAction.error}</span></div>}{showWorkspaceWarning&&<div className="workspace-stale" role="alert"><span><b>数据连接不稳定</b><small>{workspaceRefreshError}{refreshState.lastSuccess?` · 上次更新 ${new Date(refreshState.lastSuccess).toLocaleTimeString()}`:''}</small></span><button onClick={retryWorkspace}><RotateCcw size={13}/>重试</button></div>}{showCatalogWarning&&<div className="workspace-stale catalog-stale" role="status"><span><b>模型目录使用缓存</b><small>{catalogRefresh.error}{catalogRefresh.lastSuccess?` · 上次成功 ${new Date(catalogRefresh.lastSuccess).toLocaleTimeString()}`:''}</small></span><button onClick={()=>void refreshCatalogNow()}><RotateCcw size={13}/>重试</button></div>}{showFailureTip&&<div className="turn-failure-tip" role="alert"><CircleAlert size={16}/><span><b>{failureHeading(latest?.error_phase)}</b><small>{failureText(failureMessage,failureAction)}{failureReference?`（排查编号：${failureReference}）`:''}</small></span><button type="button" aria-label="关闭失败提示" onClick={()=>{try{localStorage.setItem(turnFailureTipKey(latest.id),'1')}catch{}setDismissedFailureTurn(latest.id)}}><X size={15}/></button></div>}{!home&&<GraphButton.Provider value={graphButton}><Transcript clicked={thread?openedAt:null} hasOlder={hasOlder} loadOlder={loadOlder} loadingOlder={loadingOlder} key={thread?.id||"draft"} items={items} turns={turns} interactions={interactions} projectFiles={projectFiles} jobWaits={jobWaits} onInteraction={answerInteraction} onArtifact={setPreview}/></GraphButton.Provider>}<div className="conversation-controls">{home&&<div className="welcome"><Motion/></div>}<div className="control-stack"><JobGroupConfirmations drafts={jobGroupDrafts} onRefresh={()=>refresh(thread)}/><MediaConfirmations drafts={mediaDrafts} onRefresh={()=>refresh(thread)}/><SiteConfirmations drafts={siteDrafts} onRefresh={()=>refresh(thread)}/><MediaProgress jobs={mediaJobs} turnId={latest?.id}/><SiteProgress jobs={siteJobs} onRefresh={()=>refresh(thread)}/>{backgroundJobs.length>0&&<BackgroundJobs jobs={backgroundJobs} onCancel={cancelJob} threadId={thread?.id}/>}</div><Composer home={home} queueNext={shouldQueueNextTurn(activeTurn)} stopping={threadControl?.state==='PAUSING'} disabled={!!opening||refreshState.blocking||archiveMode||sandboxControlled||!catalog.length||threadControl?.state==='PAUSING'||threadControl?.state==='RESUMING'} running={workRunning} harnessLocked={Boolean(thread)} settings={settings} setSettings={setSettings} catalog={catalog} onSend={send} onStop={stop}/></div></main><Inspector open={inspector} onClose={()=>setInspector(false)} thread={thread} turn={latest} projectFiles={projectFiles} jobs={backgroundJobs} mediaJobs={mediaJobs} siteProjects={siteProjects} onCancelJob={cancelJob} onRefresh={()=>refresh(thread)} onMediaRefresh={async()=>{
+ const approvalCounts={
+  groups:jobGroupDrafts.filter(d=>['DRAFT','AWAITING_CONFIRMATION'].includes(d.state)).length,
+  media:mediaDrafts.filter(d=>d.status==='awaiting_confirmation'&&d.confirmable!==false).length,
+  sites:siteDrafts.filter(d=>d.status==='awaiting_confirmation').length,
+ };
+ const needsApproval=Object.values(approvalCounts).some(Boolean);
+ const progressOpen=inspector&&workspace.view==='progress';
+ const openTab=tab=>{setSidebar(false);workspace.switchTo(tab)};
+ const startTime=timestamp(currentTurn?.admitted_at);
+ const progressLabel=activeTurn?(environmentStageLabel(activeTurn)||queuedStageLabel(activeTurn,activeTurn)||
+  activeTurn.public_activity?.title||(activeTurn.state==='RUNNING'?
+   (items.some(item=>item.turn_id===activeTurn.id&&item.type==='agent_message'&&item.summary)?'正在执行':'等待模型响应'):
+   workLabel)):workLabel;
+ const statusChip=thread&&currentTurn&&!opening&&<button type="button" className="status-chip"
+   aria-label="查看执行进度" aria-expanded={progressOpen} onClick={()=>progressOpen?workspace.close():openTab('progress')}>
+  <StatusSignal active={workRunning}/>
+  <span className={activeTurn&&!progressOpen?'agent-environment-progress':''} title={progressLabel}>{progressLabel}</span>
+  {activeTurn&&Number.isFinite(startTime)&&<RunClock start={startTime} compact/>}
+  <ChevronDown size={13}/>
+ </button>;
+ return <div className={`app ${inspector?'with-inspector':''} ${workspace.collapsed?'nav-folded':''} ${workspace.focus?'focus-mode':''}`}><Sidebar threads={threads} busy={sidebarAction.busy} error={sidebarAction.error} readTurns={readTurns.current} current={opening||thread} onSelect={select} onNew={beginNew} onDelete={removeThread} onArchive={changeArchive} archived={archiveMode} onToggleArchive={toggleArchive} open={sidebar} onClose={()=>setSidebar(false)}/><main className={opening?'thread-opening':home?'vela-home':undefined} aria-busy={!!opening}><header className="topbar"><button className="icon-button mobile-only" aria-label="打开会话列表" onClick={()=>{workspace.close();setSidebar(true)}}><Menu size={18}/></button><div className="thread-heading"><h1>{opening?.title||thread?.title||(archiveMode?'已归档':'新对话')}</h1><span>{opening?'正在加载对话…':sandboxControlled?'用户正在接管沙箱':latest?`${harnessLabels[latest?.harness||thread?.harness]} · ${latest?.model||thread?.model} · ${workLabel}`:archiveMode?'选择一个归档会话查看':'在下方选择 Harness、模型与推理强度'}</span></div><button className="icon-button nav-trigger" title={workspace.collapsed?'展开会话列表':'收起会话列表'} onClick={workspace.toggleNavigation}><PanelRight size={17}/></button><div className="top-actions">{!workspace.mobile&&statusChip}<a className="task-mode-link" href="task-client/">任务模式</a>{thread&&latest&&!opening&&<ExecutionGraph triggerRef={graphButton} key={thread.id} thread={thread} items={items} active={workRunning||mediaJobs.some(job=>!terminalMediaStatuses.has(job.status))||siteJobs.some(job=>!terminalSiteStatuses.has(job.status))}/>}{thread&&<button className="icon-button" disabled={controlAction.busy||refreshState.blocking||threadControl?.state==='PAUSING'||threadControl?.state==='RESUMING'} onClick={togglePause} title={threadControl?.state==='PAUSED'?'继续任务':'暂停任务'}>{threadControl?.state==='PAUSED'?<Play size={15}/>:<Pause size={15}/>}</button>}<button className="icon-button account-button" onClick={()=>setAuthOpen(true)} title={session.authenticated?session.user.username:'登录'}><UserRound size={17}/></button>{thread&&<button className="icon-button focus-trigger" onClick={workspace.toggleFocus} title={workspace.focus?'退出专注':'专注阅读'}>{workspace.focus?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button>}
+ <button className="icon-button" aria-controls="workspace" aria-expanded={inspector} onClick={()=>inspector&&workspace.view==='workspace'?workspace.close():openTab('workspace')} title="Workspace 与 Sandbox"><PanelRight size={18}/></button></div></header>{controlAction.error&&<div className="workspace-stale" role="alert"><span>{controlAction.error}</span></div>}{showWorkspaceWarning&&<div className="workspace-stale" role="alert"><span><b>数据连接不稳定</b><small>{workspaceRefreshError}{refreshState.lastSuccess?` · 上次更新 ${new Date(refreshState.lastSuccess).toLocaleTimeString()}`:''}</small></span><button onClick={retryWorkspace}><RotateCcw size={13}/>重试</button></div>}{showCatalogWarning&&<div className="workspace-stale catalog-stale" role="status"><span><b>模型目录使用缓存</b><small>{catalogRefresh.error}{catalogRefresh.lastSuccess?` · 上次成功 ${new Date(catalogRefresh.lastSuccess).toLocaleTimeString()}`:''}</small></span><button onClick={()=>void refreshCatalogNow()}><RotateCcw size={13}/>重试</button></div>}{showFailureTip&&<div className="turn-failure-tip" role="alert"><CircleAlert size={16}/><span><b>{failureHeading(latest?.error_phase)}</b><small>{failureText(failureMessage,failureAction)}{failureReference?`（排查编号：${failureReference}）`:''}</small></span><button type="button" aria-label="关闭失败提示" onClick={()=>{try{localStorage.setItem(turnFailureTipKey(latest.id),'1')}catch{}setDismissedFailureTurn(latest.id)}}><X size={15}/></button></div>}{!home&&<Transcript dockedTurn={progressOpen?currentTurn?.id:null} clicked={thread?openedAt:null} hasOlder={hasOlder} loadOlder={loadOlder} loadingOlder={loadingOlder} key={thread?.id||"draft"} items={items} turns={turns} interactions={interactions} projectFiles={projectFiles} jobWaits={jobWaits} onInteraction={answerInteraction} onArtifact={setPreview}/>}<div className="conversation-controls">{home&&<div className="welcome"><Motion/></div>}<div className="control-stack">{needsApproval&&<ApprovalToggle key={thread?.id} {...approvalCounts}/>}<JobGroupConfirmations drafts={jobGroupDrafts} onRefresh={()=>refresh(thread)}/><MediaConfirmations drafts={mediaDrafts} onRefresh={()=>refresh(thread)}/><SiteConfirmations drafts={siteDrafts} onRefresh={()=>refresh(thread)}/><MediaProgress jobs={mediaJobs} turnId={latest?.id}/><SiteProgress jobs={siteJobs} onRefresh={()=>refresh(thread)}/>{backgroundJobs.length>0&&<BackgroundJobs jobs={backgroundJobs} onCancel={cancelJob} threadId={thread?.id}/>}</div>{workspace.mobile&&workRunning&&statusChip}<Composer home={home} queueNext={shouldQueueNextTurn(activeTurn)} stopping={threadControl?.state==='PAUSING'} disabled={!!opening||refreshState.blocking||archiveMode||sandboxControlled||!catalog.length||threadControl?.state==='PAUSING'||threadControl?.state==='RESUMING'} running={workRunning} harnessLocked={Boolean(thread)} settings={settings} setSettings={setSettings} catalog={catalog} onSend={send} onStop={stop}/></div></main>{inspector&&<WorkspaceDivider key={workspace.mobile?"sheet":"panel"} mobile={workspace.mobile}/>}
+ {inspector&&workspace.mobile&&<button type="button" aria-label="关闭工作区遮罩" className="workspace-scrim" onClick={workspace.close}/>}
+ <Inspector open={inspector} onClose={workspace.close} view={workspace.view} setView={openTab}
+  progress={progressOpen&&currentTurn?<WorkspaceProgress key={currentTurn.id} turn={currentTurn} items={items} waits={jobWaits}
+    files={projectFiles} preparation={activeTurn} graphButton={graphButton} onFiles={()=>openTab('workspace')}/>:null}
+  thread={thread} turn={latest} projectFiles={projectFiles} jobs={backgroundJobs} mediaJobs={mediaJobs} siteProjects={siteProjects} onCancelJob={cancelJob} onRefresh={()=>refresh(thread)} onMediaRefresh={async()=>{
   if(!thread||selectedThread.current!==thread.id)return;
   const epoch=viewEpoch.current,rows=await listMediaJobs(thread.id);
   if(epoch===viewEpoch.current&&selectedThread.current===thread.id)setMediaJobs(prev=>reuseSnapshotRows(prev,rows));

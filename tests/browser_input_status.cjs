@@ -43,7 +43,7 @@ const assert=require('node:assert/strict');
   const failureTip=page.locator('.turn-failure-tip');await failureTip.waitFor();assert.match(await failureTip.textContent(),/本轮模型上下文与输出预算已达到上限/);assert.ok(!(await page.locator('body').textContent()).includes('PRIVATE_UPSTREAM_BODY'));
   await page.getByRole('button',{name:'关闭失败提示'}).click();assert.equal(await failureTip.count(),0);await page.reload();await page.waitForSelector('.new-thread');assert.equal(await page.locator('.turn-failure-tip').count(),0);
   turnId='turn-next';await page.reload();await page.waitForSelector('.turn-failure-tip');assert.match(await page.locator('.turn-failure-tip').textContent(),/本轮执行失败/);
-  await page.getByTitle('Workspace 与 Sandbox').click();await page.getByRole('button',{name:'Workspace',exact:true}).click();
+  await page.getByTitle('Workspace 与 Sandbox').click();await page.getByRole('button',{name:'文件',exact:true}).click();
   const name=page.getByText(longName,{exact:true}),metrics=await name.evaluate(node=>({clientWidth:node.clientWidth,scrollWidth:node.scrollWidth,parentWidth:node.parentElement.clientWidth,parentOverflow:getComputedStyle(node.parentElement).overflow}));
   assert.ok(metrics.clientWidth<=metrics.parentWidth&&metrics.parentOverflow==='hidden',`long filename must stay within its clipped row: ${JSON.stringify(metrics)}`);
   assert.equal(await name.getAttribute('title'),longName);

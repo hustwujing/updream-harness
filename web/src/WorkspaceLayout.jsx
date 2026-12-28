@@ -1,0 +1,141 @@
+import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {Activity,FolderOpen,PanelRightClose,Terminal} from 'lucide-react';
+
+
+const minConversation=466;
+
+function savedSize(key,min,preferred){
+ try{
+  const width=Number(localStorage.getItem(key));
+  if(Number.isFinite(width)&&width>=min)return width;
+ }catch{}
+ return preferred;
+}
+
+function useNarrowScreen(){
+ const [small,setSmall]=useState(()=>matchMedia('(max-width:820px)').matches);
+ useEffect(()=>{
+  const media=matchMedia('(max-width:820px)');
+  const update=()=>setSmall(media.matches);
+  media.addEventListener('change',update);
+  return ()=>media.removeEventListener('change',update);
+ },[]);
+ return small;
+}
+
+export function useWorkspace(thread,turn,opening,hasSteps){
+ const mobile=useNarrowScreen();
+ const [choice,choose]=useState(null);
+ const [focus,setFocus]=useState(false);
+ const [collapsed,setCollapsed]=useState(false);
+ const id=thread?.id||'';
+ // Short replies stay in reading mode. A user selection always wins.
+ const [longTurn,setLongTurn]=useState(null);
+ useEffect(()=>{
+  if(!turn||mobile||hasSteps)return;
+  const timer=setTimeout(()=>setLongTurn(turn.id),6000);
+  return()=>clearTimeout(timer);
+ },[turn?.id,mobile,hasSteps]);
+ const selected=choice?.thread===id?choice:null;
+ const view=selected?.view||'progress';
+ const open=!opening&&!focus&&(selected?selected.open:!!turn&&!mobile&&(hasSteps||longTurn===turn.id));
+ function switchTo(view){
+  setFocus(false);
+  choose({thread:id,view,open:true});
+ }
+ function close(){choose({thread:id,view,open:false})}
+ useEffect(()=>{choose(null);setFocus(false)},[id]);
+ useEffect(()=>{
+  if(!open&&!focus)return;
+  function escape(e){
+   if(e.key!=='Escape'||document.querySelector('[aria-modal="true"],dialog[open],.media-preview,.auth-overlay'))return;
+   if(focus)setFocus(false);
+   else if(mobile)close();
+  }
+  window.addEventListener('keydown',escape);
+  return()=>window.removeEventListener('keydown',escape);
+ },[open,mobile,focus,view,id]);
+ return {open,view,close,mobile,focus,collapsed:collapsed||focus,switchTo,
+  toggleNavigation:()=>{setFocus(false);setCollapsed(!collapsed)},
+  toggleFocus:()=>setFocus(!focus)};
+}
+
+export function WorkspaceTabs({view,onChange,onClose}){
+ return <header>
+  <div className="inspector-switch">
+   {[[Activity,'progress','进度'],[FolderOpen,'workspace','文件'],[Terminal,'sandbox','沙箱']].map(([Icon,key,label])=>
+    <button type="button" key={key} className={view===key?'active':''} aria-pressed={view===key}
+     onClick={()=>onChange(key)}><Icon size={15}/>{label}</button>)}
+  </div>
+  <button className="icon-button" title="收起工作区" onClick={onClose}><PanelRightClose size={17}/></button>
+ </header>
+}
+
+// Use a single CSS track size for the panel and the handle. Pointer moves
+// never update conversation state, so the transcript stays mounted.
+export function WorkspaceDivider({mobile}){
+ const key=mobile?'vela.workspace.height':'vela.workspace.width';
+ const min=mobile?180:328;
+ const initial=()=>mobile?Math.round(innerHeight*.72):368;
+ const position=e=>mobile?e.clientY:e.clientX;
+ const ref=useRef(null);
+ const preferred=useRef(null);
+ const drag=useRef(null);
+ const bounds=useRef({});
+ function update(value,save=false){
+  const divider=ref.current;
+  const width=Math.round(Math.max(min,Math.min(bounds.current.max,value)));
+  divider.parentElement.style.setProperty(mobile?'--sheet-height':'--dock-width',width+'px');
+  divider.setAttribute('aria-valuenow',width);
+  divider.setAttribute('aria-valuetext',`工作区 ${width} 像素`);
+  if(save){
+   preferred.current=width;
+   try{localStorage.setItem(key,String(width))}catch{}
+  }
+ }
+ useLayoutEffect(()=>{
+  const el=ref.current,root=el.parentElement,nav=root.querySelector('.sidebar');
+  preferred.current=savedSize(key,min,initial());
+  function resize(){
+   const box=root.getBoundingClientRect();
+   const navWidth=getComputedStyle(nav).position==='fixed'?0:nav.offsetWidth;
+   const max=Math.max(min,Math.floor(mobile?box.height*.9:box.width-navWidth-minConversation));
+   bounds.current={max};
+   el.setAttribute('aria-valuemax',max);
+   update(preferred.current);
+  }
+  const observer=new ResizeObserver(resize);
+  observer.observe(root);
+  observer.observe(nav);
+  resize();
+  return()=>{observer.disconnect();root.classList.remove('resizing')};
+ },[]);
+ function finish(e){
+  if(drag.current?.id!==e.pointerId)return;
+  const value=drag.current;
+  drag.current=null;
+  ref.current.parentElement.classList.remove('resizing');
+  if(e.type==='pointerup')update(value.width+value.x-position(e),true);
+  else update(preferred.current);
+ }
+ return <div ref={ref} role="separator" aria-label={mobile?'调整工作区高度':'调整工作区宽度'} aria-controls="workspace"
+  aria-orientation={mobile?'horizontal':'vertical'} aria-valuemin={min} tabIndex={0} className={'workspace-divider'+(mobile?' sheet-grip':'')}
+  title="拖动调整工作区大小，双击恢复默认。方向键微调，Home 恢复默认"
+  onPointerDown={e=>{
+   if(!e.isPrimary||e.button!==0)return;
+   const el=e.currentTarget;
+   drag.current={id:e.pointerId,x:position(e),width:Number(el.getAttribute('aria-valuenow'))};
+   el.setPointerCapture(e.pointerId);
+   el.parentElement.classList.add('resizing');
+  }}
+  onPointerMove={e=>{const d=drag.current;if(d?.id===e.pointerId)update(d.width+d.x-position(e))}}
+  onPointerUp={finish} onLostPointerCapture={finish} onPointerCancel={finish}
+  onDoubleClick={()=>update(initial(),true)}
+  onKeyDown={e=>{
+   const step=e.shiftKey?48:12;
+   const width=Number(e.currentTarget.getAttribute('aria-valuenow'));
+   const arrows=mobile?{ArrowUp:width+step,ArrowDown:width-step}:{ArrowLeft:width+step,ArrowRight:width-step};
+   const target={...arrows,Home:initial(),End:bounds.current.max}[e.key];
+   if(target!==undefined){e.preventDefault();update(target,true)}
+  }}/>;
+}

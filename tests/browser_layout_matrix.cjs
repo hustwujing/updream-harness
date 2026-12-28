@@ -41,7 +41,7 @@ const path=require('node:path');
   for(const [state,selector] of Object.entries({media:'.media-confirmations',site:'.site-confirmations',job:'.job-group-confirmations',stack:'.media-confirmations'})){
    mode=state;
    await page.goto(new URL('?thread=demo',process.env.TEST_BASE_URL||'http://127.0.0.1:24995/').href);
-   await page.locator(selector).waitFor();
+   await page.locator('.approval-toggle').click();await page.locator(selector).waitFor();
    if(state==='stack')await page.locator('.site-confirmations').waitFor();
    await page.evaluate(()=>document.fonts.ready);
    for(const [width,height] of sizes){
