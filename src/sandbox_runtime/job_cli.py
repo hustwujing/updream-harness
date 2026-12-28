@@ -219,7 +219,9 @@ def main(argv: list[str] | None = None) -> int:
     group = sub.add_parser("group"); group.add_argument("--group-id", required=True)
     job = sub.add_parser("job"); job.add_argument("--job-id", required=True)
     for command in (job,group):
-        command.add_argument("--summary", action="store_true", help="Status and public failure reasons without full results")
+        modes=command.add_mutually_exclusive_group()
+        modes.add_argument("--summary", action="store_true", help="Status and public failure reasons without full results")
+        modes.add_argument("--auto", action="store_true",help="Summarize large receipts. Omit for full data.")
     group.add_argument("--offset", type=int, default=0, help="Continue group --summary from next_offset")
     inspect = sub.add_parser("inspect",help="Run the frozen artifact.inspect inline Operation")
     inspect.add_argument("--artifact-id",required=True)
@@ -319,7 +321,8 @@ def main(argv: list[str] | None = None) -> int:
             return isinstance(row.get("group"),dict) and row["group"].get("id")==args.group_id
         if args.command=="cancel-group":return isinstance(row.get("jobs"),list)
         return True
-    if args.command in {"job","group"} and args.summary:
+    if args.command in {"job","group"} and (args.summary or
+            (args.auto and len(response.text.encode())>catalog_output.SUMMARY_BYTES)):
         if not response.is_success:
             tool_io.reject(response.status_code,getattr(response,"headers",{}),response.text)
         value=tool_io.receipt(response.text,headers=getattr(response,"headers",{}))

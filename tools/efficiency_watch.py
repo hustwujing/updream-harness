@@ -10,8 +10,10 @@ from dotenv import dotenv_values
 from sandbox_harness.common.contracts.tool_registry import TOOLS
 if __package__:
     from .agent_efficiency_report import BUDGET_SQL
+    from .model_usage_report import SQL_WITH_ID, recover_from_logs, summarize
 else:
     from agent_efficiency_report import BUDGET_SQL
+    from model_usage_report import SQL_WITH_ID, recover_from_logs, summarize
 
 
 LIVE = """
@@ -26,13 +28,18 @@ WITH active AS MATERIALIZED (
       AND l.source='gateway' AND l.created_at>=now()-interval '1 minute') AS recent,
    EXISTS(SELECT 1 FROM events e WHERE e.turn_id=a.id AND e.kind='tool_finished'
       AND e.created_at>=now()-interval '1 minute'
-      AND e.payload_json->>'tool_recent_failures' IN ('2','3','4','5','6','7','8','9','10','11','12','13')) AS repeated
+      AND e.payload_json->>'tool_recent_failures' IN ('2','3','4','5','6','7','8','9','10','11','12','13')) AS repeated,
+   EXISTS(SELECT 1 FROM events e WHERE e.turn_id=a.id AND e.kind='tool_finished'
+       AND e.created_at>=now()-interval '1 minute'
+       AND (e.payload_json->>'tool_unchanged_repeats' ~ '^([2-9]|[1-9][0-9]+)$'
+         OR e.payload_json->>'tool_consecutive_errors' ~ '^([3-9]|[1-9][0-9]+)$')) AS stalled
  FROM active a
 )
 SELECT count(*) active,
  count(*) FILTER(WHERE token_budget>0 AND token_consumed>=0.8*token_budget) low_budget,
  count(*) FILTER(WHERE recent>=250000) fast_usage,
  count(*) FILTER(WHERE repeated) repeated_failures,
+ count(*) FILTER(WHERE stalled) repeated_without_change_or_errors,
  count(*) FILTER(WHERE recent>=100000 AND state NOT IN ('RESTORING','STARTING') AND NOT EXISTS(
    SELECT 1 FROM events e WHERE e.turn_id=signals.id AND e.created_at>=now()-interval '1 minute'
    AND (e.kind IN ('text_delta','artifact_created') OR
@@ -181,6 +188,8 @@ WITH pairs AS (
  SELECT turn_id,source_execution_id,sequence,
  CASE WHEN p->>'tool_operation'=ANY($2::text[]) THEN p->>'tool_operation' ELSE 'native' END op,
  (p->>'is_error')::boolean failed,
+ p->>'tool_repeated'='true' same_command,
+ p->>'tool_unchanged_repeats' ~ '^[1-9][0-9]*$' unchanged,
  CASE WHEN p->>'tool_duration_ms' ~ '^[0-9]{1,12}([.][0-9]{1,6})?$'
       THEN (p->>'tool_duration_ms')::float
       WHEN previous_kind='tool_started' AND p->>'tool_use_id'<>'' AND created_at>=previous_at
@@ -193,7 +202,8 @@ WITH pairs AS (
  SELECT *,lead(failed) OVER(PARTITION BY turn_id,source_execution_id,op ORDER BY sequence) next_failed
  FROM calls
 )
-SELECT op,count(*) calls,count(*) FILTER(WHERE NOT failed) succeeded,
+SELECT op,count(*) calls,count(*) FILTER(WHERE same_command) repeated_commands,
+ count(*) FILTER(WHERE unchanged) unchanged_outputs,count(*) FILTER(WHERE NOT failed) succeeded,
  count(*) FILTER(WHERE failed AND repeated) repeated_failures,
  count(*) FILTER(WHERE failed AND source_execution_id<>'' AND NOT next_failed) next_same_op_success,
  count(ms) timed,count(ms) FILTER(WHERE NOT native_timing) event_timed,percentile_disc(.5) WITHIN GROUP (ORDER BY ms) p50_ms,
@@ -250,6 +260,18 @@ async def run(args):
     try:
         async with conn.transaction(readonly=True,isolation='repeatable_read'):
             result=await snapshot(conn,args.days)
+            if args.days:
+                ledger=await conn.fetch(SQL_WITH_ID,args.days,None)
+                if len(ledger)>100000:
+                    raise OverflowError("narrow_usage_window")
+        if args.days:
+            rates=args.rates or args.env_file.parent/'model-rates.json'
+            prices=json.loads(rates.read_text()) if rates.is_file() else None
+            paths=args.logs.glob('gateway-*.jsonl') if args.logs else ()
+            rows,matched=recover_from_logs(ledger,paths)
+            result['usage']=dict(telemetry_matched=matched,**summarize(rows,prices))
+            if result['usage']['unattributed_tokens']:
+                result['alerts'].append('unattributed_after_reconciliation')
         if args.journal and not args.days and not result['alerts']:
             return
         print(json.dumps(result,allow_nan=False))
@@ -261,6 +283,8 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--env-file',type=Path,required=True)
     parser.add_argument('--days',type=int,default=0)
+    parser.add_argument('--rates',type=Path)
+    parser.add_argument('--logs',type=Path)
     parser.add_argument('--journal',action='store_true')
     try:
         asyncio.run(run(parser.parse_args()))

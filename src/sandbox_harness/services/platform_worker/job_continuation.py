@@ -47,8 +47,13 @@ class ContinuationDispatcher:
         bounded={'source_turn_id':value.get('source_turn_id',''),
             'initial_message':excerpt(str(value.get('initial_message','')),min(24*1024,max_bytes//2)),
             'applied_inputs':[]}
+        if bounded['initial_message']!=str(value.get('initial_message','')):
+            bounded['initial_truncated']=True
         for row in reversed(inputs):
-            candidate={**row,'message':excerpt(str(row.get('message','')),16*1024)}
+            text=str(row.get('message',''))
+            candidate={**row,'message':excerpt(text,16*1024)}
+            if candidate['message']!=text:
+                candidate['message_truncated']=True
             updated={**bounded,'applied_inputs':[candidate,*bounded['applied_inputs']]}
             if len(encode(updated).encode())>max_bytes-64:
                 if not bounded['applied_inputs']:
@@ -58,7 +63,9 @@ class ContinuationDispatcher:
                     bounded['applied_inputs']=[latest]
                     room=max_bytes-len(encode(bounded).encode())-64
                     if room<32:raise ValueError("continuation_context_budget_too_small")
-                    latest['message']=excerpt(str(row.get("message","")),min(room,16*1024))
+                    latest['message']=excerpt(text,min(room,16*1024))
+                    if latest['message']!=text:
+                        latest['message_truncated']=True
                 break
             bounded=updated
         omitted=len(inputs)-len(bounded["applied_inputs"])
@@ -98,6 +105,8 @@ class ContinuationDispatcher:
         user_context=self._bounded_user_context(
             await self.store.authoritative_user_context(thread_id))
         message = ("[authoritative_user_inputs] These program-recorded inputs are authoritative. "
+            "Keep the latest applied corrections. Truncation and omission markers indicate missing context. "
+            "Recheck the native history and referenced files before acting on missing details. "
             "Never deny an applied input, restore an older requirement, or let a late result override it. "
             +user_context+"\n\n[job_groups_completed] Factual terminal results from durable parallel groups. "
             "Do not assume they still satisfy later user intent; inspect and decide what to do next. "

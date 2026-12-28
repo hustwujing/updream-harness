@@ -16,3 +16,13 @@ it('counts primary and child once and separates cached input from output',()=>{
  expect(html).toContain('98.0%');
  expect(html).toContain('1,000,000');
 });
+
+it('resets deltas between jobs and exposes growth, recovery checks and failed use',()=>{
+ const round=(value,status='completed')=>({ordinary_input_tokens:value,output_tokens:1,status});
+ const [t]=summarizeUsage([
+  {turn_id:'t',type:'primary_harness',model_rounds:[round(20000),round(37000),round(9000,'failed')]},
+  {turn_id:'t',type:'job',harness_view:true,model_rounds:[round(98000),round(98100)]},
+  {turn_id:'t',type:'job',harness_view:true,model_rounds:[round(21000)]}]);
+ expect(t).toMatchObject({childFirst:119000,growth:17000,growthAt:2,growthScope:'主任务',failedTokens:9001,drops:1});
+ expect(usageHints(t).join(' ')).toContain('文件路径');
+});

@@ -22,3 +22,9 @@ it('does not discard uncertainty and request ID for a pending batch',()=>{
  const payload={error_code:'media_batch_delivery_pending',tool_request_id:'a'.repeat(32),tool_outcome_unknown:true};
  expect(failureDetail({payload})).toMatchObject({requestId:'a'.repeat(32),reason:expect.stringContaining('请勿重复提交')});
 });
+
+it('treats repeated identical output as a hint, not an execution failure',()=>{
+ const a=[{type:'tool',status:'completed',payload:{tool_repeated:true,tool_unchanged_repeats:2}}];
+ expect(toolSummary(a)).toMatchObject({same:1,unchanged:1,failed:0});
+ expect(renderToStaticMarkup(<ToolTimeline activities={a}/>)).toContain('建议检查进展');
+});

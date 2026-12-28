@@ -146,3 +146,41 @@ def test_job_status_and_catalog_fields_are_opt_in(capability,monkeypatch,capsys)
     assert json.loads(capsys.readouterr().out)['items']==[{'section':'capabilities','id':'alpha'}]
     with pytest.raises(SystemExit):
         job_cli.main(['catalog','--summary','--fields','parameter_schema'])
+
+
+def test_native_repeat_checks_are_scoped_and_do_not_skip_execution():
+    observer=ToolObservations()
+    def complete(command,body,cwd='/work',fail=False,execution='one'):
+        observer.observe('tool_started',{'tool_use_id':'t','name':'shell',
+            'detail':{'command':command,'cwd':cwd}},execution)
+        result={'tool_use_id':'t','is_error':fail,'result':{'aggregatedOutput':body}}
+        observer.observe('tool_finished',result,execution)
+        return result
+    assert not complete('read','alpha')['tool_repeated']
+    assert complete('read','alpha')['tool_unchanged_repeats']==1
+    assert complete('read','alpha')['tool_unchanged_repeats']==2
+    assert complete('read','beta')['tool_unchanged_repeats']==0
+    assert not complete('read','beta','/other')['tool_repeated']
+    assert not complete('read','beta',execution='two')['tool_repeated']
+    for i in range(3):
+        assert complete(str(i),'error',fail=True)['tool_consecutive_errors']==i+1
+    assert complete('read','beta')['tool_consecutive_errors']==0
+
+
+def test_auto_catalog_and_status_keep_full_access(capability,monkeypatch,capsys):
+    huge='数据'*5000
+    catalog={'capabilities':[{'id':'alpha','parameter_schema':{'description':huge}}]}
+    job={'id':'abc','state':'SUCCEEDED','result':{'long':huge}}
+    def response(url,**kwargs):
+        return httpx.Response(200,json=catalog if url.endswith('catalog') else job)
+    monkeypatch.setattr(job_cli.httpx,'get',response)
+    for args in (['catalog'],['job','--job-id','abc']):
+        assert job_cli.main([*args,'--auto'])==0
+        text=capsys.readouterr().out
+        assert json.loads(text)['summary'] and huge not in text
+        assert job_cli.main(args)==0 and huge in capsys.readouterr().out
+    assert job_cli.main(['catalog','--section','capabilities','--id','alpha','--auto'])==0
+    assert huge in capsys.readouterr().out
+    job['result']={}
+    assert job_cli.main(['job','--job-id','abc','--auto'])==0
+    assert json.loads(capsys.readouterr().out)==job

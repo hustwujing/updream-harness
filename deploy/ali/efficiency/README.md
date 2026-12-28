@@ -25,3 +25,15 @@ For admission waits of 30 seconds or longer, compare the preceding Turn's last u
 The first and followup subgroups exclude internal continuations. A followup has an earlier retained Turn in the same Thread, regardless of reporting window. This classification does not assert that a sandbox was reused. Compare cache-read shares and first-output P95 within the same model and effort. Missing counters stay null. Different model routes are not interchangeable observations of a single upstream node.
 
 For first user Turns, the report also groups the first model request by whether another retained request for the same model started within the preceding 30 minutes. The timeline includes child calls and reads an additional 30 minutes before the reporting window. No recent observation may mean missing history. These are arrival intervals, not verified cache expiry or routing affinity. Compare latency and token-weighted cache reads separately.
+
+### Per-Turn investigation
+
+Run `PYTHONPATH=src .venv/bin/python tools/high_usage_audit.py --env-file .data/config/platform.env --days 7 --threshold 1000000 --until 2026-12-28T11:04:00+08:00` to reproduce the cohort window. Omit --until for a rolling report. Cases are re-numbered by total usage. The report omits user text, identifiers, file paths and tool arguments. Usage is windowed, job and tool facts describe retained Turn history. A shared binding is a repeated artifact reference, not a redundant transfer. Job lifetime overlap does not prove parallel CPU use. Input deltas are compared inside one execution only. A fall of over 40% from 10k or more is a review signal, not a confirmed compaction event.
+
+For new events, the live watch counts three consecutive tool errors or three identical commands with the same nonempty output in a rolling observation window. Comparisons use at most twelve recent tools and 120 seconds. No command, fingerprint, or result body is added to telemetry. No tool is skipped, retried or cancelled by the watch. Existing CLI callers retain full receipts. Use --auto for bounded discovery in sandbox-job catalog, sandbox-media catalog, sandbox-job group and sandbox-job job. Select --summary --offset N or remove --auto to retrieve the full receipt.
+
+### Cost coverage
+
+Optional local file `.data/config/model-rates.json` maps each exact model name to nonnegative prices per million tokens in a single currency for `ordinary_input`, `cache_read`, `cache_write`, `output`. The daily report and high_usage_audit read this file when present. For ad hoc estimates provide --rates to model_usage_report or either operations report. Never infer prices, currencies or historical discounts. A missing price or incomplete group leaves the total unpriced. Failed cost is a subset. Compare estimates against Provider billing separately.
+
+The daily report uses retained Gateway telemetry to supplement missing ledger classifications with exact matching Turn, request, input component and total counts. Conflicting receipts are discarded. For a manual report pass `--logs .data/logs` to model_usage_report. These joins never update the authoritative ledger or restore deleted user content.

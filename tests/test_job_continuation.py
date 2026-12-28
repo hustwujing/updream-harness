@@ -281,3 +281,16 @@ def test_compacted_user_context_keeps_latest_correction_and_respects_encoded_bud
     assert result["omitted_input_count"]==3
     latest,=result["applied_inputs"]
     assert latest["message"].endswith("修正3") and latest["omitted_attachment_count"]==1
+
+
+def test_compaction_marks_missing_text_but_retains_references_and_order():
+    import json
+    original={'source_turn_id':'origin','initial_message':'begin'+'大'*20000+'end',
+        'applied_inputs':[{'sequence':1,'message':'first correction'},
+         {'sequence':2,'message':'new'+'改'*9000+'last','attachments':[{'name':'new.png'}]}]}
+    context=json.loads(ContinuationDispatcher._bounded_user_context(original))
+    assert context['initial_truncated'] and context['initial_message'].endswith('end')
+    first,last=context['applied_inputs']
+    assert first==original['applied_inputs'][0] and last['message_truncated']
+    assert last['message'].endswith('last') and last['attachments']==[{'name':'new.png'}]
+    assert original['applied_inputs'][1]['message'].count('改')==9000

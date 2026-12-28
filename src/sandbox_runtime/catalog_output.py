@@ -16,7 +16,9 @@ FIELDS = ("kind","execution_mode","available","billable","side_effects","support
 
 
 def options(parser, *, media=False):
-    parser.add_argument("--summary",action="store_true",help="Bounded discovery page, without schemas")
+    modes=parser.add_mutually_exclusive_group()
+    modes.add_argument("--summary",action="store_true",help="Bounded discovery page, without schemas")
+    modes.add_argument("--auto",action="store_true",help="Summarize large lists. Omit for the original receipt.")
     parser.add_argument("--offset",type=int,default=0,help="Continue a summary at next_offset")
     parser.add_argument("--fields", help="Comma-separated summary fields (id is always included): "+",".join(FIELDS))
     if media:
@@ -88,13 +90,21 @@ def project(value, *, section=None, selected_id=None, summary=False, offset=0, f
 
 
 def output(response,args):
-    if not args.summary and args.selected_id is None and args.section in (None,"models"):
+    auto=args.auto and args.selected_id is None
+    if not args.summary and args.selected_id is None and args.section in (None,"models") and (
+            not auto or len(response.text.encode())<=SUMMARY_BYTES):
         return tool_io.checked_output(response)
     value=tool_io.checked(response)
     if args.section=="models" and "models" not in value:tool_io.invalid_receipt()
     if args.section!="models" and "capabilities" not in value:tool_io.invalid_receipt()
-    print(encode(project(value,section=args.section,selected_id=args.selected_id,
-                         summary=args.summary,offset=args.offset,fields=args.fields)))
+    section=args.section
+    if auto and section not in (None,"models"):
+        full=project(value,section=section)
+        if len(encode(full).encode())<=SUMMARY_BYTES:
+            print(encode(full))
+            return 0
+    print(encode(project(value,section=section,selected_id=args.selected_id,
+                         summary=args.summary or auto,offset=args.offset,fields=args.fields)))
     return 0
 
 

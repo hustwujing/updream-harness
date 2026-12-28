@@ -14,3 +14,7 @@
 .usage-trends small{color:#5d6c79;font-size:11px}
 .usage-hint,.retained-artifacts{padding:6px 9px;background:#f1f6f5;border-radius:6px;color:#245653}
 .retained-artifacts{font-size:13px;margin:12px 16px}
+
+.usage-ledger{display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:6px;margin:10px 0}
+.usage-ledger span{padding:7px 9px;border-radius:6px;background:#f2f6fa;color:#45586b}
+.usage-ledger b{display:block;font-size:14px;color:#183b51}

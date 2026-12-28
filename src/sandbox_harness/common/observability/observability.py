@@ -244,11 +244,23 @@ def _tool_identity(payload):
     command=detail.get("command") or detail.get("cmd")
     if not isinstance(command,str):return "native",None
     match=re.match(r"""^\s*(?:(?:/bin/)?(?:bash|sh)\s+-l?c\s+['"]?)?(?:/usr/local/bin/)?sandbox-([a-z-]+)(?:\s|$)""",command[:256])
-    if not match or match[1] not in _CLI_TOOLS:return "native",None
+    operation=match[1] if match and match[1] in _CLI_TOOLS else "native"
     # Equality only, scoped to this execution. Never persist the command or fingerprint.
-    if len(command)>65536 or detail.get("truncated"):return match[1],None
+    if len(command)>65536 or not command.strip() or detail.get("truncated"):return operation,None
     identity=json.dumps([command,str(detail.get("cwd") or "")[:4096]]).encode()
-    return match[1],hashlib.sha256(identity).digest()
+    return operation,hashlib.sha256(identity).digest()
+
+
+def _result_marker(payload):
+    # Ignore native transport IDs and clocks. Compare complete, bounded output only.
+    value=payload.get("result")
+    if isinstance(value,dict):
+        if value.get("truncated"):
+            return None
+        value=value.get("aggregatedOutput",value.get("stdout"))
+    if not isinstance(value,str) or not value or len(value)>65536:
+        return None
+    return hashlib.sha256(value.encode("utf-8","replace")).digest()
 
 
 def tool_diagnostic(payload):
@@ -283,6 +295,8 @@ class ToolObservations:
         self.previous=None
         self.consecutive=0
         self.recent=deque(maxlen=12)
+        self.calls=deque(maxlen=12)
+        self.failed_run=0
     def observe(self,kind,payload,execution_id):
         tool_id=payload.get('tool_use_id')
         if not isinstance(tool_id,str) or not tool_id:
@@ -303,9 +317,9 @@ class ToolObservations:
             failed=bool(payload.get('is_error'))
             code=payload.get("error_code")
             fields=self._finish(tool_id,'failed' if failed else 'success',
-                         code if failed and isinstance(code,str) and code in _CLI_ERRORS else "")
+                         code if failed and isinstance(code,str) and code in _CLI_ERRORS else "", _result_marker(payload))
             if fields:payload.update(fields)
-    def _finish(self,tool_id,outcome,code=""):
+    def _finish(self,tool_id,outcome,code="",marker=None):
         value=self.active.pop(tool_id,None)
         if not value:return
         span,start,execution_id,name,operation,fingerprint=value
@@ -321,6 +335,17 @@ class ToolObservations:
         recent=1+sum(1 for timestamp,key in self.recent
             if key==identity and now-timestamp<=120) if identity else 0
         self.recent.append((now,identity))
+        # No digest leaves this execution. Equality does not imply that a retry was unnecessary.
+        key=(execution_id,name,fingerprint) if fingerprint else None
+        previous=next((entry for entry in reversed(self.calls)
+                       if key and entry[1]==key and now-entry[0]<=120),None)
+        equal=bool(previous and marker and previous[2]==marker and previous[3]==outcome)
+        unchanged=previous[4]+1 if equal else 0
+        self.calls.append((now,key,marker,outcome,unchanged))
+        self.failed_run=self.failed_run+1 if outcome=='failed' else 0
+        diagnostics={"tool_consecutive_errors":self.failed_run}
+        if key:
+            diagnostics.update(tool_repeated=bool(previous),tool_unchanged_repeats=unchanged)
         duration=round((now-start)*1000,3)
         span.set_attribute('updream.operation',operation)
         if code:span.set_attribute('updream.error_code',code)
@@ -332,9 +357,9 @@ class ToolObservations:
         if outcome=='failed':span.set_status(Status(StatusCode.ERROR))
         with trace.use_span(span,end_on_exit=False):event('runtime.tool.finished',execution_id=execution_id,
             tool_id=tool_id,tool_name=name,operation=operation,outcome=outcome,error_code=code,duration_ms=duration,
-            tool_failure_streak=self.consecutive,tool_recent_failures=recent)
+            tool_failure_streak=self.consecutive,tool_recent_failures=recent,**diagnostics)
         span.end()
-        return {"tool_operation":operation,"tool_duration_ms":duration,
+        return {**diagnostics,"tool_operation":operation,"tool_duration_ms":duration,
                 "tool_failure_streak":self.consecutive,"tool_recent_failures":recent}
     def close(self):
         for tool_id in list(self.active):self._finish(tool_id,'interrupted')
