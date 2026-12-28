@@ -38,7 +38,6 @@ from sandbox_harness.common.security.internal_task_signing import verify_interna
 from sandbox_harness.common.security.internal_task_nonce import (
     InternalTaskNonceCache,InternalTaskNonceUnavailable)
 from sandbox_harness.common.catalog.job_catalog import (JobCatalog)
-from sandbox_harness.common.catalog.profiles import (ProfileResolver)
 from sandbox_harness.common.jobs.job_coordinator import (JobCoordinator, JobGroupDraftUpdate)
 from sandbox_harness.services.api.execution_graph import (ExecutionGraphProjector)
 from sandbox_harness.common.catalog.execution_readiness import (ExecutionReadiness)
@@ -68,7 +67,6 @@ from sandbox_harness.common.artifacts.artifact_gateway import MimeRegistry
 from sandbox_harness.common.catalog.provider_preflight import (ProviderPreflight)
 from sandbox_harness.common.storage.objects import object_store
 from sandbox_harness.common.contracts.sandbox_contracts import SandboxProviderError
-import sandbox_harness.common.sandbox.sandbox_factory as sandbox_factory
 from sandbox_harness.common.execution.sandbox_inspector import (SandboxInspector, websocket_endpoint_headers)
 from sandbox_harness.common.user_skill_import import (unpack_user_skill,validate_user_skill_entry,
     validate_user_skill_file)
@@ -362,17 +360,10 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     job_catalog_raw = settings.job_catalog_path.read_text()
     job_catalog = JobCatalog.from_json(job_catalog_raw,
         expected_digest=(settings.job_catalog_digest or hashlib.sha256(job_catalog_raw.encode()).hexdigest()))
-    profile_catalog_raw = settings.profile_catalog_path.read_text()
-    skill_manifest = json.loads(resource_path("runtime/skills/manifest.json").read_text())
-    profile_resolver = ProfileResolver.from_json(profile_catalog_raw,
-        expected_digest=(settings.profile_catalog_digest or hashlib.sha256(profile_catalog_raw.encode()).hexdigest()),
-        skill_manifest=skill_manifest,
-        provider=sandbox_factory.release_provider(settings.backend))
     catalog.job_catalog = job_catalog
-    catalog.profile_resolver = profile_resolver
     readiness=ExecutionReadiness.from_settings(settings,job_catalog)
     provider_preflight=ProviderPreflight(store,objects,media_catalog)
-    job_coordinator = JobCoordinator(store, job_catalog, profile_resolver=profile_resolver,
+    job_coordinator = JobCoordinator(store, job_catalog, profile_resolver=catalog.profile_resolver,
         draft_ttl_seconds=settings.media_draft_ttl_seconds,readiness=readiness,
         provider_preflight=provider_preflight)
     execution_graph = ExecutionGraphProjector(store)

@@ -1,11 +1,15 @@
 """Shared construction for API request access and PlatformWorker execution."""
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass
 
 from sandbox_harness.common.catalog.catalog import HarnessCatalog
 from sandbox_harness.common.catalog.media_catalog import MediaCatalog
 from sandbox_harness.common.catalog.model_discovery import ModelDiscovery
+from sandbox_harness.common.catalog.profiles import ProfileResolver
+from sandbox_harness.common.configuration.resources import resource_path
 from sandbox_harness.common.configuration.config import Settings,sandbox_duration
 from sandbox_harness.common.configuration.databases import DatabaseSettings
 from sandbox_harness.common.contracts.domain import Harness
@@ -85,7 +89,13 @@ def build_platform_components(settings: Settings, *, execution_enabled: bool,
         code_bundle_dir=settings.runtime_code_bundle_dir,
         default_code_bundle_digest=settings.runtime_code_bundle_digest,
         staging_root=settings.data_root/"tmp"/"runtime-downloads",backend=backend)
-    catalog=HarnessCatalog(settings.harness_catalog_json or None)
+    profile_catalog_raw = settings.profile_catalog_path.read_text()
+    skill_manifest = json.loads(resource_path("runtime/skills/manifest.json").read_text())
+    execution_profiles = ProfileResolver.from_json(profile_catalog_raw,
+        expected_digest=(settings.profile_catalog_digest or hashlib.sha256(profile_catalog_raw.encode()).hexdigest()),
+        skill_manifest=skill_manifest,
+        provider=sandbox_factory.release_provider(settings.backend))
+    catalog=HarnessCatalog(settings.harness_catalog_json or None,profile_resolver=execution_profiles)
     media_catalog=MediaCatalog(settings.media_catalog_json,
         ark_assets_configured=bool(settings.ark_access_key and settings.ark_secret_key
             and settings.ark_asset_group_id and settings.ark_project_name),

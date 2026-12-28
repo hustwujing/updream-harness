@@ -340,3 +340,22 @@ counts and the newest applied correction under the encoded JSON byte limit.
 ### Skill version context
 
 Runtime keeps the exact per-skill digest map for configuration, installation and restore. For two or more signed system Skill digests, only the native input view substitutes a stable aggregate revision and identifies changed retained Skills by ID. It preserves current, added and revoked IDs, runtime profile changes and the separate private Skill frame. The revision is informational and never authorizes a Skill. Check projection size, ordering, revision changes and authoritative integrity in tests/test_runtime_skills.py.
+
+### Primary Skill discovery
+
+API and PlatformWorker must construct the execution ProfileResolver in
+`common/execution/platform_components.py` from the verified profile catalog and
+the release's system Skill manifest. The SandboxPool image resolver has a
+different role. A Primary Turn passes Harness-compatible system IDs and exact
+digests through Runtime configuration. A restored workspace materializes them
+after restore. Child grants remain constrained by their selected profile and
+private Skills use their separate owner-scoped overlay. Installing instructions
+does not grant network access, model spending or Provider operations.
+
+Run `tests/test_primary_skill_catalog.py` without starting the API. Verify that
+the selected API, PlatformWorker and JobWorker manifests match the signed
+Runtime content before deployment. From the Ali checkout, use
+`PYTHONPATH=src:tests .venv/bin/python tests/run_real_primary_skills.py codex`
+for a real isolated guest check, repeating for claude and deepseek. This uses
+model calls and requires access to the local Core read connection and Runtime
+telemetry. Check Skill count, guide read, script execution and result separately.
