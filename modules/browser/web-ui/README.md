@@ -23,3 +23,10 @@ that overlay so a slower stale response cannot regress the visible phase.
 - Build: `npm --prefix web run build`
 - Artifact: `web/dist` with a configured distribution digest
 - Verification: Vitest, production build and desktop/mobile Playwright checks
+
+The active chat card times queueing from creation and execution from the
+first scheduler admission (`admitted_at`). Missing admission data never
+implies that execution started. The graph navigator searches the selected
+component including folded children. It preserves backend dependencies,
+uses a vertical layout on narrow canvases and reads from the existing graph
+snapshot without a separate polling loop.

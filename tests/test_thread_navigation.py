@@ -155,3 +155,34 @@ def test_public_assets_skip_session_lookup_only_on_static_reads(tmp_path,monkeyp
         lookup.assert_awaited_once()
         denied=client.get("/api/threads",headers={"x-updream-ingress":"wj"})
         assert denied.status_code==401
+
+
+def test_overview_distinguishes_queue_and_scheduler_admission(tmp_path):
+    from fastapi.testclient import TestClient
+    from test_job_api import settings, create_app
+
+    app = create_app(settings(tmp_path))
+    with TestClient(app) as client:
+        app.state.broker._schedule = lambda turn_id: None
+        thread = client.post('/api/threads', json={
+            'harness': 'codex', 'model': 'gpt-5.6', 'reasoning_level': 'standard',
+            'title': 'Admission',
+        }).json()
+        path = f"/api/threads/{thread['id']}/turns"
+        turn = client.post(path, json={'message': 'hello', 'idempotency_key': 'admission-test'}).json()
+        assert client.get(path + '?overview=true').json()['turns'][0]['admitted_at'] is None
+
+        async def claim():
+            return await app.state.store.core.claim_ready_turn(
+                'worker', 30, owner_limit=1, global_limit=1,
+                priority_levels=3, max_wait_seconds=120, sandbox_limit=2,
+            )
+
+        claimed = client.portal.call(claim)
+        assert claimed.id == turn['id']
+        result = client.get(path + '?overview=true').json()['turns'][0]
+        assert result['admitted_at']
+        assert result['created_at'].removesuffix('Z') == turn['created_at'].removesuffix('Z')
+        assert result['admitted_at'].removesuffix('Z') == claimed.model_dump(mode='json')['admitted_at'].removesuffix('Z')
+        client.cookies.clear()
+        assert client.get(path + '?overview=true').status_code == 404

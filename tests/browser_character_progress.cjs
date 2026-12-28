@@ -25,7 +25,7 @@ const fs=require('node:fs');
  const thread={id:'character-thread',title:'字符进度测试',harness:'codex',model:'gpt-5.6',reasoning_level:'standard',
   updated_at:now,latest_turn_id:'turn',latest_turn_state:'RUNNING',unread_completion:false};
  const turn={id:'turn',thread_id:thread.id,harness:'codex',model:'gpt-5.6',reasoning_level:'standard',
-  state:'STARTING',execution_stage:'environment_restore',environment_phase:'configuring_runtime',updated_at:now};
+  admitted_at:started,state:'STARTING',execution_stage:'environment_restore',environment_phase:'configuring_runtime',updated_at:now};
  const initialText='',liveText='模型正在持续返回可见文字，用于验证主聊天框的累计字符数字会平滑增长。';
  const evidenceRoot=process.env.TEST_EVIDENCE_ROOT||'/data/wujing02/sandbox-harness-platform-parallel-ali/.data/evidence/browser';
  fs.mkdirSync(evidenceRoot,{recursive:true});
@@ -70,6 +70,7 @@ const fs=require('node:fs');
  assert.match(await stage.textContent(),/准备 Runtime/);
  await page.screenshot({path:`${evidenceRoot}/pre-model-stage-mobile.png`,fullPage:true});
  const chat=page.locator('.agent-character-progress');
+ assert.match(await page.locator('.run-stats').textContent(),/已运行\d+:\d{2}/);
  const finalChat=[...(initialText+liveText)].length;
  await page.waitForFunction(end=>{const node=document.querySelector('.agent-character-progress:not(.agent-environment-progress)'),output=Number(node?.dataset.characterCount),response=Number(node?.dataset.responseCharacterCount);return output>0&&output<end&&response>0&&response<200},finalChat);
  await stage.waitFor({state:'detached'});
@@ -104,7 +105,7 @@ const fs=require('node:fs');
  assert.equal(await page.evaluate(()=>window.counterSamples.some(([n])=>n>800&&n<900)),false);
  await page.emulateMedia({reducedMotion:"no-preference"});
 
- await page.locator('.execution-graph-trigger').click();
+ await page.locator('.run-graph').click();
  await page.locator('[data-node-id="turn:primary"]').click();
  await page.locator('.harness-model-rounds > summary').click();
  const graphCount=page.locator('[data-token-kind="characters"]'),graphResponse=page.locator('[data-token-kind="response-characters"]');

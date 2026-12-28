@@ -1,3 +1,4 @@
+import {GraphNavigator} from './GraphNavigator';
 import {errorPhaseLabels} from "./failure-display";
 import ToolFailure from './ToolFailure';
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -65,6 +66,12 @@ const warningStates = new Set([
   "OPTIONAL_WARNING",
   "REQUIRED_UNAVAILABLE",
 ]);
+function nodeCategory(node){
+ if(warningStates.has(node.state)||node.state==='BLOCKED')return '受阻';
+ if(node.state?.startsWith('WAITING')||['QUEUED','CREATED','AWAITING_CONFIRMATION','PAUSED'].includes(node.state))return '等待中';
+ if(['SUCCEEDED','COMPLETED','PUBLISHED','CONFIRMED','responded'].includes(node.state))return '已完成';
+ return terminal.has(node.state)?'其他':'执行中';
+}
 const activityTypes = new Set([
   "reasoning",
   "plan",
@@ -147,7 +154,7 @@ function elapsed(node, now) {
   return Math.max(0, now - new Date(node.started_at).getTime());
 }
 function edgePath(source, target) {
-  if (source.band !== target.band) {
+  if (source.vertical || source.band !== target.band) {
     const sx = source.x + source.width / 2,
       sy = source.y + source.height,
       tx = target.x + target.width / 2,
@@ -202,7 +209,7 @@ class DetailBoundary extends React.Component {
 
 const loadDefaultActivities=(jobId,after,_thread,signal)=>listJobActivities(jobId,after,'display',signal);
 
-export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGraph,
+export default function ExecutionGraph({thread,triggerRef,items=[],loadGraph=getExecutionGraph,
   loadActivities=loadDefaultActivities,artifactHref=(id)=>apiUrl(`artifacts/${id}`),active=false,
   pollMinMs=3000,pollMaxMs=6000,maxOpenSeconds=0,openByDefault=false}) {
   const [graph, setGraph] = useState({
@@ -225,6 +232,7 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
     const timer=setTimeout(()=>setOpen(false),maxOpenSeconds*1000);
     return()=>clearTimeout(timer);
   },[open,maxOpenSeconds]);
+  const [scale,setScale]=useState(1),[viewHeight,setViewHeight]=useState(0);
   const [turnId, setTurnId] = useState(""),
     [following, setFollowing] = useState(true),
     [collapsed, setCollapsed] = useState(new Set()),
@@ -333,7 +341,7 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
       executionGraphView(graph, {
         turnId: "",
         collapsedGroups: collapsed,
-        maxWidth: viewportWidth || Infinity,
+        maxWidth: viewportWidth || Infinity,vertical:viewportWidth>0&&viewportWidth<=480,
       }),
     [graph, collapsed, viewportWidth],
   );
@@ -342,7 +350,7 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
       executionGraphView(graph, {
         turnId: following ? "" : turnId,
         collapsedGroups: collapsed,
-        maxWidth: viewportWidth || Infinity,
+        maxWidth: viewportWidth || Infinity,vertical:viewportWidth>0&&viewportWidth<=480,
       }),
     [graph, turnId, following, collapsed, viewportWidth],
   );
@@ -357,11 +365,12 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
     const key = `${thread?.id}:${selectedTurnId}`;
     if (collapseKey.current !== key) {
       collapseKey.current = key;
+      setScale(baseView.nodes.length<=2&&innerWidth>850?1.25:1);
       setCollapsed(defaultCollapsedGroups(graph, selectedTurnId));
       setManual(
         readPositions(`execution-graph:${thread?.id}:${selectedTurnId}`),
       );
-      setSelectedId("");
+      setSelectedId(baseView.nodes.length<=2?baseView.nodes.find(n=>n.type==='primary_harness')?.id||'':'');
     }
   }, [thread?.id, selectedTurnId, graph.nodes.length]);
   const nodes = useMemo(
@@ -377,8 +386,8 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
     ),
     selected = graph.nodes.find((node) => node.id === selectedId) || null;
   useEffect(() => {
-    if (selectedId && !selected) setSelectedId("");
-  }, [graph.nodes, selectedId, selected]);
+    if (selectedId && !byId.has(selectedId)) setSelectedId("");
+  }, [byId,selectedId]);
   useEffect(() => {
     if (!polling) return;
     setNow(Date.now());
@@ -395,14 +404,12 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
   }, [open]);
   useEffect(() => {
     if (!open || !viewport.current) return;
-    const target = viewport.current,
-      observer = new ResizeObserver(() =>
-        setViewportWidth(Math.max(260, target.clientWidth)),
-      );
-    observer.observe(target);
-    setViewportWidth(Math.max(260, target.clientWidth));
+    const target=viewport.current;
+    const measure=()=>{setViewportWidth(target.clientWidth);setViewHeight(target.clientHeight)};
+    const observer=new ResizeObserver(measure);
+    observer.observe(target);measure();
     return () => observer.disconnect();
-  }, [open, Boolean(baseView.nodes.length)]);
+  }, [open,selectedTurnId,Boolean(baseView.nodes.length)]);
   useEffect(() => {
     setActivities([]);
     setActivityError("");
@@ -436,6 +443,10 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
       clearTimeout(timer);
     };
   }, [polling,selected?.job_id,selected?.state,selected?.retries,thread?.id,loadActivities,pollMinMs,pollMaxMs]);
+  const componentNodes=useMemo(()=>graph.nodes.filter(n=>baseView.component?.has(n.id)),[graph.nodes,baseView.component]);
+  const width=nodes.reduce((max,n)=>Math.max(max,n.x+n.width+24),0);
+  const height=nodes.reduce((max,n)=>Math.max(max,n.y+n.height+24),0);
+  const [jump,setJump]=useState('');
   if (!thread) return null;
 
   const activeCount = graph.nodes.filter(
@@ -484,7 +495,10 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
   const panEnd = (event) => {
     if(!pan.current||event?.pointerId!=null&&pan.current.pointerId!==event.pointerId)return;
     const current=pan.current;pan.current=null;
-    if(current.moved)suppressClick.current=true;
+    if(current.moved){
+      suppressClick.current=true;
+      requestAnimationFrame(()=>{suppressClick.current=false});
+    }
     if(event?.pointerId!=null&&viewport.current?.hasPointerCapture(event.pointerId))
       viewport.current.releasePointerCapture(event.pointerId);
   };
@@ -505,8 +519,8 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
         dy = next.clientY - value.y;
       if (Math.abs(dx) + Math.abs(dy) > 4) value.moved = true;
       value.final = {
-        x: Math.max(0, value.left + dx),
-        y: Math.max(0, value.top + dy),
+        x: Math.max(0, value.left + dx/scale),
+        y: Math.max(0, value.top + dy/scale),
       };
       setManual((current) => ({ ...current, [value.id]: value.final }));
     };
@@ -515,6 +529,7 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
       removeEventListener("mouseup", finish);
       drag.current = null;
       suppressClick.current = value.moved;
+      if(value.moved)requestAnimationFrame(()=>{suppressClick.current=false});
       saveManual({
         ...manual,
         [node.id]: value.final || manual[node.id] || { x: node.x, y: node.y },
@@ -533,6 +548,10 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
     });
   };
 
+  const navigate=id=>{
+    if(!byId.has(id))setCollapsed(new Set());
+    setSelectedId(id);setJump(id);
+  };
   const detailPanel = selected ? (
     <>
       <header>
@@ -691,12 +710,19 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
       </div>}
     </>
   ) : (
-    <div className="execution-details-empty">未选择节点</div>
+    <div className="graph-overview"><h3>执行概览</h3>
+     {['执行中','等待中','受阻','已完成','其他'].map(label=>{
+       const rows=componentNodes.filter(n=>nodeCategory(n)===label);
+       return rows.length>0&&<details key={label} open={label!=='已完成'}><summary>{label} · {rows.length}</summary>
+        {rows.map(n=><button key={n.id} onClick={()=>navigate(n.id)}>{n.role} · {n.title}</button>)}
+       </details>
+     })}</div>
   );
   return (
     <>
       <button
         type="button"
+        ref={triggerRef}
         className={`execution-graph-trigger ${(open ? activeCount : active) ? "active" : ""}`}
         title="打开运行图"
         aria-label="打开运行图"
@@ -740,7 +766,7 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
               </div>
               <button
                 type="button"
-                onClick={() => saveManual({})}
+                onClick={() => {saveManual({});setScale(1)}}
                 title="恢复自动布局"
                 aria-label="恢复自动布局"
               >
@@ -825,23 +851,15 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
             </div>
             {baseView.nodes.length ? (
               <div className="execution-graph-body">
-                <div
-                  className="execution-graph-viewport"
-                  ref={viewport}
-                  onPointerDown={panStart}
-                  onPointerMove={panMove}
-                  onPointerUp={panEnd}
-                  onPointerCancel={panEnd}
-                  onLostPointerCapture={panEnd}
-                >
-                  <div
-                    className="execution-graph-canvas"
-                    style={{ width: baseView.width, height: baseView.height }}
-                  >
+                <GraphNavigator key={selectedTurnId} viewport={viewport} nodes={nodes} allNodes={componentNodes}
+                  selectedId={selectedId} select={setSelectedId} reveal={()=>setCollapsed(new Set())}
+                  primary={nodes.find(n=>n.type==="primary_harness"&&n.turn_id===selectedTurnId)} category={nodeCategory} scale={scale} setScale={setScale} jump={jump} setJump={setJump}
+                  width={width} height={height} viewWidth={viewportWidth} viewHeight={viewHeight}
+                  gestures={{onPointerDown:panStart,onPointerMove:panMove,onPointerUp:panEnd,onPointerCancel:panEnd,onLostPointerCapture:panEnd}}>
                     <svg
                       className="execution-edges"
-                      width={baseView.width}
-                      height={baseView.height}
+                      width={width}
+                      height={height}
                     >
                       <defs>
                         <marker
@@ -871,7 +889,7 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
                         return (
                           <g
                             key={edge.id}
-                            className={`execution-edge ${edge.kind}`}
+                            data-status={nodeCategory(target)} className={`execution-edge ${edge.kind}`}
                           >
                             <path
                               d={edgePath(source, target)}
@@ -887,7 +905,7 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
                     {nodes.map((node) => (
                       <div
                         key={node.id}
-                        data-node-id={node.id}
+                        data-node-id={node.id} data-status={nodeCategory(node)}
                         data-band={node.band}
                         data-visual-role={node.visual_role || "worker"}
                         className={`execution-node ${node.type} ${!terminal.has(node.state) ? "active" : ""} ${warningStates.has(node.state) ? "warning" : ""} ${selectedId === node.id ? "selected" : ""}`}
@@ -958,11 +976,17 @@ export default function ExecutionGraph({thread,items=[],loadGraph=getExecutionGr
                         )}
                       </div>
                     ))}
-                  </div>
-                </div>
+                </GraphNavigator>
                 <aside className="execution-details">
-                  <DetailBoundary identity={selectedId}>
+                  <DetailBoundary key={selectedId} identity={selectedId}>
                     {detailPanel}
+                    {selected&&<section className="graph-neighbors"><b>依赖关系</b>
+                     {graph.edges.filter(e=>e.from===selected.id||e.to===selected.id).map(e=>{
+                      const next=e.from===selected.id;
+                      const other=componentNodes.find(n=>n.id===(next?e.to:e.from));
+                      return other&&<button key={other.id+e.kind+next} onClick={()=>navigate(other.id)}>{next?'下游':'上游'} · {other.role} · {other.title}</button>
+                     })}
+                    </section>}
                   </DetailBoundary>
                 </aside>
               </div>

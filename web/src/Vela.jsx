@@ -39,14 +39,32 @@ function draw(el,task,t){
  }
 }
 
-export function Motion({task=false}){
+function drawRun(el,t){
+ const w=el.clientWidth,h=el.clientHeight,d=Math.min(2,devicePixelRatio)
+ if(el.width!==Math.round(w*d)||el.height!==Math.round(h*d)){el.width=w*d;el.height=h*d}
+ const c=el.getContext('2d');c.setTransform(w*d/800,0,0,h*d/200,0,0);c.clearRect(0,0,800,200)
+ const grad=c.createLinearGradient(305,0,800,0)
+ for(const [p,v] of [[0,'#80fadb00'],[.35,'#32c9bc'],[.61,'#a4ffe0'],[.82,'#58c4ef'],[1,'#6998d9']])grad.addColorStop(p,v)
+ c.strokeStyle=grad
+ function y(x,r){return 108+Math.sin(x*.015+t*.6+r*2)*32+Math.sin(x*.027-t*.25+r*2.8)*12+50*(r-.5)}
+ for(let i=0;i<53;i++){c.globalAlpha=.14+.22*Math.pow(Math.sin(i*.1+t*.4),4);c.lineWidth=.74;c.beginPath();for(let x=306;x<805;x+=3)c.lineTo(x,y(x,i/52));c.stroke()}
+ for(let i=0;i<140;i++){
+  const x=370+((i*51+t*14)%440),py=y(x,(i*13%37)/37)+Math.sin(i*338)*(i%5===0?0:32)
+  c.fillStyle='#a4ffe7';c.globalAlpha=(x-370)/450*(.58+.4*Math.sin(i+t))
+  const r=i%17===0?2.6:1;c.beginPath();c.arc(x,py,r,0,7);c.fill()
+  if(r>2){c.globalAlpha*=.18;c.beginPath();c.arc(x,py,9,0,7);c.fill()}
+ }
+}
+
+export function Motion({task=false,run=false}){
  const ref=useRef(null);
  const [paused,setPaused]=useState(()=>matchMedia('(prefers-reduced-motion: reduce)').matches);
  useEffect(()=>{
   const el=ref.current;
+  const render=time=>run?drawRun(el,time):draw(el,task,time);
   let frame,last=0,visible=false;
   function animate(now){
-   if(now-last>=45){draw(el,task,now/1000);last=now}
+   if(now-last>=45){render(now/1000);last=now}
    frame=requestAnimationFrame(animate);
   }
   function sync(){
@@ -54,14 +72,14 @@ export function Motion({task=false}){
    if(visible&&!document.hidden&&!paused)frame=requestAnimationFrame(animate);
   }
   const view=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;sync()});
-  const size=new ResizeObserver(()=>draw(el,task,last/1000));
+  const size=new ResizeObserver(()=>render(last/1000));
   view.observe(el);size.observe(el);
   document.addEventListener('visibilitychange',sync);
   return ()=>{view.disconnect();size.disconnect();cancelAnimationFrame(frame);document.removeEventListener('visibilitychange',sync)};
- },[task,paused]);
+ },[task,run,paused]);
  return <div className={'vela-scene'+(paused?' still':'')}>
   <canvas ref={ref} aria-hidden="true"/>
-  {!task&&<><div className="vela-orbit"><img src={brand} alt="Vela"/></div>
+  {!task&&!run&&<><div className="vela-orbit"><img src={brand} alt="Vela"/></div>
    <h2>今天想做什么？</h2><p>从一个想法开始，和 Vela 一起把它做出来。</p></>}
   <button type="button" aria-label={paused?'播放背景动效':'暂停背景动效'} onClick={()=>setPaused(!paused)}>
    {paused?<Play size={16}/>:<Pause size={16}/>}

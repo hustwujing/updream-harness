@@ -87,3 +87,38 @@ describe('execution graph layout',()=>{
   expect(view.nodes.find(value=>value.id==='media-batch').collapsedCount).toBe(7);
  });
 });
+
+describe('large execution graphs',()=>{
+ const nodes=[node('root','primary_harness','t')];
+ const edges=[];
+ for(let i=0;i<3;i++){
+  const group='g'+i;
+  nodes.push(node(group,'job_group','t'));
+  edges.push(edge('root',group,'submitted_by'));
+  for(let j=0;j<13;j++){
+   const child=group+'-'+j;
+   nodes.push(node(child,'job','t'));
+   edges.push(edge(group,child));
+  }
+ }
+ const graph={nodes,edges};
+ it('keeps hidden descendants searchable in a folded 43-node graph',()=>{
+  const view=executionGraphView(graph,{collapsedGroups:defaultCollapsedGroups(graph,'t')});
+  expect(view.nodes).toHaveLength(4);
+  expect(view.component.size).toBe(43);
+  expect(view.component.has('g2-12')).toBe(true);
+ });
+ it('places dependencies below their parents without overlap on phones',()=>{
+  const view=executionGraphView(graph,{vertical:true,maxWidth:320});
+  const positions=new Map(view.nodes.map(n=>[n.id,n]));
+  expect(view.nodes).toHaveLength(43);
+  for(const {from,to} of edges){
+   const a=positions.get(from),b=positions.get(to);
+   expect(b.y).toBeGreaterThan(a.y+a.height);
+  }
+  for(const a of view.nodes)for(const b of view.nodes){
+   if(a===b)continue;
+   expect(Math.abs(a.x-b.x)>=a.width||Math.abs(a.y-b.y)>=a.height).toBe(true);
+  }
+ });
+});

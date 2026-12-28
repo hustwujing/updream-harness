@@ -151,7 +151,12 @@ async def test_retiring_thread_rejects_new_turn_and_terminalizes_queued_race(tmp
         first,_,_=await store.create_turn(thread.id,first_value,profile,"owner")
         second,_,_=await store.create_turn(thread.id,TurnCreate(message="second",
             delivery_mode="queue",idempotency_key="cleanup-second"),profile,"owner")
+        assert first.admitted_at is None
         claimed=await store.claim_ready_turn("worker",30,**settings)
+        assert claimed.admitted_at is not None
+        visible=await store.get_turn_for_owner(first.id,"owner")
+        assert visible.model_dump(mode="json")["admitted_at"]
+        assert (await store.get_turn_for_owner(second.id,"owner")).admitted_at is None
         request=SandboxCreateRequest(harness=Harness.CODEX,
             profile=backend.legacy_profile(Harness.CODEX,"image"),environment={},
             ttl_seconds=300,allocation_id=first.id)

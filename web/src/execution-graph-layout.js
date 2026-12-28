@@ -54,19 +54,19 @@ function wrapRanks(nodes,maxWidth){
  return {nodes:positioned,width:Math.min(maxWidth,margin*2+columns*GRAPH_NODE_WIDTH+(columns-1)*gap),height:Math.max(360,top-80+margin)};
 }
 
-export function executionGraphView(graph,{turnId='',collapsedGroups=new Set(),maxWidth=Infinity}={}){
+export function executionGraphView(graph,{turnId='',collapsedGroups=new Set(),maxWidth=Infinity,vertical=false}={}){
  const allNodes=graph.nodes||[],allEdges=graph.edges||[],turns=graphTurns(allNodes),selectedTurnId=selectedTurn(turns,turnId);
  if(!selectedTurnId)return {nodes:[],edges:[],turns,selectedTurnId:'',width:640,height:360};
  const component=turnComponent({nodes:allNodes,edges:allEdges},selectedTurnId),{hidden,counts}=hiddenByCollapsedGroups({nodes:allNodes,edges:allEdges},component,collapsedGroups);
  const selectedNodes=allNodes.filter(node=>component.has(node.id)&&!hidden.has(node.id)),ids=new Set(selectedNodes.map(node=>node.id));
  const selectedEdges=allEdges.filter(edge=>ids.has(edge.from)&&ids.has(edge.to));
  const layoutGraph=new dagre.graphlib.Graph().setDefaultEdgeLabel(()=>({}));
- layoutGraph.setGraph({rankdir:'LR',ranksep:52,nodesep:22,edgesep:14,marginx:24,marginy:24});
- for(const node of selectedNodes)layoutGraph.setNode(node.id,{width:GRAPH_NODE_WIDTH,height:GRAPH_NODE_HEIGHT});
+ layoutGraph.setGraph({rankdir:vertical?'TB':'LR',ranksep:52,nodesep:22,edgesep:14,marginx:24,marginy:24});
+ for(const node of selectedNodes)layoutGraph.setNode(node.id,{width:GRAPH_NODE_WIDTH,height:vertical?92:GRAPH_NODE_HEIGHT});
  for(const edge of selectedEdges)layoutGraph.setEdge(edge.from,edge.to);
  dagre.layout(layoutGraph);
- let positioned=selectedNodes.map(node=>{const position=layoutGraph.node(node.id);return {...node,x:position.x-GRAPH_NODE_WIDTH/2,y:position.y-GRAPH_NODE_HEIGHT/2,width:GRAPH_NODE_WIDTH,height:GRAPH_NODE_HEIGHT,collapsedCount:counts.get(node.id)||0,band:0}});
+ let positioned=selectedNodes.map(node=>{const position=layoutGraph.node(node.id);return {...node,x:position.x-GRAPH_NODE_WIDTH/2,y:position.y-(vertical?92:GRAPH_NODE_HEIGHT)/2,width:GRAPH_NODE_WIDTH,height:vertical?92:GRAPH_NODE_HEIGHT,collapsedCount:counts.get(node.id)||0,band:0,vertical}});
  const dimensions=layoutGraph.graph();
- const wrapped=wrapRanks(positioned,maxWidth);if(wrapped)positioned=wrapped.nodes;
- return {nodes:positioned,edges:selectedEdges.map((edge,index)=>({...edge,id:`${edge.from}:${edge.to}:${edge.kind}:${index}`})),turns,selectedTurnId,width:wrapped?.width||Math.max(640,Math.ceil(dimensions.width||0)),height:wrapped?.height||Math.max(360,Math.ceil(dimensions.height||0))};
+ const wrapped=!vertical&&wrapRanks(positioned,maxWidth);if(wrapped)positioned=wrapped.nodes;
+ return {component,nodes:positioned,edges:selectedEdges.map((edge,index)=>({...edge,id:`${edge.from}:${edge.to}:${edge.kind}:${index}`})),turns,selectedTurnId,width:wrapped?.width||Math.max(640,Math.ceil(dimensions.width||0)),height:wrapped?.height||Math.max(360,Math.ceil(dimensions.height||0))};
 }

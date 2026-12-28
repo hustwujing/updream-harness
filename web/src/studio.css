@@ -1,0 +1,120 @@
+/* Conversation surfaces */
+.app>main:not(.vela-home){background:radial-gradient(#c5dbe044 .85px,transparent 1px) 0 0/22px 22px,radial-gradient(ellipse,#fff,#f3f8fa)}
+.app>main>.topbar{background:#ffffffeb;border-bottom:1px solid #dce9eb;min-height:56px}
+.app .topbar h1{font-size:15px}
+.app .topbar h1+span,.app .task-mode-link{font-size:12px}
+.app .transcript{background:transparent}
+.transcript .user-message{line-height:1.8;font-size:15px;border:1px solid #c6e9e5;background:linear-gradient(120deg,#e1f8f2,#dcf0f5);padding:14px 19px;border-radius:20px 5px 20px 20px;margin-bottom:10px}
+.agent-message .agent-avatar{border:1px solid #9ed7ce;border-radius:10px;box-shadow:0 0 0 4px #3ac7ab10,0 5px 18px #0d756412}
+.agent-message .agent-copy,.agent-message .markdown-copy{font-size:15px;line-height:1.85}
+.turn .artifact-row,.turn .artifact-media{border-color:#cfe3e6;border-radius:14px;background:#fff;box-shadow:0 6px 20px #11394208}
+.turn .artifact-row b{font-size:13px}
+.turn .artifact-row small{font-size:11px}
+.turn .run-panel{margin:12px 0 14px 39px;border:1px solid #d6e7e9;background:white;border-radius:16px;box-shadow:0 8px 26px #11394208}
+.turn .run-panel.is-running{border-radius:20px;box-shadow:0 14px 38px #1139420e}
+.run-hero{position:relative;isolation:isolate;border-radius:19px 19px 0 0;background:radial-gradient(ellipse at 86% 50%,#14525f,transparent 53%),linear-gradient(125deg,#103d44,#081f32 80%);color:white;padding:21px 24px;overflow:hidden}
+.run-hero:last-child{border-radius:19px}
+.run-hero .vela-scene canvas{inset:0;height:100%}
+.run-hero .vela-scene button{top:13px;right:15px;color:#b2e5dd}
+.run-label{display:flex;align-items:center;gap:10px;color:#9df7dd;font-size:13px;letter-spacing:.05em}
+.run-label i{width:7px;height:7px;border-radius:50%;background:#67ead0;box-shadow:0 0 11px #53ebc7}
+.run-hero h3{font-size:20px;margin:12px 0;overflow-wrap:anywhere;text-shadow:0 1px 5px #0a3046}
+.run-stats{display:flex;align-items:end;flex-wrap:wrap;row-gap:11px;margin-top:16px}
+.run-stats .agent-character-progress:not(.agent-environment-progress){display:contents}
+.run-stats span{padding:0 20px;border-left:1px solid #dcffff33;color:#bfdde1;font-size:12px;line-height:1.45}
+.run-stats>span:first-child,.run-stats>small:first-child>span:first-child{padding-left:0;border:0}
+.run-stats span strong{display:inline-block;font:bold 20px Instrument;color:white;margin:3px 4px 0 0}
+.run-stats span strong:before{content:"";display:block}
+.run-stats span{display:grid;grid-template-columns:auto auto}
+.run-stats span strong{grid-area:2/1;font-variant-numeric:tabular-nums}
+.run-stats em{grid-area:2/2;font-style:normal;align-self:end}
+.run-stats .agent-environment-progress{color:#edffff;font-size:14px;margin:0 0 0 12px}
+.run-panel .activity{padding:0 19px 1px;margin:0;border:none}
+.run-panel .activity>summary{padding:13px 0;font-size:12px;color:#385662}
+.run-panel .activity>summary svg{margin-left:auto}
+.run-panel .activity-group .activity-row{border-top:1px solid #edf3f4;padding:9px 0}
+.run-panel .activity-row b,.run-panel .activity-row small,.run-panel .activity-row time{font-size:12px}
+.run-warning{margin:12px 16px 0;padding:10px 13px;color:#915414;background:#fff6e6;border-radius:11px;font-size:13px}
+.is-running .activity-row.failed :is(b,.tool-failure,.activity-status,.tool-failure strong){color:#9d600e}
+@media(min-width:1001px){
+ .top-actions .execution-graph-trigger{display:flex;align-items:center;justify-content:center;gap:6px;flex-basis:auto;width:auto;padding:0 10px;background:#f8fdfc;border:1px solid #c8e0df;color:#0a6965;border-radius:10px}
+ .top-actions .execution-graph-trigger:after{content:'运行图';white-space:nowrap;font-size:13px}
+}
+@media(max-width:700px){
+ .app .topbar h1{font-size:13px}
+ .app .topbar h1+span,.app .task-mode-link{font-size:10px}
+ .transcript .user-message,.agent-message .markdown-copy{font-size:14px}
+ .turn .run-panel{margin-left:0}
+ .run-hero{padding:15px 13px}
+ .run-hero h3{font-size:16px}
+ .run-stats span{padding:0 7px;font-size:11px}
+ .run-stats span strong{font-size:15px}
+ .run-stats em{display:none}
+ .run-panel .activity{padding:0 12px}
+ .run-panel .activity-row b,.run-panel .activity-row small,.run-panel .activity-row time{font-size:10px}
+}
+/* Execution graph */
+.execution-graph-backdrop .execution-graph-modal{border:0;border-radius:21px;background:#fff;color:var(--ink)}
+.execution-graph-modal>header{padding:12px 18px;border-bottom:1px solid #e1ecee}
+.execution-graph-modal .execution-graph-toolbar{font-size:12px;background:#f5f9fa;gap:10px}
+.execution-graph-toolbar .execution-turn-select{background:#fff;border-radius:9px;font-size:12px;border-color:#d8e8e9}
+.graph-stage{position:relative;min-height:0;min-width:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:#0a2130;color:#d9eff4}
+.graph-stage .execution-graph-viewport{min-height:0;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#446673 #102c38;background:radial-gradient(#72bec836 1px,transparent 1px) center/21px 21px,radial-gradient(ellipse at 43% 42%,#123d47,#081e2d 80%)}
+.graph-stage .execution-graph-canvas{min-width:0;min-height:0}
+.graph-find,.graph-zoom{display:flex;align-items:center;gap:7px;padding:9px 14px;font-size:12px;color:#cee4e9}
+.graph-zoom{justify-content:flex-end}
+.graph-find :is(input,select){min-width:0;padding:6px 9px;border:1px solid #41616d;border-radius:9px;color:#d4eeef;background:#163341}
+.graph-find input{width:min(145px,32%)}
+.graph-find input::placeholder{color:#aecdd6}
+.graph-stage :is(.graph-find,.graph-zoom) button{display:flex;align-items:center;gap:6px;background:none;border:none;padding:6px;border-radius:8px;color:inherit;white-space:nowrap;font-size:12px}
+.graph-stage .graph-find .graph-warn{margin-left:auto;color:#ffcf91}
+.graph-stage :is(.graph-find,.graph-zoom) button:hover{background:#ffffff16}
+.graph-stage .execution-node[data-status],.graph-map rect[data-status]{--node:#a2bcc7;fill:var(--node)}
+.graph-stage [data-status="执行中"]{--node:#79caff!important}
+.graph-stage [data-status="受阻"]{--node:#ffb663!important}
+.graph-stage [data-status="已完成"]{--node:#72e5c3!important}
+.graph-map{position:absolute;bottom:52px;right:13px;width:125px;height:74px;background:#071b29e6;border:1px solid #ffffff40;border-radius:9px;cursor:crosshair;padding:4px}
+.graph-stage .execution-graph-canvas .execution-node[data-node-id]{background:linear-gradient(130deg,#1b4250,#102c3c);border:1px solid #507482;border-left:3px solid var(--node);border-radius:13px;color:#efffff;box-shadow:0 8px 14px #00142222}
+.graph-stage .execution-graph-canvas .execution-node:is(.selected,:focus-visible,:hover){outline:2px solid var(--node);outline-offset:2px;background:linear-gradient(115deg,#21505b,#113546)}
+.graph-stage .execution-node .execution-location,.graph-stage .execution-node em{color:#b7d4de}
+.graph-stage .execution-node strong{color:white;font-size:12px}
+.graph-stage .execution-node small{color:var(--node);font-size:9px}
+.graph-stage .execution-node .execution-role-icon{background:#ffffff12;color:var(--node)}
+.graph-stage .execution-edge path{stroke:#77bdbb}
+.graph-stage .execution-edge text{stroke:#102d3c;fill:#bae3e5}
+.graph-stage .execution-edge[data-status="执行中"] path{stroke:#79caff;stroke-dasharray:5 7;animation:graph-flow 1.1s linear infinite}
+@keyframes graph-flow{to{stroke-dashoffset:-24}}
+.graph-overview,.graph-neighbors{padding:16px;line-height:1.6;font-size:13px}
+.graph-overview h3{margin:0 0 12px}
+.graph-overview summary{padding:9px 0;color:#365866;font-weight:600;cursor:pointer}
+.execution-details :is(.graph-overview,.graph-neighbors) button{display:block;max-width:100%;overflow-wrap:anywhere;text-align:left;color:#0c756d;background:#f2f9f8;border:0;font-size:12px;border-radius:8px;margin:6px 0;padding:8px 10px}
+.graph-stage+.execution-details{scrollbar-width:thin;color:var(--ink)}
+.graph-stage+.execution-details .harness-run-details{min-height:0}
+.execution-details .harness-run-overview>p{font-size:13px;color:#405c66}
+.execution-details .harness-token-metric{background:#eef7f7;border-radius:9px}
+.execution-details .harness-token-metric b{font:bold 17px Instrument}
+.execution-details .harness-token-metric small,.execution-details .harness-run-meta{font-size:11px}
+@media(max-width:700px){
+ .execution-graph-backdrop .execution-graph-modal{border-radius:0}
+ .graph-map{width:78px;height:48px;bottom:45px;right:6px}
+ .graph-find,.graph-zoom{padding:6px;gap:3px}
+ .graph-stage .graph-find button{padding:5px 3px;font-size:11px}
+}
+@media(prefers-reduced-motion:reduce){.graph-stage .execution-edge[data-status] path{animation:none}}
+.run-graph{position:absolute;top:14px;right:55px;display:flex;align-items:center;gap:6px;border-radius:9px;border:1px solid #9deee538;background:#0c304399;padding:5px 10px;color:#daf9f6;font-size:12px}
+.run-graph:hover{background:#236065}
+.run-finished{display:inline-flex;align-items:center;gap:5px;margin-right:10px;color:#0c806e;vertical-align:middle}
+.run-panel:not(.is-running):has(.run-finished)>.activity:not([open]){background:linear-gradient(115deg,#153e45,#0b293a);border-radius:15px}
+.run-panel:not(.is-running):has(.run-finished)>.activity:not([open])>summary,.activity:not([open]) .run-finished{color:#b2f2e7}
+.graph-stages{margin-right:auto;overflow:auto;display:flex;gap:15px;scrollbar-width:thin}
+.graph-stages span{white-space:nowrap;color:#aad0d8}
+.graph-stages b{color:#94ebd7}
+.execution-details .harness-run-details :is(.harness-timeline-stage,.harness-timeline-group) b,.execution-details .harness-token-metric span{font-size:12px}
+.execution-details .harness-run-details :is(.harness-timeline-stage,.harness-timeline-group) :is(time,small){font-size:11px}
+.execution-graph-modal .execution-graph-legend .running{background:#278bc5}
+.execution-graph-modal .execution-graph-legend .warning{background:#de892a}
+@media(max-width:700px){
+ .run-graph{top:10px;right:44px}
+ .graph-stages{display:none}
+ .execution-graph-modal>header button[aria-label="恢复自动布局"]{margin-left:auto}
+}

@@ -50,7 +50,7 @@ function ModelRounds({node,now}){
   </details></>;
 }
 
-const stageNames={queue:'排队',allocation:'沙箱分配',runtime:'运行环境配置',restore:'恢复工作区',
+export const stageNames={queue:'排队',allocation:'沙箱分配',runtime:'运行环境配置',restore:'恢复工作区',
  skills:'技能准备',files:'项目文件',attachments:'附件',startup:'启动执行器',execution:'执行阶段',
  user_wait:'等待用户',drain:'处理追加输入',outputs:'保存成果',checkpoint:'组装检查点',commit:'校验提交',
  save_other:'其他保存步骤',cleanup:'清理'};

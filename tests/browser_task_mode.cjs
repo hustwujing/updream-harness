@@ -179,6 +179,9 @@ const assert=require('node:assert/strict');
   await page.getByRole('button',{name:'打开运行图'}).click();
   const graphViewport=page.locator('.execution-graph-viewport'),touchNode=page.locator('.execution-node').first();
   await graphViewport.waitFor();
+  // A short vertical graph fits at native scale. Zoom in before testing touch panning.
+  for(let k=0;k<4;k++)await page.getByTitle('放大',{exact:true}).click();
+  await graphViewport.evaluate(node=>{node.scrollLeft=0;node.scrollTop=0});
   assert.equal(await graphViewport.evaluate(node=>node.scrollWidth>node.clientWidth),true);
   const box=await touchNode.boundingBox(),cdp=await page.context().newCDPSession(page);
   const startX=box.x+Math.min(box.width-8,120),startY=box.y+box.height/2;

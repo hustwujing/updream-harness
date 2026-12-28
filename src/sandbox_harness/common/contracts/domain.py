@@ -333,6 +333,8 @@ class TurnView(BaseModel):
     environment_total: int = Field(default=0, ge=0)
     environment_bytes_current: int = Field(default=0, ge=0)
     environment_bytes_total: int = Field(default=0, ge=0)
+    # Initial scheduler admission, unchanged across lease recovery.
+    admitted_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 

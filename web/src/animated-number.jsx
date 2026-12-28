@@ -64,11 +64,11 @@ export function UnicodeCharacterCount({identity,text,count:providedCount,classNa
  </small>
 }
 
-export function ModelCharacterCount({identity,responseCount,outputCount,className='',label='正在生成',animateFromZero=false}){
+export function ModelCharacterCount({identity,responseCount,outputCount,className='',label='正在生成',animateFromZero=false,metrics=false}){
  const output=countValue(outputCount),response=Math.max(output,countValue(responseCount));
  const received=useAnimatedNumber(`${identity}:received`,response,500,animateFromZero?0:null,true);
  const outputDisplay=useAnimatedNumber(`${identity}:output`,output,500,animateFromZero?0:null,true);
  const receivedDisplay=Math.max(received,outputDisplay);
  return <small className={className} data-response-character-count={Math.round(receivedDisplay)}
-  data-character-count={Math.round(outputDisplay)}>{label} · 已接收 <strong>{Math.round(receivedDisplay).toLocaleString()}</strong> 字符 · 正文 <strong>{Math.round(outputDisplay).toLocaleString()}</strong> 字符</small>
+  data-character-count={Math.round(outputDisplay)}>{metrics?<><span>已接收<strong>{Math.round(receivedDisplay).toLocaleString()}</strong><em>字符</em></span><span>正文<strong>{Math.round(outputDisplay).toLocaleString()}</strong><em>字符</em></span></>:<>{label} · 已接收 <strong>{Math.round(receivedDisplay).toLocaleString()}</strong> 字符 · 正文 <strong>{Math.round(outputDisplay).toLocaleString()}</strong> 字符</>}</small>
 }
