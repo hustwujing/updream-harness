@@ -204,7 +204,7 @@ def main():
             verification.close()
             if verified_thread_id!=thread_id:raise CodexRpcError('thread/resume',{'code':-32004})
             Bridge.emit({"type": "harness.input.completed", "input_ids": input_ids, "thread_id": thread_id,
-                "status": status,"error_code": (normalize_error_code(native_code)
+                "status": status, "resume_verified": True, "error_code": (normalize_error_code(native_code)
                     if native_code else "harness_failed" if status=="failed" else ""),
                 "error_detail": error.get("message") or ""})
         return 0

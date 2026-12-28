@@ -107,7 +107,7 @@ function DeferredToolDetail({item}){
   }catch(error){if(error.name!=='AbortError')setState({error:true})}
   finally{request.current=null}
  };
- return state?.detail?<small title={state.detail}>{state.detail}</small>:<button className="load-tool-detail" disabled={state?.loading} onClick={open}>{state?.loading?'加载中…':state?.error?'重试加载工具详情':'查看工具详情'}</button>;
+ return state?.detail?<small title={state.detail}>{state.detail}</small>:<button className="load-tool-detail" disabled={state?.loading} onClick={open}>{state?.loading?<LoaderCircle className="job-wait-spinner" size={13}/>:<ChevronRight size={14}/>}{state?.loading?'加载中…':state?.error?'重试加载工具详情':'查看工具详情'}</button>;
 }
 function ActivityStatus({status,active}){if(status==='in_progress'&&active)return <LoaderCircle className="activity-status running" size={14} aria-label="执行中"/>;if(status==='completed')return <CircleCheck className="activity-status completed" size={14} aria-label="执行完成"/>;return <CircleX className="activity-status failed" size={14} aria-label={status==='interrupted'||status==='in_progress'?'执行中断':'执行错误'}/>}
 
@@ -226,16 +226,22 @@ function ArtifactCollection({items,onOpen}){const media=items.filter(mediaArtifa
 
 function InteractionCard({interaction,onRespond}){
  const [answers,setAnswers]=useState(interaction.response?.answers||{}),[submission,setSubmission]=useState(null),[error,setError]=useState(''),submissionRef=useRef(null);
- const request=interaction.request||{},pending=['pending','responding'].includes(interaction.status),editable=interaction.status==='pending'&&!submission,response=submission||interaction.response;
+ const request=interaction.request||{},pending=['pending','responding'].includes(interaction.status),editable=interaction.status==='pending'&&!submission,expired=interaction.status==='expired';
+ const response=editable||expired?null:submission||interaction.response;
+ const confirming=interaction.status==='responding'||(pending&&!!submission);
+ const ApprovalIcon=interaction.kind==='approval'?CircleAlert:MessageSquare;
  const skillAction=['enable','disable','delete'].includes(request.skill_action)?request.skill_action:'';
  const skillSlug=typeof request.skill_slug==='string'?request.skill_slug:'';
  const skillActionLabel={enable:'启用',disable:'禁用',delete:'删除'}[skillAction]||'';
  useEffect(()=>{if(interaction.status!=='pending'){submissionRef.current=null;setSubmission(null)}},[interaction.status]);
  const submit=async action=>{if(submissionRef.current||interaction.status!=='pending')return;const value={idempotency_key:idempotencyKey(),action,answers:{...answers}};submissionRef.current=value;setSubmission(value);setError('');try{await onRespond(interaction,value)}catch(cause){submissionRef.current=null;setSubmission(null);setError(cause.message||'提交失败')}};
  const questions=(request.questions||[]).length?request.questions:[{id:'answer',question:request.prompt||'请补充信息',options:request.options||[]}];
- const responseSummary=response?(interaction.kind==='approval'?(response.action==='approve'?(skillAction?(pending?`正在确认${skillActionLabel}`:`已${skillActionLabel}`):'允许'):'拒绝'):Object.values(response.answers||{}).filter(Boolean).join(' · ')):'';
+ const responseSummary=response?.action?(interaction.kind==='approval'?(response.action==='approve'?(skillAction?(pending?`正在确认${skillActionLabel}`:`已${skillActionLabel}`):'允许'):'拒绝'):Object.values(response.answers||{}).filter(Boolean).join(' · ')):'';
  return <section className={`interaction-card ${pending?'pending':'resolved'}`}>
-  <header><span className={pending?'activity-pulse':''}/><b>{interaction.kind==='approval'?'需要确认':'需要你的回答'}</b><small>{interaction.status==='responding'?'等待确认送达':interaction.status==='expired'?'已失效':pending?'等待操作':'已响应'}</small></header>
+  <header><span className="interaction-icon"><ApprovalIcon size={18}/></span>
+   <b>{interaction.kind==='approval'?'需要确认':'需要你的回答'}</b>
+   <small>{expired?'已失效':confirming?'等待确认送达':editable?'等待操作':'已响应'}</small>
+  </header>
   <p>{skillAction?`${skillActionLabel}你的个人 Skill「${skillSlug}」？${skillAction==='disable'?'禁用后不会用于新的对话，但可以重新启用。':skillAction==='delete'?'删除后将从列表中移除，已开始的任务仍保留冻结版本。':'启用后可用于新的对话。'}`:request.prompt||'Harness 正在等待用户输入'}</p>
   {editable&&interaction.kind==='question'&&<div className="interaction-fields">{questions.map((question,index)=>{
    const id=String(question.id||question.name||index),options=question.options||[];
@@ -244,8 +250,9 @@ function InteractionCard({interaction,onRespond}){
     <input value={answers[id]||''} onChange={event=>setAnswers({...answers,[id]:event.target.value})}/>}</label>;
   })}</div>}
   {editable&&<div className="interaction-actions">{interaction.kind==='approval'?<><button onClick={()=>submit('reject')}>拒绝</button><button className="primary" onClick={()=>submit('approve')}>允许</button></>:<button className="primary" disabled={!Object.values(answers).some(Boolean)} onClick={()=>submit('answer')}>提交回答</button>}</div>}
-  {response&&<div className="interaction-receipt">{pending?<LoaderCircle className="job-wait-spinner" size={14}/>:<CircleCheck size={14}/>}<span><b>{pending?'正在确认送达':'已记录'}</b>{responseSummary&&<small>{responseSummary}</small>}</span></div>}
-  {error&&<div className="interaction-error" role="alert">{error}</div>}
+  {expired&&<div className="interaction-expired">本轮已结束。{interaction.kind==='question'?'可在下方输入框继续回复。':'如需继续，请重新发起确认。'}</div>}
+  {(confirming||interaction.status==='responded')&&<div className="interaction-receipt" role="status">{pending?<LoaderCircle className="job-wait-spinner" size={14}/>:<CircleCheck size={14}/>}<span><b>{pending?'正在确认送达':'已记录'}</b>{responseSummary&&<small>{responseSummary}</small>}</span></div>}
+  {editable&&error&&<div className="interaction-error" role="alert">{error}</div>}
  </section>;
 }
 
@@ -320,8 +327,7 @@ const Transcript=React.memo(function Transcript({clicked,hasOlder,loadOlder,load
  const groups=useMemo(()=>groupTranscriptItems(items),[items]);
  const interactionsByTurn=useMemo(()=>indexByTurn(interactions),[interactions]);
  const waitsByTurn=useMemo(()=>indexByTurn(jobWaits),[jobWaits]);
- return <div className="transcript" data-reading-history={readingHistory} ref={root} onScroll={onScroll}>
-  {readingHistory&&<div className="latest-anchor"><button className="latest" onClick={latest}><ArrowDown size={14}/>回到最新</button></div>}
+ return <><div className="transcript" data-reading-history={readingHistory} ref={root} onScroll={onScroll}>
   <div className="transcript-inner">{hasOlder&&<button type="button" className="older-messages" disabled={loadingOlder==='loading'} onClick={loadOlder}>{loadingOlder==='loading'?'正在加载…':loadingOlder==='failed'?'历史消息加载失败，点击重试':'加载更早的消息'}</button>}{!items.length?<div className="welcome"><div className="welcome-mark"><img src={brandMark} alt=""/></div><h1>今天想做什么？</h1></div>:groups.map(group=>{
    const turn=turnById.get(group.turnId);
    return <TranscriptTurn key={group.turnId} group={group} turn={turn}
@@ -329,7 +335,9 @@ const Transcript=React.memo(function Transcript({clicked,hasOlder,loadOlder,load
     turnInteractions={interactionsByTurn.get(group.turnId)||[]}
     turnWaits={waitsByTurn.get(group.turnId)||[]}
     onInteraction={onInteraction} onArtifact={onArtifact}/>;
-  })}</div></div>;
+  })}</div></div>
+  {readingHistory&&<div className="latest-anchor"><button className="latest" onClick={latest}><ArrowDown size={14}/>回到最新</button></div>}
+ </>;
 });
 
 function Composer({home,disabled,running,queueNext,harnessLocked,settings,setSettings,catalog,onSend,onStop,stopping}){

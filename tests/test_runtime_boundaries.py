@@ -836,3 +836,52 @@ def test_child_output_check_manifest_and_size_guards(tmp_path):
     assert check_outputs(tmp_path,[contract]) is None
     (tmp_path/"job-output-manifest.json").write_text('{"outputs":[{"path":"../hidden","artifact_role":"report"}]}')
     assert "existing" in check_outputs(tmp_path,[contract])
+
+
+@pytest.mark.parametrize("action", ["answer", "reject", "cancel"])
+async def test_codex_yielded_cli_waits_for_answer_at_verified_boundary(tmp_path, monkeypatch, action):
+    signal = tmp_path / "yielded"
+    app = runtime(tmp_path, monkeypatch, f"""
+import json, sys, time, pathlib
+msg = json.loads(sys.stdin.readline())
+def send(**v): print(json.dumps(v), flush=True)
+send(type='thread.started',thread_id='native')
+while not pathlib.Path({str(signal)!r}).exists(): time.sleep(.01)
+send(method='turn/completed',params={{'turn':{{'status':'completed'}}}})
+send(type='harness.input.completed',input_ids=[msg['id']],thread_id='native',status='completed',resume_verified=True)
+reply=json.loads(sys.stdin.readline())
+assert reply['id']!=msg['id'] and 'original-secret-example' not in reply['message']
+answers=json.loads(reply['message'].splitlines()[-1])
+assert len(answers)==1 and answers[0]['response']['action']=={action!r}
+if {action!r}=='answer':assert answers[0]['response']['answers']['color']=='blue'
+send(type='harness.input.completed',input_ids=[reply['id']],thread_id='native',status='completed',resume_verified=True)
+""")
+    await endpoint(app, "/v1/turns")(runtime_app.TurnRequest(message="original-secret-example",input_id="one"))
+    pending = asyncio.create_task(endpoint(app, "/v1/native-interactions")(
+        runtime_app.NativeInteractionCreate(kind="question" if action=="answer" else "approval",prompt="Pick?")))
+    execution = app.state.execution
+    async with asyncio.timeout(3):
+        while not execution.interaction_ids:
+            await asyncio.sleep(.01)
+    signal.touch()
+    await asyncio.sleep(.25)
+    assert execution.result is None and execution.accepting_inputs and not pending.done()
+    if action == "cancel":
+        await endpoint(app, "/v1/cancel")()
+        with pytest.raises(HTTPException):
+            await pending
+        assert (await completed(app))["status"]=="cancelled"
+    else:
+        class Reply:
+            async def json(self):
+                return {"action":action, "answers":{"color":"blue"} if action=="answer" else {}}
+        identity = next(iter(execution.interaction_ids))
+        respond = endpoint(app, "/v1/interactions/{interaction_id}")
+        await respond(identity, Reply())
+        assert (await respond(identity, Reply()))["replayed"]
+        assert (await pending)["action"] == action
+        result = await completed(app)
+        assert result["status"]=="completed" and result["input_ids"]==["one"]
+        assert [row["payload"]["input_ids"] for row in execution.events
+                if row.get("payload",{}).get("input_completed")]==[["one"]]
+    assert not app.state.interaction_waiters

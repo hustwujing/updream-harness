@@ -91,3 +91,11 @@ preview-complete question while the service runs, then stops it after the user
 responds. The browser uses the existing owner-scoped port grant and proxy.
 A misclassified listening task is terminated at Harness completion and fails
 fast instead of holding the Turn until timeout.
+
+A foreground CLI question can outlive a native Codex turn when its shell
+yields. After the runner verifies the same thread by resuming it, Runtime
+holds the original input open for outstanding local interaction replies.
+The existing idle deadline, runner exit and cancellation bound this wait.
+Only delivered replies are passed as user input to the verified session.
+The continuation ID stays private to Runtime. Native approval RPCs retain
+their own delivery path and the original message is never replayed.

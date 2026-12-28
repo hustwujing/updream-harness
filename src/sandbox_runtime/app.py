@@ -1111,10 +1111,62 @@ def create_app() -> FastAPI:
         event("runtime.output_check.correction",execution_id=execution.id)
         return await submit_input(execution,correction,initial=False,correction=True)
 
+    def open_cli_questions(execution: Execution) -> dict[str, asyncio.Future]:
+        # Only local CLI calls have a waiter. Native RPC approvals have their own
+        # delivery protocol and must never be converted to a model input.
+        return {identity: waiter for identity, native_id in execution.interaction_ids.items()
+                if (waiter := app.state.interaction_waiters.get(native_id)) is not None
+                and not waiter.done()}
+
+    async def resume_after_cli(execution: Execution, waiting: dict[str, asyncio.Future]) -> str:
+        """A yielded shell can outlive a completed native turn. Keep the verified
+        runner, never replay the original request, and deliver only actual replies."""
+        process = execution.process
+        event("runtime.interaction.waiting", execution_id=execution.id)
+        exited = asyncio.create_task(process.wait())
+        remaining = set(waiting.values())
+        try:
+            async with asyncio.timeout(app.state.event_idle_timeout_seconds):
+                while remaining:
+                    ready, _ = await asyncio.wait(remaining | {exited}, return_when=asyncio.FIRST_COMPLETED)
+                    if exited in ready or any(f.cancelled() or f.exception() for f in ready):
+                        return ""
+                    remaining -= ready
+        except TimeoutError:
+            return ""
+        finally:
+            exited.cancel()
+            await asyncio.gather(exited, return_exceptions=True)
+
+        async with app.state.write_lock:
+            if execution.cancel_requested or not execution.accepting_inputs or process.returncode is not None:
+                return ""
+            replies = []
+            for identity, waiter in waiting.items():
+                record = execution.interaction_responses.get(identity)
+                if not record or record["state"] != "delivered" or record["response"] != waiter.result():
+                    return ""
+                replies.append({"interaction_id": execution.interaction_ids[identity],
+                                "response": record["response"]})
+            # The runner has just verified the exact persisted thread. A fresh
+            # control ID is private to this continuation, not a second Host input.
+            identity = "interaction-" + uuid.uuid4().hex
+            message = ("Continue the existing task using these sandbox-interact replies in request order. "
+                       "They apply only to the corresponding requests. Respect rejections. "
+                       "Do not repeat completed work or ask the same question again.\n"
+                       + json.dumps(replies, ensure_ascii=False))
+            process.stdin.write(control_user_message(message, identity))
+            await process.stdin.drain()
+            event("runtime.interaction.continued", execution_id=execution.id)
+            return identity
+
     @observed("runtime.execution")
     async def read_execution(execution: Execution, harness: str) -> None:
         process = execution.process
         substantive = False
+        waiting_cli = {}
+        continuation_id = ""
+        original_ids = []
         try:
             while True:
                 timeout = (app.state.event_idle_timeout_seconds if substantive
@@ -1150,6 +1202,34 @@ def create_app() -> FastAPI:
                         native={**native,"id":public_id}
                 if native.get("type")=="harness.interaction.applied":
                     decoded=json.dumps(native)
+                if harness == "codex" and native.get("method") == "turn/completed":
+                    # A reply can arrive while the runner verifies thread/resume.
+                    waiting_cli.update(open_cli_questions(execution))
+                if harness == "codex" and native.get("type") == "harness.input.completed":
+                    ids = native.get("input_ids") or []
+                    if continuation_id and continuation_id in ids:
+                        ids = original_ids + [key for key in ids if key != continuation_id]
+                        native = {**native, "input_ids": ids}
+                        decoded = json.dumps(native)
+                        continuation_id = ""
+                    waiting_cli.update(open_cli_questions(execution))
+                    if (waiting_cli and native.get("resume_verified") is True
+                            and native.get("status") == "completed" and native.get("thread_id")
+                            and native["thread_id"] == execution.native_thread_id
+                            and not continuation_id and set(ids) == set(execution.pending_input_ids)):
+                        continuation_id = await resume_after_cli(execution, waiting_cli)
+                        if continuation_id:
+                            original_ids = ids
+                            waiting_cli.clear()
+                            execution.saw_text_delta = False
+                            substantive = False
+                            continue
+                        await abort_execution(execution)
+                        await finish_execution(execution, {
+                            "status": "failed", "error_code": "interaction_unanswered",
+                            "native_thread_id": execution.native_thread_id,
+                            "input_ids": execution_input_ids(execution)})
+                        return
                 events=normalize_many(harness,decoded,execution.protocol_state,native=native)
                 terminal_input = (
                     native.get("type") == "harness.input.completed"
