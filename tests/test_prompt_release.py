@@ -83,3 +83,75 @@ def test_prompt_gate_blocks_bloat_and_extra_calls():
     for field,value in [('first_input',19000),('total_input',44000),('requests',3),('tool_calls',2)]:
         with pytest.raises(ValueError):
             check(dict(after,lookup=dict(after['lookup'],**{field:value})),base)
+
+
+def test_role_isolation_including_first_and_resumed_deepseek(monkeypatch):
+    for key in ('SANDBOX_RUNTIME_BUNDLE_ROOT','HARNESS_COMMAND_JSON'):
+        monkeypatch.delenv(key,raising=False)
+    monkeypatch.setenv('HARNESS_CHILD_MODE','1')
+    monkeypatch.setenv('HARNESS_REVIEWER_MODE','1')
+    monkeypatch.setenv('HARNESS_TASK_MODE','1')
+    for content in (prompts.runtime_instructions(),prompts.deepseek_followup_instructions()):
+        assert content.startswith(prompts.RUNTIME_SECURITY_INSTRUCTIONS)
+        assert content.count(prompts.RUNTIME_SECURITY_INSTRUCTIONS)==1
+        assert 'review-verdict.json' in content and len(content.encode())<3600
+        for forbidden in ('sandbox-file deliver','sandbox-preview','sandbox-task complete',
+                          'sandbox-job delegate','sandbox-interact','sandbox-site'):
+            assert forbidden not in content
+    for harness in ('codex','claude','deepseek'):
+        assert prompts.input_guidance(harness)=='Frozen review request:\n'
+    monkeypatch.setenv('HARNESS_REVIEWER_MODE','0')
+    assert 'Child execution' in prompts.deepseek_followup_instructions()
+    monkeypatch.setenv('HARNESS_CHILD_MODE','0')
+    assert 'sandbox-task complete' in prompts.deepseek_followup_instructions()
+    monkeypatch.setenv('HARNESS_TASK_MODE','0')
+    followup=prompts.deepseek_followup_instructions()
+    assert followup.startswith(prompts.RUNTIME_SECURITY_INSTRUCTIONS)
+    assert len(followup.encode())<=3200
+    assert len(prompts.input_guidance('deepseek').encode())<1000
+
+
+def test_skill_and_delegation_guides_match_primary():
+    for text in [prompts.RUNTIME_INSTRUCTIONS,GUIDES['jobs']]:
+        assert 'before any Bash' not in text
+        assert 'read-only' in text
+    for text in [prompts.RUNTIME_INSTRUCTIONS,GUIDES['skills']]:
+        assert 'catalog --section skills --summary' in text
+        assert 'sandbox-skill list' in text
+    assert 'only for frozen private' in prompts.RUNTIME_INSTRUCTIONS
+
+
+@pytest.mark.parametrize('status,detail,writing,unknown,retryable',[
+    (503,{},False,False,True),
+    (503,{'retryable':False},False,False,False),
+    (503,{'code':'tool_access_denied','retryable':True},False,False,False),
+    (429,{},True,True,False),
+    (409,{'code':'tool_state_conflict','side_effect_state':'unknown'},True,True,False),
+    (422,{'code':'request_invalid'},True,False,False),
+    (409,{'code':'media_draft_delivery_pending'},True,True,False),
+])
+def test_receipt_can_only_narrow_recovery(status,detail,writing,unknown,retryable,monkeypatch):
+    from sandbox_runtime import tool_io
+    token=tool_io._write.set(writing)
+    try:
+        with pytest.raises(ToolFailure) as caught:
+            tool_io.reject(status,{},json.dumps({'detail':dict(detail,action='untrusted')}))
+        receipt=caught.value.receipt
+        assert receipt['retryable'] is retryable
+        assert (receipt['side_effect_state']=='unknown')==unknown
+        assert 'untrusted' not in receipt['action']
+        if unknown:
+            assert 'Do not resubmit automatically' in receipt['action']
+    finally:
+        tool_io._write.reset(token)
+
+
+def test_all_cli_errors_have_local_recovery_guidance():
+    from sandbox_runtime.tool_io import _GUIDANCE
+    from sandbox_harness.common.contracts.tool_registry import ERRORS
+    assert set(_GUIDANCE)==set(ERRORS)
+    for code in ERRORS:
+        failure=ToolFailure(code,unknown=True,retryable=True).receipt
+        assert failure['retryable'] is False
+        assert 'Retry only' not in failure['action']
+        assert len(failure['action'])<400

@@ -102,6 +102,46 @@ def is_write():
 
 
 _GUIDANCE={
+    "tool_timeout":"The response timed out. Check whether the original request completed.",
+    "tool_connection_failed":"The connection was interrupted. Check the original operation and route.",
+    "tool_service_unavailable":"The service is unavailable. Check readiness and existing task state.",
+    "tool_rate_limited":"Respect the service cooldown. Do not switch credentials or create duplicate work.",
+    "tool_request_failed":"Check request fields and the original task status before continuing.",
+    "tool_unknown_failure":"Use the request ID to investigate. Do not assume the operation failed safely.",
+    "tool_local_io_failed":"Check the local path, file type and workspace permissions.",
+    "background_request_failed":"Inspect the original background Job before scheduling anything else.",
+    "background_runtime_unavailable":"Check whether the original runtime is available. Preserve completed outputs.",
+    "file_source_absolute_required":"Use the absolute path of the authorized source returned by the file tool.",
+    "file_io_failed":"Verify source and destination in the granted workspace. Keep the original until verified.",
+    "projectfs_not_configured":"Use the current materialized project files. Do not attempt to mount storage.",
+    "tool_not_found":"Check the exact ID and current scope before looking up the existing resource.",
+    "file_permission_denied":"Use the granted workspace or request access. Never change protections.",
+    "file_source_changed":"Inspect the current source and verify its version before another delivery.",
+    "file_path_invalid":"Check the allowed root, filename and role. Do not bypass path checks.",
+    "file_link_not_allowed":"Select the authorized regular file, not a link.",
+    "file_source_not_regular":"Choose a single regular file inside the authorized workspace.",
+    "artifact_stage_failed":"Check collection status and the saved candidate before rebuilding anything.",
+    "projectfs_cache_capacity_exceeded":"Report the cache capacity limit. Do not delete managed sources.",
+    "projectfs_access_denied":"Check the frozen file grant. Do not bypass the read-only mount.",
+    "projectfs_checkout_invalid":"Check the exact frozen source path and use an editable checkout.",
+    "projectfs_publish_invalid":"Verify the existing checkout and its source before publishing.",
+    "media_batch_sealed":"Inspect the sealed batch and await its continuation. Do not commit again.",
+    "media_batch_empty":"Check the draft list and current Turn before attempting a commit.",
+    "media_output_unavailable":"Check the same Job and its terminal state. Do not regenerate.",
+    "media_batch_identity_conflict":"Check the existing batch identity. Do not create a replacement.",
+    "site_draft_idempotency_conflict":"Compare the existing draft and input. Never rotate keys to bypass a conflict.",
+    "media_draft_idempotency_conflict":"Check the original draft. Do not resubmit under another key.",
+    "provider_preflight_invalid_reference_bindings_mismatch":"Match each reference ID, role and usage to the frozen catalog.",
+    "job_adapter_must_match_descriptor_id":"Use the exact adapter from the selected catalog descriptor.",
+    "background_wait_incomplete":"Observation ended. Check the original Job without starting it again.",
+    "background_job_not_found":"Verify this sandbox and the original background Job ID.",
+    "preview_not_externally_bound":"Use sandbox-preview with a declared public listener and check readiness.",
+    "preview_readiness_failed":"Check the declared port and HTTP response before another preview.",
+    "user_skill_script_timeout":"Inspect partial output and the original run before any further action.",
+    "user_skill_not_found":"Check the exact owner Skill slug or frozen version.",
+    "user_skill_not_available":"Check the activated private version for this Turn. Do not install a replacement.",
+    "task_decision_reason_required":"Provide the missing reason for the requested task decision.",
+
     "tool_receipt_invalid":"Verify the original operation and its identity. Do not repeat a write.",
     "media_batch_delivery_pending":"Check the current batch. Do not create another draft or commit again.",
     "media_draft_delivery_pending":"Check the current draft before continuing. Do not submit another generation.",
@@ -132,8 +172,9 @@ class ToolFailure(Exception):
             "code": code, "phase": phase, "retryable": bool(retryable and not unknown),
             "side_effect_state": "unknown" if unknown else "none",
             "action": ((_GUIDANCE.get(code,"") + " Check the original operation first. Do not resubmit automatically.").strip()
-                       if unknown else guidance or _GUIDANCE.get(code) or ("Retry the same read after a delay." if retryable
-                       else "Check the request and the original task state before continuing.")),
+                       if unknown else guidance or (
+                           _GUIDANCE.get(code,"Check the original task state.") +
+                           (" Retry only the same read after a delay." if retryable else ""))),
         }
         if status:
             self.receipt["http_status"] = status
@@ -150,9 +191,15 @@ def writing(value=None):
 
 def reject(status, headers, raw):
     code = ""
+    unknown_effect = retry_denied = False
     try:
         value = json.loads(raw[:_LIMIT])
         detail = value.get("detail", value) if isinstance(value, dict) else None
+        # An external envelope can restrict recovery, never authorize another write.
+        for envelope in (value,detail):
+            if isinstance(envelope,dict):
+                unknown_effect |= envelope.get("side_effect_state") == "unknown"
+                retry_denied |= envelope.get("retryable") is False
         if isinstance(detail, dict):
             detail = detail.get("code") or detail.get("error_code")
         if isinstance(detail, str) and _CODE.fullmatch(detail):
@@ -168,8 +215,9 @@ def reject(status, headers, raw):
         code="tool_unknown_failure"
     raise ToolFailure(code, phase="submission" if _write.get() else "status",
         status=status, request_id=headers.get("x-request-id","") if headers else "",
-        unknown=_write.get() and (transient or uncertain),
-        retryable=transient and not _write.get() and code!="public_activity_limit_exceeded")
+        unknown=_write.get() and (transient or uncertain or unknown_effect),
+        retryable=transient and not _write.get() and not (retry_denied or unknown_effect or uncertain)
+            and code in {"tool_timeout","tool_connection_failed","tool_service_unavailable","tool_rate_limited"})
 
 
 def invalid_receipt(headers=None):

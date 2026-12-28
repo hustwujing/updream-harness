@@ -1,4 +1,5 @@
 """Ali release smoke. Creates and removes one guest Thread using real model calls."""
+import argparse
 import asyncio
 import json
 import subprocess
@@ -73,7 +74,7 @@ async def followups(client,thread,db):
     print('Native resume and cancellation verified')
 
 
-async def main():
+async def main(review=False):
     started=time.time()
     config=dotenv_values('.data/config/platform.env',interpolate=False)
     version=config['SANDBOX_HARNESS_RUNTIME_CODE_BUNDLE_DIGEST']
@@ -92,7 +93,9 @@ async def main():
             c=await asyncpg.connect(url.replace('+asyncpg',''),server_settings={
                 'default_transaction_read_only':'on','statement_timeout':'5000'})
             try:
-                await child(h,thread,c,version,content,started)
+                job=await child(h,thread,c,version,content,started)
+                if review:
+                    await verify_review(h,thread,c,job)
                 await followups(h,thread,c)
             finally:
                 await c.close()
@@ -132,9 +135,38 @@ async def child(h,thread,c,version,content,started):
     print("child model requests",len(child.get("model_rounds",[])),"artifact count",child["artifact_count"],flush=True)
     assert child["artifact_count"]==1
     verify_runtime(started,version,turn)
+    return job
+
+
+async def verify_review(h,thread,c,job):
+    artifact=await c.fetchval("SELECT artifact_id FROM job_artifacts WHERE job_id=$1",job)
+    request=json.dumps(dict(artifact_ids=[artifact],rubric="只核验 result.txt 去掉空白后为 verified，禁止网络和修改。",
+        idempotency_key='gate-'+uuid.uuid4().hex),ensure_ascii=False,separators=(',',':'))
+    review=await submit(h,thread,"本次独立审核验收已授权。只提交一次 sandbox-review --request '"
+                        +request+"'。提交后结束，不联网、不轮询。")
+    for _ in range(180):
+        await asyncio.sleep(1)
+        rows=await c.fetch("""SELECT state,result_json::jsonb->'review'->>'verdict' verdict
+            FROM jobs WHERE origin_turn_id=$1 AND adapter='reviewer-harness'""",review)
+        if rows and rows[0]['state'] in ('SUCCEEDED','FAILED','CANCELLED','BLOCKED','UNKNOWN'):
+            break
+        state=await c.fetchval('SELECT state FROM turns WHERE id=$1',review)
+        if state in ('FAILED','WAITING_USER','CANCELLED') or (state=='COMPLETED' and not rows):
+            break
+    if len(rows)!=1 or rows[0]['state']!='SUCCEEDED' or rows[0]['verdict']!='PASS':
+        raise RuntimeError('independent_review_failed')
+    print('Independent reviewer PASS')
+    for _ in range(90):
+        await asyncio.sleep(1)
+        if not await c.fetchval("""SELECT count(*) FROM turns WHERE thread_id=$1
+             AND state NOT IN ('COMPLETED','FAILED','CANCELLED')""",thread):
+            return
+    raise TimeoutError('review_continuation_pending')
 
 
 if __name__=="__main__":
     if not __debug__:
         raise SystemExit("Assertions required")
-    asyncio.run(main())
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--review',action='store_true',help='Run an additional real independent review')
+    asyncio.run(main(parser.parse_args().review))

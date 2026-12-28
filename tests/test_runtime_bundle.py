@@ -87,12 +87,13 @@ def test_runtime_bundle_build_is_deterministic_and_activation_is_atomic(tmp_path
     assert "sandbox-job job --job-id JOB_ID" in RUNTIME_INSTRUCTIONS
     assert "sandbox-job group --group-id GROUP_ID" in RUNTIME_INSTRUCTIONS
     assert "sandbox-job delegate --request JSON" in RUNTIME_INSTRUCTIONS
-    assert "first run `sandbox-job catalog --summary` and classify every unit" in RUNTIME_INSTRUCTIONS
+    assert "classify units as Primary, Operation, Provider or Child" in RUNTIME_INSTRUCTIONS
     assert "Never hide an Operation or Provider requirement inside a Child objective" in RUNTIME_INSTRUCTIONS
     assert "sandbox-job delegate --example" in RUNTIME_INSTRUCTIONS
     assert "may be delegated with an empty `inputs` list" in RUNTIME_INSTRUCTIONS
-    assert "submitting their one dependency-free JobGroup" in RUNTIME_INSTRUCTIONS
-    assert "before any Bash, WebSearch, Write, workspace inspection" in RUNTIME_INSTRUCTIONS
+    assert "one dependency-free JobGroup before doing their substantive work" in RUNTIME_INSTRUCTIONS
+    assert "Inspect necessary inputs, dependencies and permissions read-only first" in RUNTIME_INSTRUCTIONS
+    assert "before any Bash" not in RUNTIME_INSTRUCTIONS
     assert "use empty `inputs` for self-contained research" in RUNTIME_INSTRUCTIONS
     assert "Claude `Agent`/`Task` are not durable platform Child Harnesses" in RUNTIME_INSTRUCTIONS
     assert "Do not poll in a model loop" in RUNTIME_INSTRUCTIONS

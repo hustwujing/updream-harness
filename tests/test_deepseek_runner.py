@@ -32,6 +32,8 @@ class DeepSeekHarness:
     replies = [row["text"] for row in rows if row.get("type") == "assistant_delta"]
     assert len(replies) == 2 and replies[0].endswith("User request:\nfirst")
     assert replies[1].endswith("User request:\nsecond")
+    assert all(row.count("Platform security rules:")==1 for row in replies)
+    assert "latest corrections" in replies[1]
     assert "sandbox-media commit" in replies[0] and "sandbox-media commit" not in replies[1]
     assert "Platform security rules:" in replies[0] and "Platform security rules:" in replies[1]
     assert all(row["snapshot"] is True for row in rows if row.get("type") == "assistant_delta")
@@ -62,7 +64,7 @@ class DeepSeekHarness:
         if row.get('type')=='assistant_delta')
     assert reply.endswith('User request:\n继续')
     assert 'Platform security rules:' in reply
-    assert 'Runtime media rules:' not in reply
+    assert 'Primary orchestration:' not in reply and 'latest corrections' in reply
 
 
 def test_deepseek_runner_emits_explicit_failed_completion_before_exit(tmp_path):

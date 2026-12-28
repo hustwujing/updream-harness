@@ -7,7 +7,7 @@ import os
 import sys
 import uuid
 
-from .instructions import runtime_instructions, runtime_security_instructions
+from .instructions import runtime_instructions, deepseek_followup_instructions
 
 from deepseek_harness import DeepSeekHarness
 
@@ -65,7 +65,7 @@ def main() -> None:
                 message = runtime_instructions() + "\nUser request:\n" + message
                 inject_instructions = False
             else:
-                message = runtime_security_instructions() + "\nUser request:\n" + message
+                message = deepseek_followup_instructions() + "\nUser request:\n" + message
             result = session.run(message,
                 on_notification=lambda value: emit({"type": "deepseek.notification", "event": public_notification(value)}))
             emit({"type": "assistant_delta", "text": result.final_response, "snapshot": True})

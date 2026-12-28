@@ -177,8 +177,12 @@ compaction and transcript resume; its token-count request is a native auxiliary
 call. DeepSeek Harness owns `compaction-basic`, image offload, tool-result
 pruning and JSONL Session state. DeepSeek receives full instructions on its first input and the signed security
 policy again on subsequent inputs, including resumed sessions. Each execution's
-initial input keeps the full Runtime guidance for DeepSeek and custom commands.
-Codex and Claude receive full native instructions on fresh and resumed sessions.
+initial input uses the compact operational reminder for the three known Harnesses
+with reviewed bundles. Custom commands and unrecognized bundle revisions retain
+full guidance. DeepSeek repeats signed security plus a short resume contract on
+each later input, including after history reduction. Its SDK owns mid-call
+compaction and provides no separate system prompt field. Codex and Claude receive
+native role instructions on fresh and resumed sessions.
 For reviewed instruction and guidance pairs, their first user frame carries
 short operational reminders from signed Runtime code. Unknown bundle revisions
 retain full guidance. Capability and Skill changes remain outside the static
@@ -366,7 +370,9 @@ The Runtime keeps the signed security block first. New Primary sessions use
 the shared execution contract plus orchestration. Task mode appends its
 decision protocol. Host JobWorker sets reviewer mode only for the registered
 reviewer adapter under child mode. Other Children receive the frozen-output
-rules. A mismatched older signed content bundle retains its own instructions.
+rules. The Reviewer gets signed security, a read-only role contract and the
+frozen review request without general execution or publication reminders.
+A mismatched older signed content bundle retains its own instructions.
 These prompts are guidance only. Authorization remains in the gateway and
 frozen contracts. Keep the DeepSeek security reinjection on every later input.
 
@@ -391,3 +397,18 @@ cache changes are observations, not thresholds. Keep cohort tracking in the
 daily efficiency report. Never use the same measurements as proof of long-run
 quality or cost. A prompt change requires Code and Content bundle convergence
 and a fresh API, Worker and Runtime check.
+
+### Intent and role behavior
+
+System Skills are discoverable by mounted description or the authorized job
+catalog. Only private Skills use sandbox-skill list. Allow necessary read-only
+input checks before freezing a parallel group. The Harness decides decomposition
+and resolves new user messages. The host never classifies them. A failure receipt
+can deny retry but cannot confer authority to replay a write.
+
+Run `bash tests/prompt_release.sh --behavior` to exercise four clean guest Turns
+per Harness, including scope correction, status and challenge retention. The
+candidate gate adds a separate real read-only Reviewer against a saved child
+candidate. These two live gates use real model tokens. Unit cases separately
+check security reinjection on appended and resumed DeepSeek inputs, unchanged
+fallback behavior and failure uncertainty.

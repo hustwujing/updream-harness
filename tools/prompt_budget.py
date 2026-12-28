@@ -14,9 +14,9 @@ def sizes():
     entries={path.parent.name:path.stat().st_size
              for path in sorted((root/'runtime/skills').glob('*/SKILL.md'))}
     texts={'primary':prompts.RUNTIME_INSTRUCTIONS,'native_reminder':prompts.NATIVE_GUIDANCE,
-           'security':prompts.RUNTIME_SECURITY_INSTRUCTIONS,'deepseek_guidance':prompts.RUNTIME_GUIDANCE,
+           'security':prompts.RUNTIME_SECURITY_INSTRUCTIONS,'deepseek_guidance':prompts.NATIVE_GUIDANCE,'legacy_guidance':prompts.RUNTIME_GUIDANCE,
            'task':prompts.RUNTIME_INSTRUCTIONS+prompts.TASK_MODE_INSTRUCTIONS,
-           'child':prompts._COMMON+prompts._CHILD,'reviewer':prompts._COMMON+prompts._REVIEWER}
+           'child':prompts._COMMON+prompts._CHILD,'reviewer':prompts.RUNTIME_SECURITY_INSTRUCTIONS+prompts._REVIEWER}
     for model,name in ((JobGroupCreate,'prepare'),(DelegationGroupSpec,'delegate')):
         texts['schema.'+name]=json.dumps(model.model_json_schema(),ensure_ascii=False,separators=(',',':'))+'\n'
     texts.update({'guide.'+k:v for k,v in GUIDES.items()})

@@ -110,8 +110,9 @@ def test_capacity_snapshot_accounts_for_projector_processes():
     assert evaluate(config)['normal'] == -8
 
 
-@pytest.mark.parametrize('harness', ['codex','claude'])
+@pytest.mark.parametrize('harness', ['codex','claude','deepseek'])
 def test_native_guidance_only_elides_reviewed_duplicates(tmp_path,monkeypatch,harness):
+    monkeypatch.delenv('HARNESS_CHILD_MODE',raising=False)
     monkeypatch.setenv('SANDBOX_RUNTIME_BUNDLE_ROOT', str(tmp_path))
     monkeypatch.delenv('HARNESS_COMMAND_JSON',raising=False)
     monkeypatch.delenv('HARNESS_TASK_MODE',raising=False)
@@ -128,8 +129,7 @@ def test_native_guidance_only_elides_reviewed_duplicates(tmp_path,monkeypatch,ha
                      'sandbox-interact question','sandbox-browser-screenshot','sandbox-file allocate',
                      'status=stopped','--replaces REPLACEMENT_TARGET_ID','Silence grants nothing'):
             assert term in value
-    for other in ('deepseek','future'):
-        assert instructions.input_guidance(other)==full
+    assert instructions.input_guidance('future')==full
     (tmp_path/'instructions.txt').write_text(policy+'new')
     assert instructions.input_guidance(harness)==full
     (tmp_path/'instructions.txt').write_text(policy)
