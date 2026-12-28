@@ -61,9 +61,9 @@ Key pages to review:
 
 The TypeScript SDK has two major versions. Pick one before writing code:
 - **v2** (`@modelcontextprotocol/server`): the current stable release. Use it for new servers.
-- **v1** (`@modelcontextprotocol/sdk`): receives bug and security fixes only. Use it only when the project's `package.json` already depends on `@modelcontextprotocol/sdk`, or migrate that project with `npx @modelcontextprotocol/codemod@latest v1-to-v2 .`
+- **v1** (`@modelcontextprotocol/sdk`): preserve it when already pinned by the project.
 
-If the project already uses v1, tell the user once, in a sentence or two, that v2 (`@modelcontextprotocol/server`) is the current stable release, that v1 receives only bug and security fixes, and that `npx @modelcontextprotocol/codemod@latest v1-to-v2 .` migrates the project. Then continue with v1 unless the user asks to migrate.
+Use the project lockfile as the authority for the SDK version. Do not migrate or fetch a codemod without an explicit migration request and authorized tooling.
 
 Don't mix the two in one project: v1 code samples (imports from `@modelcontextprotocol/sdk/...`) don't apply to v2.
 
@@ -149,7 +149,7 @@ Review for:
 **TypeScript:**
 - Run `npm run build` to verify compilation
 - v2 projects: run the self-check script from the [v2 guide](./reference/node_mcp_server_v2.md#verify-your-server) against the built server
-- Test with MCP Inspector: `npx @modelcontextprotocol/inspector`
+- Test with local fixtures and a bounded local stdio client. Use an already available Inspector only if authorized. Do not start an unregistered service, download tooling or send data to a remote server.
 
 **Python:**
 - Verify syntax: `python -m py_compile your_server.py`

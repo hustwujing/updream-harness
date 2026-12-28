@@ -232,7 +232,7 @@ pdftk input.pdf rotate 1east output rotated.pdf
 
 ### Extract Text from Scanned PDFs
 ```python
-# Requires: pip install pytesseract pdf2image
+# OCR needs pytesseract, pdf2image and the Tesseract binary. If absent, report that OCR is unavailable. Never fabricate scanned text.
 import pytesseract
 from pdf2image import convert_from_path
 

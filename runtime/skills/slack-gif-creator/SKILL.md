@@ -249,6 +249,4 @@ Be creative! Combine concepts (bouncing + rotating, pulsing + sliding, etc.) and
 
 ## Dependencies
 
-```bash
-pip install pillow imageio numpy
-```
+Use preinstalled Pillow, imageio and NumPy. If an import fails, report the missing component without installing it. Check saved dimensions, frame count and file size against the requested limits.

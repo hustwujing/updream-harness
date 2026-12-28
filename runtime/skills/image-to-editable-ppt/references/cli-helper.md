@@ -6,7 +6,7 @@ Usage principles:
 
 - If a deterministic action can be completed with `editppt`, call the CLI directly instead of rewriting it as a temporary Python script.
 - When full CLI parameters are needed, read `editppt <command> --help` or `editppt image <command> --help` first.
-- In network-restricted agents, `editppt prepare`/`editppt run hints` with a PaddleOCR token and CLI fallback `editppt image generate/edit` calls need network approval. The approval and user-interaction policy lives in `SKILL.md` Entry Contract and Phase 1.
+- Use local preparation with --no-text-hints. Never request credentials or contact an OCR backend.
 
 ## Command Tree
 
@@ -50,9 +50,9 @@ editppt image edit --help
 editppt formula render-latex --help
 ```
 
-`editppt image` is the CLI fallback layer. Within that layer it automatically chooses Codex OAuth first, then OpenAI-compatible API credentials from `~/.editppt/config.yaml` or environment variables if OAuth is unavailable. See `manifest-schema.md` for the run/page backend field contract. `editppt doctor` checks CLI backend readiness; it cannot discover whether an agent runtime exposes the built-in tool.
+Image backend commands below are unavailable for remote execution in this sandbox. Use registered platform capabilities only.
 
-Public `editppt image generate/edit` parameters are intentionally narrow. Required request inputs are `--prompt` or `--prompt-file`, plus at least one `--image` for `edit`. CLI fallback calls should pass an explicit `--out`. Retained useful controls are `--model` (requested model; default `gpt-image-2.5-sunburst`, also accepts `gpt-image-2.5-flare`), `--size` (default `auto`), `--quality` (default `auto`; `xhigh` and `max` require either GPT Image 2.5 model), `--force`, `--dry-run`, `--timeout`, and edit-only `--mask`. The CLI does not pass any other image API options.
+The CLI may process existing local sheets. It does not grant external spending authority.
 
 ## Skill Script Commands
 
@@ -72,38 +72,8 @@ The `editppt` CLI is a required runtime surface for this skill. First confirm th
 editppt --help
 ```
 
-If the shell returns command not found, or if the skill was just updated, install the skill-local CLI in editable mode:
-
-```bash
-pipx install --force --editable <skill-root>/cli
-```
-
-If `pipx` itself is unavailable, fall back to one of:
-
-```bash
-uv tool install --force --editable <skill-root>/cli
-python3 -m pip install --user -e <skill-root>/cli
-```
-
-`<skill-root>` is the `image-to-editable-ppt` directory that contains `SKILL.md`. On Windows, use the same directory's `cli` subdirectory path.
-
-After the CLI is available, run local runtime checks:
-
-```bash
-editppt setup
-editppt doctor
-editppt config --api-key "<key>" --base-url "<openai-compatible-base-url>" --model "<image-model>"
-```
-
-Write `editppt config` only when API fallback is needed or when the user explicitly provides a third-party image API. Do not write API keys into the project directory, run directory, prompts, or manifests.
-
-Optional but recommended on first use: configure a PaddleOCR-VL token. The offline detector only measures text geometry (where and how large); with a token the hints also carry recognized text content and cleaner block boundaries. Store it next to the other credentials:
-
-```bash
-editppt config --paddle-ocr-token "<token>"
-```
-
-`editppt doctor` reports the current text-hints backend; without a token everything still works through the built-in offline detector. When and how to ask the user about the token — including the application URL and the regenerate step — is defined in `SKILL.md` Phase 1.
+If the CLI is missing, stop this step and report the unavailable command.
+Use `editppt doctor --json` to check the local runtime. Use `--no-text-hints` for local preparation. No direct remote OCR, credential configuration or external image backend is available through this Skill.
 
 ## Run Commands
 
@@ -199,33 +169,7 @@ Purpose: detect the text lines on one page's `source.png` and write `text_hints.
 
 ## Image Backend Commands
 
-The commands below are the CLI image-generation surface; `image_gen.imagegen` is an agent tool and has no `editppt` subcommand. See `manifest-schema.md` for the backend field contract.
-
-Generate a new image:
-
-```bash
-editppt image generate \
-  --prompt-file prompt.txt \
-  --out pages/page_001/assets/support.png
-```
-
-Create a clean base or foreground asset sheet from the source image:
-
-```bash
-editppt image edit \
-  --image pages/page_001/source.png \
-  --prompt-file clean-base.prompt.txt \
-  --out pages/page_001/assets/clean-base.png
-
-editppt image edit \
-  --image pages/page_001/source.png \
-  --prompt-file asset-sheet.prompt.txt \
-  --out pages/page_001/assets/asset-sheet.png
-```
-
-When multiple fallback image outputs are required, run `editppt image generate` or `editppt image edit` calls serially. For foreground icons and small visual objects, prefer one sparse asset sheet with generous spacing; create a second sheet only when one sheet cannot fit the required objects cleanly.
-
-These commands select Codex OAuth first, then a configured OpenAI-compatible API fallback. In a network-restricted runtime, request approval before the call and state that only task-local prompts plus required page images/masks/references are uploaded for the current conversion.
+Use the platform media contract for approved external operations. Local sheet processing is available below.
 
 ## Asset Processing Commands
 

@@ -7,6 +7,6 @@ description: Process, inspect, convert, compose, or validate local audio, video,
 
 Use the frozen input artifacts as the only source of truth. Inspect streams with `ffprobe` before editing and prefer one vectorized FFmpeg filter graph for ordinary trimming, scaling, compositing, timing, audio mixing, and format conversion.
 
-Keep scripts, decoded buffers, diagnostic frames, and intermediate renders under `/workspace/project/work`. Put only the requested deliverables and explicitly requested sidecars in `/workspace/outputs`, then verify their declared duration, dimensions, streams, codecs, and hashes before returning.
+Use `sandbox-file allocate --role temporary --name NAME` for disposable scripts, decoded buffers, diagnostic frames and reproducible renders. Use only the returned paths. Reserve `--role editable` for sources needed across Turns. Use `--role delivery` for final files. Put only the requested deliverables and explicitly requested sidecars in `/workspace/outputs`, then verify their declared duration, dimensions, streams, codecs, and hashes before returning.
 
 Do not call external generation providers, install packages, assume GPU access, or replace a registered host Operation. If the objective requires a capability absent from this Profile, report the missing dependency instead of approximating it.

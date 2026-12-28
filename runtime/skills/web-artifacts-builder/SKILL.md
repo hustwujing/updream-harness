@@ -1,74 +1,20 @@
 ---
 name: web-artifacts-builder
-description: Suite of tools for creating elaborate, multi-component claude.ai HTML artifacts using modern frontend web technologies (React, Tailwind CSS, shadcn/ui). Use for complex artifacts requiring state management, routing, or shadcn/ui components - not for simple single-file HTML/JSX artifacts.
+description: Build a self-contained offline HTML artifact with React, TypeScript, Tailwind and shadcn. For simple local HTML use a single file directly.
 license: Complete terms in LICENSE.txt
 ---
 
-# Web Artifacts Builder
+# Offline web artifacts
 
-To build powerful frontend claude.ai artifacts, follow these steps:
-1. Initialize the frontend repo using `scripts/init-artifact.sh`
-2. Develop your artifact by editing the generated code
-3. Bundle all code into a single HTML file using `scripts/bundle-artifact.sh`
-4. Display artifact to user
-5. (Optional) Test the artifact
+Use the signed Skill directory as the script root. Run `bash "$SKILL/scripts/init-artifact.sh" --check` before creating a project. The scripts use only the image's locked packages.
 
-**Stack**: React + TypeScript + esbuild (offline bundling) + Tailwind CSS + shadcn/ui
+- If the preflight reports `offline_dependency_unavailable` in Primary, use the authorized `sandbox-job delegate` contract, selecting `skill_ids:["web-artifacts-builder"]`. The resolver selects the compatible web-browser profile. Supply the requested behavior and acceptance checks in the objective, bind actual registered inputs, declare an HTML artifact and its output disposition. Use a candidate for review or a delivery for a ready-to-publish file. Never invent input IDs or pretend the child's workspace is shared.
+- If delegation is unavailable or this is already a child, stop that build and report the missing dependency and affected action. No nested delegation, network installation, external CDN or repeated identical attempts. Explain that the complete web environment is needed. Offer simpler standalone HTML only if it satisfies the request.
+- For other failures keep the original code, identify the failing step and inspect the existing job before retrying. Only a real platform confirmation can authorize a gated action.
 
-## Design & Style Guidelines
+## Local build in a compatible environment
 
-VERY IMPORTANT: To avoid what is often referred to as "AI slop", avoid using excessive centered layouts, purple gradients, uniform rounded corners, and Inter font.
-
-## Quick Start
-
-### Step 1: Initialize Project
-
-Run the initialization script to create a new React project:
-```bash
-bash scripts/init-artifact.sh <project-name>
-cd <project-name>
-```
-
-This copies the bundled offline scaffold and links immutable packages from the
-Runtime Profile. It never installs or downloads packages. The project includes:
-- ✅ React + TypeScript
-- ✅ Tailwind CSS 3.4.1 with shadcn/ui theming system
-- ✅ Path aliases (`@/`) configured
-- ✅ 40+ shadcn/ui components pre-installed
-- ✅ All Radix UI dependencies included
-- ✅ esbuild-based self-contained bundling
-- ✅ Pinned Runtime Profile dependencies
-
-### Step 2: Develop Your Artifact
-
-To build the artifact, edit the generated files. See **Common Development Tasks** below for guidance.
-
-### Step 3: Bundle to Single HTML File
-
-To bundle the React app into a single HTML artifact:
-```bash
-bash scripts/bundle-artifact.sh
-```
-
-This creates `bundle.html` - a self-contained artifact with all JavaScript, CSS, and dependencies inlined. This file can be directly shared in Claude conversations as an artifact.
-
-**Requirements**: Your project must have an `index.html` in the root directory.
-
-**What the script does**:
-- Compiles Tailwind with the pinned image dependency
-- Bundles TypeScript/React with the pinned esbuild dependency
-- Inlines JavaScript, CSS and imported image assets into one HTML file
-
-### Step 4: Share Artifact with User
-
-Finally, share the bundled HTML file in conversation with the user so they can view it as an artifact.
-
-### Step 5: Testing/Visualizing the Artifact (Optional)
-
-Note: This is a completely optional step. Only perform if necessary or requested.
-
-To test/visualize the artifact, use available tools (including other Skills or built-in tools like Playwright or Puppeteer). In general, avoid testing the artifact upfront as it adds latency between the request and when the finished artifact can be seen. Test later, after presenting the artifact, if requested or if issues arise.
-
-## Reference
-
-- **shadcn/ui components**: https://ui.shadcn.com/docs/components
+1. Allocate a temporary build location with sandbox-file. Use editable storage for source that must survive a later Turn. From a writable parent run `bash "$SKILL/scripts/init-artifact.sh" demo`. Choose a new simple project name and preserve existing work.
+2. Edit the generated files under demo/src. Resolve actual asset paths and embed local assets. Check narrow screens, keyboard navigation and readable contrast.
+3. From demo run `bash "$SKILL/scripts/bundle-artifact.sh"`. The result is bundle.html. Keep the document root, CSS and JavaScript inline. Open the file offline with Playwright, exercise the main interaction and check for page errors.
+4. Deliver only the verified file using the platform delivery path. Use text/html for the complete document. Never publish node_modules, build intermediates or a local server URL.

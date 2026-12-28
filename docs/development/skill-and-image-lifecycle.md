@@ -177,3 +177,21 @@ Skill or dependency mismatch.
 - Letting a Skill widen network, filesystem, model, approval or credential
   authority.
 - Treating a successful `command -v` or JSON response as artifact validation.
+
+### System Skill release gate
+
+For Skill updates run `bash tests/skill_release.sh` before publishing. The gate
+checks frozen content, all declared Harness/profile combinations, missing
+dependency behavior, native overlays, delivery validation and short entry
+documents. Use `bash tests/skill_release.sh --live` on Ali after catalog
+consumers and the signed content selection converge. This makes real model
+calls and removes the two temporary guest Threads. Verify native discovery
+separately with `tests/run_real_primary_skills.py` for each Harness.
+
+The Primary probe runs against mounted Skills and must report every entry.
+Only a missing offline web dependency may defer to the second gate. A delegated
+web-artifacts-builder Job must use web-browser, run the original offline scripts
+and produce a registered HTML candidate. No network installation or alternate
+implementation is accepted. An isolated retest can select `--case primary`
+or `--case web` on the Python runner. Neither probe replaces the image rollout
+checks or a business workflow for a changed guidance-only Skill.

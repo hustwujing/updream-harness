@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "bundle_version": "2026.12.11.1",
+  "bundle_version": "2026.12.28.1",
   "retired_skills": [],
   "skills": [
     {
@@ -163,7 +163,7 @@
     },
     {
       "id": "brainstorming",
-      "version": "7.0.2",
+      "version": "7.0.2-platform.1",
       "profile": "superpowers",
       "network": {
         "mode": "optional",
@@ -175,7 +175,7 @@
       "source_url": "https://github.com/obra/superpowers",
       "source_commit": "22f0b463e7a5e579904dd6211a520321035526f7",
       "license": "MIT",
-      "summary": "Clarify intent and design before creative implementation.",
+      "summary": "Explore requested options and resolve material design ambiguity.",
       "supported_harnesses": [
         "codex",
         "claude",
@@ -194,7 +194,7 @@
         "python_modules": [],
         "node_modules": []
       },
-      "content_sha256": "9cbcfcd803d6c921ad499badc53894798c8de9722144beab1a5a4cd6de538aaa",
+      "content_sha256": "da1b6fa59ec230af86efd968e95408c462bfcd481fb1d61bd4507fb0f20d3156",
       "file_count": 9
     },
     {
@@ -318,7 +318,7 @@
     },
     {
       "id": "claude-api",
-      "version": "2c5958ec",
+      "version": "2c5958ec-platform.1",
       "profile": "mcp",
       "network": {
         "mode": "optional",
@@ -350,8 +350,8 @@
         ],
         "node_modules": []
       },
-      "content_sha256": "c7f3fc01c19b62e681ed532131ed6494b0bedba672403b5f92ef85524641019a",
-      "file_count": 96
+      "content_sha256": "4406aeb954a66754971c731957c411690490c4ad0c5c73085c099aa47a16cc8c",
+      "file_count": 97
     },
     {
       "id": "codex-ppt",
@@ -509,7 +509,7 @@
     },
     {
       "id": "doc-and-modernize",
-      "version": "eaaffd5d020b",
+      "version": "eaaffd5d020b-platform.1",
       "profile": "instructions",
       "network": {
         "mode": "none",
@@ -538,8 +538,8 @@
         "python_modules": [],
         "node_modules": []
       },
-      "content_sha256": "86b1ef63c7698673ae8370a6a47a76d2a7489947477cd4a8beebeafadb6a073e",
-      "file_count": 4
+      "content_sha256": "eadbd8eaec547b05b1122b35c87b80f3388613a6b713da1115728a36a2c20d0c",
+      "file_count": 6
     },
     {
       "id": "doc-coauthoring",
@@ -577,7 +577,7 @@
     },
     {
       "id": "docx",
-      "version": "2c5958ec",
+      "version": "2c5958ec-platform.1",
       "profile": "office",
       "network": {
         "mode": "none",
@@ -637,7 +637,7 @@
           "sharp"
         ]
       },
-      "content_sha256": "693b6a3ca9812b7f3473dec242fcef0f773810a39b58d047f242c9041b768ba0",
+      "content_sha256": "ddf57a3f82ca53927ec1ba5ea5db3531a609b24cda22735e79014c2270ba7e41",
       "file_count": 61
     },
     {
@@ -768,7 +768,7 @@
     },
     {
       "id": "image-to-editable-ppt",
-      "version": "0.1.0+b7be494e",
+      "version": "0.1.0+b7be494e-platform.1",
       "profile": "presentation",
       "network": {
         "mode": "optional",
@@ -810,7 +810,7 @@
         ],
         "node_modules": []
       },
-      "content_sha256": "a925fd40071e5537c7039fcbce999621fd068d2b4f55c1d78ff76deb79aeef61",
+      "content_sha256": "83965af49056c52237d9ddaa9eaeba6ec71402c73ca380cbf1535a7eb78c15eb",
       "file_count": 39
     },
     {
@@ -889,7 +889,7 @@
     },
     {
       "id": "mcp-builder",
-      "version": "2c5958ec",
+      "version": "2c5958ec-platform.1",
       "profile": "mcp",
       "network": {
         "mode": "optional",
@@ -921,12 +921,12 @@
         ],
         "node_modules": []
       },
-      "content_sha256": "f8e859b421059ba94694ae55e7132475f25ddc61bb14150340cad9d67b474c34",
+      "content_sha256": "67b03db540b40aaf8f3726e93b8ee638596081ce668b218b9d56c7774e51bdc9",
       "file_count": 11
     },
     {
       "id": "media-processing",
-      "version": "1.0.0",
+      "version": "1.0.0-platform.1",
       "profile": "media",
       "network": {
         "mode": "none",
@@ -960,12 +960,12 @@
         ],
         "node_modules": []
       },
-      "content_sha256": "e5b76a2d22f8bf2c9cc81248be9fd20f4f3527fb5d92868d566be0382479467e",
+      "content_sha256": "0a0e0b8599065bbada5641668056bc7c0b481ad509ef1714db522f5c9f7cafbb",
       "file_count": 2
     },
     {
       "id": "pdf",
-      "version": "2c5958ec",
+      "version": "2c5958ec-platform.1",
       "profile": "office",
       "network": {
         "mode": "none",
@@ -1025,12 +1025,12 @@
           "sharp"
         ]
       },
-      "content_sha256": "589ad497e067e34ce7f58beac282d7199b95b6291f1cd2cc3fac4b14878e996f",
+      "content_sha256": "b66d00d6950b6e5ce292042a4151c6bac21a15b53c39167c80c1f319ed254b84",
       "file_count": 12
     },
     {
       "id": "pptx",
-      "version": "2c5958ec",
+      "version": "2c5958ec-platform.1",
       "profile": "office",
       "network": {
         "mode": "none",
@@ -1090,7 +1090,7 @@
           "sharp"
         ]
       },
-      "content_sha256": "8257342498aec95a6e3b2c37b87c27153e3a168d66cf11d3dced742db762d6af",
+      "content_sha256": "dd2010e389558816b69ad74ad75660028d7a19a28b779ac4896ece71b9d471d2",
       "file_count": 57
     },
     {
@@ -1216,7 +1216,7 @@
     },
     {
       "id": "slack-gif-creator",
-      "version": "2c5958ec",
+      "version": "2c5958ec-platform.1",
       "profile": "media",
       "network": {
         "mode": "none",
@@ -1250,12 +1250,12 @@
         ],
         "node_modules": []
       },
-      "content_sha256": "1c839cfdff180be343f5ec0d625c817506c37876a1a8671c21d9e8020f9bb983",
+      "content_sha256": "346a43e071865f409f97d984f658a478bd92d349ba2c16aa212492ea1d664b8e",
       "file_count": 7
     },
     {
       "id": "systematic-debugging",
-      "version": "7.0.2",
+      "version": "7.0.2-platform.1",
       "profile": "superpowers",
       "network": {
         "mode": "optional",
@@ -1286,7 +1286,7 @@
         "python_modules": [],
         "node_modules": []
       },
-      "content_sha256": "bd40195f384a44a301ef7a7a11469fe626e8ecb992baf86c81f4de316917cf27",
+      "content_sha256": "d9e0ae4b0caf729aaf803d1285722ab448e2cbd4da1bee5c0c545a62e93fce13",
       "file_count": 7
     },
     {
@@ -1359,19 +1359,19 @@
     },
     {
       "id": "web-artifacts-builder",
-      "version": "2c5958ec",
+      "version": "2c5958ec-platform.1",
       "profile": "web",
       "network": {
         "mode": "optional",
         "origins": []
       },
       "test_case": "initialize and bundle a minimal artifact",
-      "network_notes": "package installation for generated projects",
+      "network_notes": "offline assembly in the web-browser profile",
       "source": "anthropics-skills",
       "source_url": "https://github.com/anthropics/skills",
       "source_commit": "2c5958ecac7cee2b583967a2c4981d0f4a75c579",
       "license": "per-skill LICENSE.txt",
-      "summary": "Build self-contained interactive web artifacts.",
+      "summary": "Build offline React HTML artifacts with web-browser dependencies.",
       "supported_harnesses": [
         "codex",
         "claude",
@@ -1439,7 +1439,7 @@
           "vaul"
         ]
       },
-      "content_sha256": "94394dbcd231e891851cf472c79515ccdf7dd875a35f9e86930c52bd0aea4418",
+      "content_sha256": "3544a52045aa1ae03f207d6ecf194f70a9259488d68e68c3e8e46f0425c5e249",
       "file_count": 14
     },
     {
@@ -1529,7 +1529,7 @@
     },
     {
       "id": "writing-plans",
-      "version": "7.0.2",
+      "version": "7.0.2-platform.1",
       "profile": "instructions",
       "network": {
         "mode": "none",
@@ -1558,12 +1558,12 @@
         "python_modules": [],
         "node_modules": []
       },
-      "content_sha256": "98883feb71121ce980c0048ffab7617e6082f3d2ccb549870506798db48e52c9",
+      "content_sha256": "8469aa0d816c3ab3772d7e35101b49fbde51510aa71a6b68751b7b06d2406343",
       "file_count": 2
     },
     {
       "id": "xlsx",
-      "version": "2c5958ec",
+      "version": "2c5958ec-platform.1",
       "profile": "office",
       "network": {
         "mode": "none",
@@ -1623,7 +1623,7 @@
           "sharp"
         ]
       },
-      "content_sha256": "7a2a4c40feb0ab60cb44675f8e97c4074710b1bcbf6798fb37b0af47fb9744c2",
+      "content_sha256": "c4f857a37e3b43b5ad6dac1e5c2f1ccb450432480d4b7145563d0bb86f528962",
       "file_count": 53
     }
   ]

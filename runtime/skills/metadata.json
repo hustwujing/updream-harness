@@ -44,7 +44,7 @@
       "requires_gpu": false
     },
     "brainstorming": {
-      "summary": "Clarify intent and design before creative implementation.",
+      "summary": "Explore requested options and resolve material design ambiguity.",
       "supported_harnesses": [
         "codex",
         "claude",
@@ -430,7 +430,7 @@
       "requires_gpu": false
     },
     "web-artifacts-builder": {
-      "summary": "Build self-contained interactive web artifacts.",
+      "summary": "Build offline React HTML artifacts with web-browser dependencies.",
       "supported_harnesses": [
         "codex",
         "claude",
