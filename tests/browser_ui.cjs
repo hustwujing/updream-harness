@@ -7,7 +7,7 @@ const assert=require('node:assert/strict');
   browser=await chromium.launch({headless:true,args:['--no-sandbox'],ignoreDefaultArgs:['--disable-dev-shm-usage']});
   for(const viewport of [{name:'desktop',width:1440,height:960},{name:'short-desktop',width:1280,height:600},{name:'mobile',width:390,height:844}]){
    const page=await browser.newPage({viewport});const errors=[];page.on('pageerror',error=>errors.push(error.message));
-   await page.goto('http://127.0.0.1:24767/');await page.waitForSelector('.new-thread');
+   await page.goto('http://127.0.0.1:24767/');await page.waitForSelector('.model-trigger');
    await page.waitForTimeout(100);
    assert.equal(await page.locator('.thread-list section button').count(),0);
    if(viewport.name==='mobile'){
@@ -17,7 +17,7 @@ const assert=require('node:assert/strict');
    if(viewport.name==='mobile')await page.screenshot({path:'/data/wujing02/sandbox-harness-platform-parallel-ali/.data/ui-mobile.png',fullPage:true});
    await page.getByTitle('Workspace 与 Sandbox').click();await page.waitForSelector('.inspector.open');
    if(viewport.name==='mobile'){assert.equal(await page.locator('.sidebar.open').count(),0);await page.waitForTimeout(220);}
-   if(viewport.name==='desktop')assert.ok((await page.locator('.transcript').boundingBox()).width>500);
+   if(viewport.name==='desktop')assert.ok((await page.locator('.welcome').boundingBox()).width>500);
    assert.ok(await page.locator('.composer textarea').isVisible());
    const composerBox=await page.locator('.composer textarea').boundingBox();
    assert.ok(composerBox,'composer textarea must have a layout box');
