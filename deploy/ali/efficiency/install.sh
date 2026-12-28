@@ -9,8 +9,8 @@ target=".data/efficiency-$revision"
 link=.data/efficiency-current
 [[ ! -e $link || -L $link ]]
 stage=$(mktemp -d .data/efficiency-stage.XXXXXXXX)
-git archive "$revision" tools/{efficiency_watch,agent_efficiency_report,model_usage_report}.py \
-  src/sandbox_harness/common/contracts/tool_registry.py deploy/ali/efficiency | tar -x -C "$stage"
+git archive "$revision" tools/{efficiency_watch,agent_efficiency_report,model_usage_report,sandbox_health}.py \
+  src/sandbox_harness/common deploy/ali/efficiency | tar -x -C "$stage"
 chmod 755 "$stage"
 chmod -R go-w "$stage"
 if [[ -e $target ]]; then
@@ -31,3 +31,7 @@ for n in 0 1; do
   systemctl enable --now "$base@$n.timer"
   systemctl is-active "$base@$n.timer"
 done
+health=sandbox-harness-parallel-ali-sandbox-health
+systemctl start "$health.service"
+systemctl enable --now "$health.timer"
+systemctl is-active "$health.timer"

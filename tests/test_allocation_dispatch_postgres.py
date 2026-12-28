@@ -148,3 +148,36 @@ async def test_runtime_submission_and_allocation_replacement_are_mutually_exclus
             async with store.connections() as db:
                 assert (await db.get(JobRow,context.job.id)).allocation_replacements==0
     finally:await other.close();await store.close()
+
+
+async def test_concurrent_replacement_dispatch_honors_global_overlap_limit():
+    from sandbox_harness.common.db.models import SandboxAllocationRow,JobRow
+    from sandbox_harness.common.contracts.domain import now
+    store=Store(URL)
+    await store.initialize()
+    other=Store(URL)
+    backend=FakeSandboxBackend(namespace='pg-overlap-'+identifier())
+    try:
+        for _ in range(2):
+            context,request=await allocation_fixture(store,backend)
+            key=await AllocationClient(store,backend).enqueue(context,request)
+            async with store.connections.begin() as db:
+                job=await db.get(JobRow,context.job.id)
+                job.generation+=1
+                job.allocation_replacements=1
+                old=await db.get(SandboxAllocationRow,key)
+                old.state='UNKNOWN'
+                db.add(SandboxAllocationRow(id=identifier(),namespace=old.namespace,provider=old.provider,
+                    allocation_id=identifier(),job_id=job.id,job_generation=job.generation,
+                    state='PENDING',request_json=old.request_json,request_digest=old.request_digest,
+                    created_at=now(),updated_at=now()))
+        workers=[AllocationService(s,backend,max_overlaps=1) for s in (store,other)]
+        claimed=await asyncio.gather(*(worker._claim_creates(2) for worker in workers))
+        assert sum(map(len,claimed))==1
+        assert not await workers[0]._claim_creates(1)
+        context,request=await allocation_fixture(store,backend)
+        key=await AllocationClient(store,backend).enqueue(context,request)
+        assert [item['id'] for item in await workers[1]._claim_creates(1)]==[key]
+    finally:
+        await other.close()
+        await store.close()

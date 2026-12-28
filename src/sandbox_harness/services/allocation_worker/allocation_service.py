@@ -26,6 +26,7 @@ async def serve(settings):
         **settings.handoff_options);await store.initialize()
     backend=build_sandbox_backend(settings)
     service=AllocationService(store,backend,lease_seconds=settings.allocation_lease_seconds,
+        max_overlaps=settings.allocation_max_overlaps,
         circuit_failure_threshold=settings.provider_circuit_failure_threshold,
         circuit_open_seconds=settings.provider_circuit_open_seconds,
         circuit_probe_seconds=settings.provider_circuit_probe_seconds)

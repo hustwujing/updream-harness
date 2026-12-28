@@ -25,7 +25,7 @@ class AllocationsTransactions:
                 row=await db.get(SandboxAllocationRow,allocation_identity,with_for_update=True)
                 if not row or row.job_id!=job_id or row.job_generation>generation:
                     raise RuntimeError('sandbox_allocation_owner_mismatch')
-                if row.state in {'READY','REJECTED','CANCELLED','RELEASED'}:return 'observe'
+                if row.state=='READY' or row.state in SandboxAllocationRow.ABSENT_STATES:return 'observe'
                 policy=json.loads(row.recovery_policy_json)
                 seconds=policy.get('recovery_seconds')
                 if (row.state not in {'SENDING','UNKNOWN'} or not seconds or not row.issued_at

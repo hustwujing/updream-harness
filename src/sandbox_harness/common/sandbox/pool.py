@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 class SandboxPool:
     def __init__(self, backend: SandboxBackend, images: dict[Harness, str], targets: dict[Harness, int], *,
                  max_sandboxes: int | None = None, profile_resolver:SandboxProfileResolver|None=None,
-                 ttl_seconds:int=3600, ownership=None,
+                 ttl_seconds:int=3600, ownership=None, provision_ttl_seconds:int|None=None,
                  renew_before_expiry_seconds:int|None=None,
                  cleanup_retry_seconds:float=1):
         self.backend = backend
@@ -35,6 +35,8 @@ class SandboxPool:
             runtime_contract="sandbox-harness-runtime/v1",runtime_bundle_digest="legacy",
             runtime_code_bundle_digest="legacy")
         self.ttl_seconds=ttl_seconds
+        self.provision_ttl_seconds=(min(ttl_seconds, provision_ttl_seconds)
+            if ownership and provision_ttl_seconds else ttl_seconds)
         self.renew_before_expiry_seconds=(renew_before_expiry_seconds
             if renew_before_expiry_seconds is not None else max(2,ttl_seconds//2))
         self.ownership=ownership
@@ -209,10 +211,10 @@ class SandboxPool:
                 self._pending_allocations[key]=(thread_id,request.profile)
         try:
             sandbox = await (create(request) if create else self.backend.create(request))
+        except (SandboxCreateOutcomeUnknown,asyncio.CancelledError) as exc:
             if identity:
-                await self.ownership.record_handle(identity, sandbox.handle)
-            return sandbox
-        except (SandboxCreateOutcomeUnknown,asyncio.CancelledError):raise
+                await self.ownership.note_create_uncertain(identity,exc)
+            raise
         except BaseException as exc:
             if identity and not getattr(exc,'retain_allocation',False):
                 await self.ownership.reject_unstarted_create(identity)
@@ -220,6 +222,12 @@ class SandboxPool:
             if retain_unresolved and not self.ownership and not getattr(exc,'retain_allocation',False):
                 async with self._lock:self._pending_allocations.pop(key,None)
             raise
+
+        # A successful provider response must never take the unstarted rejection
+        # path if persisting its handle fails. Keep the original intent fenced.
+        if identity:
+            await self.ownership.record_handle(identity, sandbox.handle)
+        return sandbox
 
     async def release_absent_allocation(self,provider:str,allocation_id:str)->None:
         """Release a pending slot only after its durable owner proves absence."""
@@ -427,9 +435,9 @@ class SandboxPool:
                      "state","runtime_url","runtime_headers","runtime_endpoint_refresh_at_monotonic"):
             setattr(sandbox,name,getattr(current,name))
 
-    async def ensure_remaining(self,sandbox:Sandbox,minimum_seconds:float)->Sandbox:
+    async def ensure_remaining(self,sandbox:Sandbox,minimum_seconds:float,*,force=False)->Sandbox:
         remaining=SandboxRenewal.remaining(sandbox)
-        if remaining is not None and remaining>max(0,float(minimum_seconds)):
+        if not force and remaining is not None and remaining>max(0,float(minimum_seconds)):
             return sandbox
         previous=sandbox;renewed=await self.backend.renew(sandbox,force=True)
         if renewed.id!=previous.id or renewed.handle!=previous.handle:
@@ -598,7 +606,7 @@ class SandboxPool:
 
             if self.ownership:
                 request=SandboxCreateRequest(harness=harness,profile=desired_profile,
-                    environment=environment,ttl_seconds=self.ttl_seconds,
+                    environment=environment,ttl_seconds=self.provision_ttl_seconds,
                     allocation_id=allocation_id,workspace=workspace)
                 existing=await self.ownership.resume_create(
                     ownership_owner_id,thread_id,request)
@@ -647,6 +655,10 @@ class SandboxPool:
                                 "Sandbox creation requires reconciliation",provider=desired_profile.provider)
                         await self._verify_existing(sandbox)
                         await self.ownership.record_handle(existing["id"],sandbox.handle)
+                        if (existing["state"] in {"CREATING","ALLOCATED"}
+                                and decode_request(existing["request_json"]).ttl_seconds<self.ttl_seconds):
+                            sandbox=await self.ensure_remaining(sandbox,max(
+                                self.renew_before_expiry_seconds,minimum_remaining_seconds),force=True)
                         authorization=await self.ownership.authorization(
                             existing["id"],ownership_owner_id,thread_id)
                         await self.ownership.bind(existing["id"],ownership_owner_id,thread_id,
@@ -734,7 +746,7 @@ class SandboxPool:
                         used_warm=False
                         sandbox=await self._create_for_owner(SandboxCreateRequest(harness=harness,
                             profile=desired_profile,environment=environment,
-                            ttl_seconds=self.ttl_seconds,allocation_id=allocation_id,
+                            ttl_seconds=self.provision_ttl_seconds,allocation_id=allocation_id,
                             workspace=workspace),
                             thread_id,retain_unresolved_allocation,before_create,create,
                             ownership_owner_id,wait_for_capacity)
@@ -749,11 +761,14 @@ class SandboxPool:
                 else:
                     sandbox=await self._create_for_owner(SandboxCreateRequest(harness=harness,
                         profile=desired_profile,environment=environment,
-                        ttl_seconds=self.ttl_seconds,allocation_id=allocation_id,
+                        ttl_seconds=self.provision_ttl_seconds,allocation_id=allocation_id,
                         workspace=workspace),
                         thread_id,retain_unresolved_allocation,before_create,create,
                         ownership_owner_id,wait_for_capacity)
                 if self.ownership:
+                    if not used_warm and self.provision_ttl_seconds<self.ttl_seconds:
+                        sandbox=await self.ensure_remaining(sandbox,max(
+                            self.renew_before_expiry_seconds,minimum_remaining_seconds),force=True)
                     identity=self.ownership.identity(sandbox.handle.provider,sandbox.handle.allocation_id)
                     authorization=await self.ownership.authorization(identity,ownership_owner_id,thread_id)
                     await self.ownership.bind(identity,ownership_owner_id,thread_id,

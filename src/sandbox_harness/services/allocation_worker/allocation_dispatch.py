@@ -9,6 +9,10 @@ import json
 import uuid
 
 from sqlalchemy import select, or_, func
+from sqlalchemy.orm import aliased
+from sandbox_harness.common.sandbox.allocation_identity import create_failure_kind
+from sandbox_harness.common.db.models import SandboxAuditRow
+from sandbox_harness.common.contracts.domain import identifier
 
 from sandbox_harness.common.contracts.domain import (Harness, now)
 from sandbox_harness.common.execution.job_adapters import (PreAcceptCancelled, AllocationRecoveryRequired)
@@ -24,7 +28,8 @@ from sandbox_harness.common.sandbox.allocation_client import (AllocationAbsent, 
 
 class AllocationService:
     def __init__(self,store,backend,*,owner='',lease_seconds=30,
-                 circuit_failure_threshold=3,circuit_open_seconds=30,circuit_probe_seconds=15):
+                 circuit_failure_threshold=3,circuit_open_seconds=30,circuit_probe_seconds=15,max_overlaps=1):
+        self.max_overlaps=max_overlaps
         self.store=store;self.backend=backend;self.owner=owner or 'allocator-'+uuid.uuid4().hex
         self.lease_seconds=lease_seconds
         self.circuit_failure_threshold=circuit_failure_threshold
@@ -44,6 +49,15 @@ class AllocationService:
             async with self.store.connections.begin() as db:
                 yield db
 
+    @staticmethod
+    async def _audit_unknown(db,row,reason):
+        job=await db.get(JobRow,row.job_id)
+        if job:
+            db.add(SandboxAuditRow(id=identifier(),thread_id=job.thread_id,owner_id=job.owner_id,
+                action="allocation.create.unknown",created_at=now(),
+                detail_json=json.dumps({"reason":reason,"generation":row.job_generation,
+                    "allocation_key":row.id})))
+
     async def _finish(self,identity,state,*,handle=None,error_code=''):
         async with self._transaction() as db:
             row=await db.get(SandboxAllocationRow,identity,with_for_update=True)
@@ -57,6 +71,8 @@ class AllocationService:
                 return
             if row.state not in {'SENDING','UNKNOWN'}:
                 raise RuntimeError('stale_allocation_claim')
+            if state=="UNKNOWN" and row.state=="SENDING":
+                await self._audit_unknown(db,row,error_code or "allocation_unknown")
             row.state=state;row.error_code=error_code;row.updated_at=now();row.claim_expires_at=None
             row.reconcile_after=None;row.reconcile_token='';row.reconcile_expires_at=None
             if handle:row.handle_json=json.dumps(handle.to_mapping(),sort_keys=True)
@@ -107,19 +123,20 @@ class AllocationService:
                 state_after='REJECTED',outcome='rejected',error_code=exc.code,exc=exc,
                 duration_ms=round((asyncio.get_running_loop().time()-started)*1000,3))
         except asyncio.CancelledError:
-            await asyncio.shield(self._finish(identity,'UNKNOWN'))
+            await asyncio.shield(self._finish(identity,'UNKNOWN',error_code='allocation_interrupted'))
             metric_outcome='cancelled'
             event('sandbox.allocation.create.unknown',level=30,allocation_id=identity,
                 job_id=value['job_id'],generation=value['job_generation'],provider=self.backend.provider,
                 state_after='UNKNOWN',outcome='cancelled');raise
         except Exception as exc:
-            await self._finish(identity,'UNKNOWN')
+            reason="allocation_"+create_failure_kind(exc)
+            await self._finish(identity,'UNKNOWN',error_code=reason)
             await self.store.record_provider_failure(self._circuit_key(request),
                 threshold=self.circuit_failure_threshold,
                 open_seconds=self.circuit_open_seconds,owner=self.owner)
             event('sandbox.allocation.create.unknown',level=40,allocation_id=identity,
                 job_id=value['job_id'],generation=value['job_generation'],provider=self.backend.provider,
-                state_after='UNKNOWN',outcome='unknown',exc=exc,
+                state_after='UNKNOWN',outcome='unknown',error_code=reason,exc=exc,
                 duration_ms=round((asyncio.get_running_loop().time()-started)*1000,3))
         finally:
             business_metric('updream.sandbox.create.duration',
@@ -136,7 +153,22 @@ class AllocationService:
                 .order_by(SandboxAllocationRow.claim_expires_at, SandboxAllocationRow.id)
                 .limit(128).with_for_update(skip_locked=True))).all()
             for row in stale:
+                row.error_code="allocation_claim_expired"
+                await self._audit_unknown(db,row,row.error_code)
                 row.state='UNKNOWN';row.updated_at=now();row.reconcile_after=None
+
+    @staticmethod
+    def _overlaps(row):
+        older=aliased(SandboxAllocationRow)
+        return select(older.id).where(older.job_id==row.job_id,
+            older.job_generation<row.job_generation,
+            older.state.not_in(ABSENT_STATES)).correlate(row).exists()
+
+    def _overlap_count(self):
+        row=SandboxAllocationRow
+        return select(func.count()).select_from(row).where(
+            row.namespace==self.backend.namespace,row.provider==self.backend.provider,
+            row.state.not_in((*ABSENT_STATES,"PENDING")),self._overlaps(row)).correlate(None)
 
     async def _claim_creates(self,limit):
         if limit<=0:return []
@@ -144,7 +176,12 @@ class AllocationService:
             candidates=(await db.execute(select(SandboxAllocationRow.id, SandboxAllocationRow.job_id,
                 SandboxAllocationRow.request_json).where(
                 SandboxAllocationRow.namespace==self.backend.namespace,
-                SandboxAllocationRow.provider==self.backend.provider,SandboxAllocationRow.state=='PENDING')
+                SandboxAllocationRow.provider==self.backend.provider,SandboxAllocationRow.state=='PENDING',
+                or_(~self._overlaps(SandboxAllocationRow),
+                    self._overlap_count().scalar_subquery()<self.max_overlaps,
+                    select(JobRow.id).where(JobRow.id==SandboxAllocationRow.job_id,
+                        or_(JobRow.cancel_requested, JobRow.state.in_([s.value for s in TERMINAL_JOB_STATES]),
+                            JobRow.generation!=SandboxAllocationRow.job_generation)).exists()))
                 .order_by(SandboxAllocationRow.created_at,SandboxAllocationRow.id).limit(limit))).all()
         claimed=[]
         for identity,job_id,request_json in candidates:
@@ -159,6 +196,15 @@ class AllocationService:
                 if (not job or job.cancel_requested or JobState(job.state) in TERMINAL_JOB_STATES
                         or job.generation!=row.job_generation):
                     row.state='CANCELLED';row.updated_at=now();continue
+                if job.allocation_replacements:
+                    # Serialize replacement admission only, never Provider calls or cleanup.
+                    if db.bind.dialect.name=="postgresql":
+                        key=hashlib.sha256(("allocation-overlap:"+row.namespace+":"+row.provider).encode()).digest()
+                        await db.execute(select(func.pg_advisory_xact_lock(int.from_bytes(key[:8],"big",signed=True))))
+                    overlaps=await db.scalar(select(SandboxAllocationRow.id).where(
+                        SandboxAllocationRow.id==row.id,self._overlaps(SandboxAllocationRow)))
+                    if overlaps and await db.scalar(self._overlap_count())>=self.max_overlaps:
+                        continue
                 row.state='SENDING';row.claim_owner=self.owner
                 row.issued_at=now()
                 row.claim_expires_at=now()+timedelta(seconds=self.lease_seconds);row.updated_at=now()
@@ -205,6 +251,8 @@ class AllocationService:
                     allocation_id=value['id'],generation=value['job_generation']):
                 add_link(value.get('traceparent',''))
                 async with asyncio.timeout(self.lease_seconds*.8):
+                    # The inventory observation itself must start after expiry.
+                    observed_at=now()
                     sandbox=await self.backend.reconcile_create(
                         SandboxScope(self.backend.namespace),request.allocation_id)
             if sandbox:
@@ -224,7 +272,7 @@ class AllocationService:
             lifetime=int(policy.get('provision_ttl_seconds') or 0)
             safety=int(policy.get('expiry_safety_seconds') or 0)
             absence_due=bool(observed_absent and value.get('issued_at') and lifetime>0
-                and safety>=0 and now()>=value['issued_at']+timedelta(seconds=lifetime+safety))
+                and safety>0 and observed_at>=value['issued_at']+timedelta(seconds=lifetime+safety))
             if handle:
                 row.state='READY';row.handle_json=json.dumps(handle.to_mapping(),sort_keys=True)
                 row.error_code='';row.reconcile_after=None

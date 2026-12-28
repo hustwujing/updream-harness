@@ -91,3 +91,16 @@ effects. Token counts cover ledger entries after the first failure per Turn
 or Job within the reporting window, including unrelated work. A later delivery
 requires a visible nonpartial artifact in that scope. Older clients without
 repeat or recovery fields cannot contribute to those measurements.
+
+### Sandbox inventory
+
+The sandbox-health timer compares the configured provider's scoped inventory
+with Core every ten minutes. The service only lists objects and opens a
+read-only database transaction. It emits counts without identifiers.
+A failed inventory produces a failed service and an unavailable alert, never
+a zero count. Inspect the sandbox-health systemd journal. Compare consecutive
+reports before investigating mismatches since inventory and database snapshots
+are separate. Unmatched provider objects are candidates only, including any
+warm sandboxes that do not yet have an owner. No deletion or quota release is
+performed. Reservation and cleanup totals cover Core. Seven-day figures only
+include retained rows and cannot reconstruct deleted Threads.

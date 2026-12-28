@@ -208,6 +208,8 @@ class Settings(ConnectionPoolSettings):
     backend: Literal["opensandbox", "aliyun", "fake"] = "opensandbox"
     job_allocation_dispatcher_enabled: bool = False
     allocation_lease_seconds: float = Field(default=30,ge=3,le=300)
+    allocation_max_overlaps: int = Field(default=1,ge=0,le=256,
+        description="Concurrent replacement Jobs allowed to overlap unresolved previous allocations per namespace and provider.")
     allocation_recovery_seconds: float = Field(default=90,ge=10,le=900)
     allocation_provision_ttl_seconds: int = Field(default=300,ge=60,le=3600)
     provider_circuit_failure_threshold: int = Field(default=3,ge=1,le=100)

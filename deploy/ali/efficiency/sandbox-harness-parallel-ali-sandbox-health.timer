@@ -1,0 +1,8 @@
+[Unit]
+Description=Compare scoped sandbox inventory with Core every ten minutes
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=10min
+AccuracySec=15s
+[Install]
+WantedBy=timers.target

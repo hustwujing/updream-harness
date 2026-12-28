@@ -26,3 +26,29 @@ def decode_request(encoded):
         workspace=(PersistentWorkspaceMount.from_mapping(value['workspace'])
             if value.get('workspace') else None))
 
+
+
+def create_failure_kind(error):
+    """Bounded diagnostic category only. Never infer acceptance or retry from it."""
+    import asyncio
+    import httpx
+    from sandbox_harness.common.contracts.sandbox_contracts import (
+        SandboxCreateOutcomeUnknown, SandboxProviderError, SandboxEndpointUnavailable)
+    if isinstance(error,asyncio.CancelledError):
+        return "interrupted"
+    cause=error
+    for _ in range(4):
+        if isinstance(cause,(TimeoutError,httpx.TimeoutException)):
+            return "timeout"
+        if isinstance(cause,httpx.TransportError):
+            return "transport"
+        if isinstance(cause,SandboxEndpointUnavailable):
+            return "endpoint"
+        if cause.__cause__ is None:
+            break
+        cause=cause.__cause__
+    if isinstance(error,SandboxCreateOutcomeUnknown):
+        return "provider_unknown"
+    if isinstance(error,SandboxProviderError):
+        return "provider_error"
+    return "internal_error"

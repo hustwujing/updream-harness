@@ -698,3 +698,30 @@ timeouts, early exit after eight misses and lease fencing remain mandatory.
 This optimization covers whole-block relocation; it cannot resynchronize
 arbitrary sub-block shifts. See tests/test_operations_ten.py and
 tests/test_runtime_client.py.
+
+### Sandbox allocation safety and reporting
+
+Cold Primary sandboxes with durable ownership use the shorter of the normal
+lifetime and `allocation_provision_ttl_seconds` during creation. Persist the
+handle before renewing to normal lifetime and binding to a Turn. The stored
+creation request remains authoritative across a rollout. When a Provider
+result is unknown, do not shorten the lifetime already recorded. Continue
+requiring the safety margin, an unstarted terminal Turn and a fresh scoped
+inventory observation. No existing attached sandbox, warm reserve or accepted
+execution is replaced by this optimization.
+
+An empty Job inventory result only proves absence when its observation started
+after the frozen provisioning lifetime plus safety window. A request that
+straddles this boundary must be observed again. During replacement,
+`allocation_max_overlaps` limits simultaneous overlapping dispatched Jobs per
+namespace and Provider (default 1, 0 waits for prior release). Blocked creates
+stay PENDING, retaining their reservations. Unrelated creates, observation,
+cancellation and cleanup remain eligible. The original generation keeps its
+cleanup ownership. Monitor the age of pending work when reducing the limit.
+
+Unknown creation causes use fixed categories in sandbox audit events.
+Resolved ownership hides the historical diagnostic from current state.
+Monitor the ten-minute sandbox-health report described in
+`deploy/ali/efficiency/README.md`. Provider inventory failures cannot change
+ownership or authorize resource release. Regress with `test_sandbox_health.py`,
+`test_sandbox_ownership.py` and the isolated PostgreSQL allocation races.

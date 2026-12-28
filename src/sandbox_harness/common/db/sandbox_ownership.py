@@ -11,11 +11,11 @@ from datetime import timedelta
 
 from sqlalchemy import func, or_, select
 
-from sandbox_harness.common.contracts.domain import TERMINAL, TurnState, now
+from sandbox_harness.common.contracts.domain import identifier, TERMINAL, TurnState, now
 from sandbox_harness.common.contracts.sandbox_contracts import SandboxHandle
-from sandbox_harness.common.sandbox.allocation_identity import encode_request
+from sandbox_harness.common.sandbox.allocation_identity import encode_request, create_failure_kind
 from .domain_database import DomainLifecycle, DomainScope
-from .models import ThreadRow, TurnRow, canonical_digest, canonical_json, utc_datetime
+from .models import SandboxAuditRow, ThreadRow, TurnRow, canonical_digest, canonical_json, utc_datetime
 from .ownership_models import SandboxOwnershipRow
 
 
@@ -61,6 +61,8 @@ class SandboxOwnership:
         result = {name: getattr(row, name) for name in ("id", "namespace", "provider", "allocation_id",
             "owner_id", "thread_id", "profile_key", "state", "operation_id", "claim_owner", "claim_generation",
             "claim_expires_at", "retained_until", "error_code", "request_json")}
+        if row.state=="RELEASED":
+            result["error_code"]=""
         result["handle"] = json.loads(row.handle_json) if row.handle_json else None
         return result
 
@@ -69,16 +71,33 @@ class SandboxOwnership:
             row = await db.get(SandboxOwnershipRow, identity)
             return self._view(row) if row and row.namespace == self.namespace else None
 
+    @staticmethod
+    def _same_intent(row, request):
+        # A rollout may change provisioning duration. Never mutate the lifetime
+        # of a previously issued intent or relax any other identity field.
+        candidate=json.loads(encode_request(request))
+        candidate["ttl_seconds"]=json.loads(row.request_json)["ttl_seconds"]
+        return canonical_digest(candidate)==row.request_digest
+
+    async def note_create_uncertain(self, identity, error):
+        async with self.core.transaction() as db:
+            row=await db.get(SandboxOwnershipRow,identity,with_for_update=True)
+            if not row or row.namespace!=self.namespace or row.state!="CREATING":
+                return
+            row.error_code="primary_create_"+create_failure_kind(error)
+            db.add(SandboxAuditRow(id=identifier(),thread_id=row.thread_id,owner_id=row.owner_id,
+                action="primary.create.unknown",created_at=now(),
+                detail_json=canonical_json({"reason":row.error_code,"allocation_key":row.id})))
+
     async def resume_create(self, owner_id, thread_id, request):
         """Return the immutable existing intent; never authorizes a second create."""
         identity = self.identity(request.profile.provider, request.allocation_id)
-        digest = canonical_digest(json.loads(encode_request(request)))
         async with self.core.connections() as db:
             row = await db.get(SandboxOwnershipRow, identity)
             if row is None:
                 return None
             if (row.namespace != self.namespace or row.owner_id != owner_id
-                    or row.thread_id != thread_id or row.request_digest != digest):
+                    or row.thread_id != thread_id or not self._same_intent(row,request)):
                 raise ValueError("sandbox_ownership_identity_conflict")
             return self._view(row)
 
@@ -140,12 +159,17 @@ class SandboxOwnership:
             await self.core.handoff._identity_lock(db, "sandbox-ownership", identity)
             row = await db.get(SandboxOwnershipRow, identity)
             if row:
-                if row.owner_id != owner_id or row.thread_id != thread_id or row.request_digest != digest:
+                if row.owner_id != owner_id or row.thread_id != thread_id or not self._same_intent(row,request):
                     raise ValueError("sandbox_ownership_identity_conflict")
                 if (row.state == "RELEASED" and row.absent_confirmed_at is not None
                         and row.capacity_released_at is not None):
                     version = await self.core.lifecycle.admit(db, owner_id, thread_id)
                     timestamp=now()
+                    if capacity_limit:
+                        await self.lock_capacity(db)
+                        if await self.occupied_capacity(db,exclude_reservation_for=request.allocation_id)>=capacity_limit:
+                            raise RuntimeError("sandbox_ownership_capacity_wait")
+                    row.request_json, row.request_digest = encoded, digest
                     row.state = "CREATING"
                     row.owner_generation = version.owner_generation
                     row.thread_generation = version.thread_generation
@@ -212,7 +236,7 @@ class SandboxOwnership:
             row = await db.get(SandboxOwnershipRow, identity)
             if row:
                 if (row.owner_id != owner_id or row.thread_id != thread_id
-                        or row.request_digest != digest or row.handle_json != canonical_json(handle.to_mapping())):
+                        or not self._same_intent(row,request) or row.handle_json != canonical_json(handle.to_mapping())):
                     raise ValueError("sandbox_ownership_identity_conflict")
                 return identity
             thread = await db.scalar(select(ThreadRow).where(ThreadRow.id == thread_id,
@@ -259,6 +283,7 @@ class SandboxOwnership:
                     or row.thread_generation != version.thread_generation):
                 raise RuntimeError("sandbox_ownership_generation_stale")
             row.state = "LIVE"
+            row.error_code = ""
             row.retained_until = None
             row.next_attempt_at = None
             row.claim_owner, row.claim_expires_at = "", None
@@ -339,6 +364,7 @@ class SandboxOwnership:
             if row.state != "RELEASED":
                 timestamp = now()
                 row.state = "RELEASED"
+                row.error_code = ""
                 row.absent_confirmed_at = row.absent_confirmed_at or timestamp
                 row.capacity_released_at = timestamp
                 row.claim_owner, row.claim_expires_at = "", None
@@ -481,6 +507,7 @@ class SandboxOwnership:
                 raise RuntimeError("sandbox_absence_not_proven")
             timestamp=now()
             row.state, row.capacity_released_at, row.updated_at = "RELEASED", timestamp, timestamp
+            row.error_code = ""
             row.claim_owner, row.claim_expires_at = "", None
             row.retained_until, row.next_attempt_at = None, None
             if row.handle_json:
