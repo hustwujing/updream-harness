@@ -34,6 +34,8 @@ async def run_model(client: httpx.AsyncClient, harness: str, model: str) -> dict
     })
     response.raise_for_status()
     thread = response.json()
+    from traffic_registry import record
+    record(thread["id"],"smoke")
     prompt = f"""Work in the sandbox. Write /workspace/project/model_smoke.py using only Python's standard library. The program must create /workspace/outputs/model-smoke.json with exactly this JSON object: {{"harness":"{harness}","model":"{model}","result":"{expected}"}}. Execute the program, parse the resulting JSON to verify every value, then reply briefly. Do not merely describe code."""
     response = await client.post(f"api/threads/{thread['id']}/turns", json={
         "message": prompt, "attachments": [], "idempotency_key": "model-smoke-" + uuid.uuid4().hex,

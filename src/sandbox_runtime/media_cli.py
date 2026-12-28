@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from . import tool_io, catalog_output, tool_guides
 
+import re
+import subprocess
+import tempfile
 import hashlib
 import json
 import os
@@ -36,13 +39,73 @@ def default_idempotency_key(payload: dict) -> str:
     return "sandbox-media-" + hashlib.sha256(encoded).hexdigest()
 
 
+WORKSPACE = Path("/workspace")
+
+
+def render_preflight(args):
+    """Decode and encode one frame locally. Never create the requested output."""
+    def fail(action):
+        raise tool_io.ToolFailure("tool_input_invalid",phase="input_validation",guidance=action)
+
+    def local(value):
+        path=Path(value).resolve()
+        if not path.is_relative_to(WORKSPACE.resolve()):
+            fail("Choose a local path under /workspace.")
+        return path
+
+    output=local(args.output)
+    if output.exists() or not output.parent.is_dir():
+        fail("Choose an unused output name in an existing directory.")
+    try:
+        with tempfile.TemporaryFile(dir=output.parent):
+            pass
+    except OSError:
+        fail("Choose a writable output directory.")
+    if not 1<=len(args.input)<=8 or not re.fullmatch(r"[A-Za-z0-9_]{1,48}",args.encoder):
+        fail("Use one to eight inputs and one video encoder name.")
+    if len(args.vf)>256 or any(not re.fullmatch(
+            r"(?:hflip|vflip|setsar=1|scale=\d{1,4}:\d{1,4}|fps=\d{1,3}|format=[a-z0-9_]{1,32})",item)
+            for item in args.vf.split(",") if args.vf):
+        fail("Use simple scale, fps, format, setsar=1 or flip filters. Test complex graphs separately.")
+    def check(command,action):
+        try:
+            subprocess.run(command,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL,timeout=6,check=True)
+        except (OSError,subprocess.SubprocessError):
+            fail(action)
+    if args.font:
+        if not re.fullmatch(r"[\w .-]{1,80}",args.font):
+            fail("Specify a font family name.")
+        check(["fc-list","-q",":family="+args.font],"Check the requested font family with fc-list.")
+    for index,value in enumerate(args.input,1):
+        source=local(value)
+        if not source.is_file():
+            fail(f"Check input {index} and reuse an existing verified intermediate.")
+        command=["ffmpeg","-nostdin","-v","error","-xerror","-threads","1","-filter_threads","1",
+                 "-protocol_whitelist","file","-format_whitelist","mov,matroska,webm,avi,mpegts,mp4,png_pipe,jpeg_pipe,webp_pipe",
+                 "-i",str(source),"-map","0:v:0","-frames:v","1","-threads","1","-c:v",args.encoder]
+        if args.vf:
+            command.extend(["-vf",args.vf])
+        check(command+["-f","null","-"],
+              f"Check input {index} with ffprobe, the encoder, filters and the six-second sample limit.")
+    print(json.dumps({"valid":True,"submitted":False,"sample_frames_per_input":1}))
+    return 0
+
+
 @tool_io.guarded("media")
 def main(argv: list[str] | None = None) -> int:
     parser = tool_io.Parser(prog="sandbox-media")
     sub = parser.add_subparsers(dest="command", required=True)
     tool_guides.add_guide(sub, media=True)
+    probe=sub.add_parser("preflight",help="Check local video inputs and sample one encoded frame")
+    probe.add_argument("--input",action="append",required=True)
+    probe.add_argument("--output",required=True)
+    probe.add_argument("--encoder",default="libx264")
+    probe.add_argument("--vf",default="")
+    probe.add_argument("--font")
     prepare = sub.add_parser("prepare", help="Emit a canonical confirmation payload")
     prepare.add_argument("kind", choices=("image", "video", "audio", "model3d"))
+    prepare.add_argument("--validate",action="store_true",help="Check request without submission or quote")
     prepare.add_argument("--model", required=True)
     prepare.add_argument("--parameters", default="{}")
     prepare.add_argument("--generation-mode", default="")
@@ -69,6 +132,7 @@ def main(argv: list[str] | None = None) -> int:
     promote.add_argument("--job-id", required=True)
     promote.add_argument("--output-role", choices=("workspace", "delivery"), required=True)
     args = parser.parse_args(argv)
+    if args.command=="preflight":return render_preflight(args)
     if args.command=="guide":return tool_guides.show_guide(args)
     if args.command=="catalog":catalog_output.validate(parser,args)
     if args.command == "prepare":
@@ -97,6 +161,9 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("invalid media draft: " + validation_message(exc))
         except ValueError as exc:
             parser.error("invalid media parameters: " + str(exc))
+        if args.validate:
+            print(json.dumps({"valid":True,"submitted":False,"scope":"request_contract"}))
+            return 0
     base = os.environ.get("HARNESS_GATEWAY_URL", "").rstrip("/")
     if not base:
         print(json.dumps({"error_code":"tool_access_denied","error":"HARNESS_GATEWAY_URL is not configured"}))

@@ -1,7 +1,7 @@
 """Payload-free structured logs, OTel context and bounded asynchronous persistence."""
 from __future__ import annotations
 import asyncio
-from sandbox_harness.common.contracts.tool_registry import ERRORS as _CLI_ERRORS, TOOLS as _CLI_TOOLS, PHASES
+from sandbox_harness.common.contracts.tool_registry import ERRORS as _CLI_ERRORS, TOOLS as _CLI_TOOLS, PHASES, COMMANDS, READS
 import atexit
 from collections import deque
 from contextlib import contextmanager
@@ -240,15 +240,21 @@ def observed(name, *, new_trace=False):
 def _tool_identity(payload):
     # Classify only a direct executable, never arguments, snippets or free text.
     detail=payload.get("detail")
-    if not isinstance(detail,dict):return "native",None
+    if not isinstance(detail,dict):return "native",None,False
     command=detail.get("command") or detail.get("cmd")
-    if not isinstance(command,str):return "native",None
+    if not isinstance(command,str):return "native",None,False
     match=re.match(r"""^\s*(?:(?:/bin/)?(?:bash|sh)\s+-l?c\s+['"]?)?(?:/usr/local/bin/)?sandbox-([a-z-]+)(?:\s|$)""",command[:256])
     operation=match[1] if match and match[1] in _CLI_TOOLS else "native"
+    if any(separator in command for separator in ("|",";","&&","\n")):
+        operation="native"
     # Equality only, scoped to this execution. Never persist the command or fingerprint.
-    if len(command)>65536 or not command.strip() or detail.get("truncated"):return operation,None
+    if len(command)>65536 or not command.strip() or detail.get("truncated"):return operation,None,False
     identity=json.dumps([command,str(detail.get("cwd") or "")[:4096]]).encode()
-    return operation,hashlib.sha256(identity).digest()
+    subcommand=re.match(r"([a-z-]+)\b",command[match.end():].lstrip()) if match else None
+    write=bool(subcommand and subcommand[1] in COMMANDS.get(operation,{})
+               and operation+"."+subcommand[1] not in READS
+               and not re.search(r"(?:^|\s)--(?:validate|example|schema|help)\b",command))
+    return operation,hashlib.sha256(identity).digest(),write
 
 
 def _result_marker(payload):
@@ -263,6 +269,16 @@ def _result_marker(payload):
     return hashlib.sha256(value.encode("utf-8","replace")).digest()
 
 
+_NATIVE_FAILURES = tuple((re.compile(pattern,re.M),code) for pattern,code in (
+    (r"^curl: \(22\) The requested URL returned error: 403\b|^PermissionError: ","native_access_denied"),
+    (r"^ModuleNotFoundError: |^[^\n]{1,180}: command not found$","native_dependency_missing"),
+    (r"^FileNotFoundError: |^Error opening input file |^[^\n]{1,180}: No such file or directory$","native_path_missing"),
+    (r"^curl: \(28\) |^subprocess.TimeoutExpired: |^command timed out after ","native_timeout"),
+    (r"^AssertionError(?::|$)","native_assertion_failed"),
+    (r"^Conversion failed!|^Error initializing filter|^Unknown encoder |^No such filter:","native_render_failed"),
+))
+
+
 def tool_diagnostic(payload):
     # Display and telemetry only. Tool output never authorizes retry or changes state.
     result=payload.get("result")
@@ -270,7 +286,10 @@ def tool_diagnostic(payload):
         result=result.get("aggregatedOutput") or result.get("stderr") or result.get("stdout") or result
     if isinstance(result,str):
         try:result=json.loads(result[:4096].lstrip().split("\n",1)[0])
-        except (ValueError,RecursionError):return {}
+        except (ValueError,RecursionError):
+            sample=result[:2048]+"\n"+result[-2048:] if len(result)>4096 else result
+            return next(({"error_code":code} for pattern,code in _NATIVE_FAILURES
+                         if pattern.search(sample)),{})
     if not isinstance(result,dict):return {}
     code=result.get("error_code") or result.get("code") or result.get("detail") or result.get("error")
     if isinstance(code,dict):code=code.get("code")
@@ -310,19 +329,20 @@ class ToolObservations:
             if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,64}',name):name='tool'
             attrs={**_CONTEXT.get(),**sanitize({'execution_id':execution_id,'tool_id':tool_id,'tool_name':name})}
             span=_PROVIDER.get_tracer('updream-harness').start_span('harness.tool',attributes=attrs)
-            operation,fingerprint=_tool_identity(payload)
-            self.active[tool_id]=(span,time.monotonic(),execution_id,name,operation,fingerprint)
+            operation,fingerprint,write=_tool_identity(payload)
+            self.active[tool_id]=(span,time.monotonic(),execution_id,name,operation,fingerprint,write)
             with trace.use_span(span,end_on_exit=False):event('runtime.tool.started',execution_id=execution_id,tool_id=tool_id,tool_name=name)
         elif kind=='tool_finished':
             failed=bool(payload.get('is_error'))
             code=payload.get("error_code")
             fields=self._finish(tool_id,'failed' if failed else 'success',
-                         code if failed and isinstance(code,str) and code in _CLI_ERRORS else "", _result_marker(payload))
+                         code if failed and isinstance(code,str) and code in _CLI_ERRORS else "", _result_marker(payload),
+                         bool(payload.get("tool_outcome_unknown")))
             if fields:payload.update(fields)
-    def _finish(self,tool_id,outcome,code="",marker=None):
+    def _finish(self,tool_id,outcome,code="",marker=None,unknown=False):
         value=self.active.pop(tool_id,None)
         if not value:return
-        span,start,execution_id,name,operation,fingerprint=value
+        span,start,execution_id,name,operation,fingerprint,write=value
         identity=(execution_id,fingerprint,code) if fingerprint and code and outcome=="failed" else None
         self.consecutive=(self.consecutive+1 if identity==self.previous else 1) if identity else 0
         self.previous=identity
@@ -341,10 +361,14 @@ class ToolObservations:
                        if key and entry[1]==key and now-entry[0]<=120),None)
         equal=bool(previous and marker and previous[2]==marker and previous[3]==outcome)
         unchanged=previous[4]+1 if equal else 0
-        self.calls.append((now,key,marker,outcome,unchanged))
+        self.calls.append((now,key,marker,outcome,unchanged,unknown))
         self.failed_run=self.failed_run+1 if outcome=='failed' else 0
         diagnostics={"tool_consecutive_errors":self.failed_run}
+        if key and outcome=="success" and previous and previous[3]=="failed" and previous[0]<=start and not previous[5]:
+            diagnostics["tool_recovery_ms"]=round((now-previous[0])*1000)
         if key:
+            if previous and write:
+                diagnostics["tool_repeated_write"]=True
             diagnostics.update(tool_repeated=bool(previous),tool_unchanged_repeats=unchanged)
         duration=round((now-start)*1000,3)
         span.set_attribute('updream.operation',operation)

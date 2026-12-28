@@ -21,6 +21,8 @@ async def wait(client,turn_id,timeout=180):
 
 async def start(client,title,prompt):
  thread=(await client.post("api/threads",json={"harness":"claude","model":"claude-sonnet-5-5","reasoning_level":"standard","title":title})).json()
+ from traffic_registry import record
+ record(thread["id"],"fault")
  response=await client.post(f"api/threads/{thread['id']}/turns",json={"message":prompt,"attachments":[],"idempotency_key":"fault-"+uuid.uuid4().hex,"delivery_mode":"start"});response.raise_for_status()
  return thread,response.json()
 

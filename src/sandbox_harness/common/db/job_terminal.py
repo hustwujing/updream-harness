@@ -10,6 +10,7 @@ from sandbox_harness.common.contracts.domain import (ItemType, ThreadControlStat
 from sandbox_harness.common.contracts.job_contracts import (JobGroupState, JobOutboxView, JobState, JobView, TERMINAL_JOB_STATES, OutputDisposition)
 from sandbox_harness.common.contracts.public_errors import (public_job_result)
 from sandbox_harness.common.observability.observability import business_metric, canonical_traceparent, event
+from .models import JobDisplayActivityRow
 from .models import (AuthorizationSnapshotRow, BudgetAccountRow, BudgetLedgerRow, BudgetReservationRow, ItemRow, JobArtifactRow, JobAttemptRow, JobCleanupRow, JobGroupRow, JobLeaseRow, JobOutboxRow, JobRow, ResourceReservationRow, ThreadControlRow, ThreadRow, TurnRow, canonical_json, utc_datetime)
 
 
@@ -86,11 +87,29 @@ class JobTerminalTransactions:
                 job = await db.get(JobRow, job_id, with_for_update=True)
                 if job.generation != expected_generation:
                     raise RuntimeError("stale_job_generation")
+                if (result or {}).get("error_code")=="artifact_collection_cardinality_invalid":
+                    effective=dict(result)
+                    effective.pop("prior_tool_error",None)
+                    if job.terminal_at:
+                        hint=json.loads(job.result_json).get("prior_tool_error")
+                    else:
+                        started=select(JobAttemptRow.started_at).where(
+                            JobAttemptRow.job_id==job.id,
+                            JobAttemptRow.generation==job.generation).scalar_subquery()
+                        activity=JobDisplayActivityRow
+                        prior=await db.scalar(select(activity.payload_json).where(
+                            activity.job_id==job.id,activity.kind=="tool",activity.status=="failed",
+                            activity.created_at>=started).order_by(activity.cursor_sequence.desc()).limit(1))
+                        hint=json.loads(prior).get("error_code") if prior else None
+                    if hint=="native_access_denied":
+                        effective["prior_tool_error"]=hint
+                    encoded=canonical_json(effective)
+                    digest=hashlib.sha256(encoded.encode()).hexdigest()
                 if (job.adapter=="reviewer-harness" and state in TERMINAL_JOB_STATES
                         and state!=JobState.SUCCEEDED):
                     gate=await self.apply_review_gate(job_id,
                         execution_error="reviewer_"+state.value.lower(),_db=db)
-                    effective={**(result or {}),"review_gate":gate}
+                    effective={**json.loads(encoded),"review_gate":gate}
                     encoded=canonical_json(effective);digest=hashlib.sha256(encoded.encode()).hexdigest()
                 if JobState(job.state) in TERMINAL_JOB_STATES:
                     if job.state == state.value and job.result_digest == digest:
@@ -106,6 +125,10 @@ class JobTerminalTransactions:
                     job.updated_at = now()
                     if state in TERMINAL_JOB_STATES:
                         job.terminal_at = now()
+                        await db.execute(update(JobDisplayActivityRow).where(
+                            JobDisplayActivityRow.job_id==job.id,JobDisplayActivityRow.kind=="tool",
+                            JobDisplayActivityRow.status=="in_progress").values(
+                                status="interrupted",updated_at=job.terminal_at))
                         await self._close_job_model_activities_locked(db,job,job.terminal_at)
                         attempt = (await db.execute(select(JobAttemptRow).where(
                             JobAttemptRow.job_id == job.id,

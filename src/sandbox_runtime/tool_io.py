@@ -161,6 +161,12 @@ _GUIDANCE={
     "task_decision_conflict":"A different decision was recorded. Do not replace it.",
     "artifact_size_mismatch":"Fetch the original artifact again. Do not regenerate it.",
     "artifact_digest_mismatch":"Keep the previous file. Fetch the original artifact again.",
+    "native_access_denied":"Check permissions or upload the source.",
+    "native_path_missing":"Check paths and previous outputs.",
+    "native_dependency_missing":"Check available commands and dependencies.",
+    "native_timeout":"Check existing results and reduce scope.",
+    "native_render_failed":"Check codec and filter settings.",
+    "native_assertion_failed":"Check intermediate results.",
     "request_invalid":"Check required fields, types and the current schema.",
 }
 

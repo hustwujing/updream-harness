@@ -29,6 +29,10 @@ class JobActivityTransactions:
                                     status:str,timestamp:datetime)->None:
         instruction=projection_instruction(kind,payload,status,sequence)
         if not instruction:return
+        if instruction.kind=="tool" and instruction.status=="in_progress":
+            job=await db.get(JobRow,job_id)
+            if job.terminal_at is not None:
+                return
         row=(await db.execute(select(JobDisplayActivityRow).where(
             JobDisplayActivityRow.job_id==job_id,
             JobDisplayActivityRow.projection_key==instruction.key).with_for_update())).scalar_one_or_none()
@@ -53,7 +57,7 @@ class JobActivityTransactions:
     async def append_job_activity(self, job_id: str, sequence: int, kind: str,
                                   payload: dict, *, status: str = "in_progress") -> dict:
         async with self.connections.begin() as db:
-            job=await db.get(JobRow,job_id)
+            job=await db.get(JobRow,job_id,with_for_update=True)
             if not job:raise KeyError('job_not_found')
             row=(await db.execute(select(JobActivityRow).where(JobActivityRow.job_id==job_id,
                 JobActivityRow.sequence==sequence).with_for_update())).scalar_one_or_none()
@@ -62,6 +66,8 @@ class JobActivityTransactions:
                 if row.kind!=kind or json.loads(row.payload_json)!=payload:
                     raise RuntimeError('job_activity_sequence_conflict')
                 return self.job_activity_view(row)
+            if kind=='tool_finished':
+                status='failed' if payload.get('is_error') else 'completed'
             row=JobActivityRow(id=identifier(),job_id=job_id,sequence=sequence,kind=kind,
                 status=status,summary=summary,payload_json=canonical_json(payload),
                 created_at=timestamp,updated_at=timestamp);db.add(row)
@@ -102,6 +108,8 @@ class JobActivityTransactions:
                 JobActivityRow.job_id==job_id).order_by(
                 JobActivityRow.sequence.desc()).limit(1))).scalar_one_or_none() or 0
             timestamp=now();summary=str(payload.get('name') or payload.get('text') or kind)[:1000]
+            if kind=='tool_finished':
+                status='failed' if payload.get('is_error') else 'completed'
             row=JobActivityRow(id=identity,job_id=job_id,sequence=last+1,kind=kind,
                 status=status,summary=summary,payload_json=canonical_json(encoded),
                 created_at=timestamp,updated_at=timestamp);db.add(row)

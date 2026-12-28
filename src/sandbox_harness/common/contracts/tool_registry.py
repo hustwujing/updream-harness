@@ -14,7 +14,7 @@ COMMANDS = {
     "job": {"guide":"@local","catalog":"capabilities","prepare":"mode","delegate":"mode","edit":"id",
             "draft":"id","group":"group jobs","job":"id","inspect":"artifact_id sha256 size",
             "cancel-group":"jobs","cancel-job":"id"},
-    "media": {"guide":"@local","prepare":"id requires_confirmation","commit":"status draft_count","status":"id",
+    "media": {"preflight":"@local","guide":"@local","prepare":"id requires_confirmation","commit":"status draft_count","status":"id",
               "catalog":"models","cancel":"id","fetch":"@stream","promote":"job_id output_role"},
     "preview": {"start":"id status","status":"id status","stop":"id status"},
     "progress": {"publish":"accepted replayed"},
@@ -27,7 +27,7 @@ COMMANDS = {
 }
 READS = frozenset("""
 artifact.fetch background.list background.status background.wait job.catalog job.draft job.group
-job.job job.inspect job.guide media.guide media.catalog media.status media.fetch preview.status site.status skill.list skill.audit
+job.job job.inspect job.guide media.guide media.preflight media.catalog media.status media.fetch preview.status site.status skill.list skill.audit
 """.split())
 TOOLS = frozenset(COMMANDS) | {"browser-screenshot","browser-render","transcribe"}
 PHASES = frozenset(("input_validation","submission","status","execution","collection","validation","cleanup"))
@@ -80,6 +80,12 @@ ERRORS = {
     "user_skill_not_found": "未找到技能，请检查是否已启用。",
     "job_child_network_denied": "子任务没有访问该网站的权限。请由主任务获取获准的资料，再作为输入交给子任务。",
     "job_incompatible_runtime_requirements": "子任务的技能或依赖无法在同一环境运行。请检查兼容组合，或拆分独立步骤。",
+    "native_access_denied":"此前访问被拒绝，请核对素材权限或直接上传。",
+    "native_path_missing":"找不到文件或目录，请检查输入路径和上一步产物。",
+    "native_dependency_missing":"命令或依赖缺失，请检查运行环境。",
+    "native_timeout":"命令超时，请缩小处理范围并检查已有结果。",
+    "native_render_failed":"媒体处理失败，请检查编码器和滤镜参数。",
+    "native_assertion_failed":"脚本校验未通过，请检查中间结果。",
     "request_invalid": "请求参数校验未通过。请核对必填字段、参数类型和允许的取值。",
     "job_adapter_must_match_descriptor_id": "任务类型与执行器不匹配。请按任务目录中的模板重新填写。",
     "provider_preflight_invalid_reference_bindings_mismatch": "参考素材与任务输入不匹配。请核对素材和用途。",

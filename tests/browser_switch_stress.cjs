@@ -58,11 +58,19 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  assert.equal(counts.items||0,0,'initial page must arrive with the Turn snapshot');
  assert.ok(counts.turns>=180&&counts.turns<220,'opening a stream must not double the reads');
  assert.ok(counts.controls>=180&&counts.panels>0);
+ // React installs delegated events on document.body when the graph portal
+ // first mounts. Measure that container separately from retained page handlers.
+ const bodyListeners=async()=>{
+  const {result}=await session.send('Runtime.evaluate',{expression:'document.body'});
+  try{return (await session.send('DOMDebugger.getEventListeners',{objectId:result.objectId,depth:0})).listeners.length}
+  finally{await session.send('Runtime.releaseObject',{objectId:result.objectId})}
+ };
+ const beforePortal=await bodyListeners();
  await p.getByRole('button',{name:'打开运行图'}).click();
  await p.locator('.execution-graph-canvas').waitFor({timeout:6000});
  assert.equal(counts['execution-graph'],1);
  await p.getByRole('button',{name:'关闭运行图'}).click();
- const afterClose=counts['execution-graph'];
+ let afterClose=counts['execution-graph'];
  await p.waitForTimeout(6200);
  assert.equal(counts['execution-graph'],afterClose);
  console.log('first open and closed polling verified');
@@ -78,6 +86,16 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  }
  if(hours){
   const baseline=samples.at(-1);
+  const mounted=await bodyListeners();
+  for(let i=0;i<10;i++){
+   await p.getByRole('button',{name:'打开运行图'}).click();
+   await p.locator('.execution-graph-canvas').waitFor({timeout:6000});
+   await p.getByRole('button',{name:'关闭运行图'}).click();
+   await p.locator('.execution-graph-canvas').waitFor({state:'detached'});
+  }
+  afterClose=counts['execution-graph'];
+  console.log(JSON.stringify({beforePortal,mounted,afterTen:await bodyListeners()}));
+  assert.equal(await bodyListeners(),mounted,'graph portal leaked handlers on remount');
   for(let i=0;i<hours*60;i++){
    await p.clock.fastForward(60000);
    await p.waitForTimeout(35);
@@ -88,7 +106,8 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   assert.equal(errors+failed,0);
   assert.equal(counts['execution-graph'],afterClose);
   assert.ok(m.JSHeapUsedSize-baseline.JSHeapUsedSize<8*1024*1024);
-  assert.ok(m.JSEventListeners-baseline.JSEventListeners<100);
+  assert.equal(await bodyListeners(),mounted);
+  assert.ok(m.JSEventListeners-baseline.JSEventListeners-(mounted-beforePortal)<100);
  }
  }finally{await b.close()}
 })().catch(e=>{console.error(e.message.slice(0,120));process.exitCode=1});

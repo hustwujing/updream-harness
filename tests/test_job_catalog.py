@@ -171,7 +171,8 @@ def test_runtime_instructions_route_controlled_operations_through_job_catalog():
     assert 'each requested output filename has a matching MIME pattern' in RUNTIME_INSTRUCTIONS
     assert 'sandbox-media catalog' in GUIDES['media']
     assert 'ordinary Sandbox cannot see the host device' in RUNTIME_INSTRUCTIONS
-    assert 'only confirmation channel' in RUNTIME_INSTRUCTIONS
+    assert 'only confirmation channel' in GUIDES['jobs']
+    assert 'Never duplicate or self-confirm it' in RUNTIME_INSTRUCTIONS
     assert 'A progress sentence is not execution' in RUNTIME_INSTRUCTIONS
     assert 'must not reopen an objective' in RUNTIME_INSTRUCTIONS
     assert 'finite set of contract-derived acceptance checks' in RUNTIME_INSTRUCTIONS

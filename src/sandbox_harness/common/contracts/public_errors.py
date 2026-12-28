@@ -108,6 +108,9 @@ def public_job_result(value: dict | None, *, identity: str, origin: str) -> dict
     if safe["side_effect_state"] == "unknown" and code not in {
             "provider_submission_outcome_unknown", "provider_result_unresolved", "provider_cancel_outcome_unknown"}:
         safe["error_guidance"] = "无法确认操作是否已经生效。请先核对原任务状态，不要重复提交。"
+    if (code=="artifact_collection_cardinality_invalid"
+            and source.get("prior_tool_error")=="native_access_denied"):
+        safe["error_guidance"]+=" 排查线索：此前有工具访问被拒绝，尚未确认与本次失败有关。请核对素材权限或直接上传。"
     # Retry describes the same execution, never permission to create paid work.
     contract=JOB_ERROR_CONTRACTS.get(code)
     if (not contract or not contract.retryable or not safe["retryable"]

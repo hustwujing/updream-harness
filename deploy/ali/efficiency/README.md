@@ -73,3 +73,21 @@ switch P95 under 100 ms and API P95 under 300 ms, checks bounded heap/listener
 growth across 180 switches and advances a virtual clock in minute steps for
 two hours by default. This is an accelerated idle-timer test, not a wall-clock
 soak or a production SLA. Browser smoke uses an isolated API and disables models.
+
+### Tool recovery report
+
+The daily `tool_recovery` section groups primary Turns, internal continuations
+and child Jobs by operator-recorded smoke, acceptance and fault traffic.
+Only local privileged launchers append SHA-256 Thread IDs to
+`.data/tool-traffic.tsv`. Missing labels stay unattributed. Legacy totals
+still cover all traffic. Do not infer user traffic from titles or prompts.
+
+`first_observed` counts identifiable commands without a matching command
+in the previous 12 calls and 120 seconds of this execution. Recovery measures
+elapsed time from a known failed result to the next successful identical
+command started afterwards. It does not prove the underlying issue was fixed.
+Repeated write candidates need independent receipt checks to confirm duplicate
+effects. Token counts cover ledger entries after the first failure per Turn
+or Job within the reporting window, including unrelated work. A later delivery
+requires a visible nonpartial artifact in that scope. Older clients without
+repeat or recovery fields cannot contribute to those measurements.

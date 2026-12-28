@@ -41,6 +41,8 @@ def verify_runtime(started,version,turn):
 
 
 async def submit(client,thread,message):
+    from traffic_registry import record
+    record(thread,"acceptance")
     response=await client.post(f'api/threads/{thread}/turns',json={
         'message':message,'delivery_mode':'start','idempotency_key':uuid.uuid4().hex})
     return response.raise_for_status().json()['id']

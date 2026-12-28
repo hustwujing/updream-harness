@@ -200,6 +200,7 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--request", help="JSON object or path to a JSON file")
     mode.add_argument("--example", action="store_true", help="Print a local template with placeholder IDs and digest")
     mode.add_argument("--schema", action="store_true", help="Print the JobGroupCreate JSON Schema locally")
+    prepare.add_argument("--validate",action="store_true",help="Check request without submission or quote")
     prepare.add_argument("--public-title",default="",help="Short user-visible name for this JobGroup")
     delegate = sub.add_parser("delegate", help="Compile compact independent Child Harness tasks",
         epilog=('Artifact outputs require output_disposition=candidate|workspace|delivery. '
@@ -208,6 +209,7 @@ def main(argv: list[str] | None = None) -> int:
     choice.add_argument("--request", help="Compact tasks JSON object or path to a JSON file")
     choice.add_argument("--example",action="store_true",help="Print one valid compact request")
     choice.add_argument("--schema",action="store_true",help="Print the compact request JSON Schema")
+    delegate.add_argument("--validate",action="store_true",help="Check request without submission or quote")
     delegate.add_argument("--public-title",default="",help="Short user-visible name for this JobGroup")
     edit = sub.add_parser("edit", help="Replace the editable members of one JobGroupDraft")
     edit.add_argument("--draft-id", required=True)
@@ -279,7 +281,23 @@ def main(argv: list[str] | None = None) -> int:
                     payload["origin_turn_id"]=turn_id
             if args.public_title:
                 payload["public_title"]=args.public_title
-            JobGroupCreate.model_validate(payload)
+            group=JobGroupCreate.model_validate(payload)
+            if args.validate:
+                if args.command=="prepare":
+                    frozen=tool_io.checked(httpx.get(base+"/v1/execution/catalog",headers=headers,timeout=20))
+                    templates=[row["job_template"] for section in ("child_execution_profiles","operations","capabilities")
+                               for row in frozen.get(section,[]) if row.get("job_template")]
+                    inputs={row["artifact_id"] for row in frozen.get("input_artifacts",[])}
+                    for job in group.jobs:
+                        values=job.model_dump(mode="json")
+                        if not any(all(values.get(k)==v for k,v in template.items()) for template in templates):
+                            raise tool_io.ToolFailure("request_invalid",phase="input_validation",
+                                guidance="Use an exact job_template from sandbox-job catalog.")
+                        if any(item["artifact_id"] not in inputs for item in values["input_artifacts"]):
+                            raise tool_io.ToolFailure("request_invalid",phase="input_validation",
+                                guidance="Select input_artifacts from this Turn's catalog.")
+                print(json.dumps({"valid":True,"submitted":False,"scope":"request_contract"}))
+                return 0
             tool_io.writing()
             response = httpx.post(base + "/v1/job-group-drafts", headers=headers, json=payload, timeout=30)
         elif args.command == "edit":

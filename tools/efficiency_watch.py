@@ -380,6 +380,71 @@ def acquisition_report(paths,since):
     return {key:{'n':len(v),'p95_ms':sorted(v)[math.ceil(len(v)*.95)-1]} for key,v in samples.items()}
 
 
+def traffic_registry(path):
+    import stat
+    try:
+        info=path.lstat()
+    except FileNotFoundError:
+        return {}
+    if not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_mode&0o022 or info.st_nlink!=1:
+        raise PermissionError("unsafe traffic registry")
+    registry={}
+    with path.open() as source:
+        for line in source:
+            key,category=line.strip().split("\t")
+            if category in {"smoke","acceptance","fault"} and len(key)==64:
+                registry[key]=category
+    return registry
+
+
+# Count ledger entries once per Turn/Job from its first failure. This measures
+# associated usage, not causal overhead or the cost of a particular command.
+RECOVERY_SQL="""
+WITH calls AS (
+ SELECT turn_id,''::text job_id,created_at ts,payload_json::jsonb p
+ FROM events WHERE kind='tool_finished' AND created_at>=now()-make_interval(days=>$1)
+ UNION ALL
+ SELECT j.origin_turn_id,j.id,a.created_at,a.payload_json::jsonb
+ FROM job_activities a JOIN jobs j ON j.id=a.job_id
+ WHERE a.kind='tool_finished' AND a.created_at>=now()-make_interval(days=>$1)
+), sessions AS (
+ SELECT turn_id,job_id,count(*) calls,
+ count(*) FILTER(WHERE p->>'is_error'='true') failures,
+ min(ts) FILTER(WHERE p->>'is_error'='true') first_error,
+ count(*) FILTER(WHERE p->>'tool_outcome_unknown'='true') unresolved,
+ count(*) FILTER(WHERE p->>'tool_repeated_write'='true') repeated_writes,
+ count(*) FILTER(WHERE p->>'tool_repeated'='true' AND p->>'tool_operation'=ANY($3::text[])) repeated_cli,
+ count(*) FILTER(WHERE p->>'tool_repeated'='false' AND p->>'is_error'='false') first_ok,
+ count(*) FILTER(WHERE p->>'tool_repeated'='false') first_seen,
+ count(*) FILTER(WHERE p->>'tool_recovery_ms' ~ '^[0-9]{1,6}$') restored,
+ sum(CASE WHEN p->>'tool_recovery_ms' ~ '^[0-9]{1,6}$' THEN (p->>'tool_recovery_ms')::int END) elapsed
+ FROM calls GROUP BY turn_id,job_id
+), labeled AS (
+ SELECT s.*,coalesce($2::jsonb->>encode(sha256(convert_to(t.thread_id,'UTF8')),'hex'),'unattributed') traffic,
+ CASE WHEN job_id<>'' THEN 'child' WHEN t.internal THEN 'continuation'
+      WHEN t.internal=false THEN 'primary' ELSE 'unknown' END AS role,
+ CASE WHEN first_error IS NOT NULL THEN
+ (SELECT sum(amount) FROM usage_ledger l WHERE l.turn_id=s.turn_id AND l.job_id=s.job_id
+ AND l.created_at>first_error AND kind='model_tokens' AND source='gateway' AND unit='token') END tokens,
+ first_error IS NOT NULL AND EXISTS(SELECT 1 FROM items i WHERE i.turn_id=s.turn_id
+ AND i.type='artifact' AND i.created_at>first_error AND i.payload_json::jsonb->>'partial'='false'
+ AND coalesce(i.payload_json::jsonb->>'job_id','')=s.job_id
+ AND i.payload_json::jsonb->>'artifact_id'<>'') delivered
+ FROM sessions s LEFT JOIN turns t ON t.id=s.turn_id
+)
+SELECT traffic,role,sum(calls)::int calls,sum(failures)::int failures,
+ sum(first_seen)::int first_observed,sum(first_ok)::int first_success,
+ sum(restored)::int same_command_recoveries,(sum(elapsed)/nullif(sum(restored),0))::float mean_recovery_ms,
+ sum(repeated_writes)::int repeated_write_candidates,sum(unresolved)::int unknown_outcomes,sum(repeated_cli)::int repeated_cli_calls,
+ count(first_error) failed_scopes,count(*) FILTER(WHERE delivered) delivered_after_failure,
+ sum(tokens)::bigint post_failure_tokens FROM labeled GROUP BY traffic,role ORDER BY traffic,role
+"""
+
+
+async def recovery_report(conn,days,registry):
+    return [dict(row) for row in await conn.fetch(RECOVERY_SQL,days,json.dumps(registry),sorted(TOOLS))]
+
+
 async def run(args):
     url=dotenv_values(args.env_file,interpolate=False)['SANDBOX_HARNESS_CORE_DATABASE_URL']
     conn=await asyncpg.connect(url.replace('postgresql+asyncpg://','postgresql://',1),timeout=5,
@@ -389,6 +454,8 @@ async def run(args):
         async with conn.transaction(readonly=True,isolation='repeatable_read'):
             result=await snapshot(conn,args.days)
             if args.days:
+                registry=traffic_registry(args.env_file.parent.parent/'tool-traffic.tsv')
+                result['tool_recovery']=await recovery_report(conn,args.days,registry)
                 result['patrol'],warnings=await patrol(conn,args.days)
                 result['alerts'].extend(warnings)
                 ledger=await conn.fetch(SQL_WITH_ID,args.days,None)

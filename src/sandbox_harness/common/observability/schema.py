@@ -31,7 +31,7 @@ BUSINESS_FIELDS = frozenset({
     "retained_from", "retry_attempt", "retry_count", "retry_seconds", "reused",
     "returncode", "runtime_bundle_digest", "runtime_sequence", "sandbox_id", "schema_event_name", "skill_count", "source",
     "source_event_id", "source_job_id", "source_instance", "source_service", "source_span_id", "source_trace_id",
-    "tool_repeated", "tool_unchanged_repeats", "tool_consecutive_errors",
+    "tool_repeated", "tool_unchanged_repeats", "tool_consecutive_errors", "tool_recovery_ms", "tool_repeated_write",
     "socket_errno", "state", "state_after", "state_before", "thread_generation", "thread_id", "tool_id", "tool_name", "tool_failure_streak", "tool_recent_failures", "turn_id",
     "stderr_tail", "troubleshooting_id",
     "unknown_field_count", "unknown_fields", "upstream_request_id", "usage_source",
