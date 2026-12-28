@@ -885,3 +885,26 @@ send(type='harness.input.completed',input_ids=[reply['id']],thread_id='native',s
         assert [row["payload"]["input_ids"] for row in execution.events
                 if row.get("payload",{}).get("input_completed")]==[["one"]]
     assert not app.state.interaction_waiters
+
+
+@pytest.mark.parametrize("task,child,requested,expected", [
+    (False,False,True,True),(False,False,False,False),
+    (True,False,True,False),(False,True,True,False)])
+async def test_title_metadata_never_enters_public_text(tmp_path,monkeypatch,task,child,requested,expected):
+    app=runtime(tmp_path,monkeypatch,f"""
+import json,sys
+msg=json.loads(sys.stdin.readline())
+assert ('<vela-title>' in msg['message']) is {expected}
+out='<vela-title>销售趋势分析</vela-title>\\n' if {expected} else ''
+for fragment in out+'正文':
+ print(json.dumps(dict(method='item/agentMessage/delta',params=dict(delta=fragment))),flush=True)
+print(json.dumps(dict(type='harness.input.completed',input_ids=[msg['id']],status='completed')),flush=True)
+""")
+    app.state.task_mode=task
+    app.state.child_mode=child
+    await endpoint(app,"/v1/turns")(runtime_app.TurnRequest(message='hello',request_title=requested))
+    result=await completed(app)
+    assert result['status']=='completed'
+    rows=app.state.execution.events
+    assert ''.join(e['payload']['text'] for e in rows if e.get('kind')=='text_delta')=='正文'
+    assert [e['payload']['title'] for e in rows if e.get('kind')=='thread_title']==(['销售趋势分析'] if expected else [])

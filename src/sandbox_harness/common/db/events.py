@@ -2,6 +2,8 @@
 from __future__ import annotations
 import json
 import re
+import unicodedata
+from .threads import automatic_title_candidate
 from datetime import datetime
 from sqlalchemy import (Text, case, func, select, text, update)
 from sqlalchemy.orm import with_expression
@@ -11,6 +13,18 @@ from sandbox_harness.common.contracts.errors import MODEL_TRANSPORT_CODES, model
 from sandbox_harness.common.contracts.public_errors import public_error_event
 from .models import (EventRow, InteractionRow, ItemRow, ThreadRow, TurnRow, UserSkillRow,canonical_json,
                      utc_datetime)
+
+
+def safe_thread_title(value):
+    if not isinstance(value, str) or not 1 <= len(value) <= 40:
+        return ""
+    if any(unicodedata.category(c).startswith("C") for c in value):
+        return ""
+    title = " ".join(value.split()).strip('「」“”"。')
+    if (not 2 <= len(title) <= 32 or title == "新对话"
+            or re.search(r"[<>@]|://|www\.|(?:sk|ghp)[-_]|[0-9]{7}|[a-z0-9_-]{24,}", title, re.I)):
+        return ""
+    return title
 
 
 def _public_payload(turn_id, kind, payload):
@@ -53,6 +67,16 @@ class EventsTransactions:
                         item_id=previous.item_id, payload=json.loads(previous.payload_json), created_at=previous.created_at)
             payload = _public_payload(turn_id, value.kind.value, dict(value.payload))
             timestamp = now()
+            if value.kind == EventKind.THREAD_TITLE:
+                title = safe_thread_title(payload.get("title"))
+                payload = {}
+                if (title and not turn.task_mode and not turn.internal and lease_owner
+                        and execution_id and turn.runtime_execution_id == execution_id
+                        and turn.state in {"RUNNING", "AWAITING_USER"} and not turn.cancel_requested):
+                    thread = await db.get(ThreadRow, thread_id)
+                    if thread.active_turn_id == turn_id and await automatic_title_candidate(db, thread):
+                        thread.title = title
+                        payload = {"title": title}
             if value.kind == EventKind.PUBLIC_ACTIVITY:
                 code=str(payload.get("code") or "")
                 title=str(payload.get("title") or "")
@@ -82,7 +106,7 @@ class EventsTransactions:
                     ItemRow.type == ItemType.AGENT_MESSAGE.value, ItemRow.status == "in_progress")
                     .values(status="completed", updated_at=timestamp))
             item = None
-            if value.kind not in {EventKind.TOOL_OUTPUT,EventKind.PUBLIC_ACTIVITY,
+            if value.kind not in {EventKind.TOOL_OUTPUT,EventKind.PUBLIC_ACTIVITY,EventKind.THREAD_TITLE,
                                   EventKind.TASK_DECISION}:
                 item_type = {EventKind.TEXT_DELTA: ItemType.AGENT_MESSAGE,
                     EventKind.TOOL_STARTED: ItemType.TOOL, EventKind.TOOL_FINISHED: ItemType.TOOL,

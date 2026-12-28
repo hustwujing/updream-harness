@@ -851,10 +851,13 @@ class RuntimeClient:
             return response.json()
 
     async def run(self, sandbox: Sandbox, *, message: str, attachments: list[Attachment], native_thread_id: str, reasoning_effort: str,
-                  execution_id: str = "legacy", input_id: str = "initial", after_sequence: int = 0) -> AsyncIterator[RuntimeEvent | RuntimeResult]:
+                  execution_id: str = "legacy", input_id: str = "initial", after_sequence: int = 0,
+                  request_title: bool = False) -> AsyncIterator[RuntimeEvent | RuntimeResult]:
         body = {"message": message, "attachments": [item.model_dump(mode="json") for item in attachments],
                 "native_thread_id": native_thread_id, "reasoning_effort": reasoning_effort,
                 "execution_id": execution_id, "input_id": input_id, "after_sequence": after_sequence}
+        if request_title:
+            body["request_title"] = True
         async for value in self._execution_stream(sandbox, execution_id, after_sequence, body=body):
             yield value
 

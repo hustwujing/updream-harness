@@ -1136,3 +1136,36 @@ async def test_uncertain_live_write_never_replays_at_safe_point(tmp_path):
         assert (await store.get_turn_input(value.id)).status=='unknown'
     finally:
         await store.close()
+
+
+async def test_title_is_owner_scoped_fenced_once_and_not_a_message(tmp_path):
+    store=Store("sqlite+aiosqlite:///"+str(tmp_path/"titles.db"))
+    await store.initialize()
+    try:
+        profile=HarnessCatalog().resolve("codex","gpt-5.6","standard")
+        message="请分析一下今年第一季度的销售趋势，列出不同渠道的贡献，生成图表。"*4
+        for index,initial in enumerate((message[:24],message[:72],"我命名的会话")):
+            thread=await store.create_thread(ThreadCreate(harness=Harness.CODEX,model=profile.model,
+                title=initial),profile,"owner")
+            turn,_,_=await store.create_turn(thread.id,TurnCreate(message=message,
+                idempotency_key='title-test-key'),profile,"owner")
+            assert await store.needs_thread_title(thread.id) is (index!=2)
+            claim=await store.claim_turn(turn.id,"worker",60)
+            await store.set_turn_state(turn.id,TurnState.RUNNING)
+            await store.start_runtime_execution(turn.id,"run","worker",claim.recovery_generation)
+            async def save(title,seq,owner="worker"):
+                return await store.persist_runtime_event(thread.id,turn.id,
+                    RuntimeEvent(kind=EventKind.THREAD_TITLE,payload={"title":title},runtime_sequence=seq),
+                    "run",lease_owner=owner,recovery_generation=claim.recovery_generation)
+            with pytest.raises(RuntimeError,match="stale_turn_lease"):
+                await save("不能接管",1,"other")
+            event=await save("一季度销售趋势分析",1)
+            assert not event.item_id
+            assert event.sequence==(await save("重复标题",1)).sequence
+            await save("另一个标题",2)
+            assert not await store.needs_thread_title(thread.id)
+            assert (await store.get_thread(thread.id,"owner")).title==("一季度销售趋势分析" if index!=2 else initial)
+            assert not await store.list_thread_summaries("other")
+            assert len(await store.items_after(thread.id,0,10,"owner"))==1
+    finally:
+        await store.close()

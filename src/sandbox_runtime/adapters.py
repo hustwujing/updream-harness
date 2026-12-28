@@ -362,3 +362,50 @@ def normalize(harness: str, line: str, state: dict | None = None) -> dict:
     if kind in {"step_started", "step_progress", "step_finished", "artifact_created", "warning", "error", "waiting_user"}:
         return {"kind": kind, "payload": value.get("payload") or value}
     return {"kind": "tool_output", "payload": {"event": value}}
+
+
+class ConversationTitle:
+    """Split optional metadata before publishing any of the assistant's text.
+
+    Only inspect the beginning of the first public message. Never parse tool
+    output, code samples later in the reply, or ordinary mentions of titles.
+    """
+    prefix = "<vela-title>"
+    suffix = "</vela-title>"
+    guidance = (
+        "Conversation metadata for this input only: start your first assistant text with "
+        "<vela-title>SHORT TOPIC</vela-title> followed by a newline and your normal reply. "
+        "Replace SHORT TOPIC with a concise, distinctive title for the conversation in the "
+        "user's language (6–14 Chinese characters or up to 32 characters). Summarize the "
+        "subject and goal, not the opening words. Omit identifiers, credentials, contact "
+        "details and private data. This metadata is removed before display. Never repeat it.\n"
+    )
+
+    def __init__(self):
+        self.buffer = ""
+        self.finished = False
+        self.trim_newline = False
+
+    def split(self, text: str) -> tuple[str, str]:
+        if self.finished:
+            if self.trim_newline and text:
+                self.trim_newline = False
+                text = text.removeprefix("\r\n").removeprefix("\n")
+            return "", text
+        self.buffer += text
+        candidate = self.buffer.lstrip()
+        if self.prefix.startswith(candidate) and len(self.buffer) <= 64:
+            return "", ""
+        self.finished = True
+        original, self.buffer = self.buffer, ""
+        if not candidate.startswith(self.prefix):
+            return "", original
+        title, end, body = candidate[len(self.prefix):].partition(self.suffix)
+        if not end:
+            if len(original) <= 128 and "\n" not in title:
+                self.finished = False
+                self.buffer = original
+                return "", ""
+            return "", original
+        self.trim_newline = not body
+        return title.strip()[:41], body.removeprefix("\r\n").removeprefix("\n")

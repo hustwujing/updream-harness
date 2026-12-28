@@ -1,13 +1,38 @@
 """Threads persistence; transaction boundaries are preserved."""
 from __future__ import annotations
-from sqlalchemy import (or_, delete, select, update)
+from sqlalchemy import (func, or_, delete, select, update)
 from sandbox_harness.common.contracts.domain import (ThreadCreate, ThreadView, TurnState, identifier, now)
 from sandbox_harness.common.catalog.catalog import (ResolvedProfile)
 from sandbox_harness.common.contracts.job_contracts import (JobGroupState, JobState, TERMINAL_JOB_STATES)
 from .models import (ArtifactRow, AuthorizationSnapshotRow, BudgetAccountRow, BudgetLedgerRow, BudgetReservationRow, CheckpointVersionRow, EventRow, InteractionRow, ItemRow, JobActivityRow, JobArtifactRow, JobAttemptRow, JobCleanupRow, JobDisplayActivityRow, JobGroupDraftRow, JobGroupRow, JobLeaseRow, JobOutboxRow, JobRow, MediaBatchRow, MediaDraftRow, MediaExecutionRow, MediaJobOutputRow, MediaJobRow, MediaOutboxRow, MediaReferenceUploadRow, PauseParticipantRow, ProjectFileRow, ResourceReservationRow, ReviewGateRow, SandboxAllocationRow, SandboxAuditRow, SandboxControlRow, SandboxPortGrantRow, SiteDeployJobRow, SiteDraftFileRow, SiteDraftRow, SiteFileRow, SiteProjectRow, SiteVersionRow, ThreadControlRow, ThreadRow,TurnUserSkillRow,TurnUserSkillUsageRow, TurnInputRow, TurnOrderRow, TurnProjectFileRow, TurnRow, utc_datetime)
 
 
+async def automatic_title_candidate(db, thread: ThreadRow) -> bool:
+    """Recognize current and legacy browser-generated first-line names."""
+    if not thread or thread.archived_at is not None:
+        return False
+    first = await db.scalar(select(func.substr(TurnRow.public_message,1,72)).join(
+        TurnOrderRow, TurnOrderRow.turn_id == TurnRow.id).where(
+        TurnOrderRow.thread_id == thread.id, TurnRow.internal.is_(False),
+        TurnRow.task_mode.is_(False)).order_by(TurnOrderRow.sequence).limit(1))
+    if not first:
+        return False
+    # The former browser used JavaScript slice(0,72), which counts UTF-16 units.
+    legacy = first.encode("utf-16-le")[:144].decode("utf-16-le", errors="ignore")
+    if thread.title not in {first[:24], legacy}:
+        return False
+    # A valid summary may itself equal the initial prompt.
+    prior = await db.scalar(select(EventRow.sequence).join(TurnRow,
+        TurnRow.id == EventRow.turn_id).where(TurnRow.thread_id == thread.id,
+        EventRow.kind == "thread_title").limit(1))
+    return prior is None
+
+
 class ThreadsTransactions:
+    async def needs_thread_title(self, thread_id: str) -> bool:
+        async with self.connections() as db:
+            return await automatic_title_candidate(db, await db.get(ThreadRow, thread_id))
+
     async def create_thread(self, value: ThreadCreate, resolved: ResolvedProfile, owner_id: str) -> ThreadView:
         timestamp = now()
         row = ThreadRow(id=identifier(), owner_id=owner_id, harness=resolved.harness.value, model=resolved.model,

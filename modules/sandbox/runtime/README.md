@@ -99,3 +99,14 @@ The existing idle deadline, runner exit and cancellation bound this wait.
 Only delivered replies are passed as user input to the verified session.
 The continuation ID stays private to Runtime. Native approval RPCs retain
 their own delivery path and the original message is never replayed.
+
+### Chat titles
+
+For a primary chat with a browser-generated title the worker can request one
+short topic in the first public model output. Runtime splits this optional
+prefix across streaming boundaries and journals a separate `thread_title`
+event. Core verifies the active execution, Turn lease and title eligibility
+before updating the owner-scoped thread. An explicit custom title, a task,
+a child execution and internal continuations are excluded. The chat list
+reconciles the live update on reload. No separate completion or background
+processing of prior conversations is required.

@@ -35,7 +35,7 @@ from sandbox_harness.common.observability.observability import (RequestLoggingMi
 
 from sandbox_harness.common.contracts.job_contracts import JobExpectedOutput
 from .output_check import check_outputs
-from .adapters import (command,control_interaction_response,control_user_message,normalize_many,
+from .adapters import (ConversationTitle,command,control_interaction_response,control_user_message,normalize_many,
     normalize_error_code,streaming_user_message)
 from .instructions import RUNTIME_GUIDANCE, input_guidance
 from .runtime_bundle import (MAX_BUNDLE_BYTES,activate_runtime_bundle,
@@ -319,6 +319,7 @@ def stage_regular_file(source: Path, staging_root: Path, maximum: int, after_cop
 
 
 class TurnRequest(BaseModel):
+    request_title: bool = False
     message: str = Field(min_length=1, max_length=200_000)
     attachments: list[dict] = Field(default_factory=list, max_length=64)
     native_thread_id: str = ""
@@ -542,6 +543,7 @@ class Execution:
     accepting_inputs: bool = True
     result: dict | None = None
     saw_text_delta: bool = False
+    title_parser: ConversationTitle | None = None
     condition: asyncio.Condition = field(default_factory=asyncio.Condition)
     reader_task: asyncio.Task | None = None
     tools: ToolObservations = field(default_factory=ToolObservations)
@@ -1236,6 +1238,12 @@ def create_app() -> FastAPI:
                     if execution.selected.control_input else native.get("type") == "result"
                 )
                 for event in events:
+                    parser = execution.title_parser
+                    if parser and parser.buffer and event.get("kind") in {"tool_started", "step_finished", "error"}:
+                        # An incomplete prefix is ordinary text. Never discard it.
+                        await publish(execution, {"kind":"text_delta", "payload":{"text":parser.buffer}})
+                        execution.title_parser = None
+                        execution.saw_text_delta = True
                     if event.get("kind")=="tool_finished" and event.get("payload",{}).get("is_error"):
                         event["payload"].update(tool_diagnostic(event["payload"]))
                     execution.tools.observe(event.get("kind"),event.get("payload",{}),execution.id)
@@ -1251,6 +1259,14 @@ def create_app() -> FastAPI:
                     if event.get("kind") != "text_delta" or not (
                         event.get("payload", {}).get("snapshot") and execution.saw_text_delta
                     ):
+                        if event.get("kind") == "text_delta" and execution.title_parser:
+                            payload = event["payload"]
+                            title, text = execution.title_parser.split(payload.get("text") or "")
+                            if title:
+                                await publish(execution, {"kind":"thread_title", "payload":{"title":title}})
+                            if not text:
+                                continue
+                            event = {**event,"payload":{**payload,"text":text}}
                         execution.saw_text_delta |= event.get("kind") == "text_delta"
                         await publish(execution, event)
                     substantive = substantive or event.get("kind") in {
@@ -2220,7 +2236,12 @@ def create_app() -> FastAPI:
                 if change_frame else "")
             skill_frame=(json.dumps(app.state.user_skill_change_frame,ensure_ascii=False,
                 sort_keys=True)+"\n\n" if initial and app.state.user_skill_change_frame else "")
-            prompt = prefix + (input_guidance(app.state.harness) if initial else "") + skill_frame + value.message
+            guidance = input_guidance(app.state.harness) if initial else ""
+            if (initial and value.request_title and not app.state.child_mode
+                    and not app.state.task_mode and not os.environ.get("HARNESS_COMMAND_JSON")):
+                execution.title_parser = ConversationTitle()
+                guidance = ConversationTitle.guidance + guidance
+            prompt = prefix + guidance + skill_frame + value.message
             if value.attachments:
                 prompt += "\n\nAttached files are available in /workspace/inbox. Their immutable records are listed in attachments.json."
                 (WORKSPACE / "inbox" / "attachments.json").write_text(json.dumps(value.attachments, ensure_ascii=False))

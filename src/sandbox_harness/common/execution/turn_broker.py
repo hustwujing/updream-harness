@@ -1937,10 +1937,14 @@ class Broker:
                         await self.store.start_runtime_execution(
                             turn.id, execution_id, self.instance_id, generation, input_id=input_id,
                         )
+                        options={}
+                        if not current_input_id and not turn.internal and not turn.task_mode:
+                            if await self.store.needs_thread_title(thread.id):
+                                options["request_title"]=True
                         result=await self._consume_runtime_stream(self.runtime.run(sandbox,
                             message=message,attachments=attachments,native_thread_id=native_thread_id,
                             reasoning_effort=turn.reasoning_effort,execution_id=execution_id,
-                            input_id=input_id,after_sequence=0),thread_id=thread.id,
+                            input_id=input_id,after_sequence=0,**options),thread_id=thread.id,
                             turn_id=turn.id,execution_id=execution_id,sandbox=sandbox)
                     if result is None:
                         raise RuntimeStreamInterrupted("Runtime stream ended without a result")

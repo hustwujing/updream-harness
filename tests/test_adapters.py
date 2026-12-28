@@ -163,3 +163,19 @@ def test_structured_model_error_priority_and_no_guessing():
         ({"httpStatusCode":429,"detail":"model_token_budget_exhausted"},"model_token_budget_exhausted"),
     ]:
         assert normalize_error_code(native)==code
+
+
+def test_conversation_title_stream_splits_at_every_boundary():
+    from sandbox_runtime.adapters import ConversationTitle
+    text="<vela-title>城市夜跑海报设计</vela-title>\n已完成。"
+    for pos in range(len(text)+1):
+        parser=ConversationTitle()
+        parts=[parser.split(chunk) for chunk in (text[:pos],text[pos:])]
+        assert ''.join(t for t,_ in parts)=="城市夜跑海报设计"
+        assert ''.join(body for _,body in parts)=="已完成。"
+    parser=ConversationTitle()
+    assert parser.split("普通正文")==("", "普通正文")
+    assert parser.split(text)==("",text)
+    parser=ConversationTitle()
+    assert parser.split("<v")==("", "")
+    assert parser.split("ideo>")==("", "<video>")

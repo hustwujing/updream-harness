@@ -78,6 +78,7 @@ class EventKind(StrEnum):
     WAITING_USER = "waiting_user"
     DONE = "done"
     STATE = "state"
+    THREAD_TITLE = "thread_title"
     PUBLIC_ACTIVITY = "public_activity"
     TASK_DECISION = "task_decision"
     USER_SKILL_USED = "user_skill_used"
