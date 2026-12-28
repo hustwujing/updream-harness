@@ -219,7 +219,7 @@ async def test_denial_and_transient_errors_keep_their_own_cadence(tmp_path,statu
     posts = []
     def handle(request):
         if request.method == "GET":
-            return httpx.Response(200,json={"data":[{"id":"gpt-6"}]})
+            return httpx.Response(200,json={"data":[{"id":"gpt-6.3-astra"}]})
         posts.append(status)
         return httpx.Response(status,json={})
     settings = Settings(model_probe_enabled=True, data_root=tmp_path,upstream_codex="https://codex.test/v1",
@@ -227,7 +227,7 @@ async def test_denial_and_transient_errors_keep_their_own_cadence(tmp_path,statu
     discovery = ModelDiscovery(settings,HarnessCatalog(),httpx.MockTransport(handle))
     await discovery.refresh()
     await discovery.refresh()
-    discovery.catalog.availability[(Harness.CODEX,"gpt-6")]["checked_at"]="2000-01-01T00:00:00+00:00"
+    discovery.catalog.availability[(Harness.CODEX,"gpt-6.3-astra")]["checked_at"]="2000-01-01T00:00:00+00:00"
     await discovery.refresh()
     assert len(posts)==expected
 

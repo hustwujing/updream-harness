@@ -74,7 +74,7 @@ async def test_model_discovery_refreshes_catalog_and_persists_snapshot(tmp_path,
     catalog = HarnessCatalog()
     discovery = ModelDiscovery(settings, catalog, httpx.MockTransport(handler))
     refreshed = await discovery.refresh()
-    assert refreshed[Harness.CODEX] == ["gpt-6", "gpt-6-sol"]
+    assert refreshed[Harness.CODEX] == ["gpt-6.3-astra", "gpt-6-sol"]
     assert [model.id for model in catalog.options[Harness.CLAUDE].models] == [
         "claude-4.6-sonnet", "claude-sonnet-5-5",
     ]
@@ -107,7 +107,7 @@ async def test_transient_probe_failure_does_not_disable_or_change_default(tmp_pa
     models = {row["id"]: row for row in catalog.public()[0]["models"]}
     assert models["gpt-6-astra"]["available"] is True
     assert models["gpt-5.6"]["error_code"] == "http_502"
-    assert catalog.options[Harness.CODEX].default_model == "gpt-6"
+    assert catalog.options[Harness.CODEX].default_model == "gpt-6.3-astra"
     assert catalog.resolve("codex", "gpt-5.6", "standard").model == "gpt-5.6"
 
     restored = HarnessCatalog()
@@ -135,7 +135,7 @@ async def test_discovery_probes_explicit_model_on_its_own_route(tmp_path, monkey
     catalog = HarnessCatalog(); discovery = ModelDiscovery(settings, catalog, httpx.MockTransport(handler))
     await discovery.refresh()
     assert [model.id for model in catalog.options[Harness.CODEX].models] == [
-        "gpt-6","gpt-5.6","gpt-6-sol"]
+        "gpt-6.3-astra","gpt-5.6","gpt-6-sol"]
 
 
 async def test_catalog_outage_keeps_inventory_and_probes_independent_model_route(tmp_path, monkeypatch):
@@ -157,4 +157,10 @@ async def test_catalog_outage_keeps_inventory_and_probes_independent_model_route
     assert catalog.availability[(Harness.CODEX,'gpt-6-sol')]['status']=='available'
     restored=HarnessCatalog();assert ModelDiscovery(settings,restored).load_snapshot()
     assert {m.id for m in restored.options[Harness.CODEX].models}=={
-        'gpt-6','gpt-5.6','gpt-6-astra','gpt-6-sol'}
+        'gpt-6.3-astra','gpt-5.6','gpt-6-astra','gpt-6-sol'}
+
+
+def test_codex_default_preserves_explicit_legacy_selection():
+    catalog = HarnessCatalog()
+    assert catalog.resolve("codex", None, "standard").model == "gpt-6.3-astra"
+    assert catalog.resolve("codex", "gpt-6", "standard").model == "gpt-6"
