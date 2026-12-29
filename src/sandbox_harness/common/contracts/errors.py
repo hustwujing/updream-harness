@@ -115,6 +115,26 @@ TURN_FAILURES = {
         "请检查附件格式和工具参数。若仍失败，请提供排查编号。"),
     "model_upstream_rejected": ("submission", "模型服务未接受本次请求的输入。",
         "请核对所选模型支持的输入类型和参数，调整后再继续。"),
+    "model_tool_result_invalid": ("input_validation", "模型服务未接受本轮工具调用与结果的对应关系。",
+        "请先核对已有成果，再从未完成的步骤继续。不要重复提交已执行的生成任务。"),
+    "model_tool_schema_invalid": ("input_validation", "本轮工具定义或工具选择参数未通过模型服务校验。",
+        "请提供排查编号联系管理员检查工具配置，保留已有成果。"),
+    "model_reasoning_invalid": ("input_validation", "模型服务未接受本轮推理配置或历史推理记录。",
+        "请检查模型和推理强度设置。若仍失败，可新建会话并引用已有成果继续。"),
+    "model_messages_invalid": ("input_validation", "模型服务未接受会话消息的结构。",
+        "请保留已有成果并提供排查编号。可在新会话中引用已有文件继续。"),
+    "model_image_invalid": ("input_validation", "模型服务未接受输入图片。",
+        "请检查图片能否打开，转换为模型支持的格式后重试。"),
+    "model_image_too_large": ("input_validation", "输入图片超过模型服务的大小限制。",
+        "请压缩图片或降低分辨率后再发送。"),
+    "model_parameter_unsupported": ("input_validation", "当前模型不支持本次请求中的某个参数或取值。",
+        "请核对模型选项，或提供排查编号联系管理员检查参数兼容性。"),
+    "model_parameter_invalid": ("input_validation", "本次模型请求的参数未通过校验。",
+        "请核对模型选项，或提供排查编号联系管理员检查请求参数。"),
+    "model_output_setting_invalid": ("input_validation", "模型服务未接受本次请求设置的输出长度。",
+        "请提供排查编号联系管理员检查模型输出上限。"),
+    "model_input_rejected": ("input_validation", "模型服务报告输入格式或参数有误，未明确指出具体字段。",
+        "请保留已有成果并提供排查编号，避免重复提交已完成的生成任务。"),
     "model_request_too_large": ("input_validation", "发送给模型的内容超过平台大小上限。",
         "请减少图片预览或长工具输出，分批发送。"),
     "model_upstream_too_large": ("submission", "模型服务拒绝了过大的输入。",
@@ -179,6 +199,12 @@ def model_http_failure(status)->str:
 
 def verified_model_cause(native:str,observed:str)->str:
     """Only a matching gateway receipt can refine a generic execution failure."""
+    if native in {"model_request_invalid","model_upstream_rejected"}:
+        if observed in TURN_FAILURES and observed.startswith("model_") and (
+                TURN_FAILURES[observed][0]=="input_validation" or observed in
+                {"model_upstream_too_large","model_content_rejected"}):
+            return observed
+        return native
     if native=="model_rate_limited":
         return observed if observed in {"model_token_budget_exhausted","model_token_budget_busy"} else native
     if native in {"other","harness_failed"} and observed in TURN_FAILURES and observed.startswith("model_"):

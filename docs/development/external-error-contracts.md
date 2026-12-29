@@ -206,3 +206,25 @@ response, reuse the original key and target for an unchanged retry in the same
 tab across reloads when session storage is available. Keep at most 16 entries,
 with a SHA-256 fingerprint, target and idempotency key. Never store the message
 or attachments. Fall back to memory if storage is unavailable. A subsequent failed read must not undo an acknowledged write.
+
+### Model rejection evidence
+
+Gateway receives model errors as bounded JSON or SSE. A recognized structured
+code or type precedes a field-based input error. Only HTTP 400/422 or an
+explicit error event can use the field classification. Unknown fields, values
+and messages must never be echoed. The shared public error contract is the
+only source of user-facing text. Never schedule a retry from these diagnostics.
+
+For `model.failure.diagnosed`, the internal `error.type` and `reason` fields
+hold allowlisted upstream type and code. `source` holds the canonical parameter
+location, including bounded array indices. `kind` may contain a closed diagnostic
+label for an exact known validation template. It never changes the public error,
+retry logic or billing. The gateway attaches the validated upstream request ID
+and model request ID to the failure event, scoped separately for Child Jobs.
+No raw rejection text or parameter values enter this record.
+
+Use `tools/failure_audit.py --reference <troubleshooting_id> <telemetry files>`.
+The bounded `model_failures` list survives truncation of the general event
+timeline. Prefer direct matches. For old events a header may be linked only
+by unique trace, Turn and HTTP status. Missing details cannot be inferred
+from token estimates, response size or chronology.

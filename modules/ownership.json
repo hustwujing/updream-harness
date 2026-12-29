@@ -510,6 +510,10 @@
       "owner": "common/models",
       "target": "src/sandbox_harness/common/models/model_activity.py"
     },
+    "src/sandbox_harness/common/models/model_errors.py": {
+      "owner": "common/models",
+      "target": "src/sandbox_harness/common/models/model_errors.py"
+    },
     "src/sandbox_harness/common/models/model_health.py": {
       "owner": "common/models",
       "target": "src/sandbox_harness/common/models/model_health.py"

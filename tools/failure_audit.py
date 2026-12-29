@@ -9,6 +9,7 @@ import re
 
 from sandbox_harness.common.contracts.errors import TURN_FAILURES,public_failure
 from sandbox_harness.common.contracts.job_errors import JOB_ERROR_CONTRACTS
+from sandbox_harness.common.models.model_errors import HINTS,field_path,request_reference,safe_marker
 
 PROVIDERS={"ark","alibaba","minimax","happywan","pixverse","tripo","local-qwen-layered"}
 GENERIC={"other","provider_submission_rejected","worker_error","worker_internal_error","provider_processing_failed","execution_failed",
@@ -91,6 +92,10 @@ def correlate(paths,reference):
         limited=True
     counts=Counter()
     matches=[]
+    attempts={}
+    headers=defaultdict(set)
+    trace_requests=defaultdict(set)
+    incomplete_links=limited
     for line,row in enumerate(rows(paths),1):
         ids=links(row)
         if not known & ids:
@@ -98,6 +103,38 @@ def correlate(paths,reference):
         attrs=row.get("attributes",{})
         service=(row.get("resource") or {}).get("service.name","")
         counts[service if isinstance(service,str) and SAFE.fullmatch(service) else "other"]+=1
+        # Keep exact model failures visible even when verbose runtime events
+        # already exhausted the general timeline. Only join legacy IDs on a
+        # unique trace, Turn and response status, never on time proximity.
+        name=row.get("event_name","")
+        request=attrs.get("updream.model_request_id")
+        trace=row.get("trace_id")
+        status=attrs.get("http.response.status_code")
+        turn=attrs.get("updream.turn_id")
+        upstream=request_reference(attrs.get("updream.upstream_request_id"))
+        if (type(status) is int and 100<=status<=599 and isinstance(turn,str)
+                and REFERENCE.fullmatch(turn)):
+            key=(trace,turn,status) if (isinstance(trace,str) and REFERENCE.fullmatch(trace)
+                and trace.strip("0")) else None
+            if name=="upstream.response.headers" and key and upstream and (key in headers or len(headers)<4096):
+                if len(headers[key])<2:headers[key].add(upstream)
+            elif name=="upstream.response.headers" and key and upstream:
+                incomplete_links=True
+            if name=="model.failure.diagnosed" and isinstance(request,str) and REFERENCE.fullmatch(request):
+                if len(attempts)>=128 and request not in attempts:
+                    incomplete_links=True
+                    limited=True
+                else:
+                    if key:trace_requests[key].add(request)
+                    code=attrs.get("updream.error_code")
+                    hint=attrs.get("updream.kind")
+                    attempts[request]=(key,dict(diagnostic_hint=hint if isinstance(hint,str) and hint in HINTS else "",model_request_id=request,http_status=status,
+                        error_code=code if isinstance(code,str) and code in TURN_FAILURES else "",
+                        upstream_type=safe_marker(attrs.get("error.type")),
+                        upstream_code=safe_marker(attrs.get("updream.reason")),
+                        parameter=field_path(attrs.get("updream.source")),
+                        upstream_request_id=upstream,
+                        direct=attrs.get("updream.troubleshooting_id")==reference))
         if len(matches)>=500:
             limited=True
             continue
@@ -107,7 +144,13 @@ def correlate(paths,reference):
             "event":name if isinstance(name,str) and SAFE.fullmatch(name) else "other",
             "code":code if code in JOB_ERROR_CONTRACTS or code in TURN_FAILURES else "",
             "by":sorted(key for key,_ in ids & known),"direct":any(value==reference for _,value in ids)})
-    return {"services":dict(counts),"limited":limited,"matches":matches}
+    failures=[]
+    for key,attempt in attempts.values():
+        if (not attempt["upstream_request_id"] and key and len(headers[key])==1
+                and len(trace_requests[key])==1 and not incomplete_links):
+            attempt["upstream_request_id"]=next(iter(headers[key]))
+        failures.append(attempt)
+    return {"services":dict(counts),"limited":limited,"matches":matches,"model_failures":failures}
 
 
 if __name__=="__main__":

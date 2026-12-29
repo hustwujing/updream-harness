@@ -708,7 +708,7 @@ class SandboxChildBackend(SandboxAllocationOwner):
             'cancelled':JobState.CANCELLED,'blocked':JobState.BLOCKED,
             'waiting_user':JobState.BLOCKED}.get(status,JobState.UNKNOWN)
         native=result.get("error_code") or "harness_failed"
-        if state==JobState.FAILED and native in ("other","harness_failed","model_rate_limited"):
+        if state==JobState.FAILED and native in ("other","harness_failed","model_rate_limited","model_request_invalid","model_upstream_rejected"):
             observed=await self.store.latest_model_activity_error(context.job.origin_turn_id,job_id=context.job.id)
             resolved=verified_model_cause(native,observed)
             result={**result,"error_code":resolved}

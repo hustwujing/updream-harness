@@ -51,6 +51,7 @@ from sandbox_harness.common.configuration.databases import (DatabaseSettings)
 from sandbox_harness.common.contracts.domain import (Harness, MediaDraftCreate, now)
 from sandbox_harness.common.models.model_routes import (ModelRoutes)
 from sandbox_harness.common.models.model_activity import (ModelActivity)
+from sandbox_harness.common.models.model_errors import request_reference
 from sandbox_harness.common.events.stream_timing import record_stage
 from sandbox_harness.common.catalog.media_catalog import (MediaCatalog)
 from sandbox_harness.common.catalog.media_references import (resolve_media_references)
@@ -1282,13 +1283,16 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
             if reservation_id:
                 await activity_store.finalize_model_tokens(reservation_id,None)
             raise
+        upstream_id=request_reference(response.headers.get("x-request-id")) or request_reference(
+            response.headers.get("request-id"))
         if activity:
             activity.header_ms = round((time.monotonic() - started) * 1000)
+            activity.upstream_request_id=upstream_id
         event("upstream.response.headers",level=logging.WARNING if response.status_code>=400 else logging.INFO,
             turn_id=claims.turn_id,model=claims.model,header_ms=round((time.monotonic()-started)*1000,3),
             **(timing.fields() if timing else {}),
             **{"http.response.status_code":response.status_code},request_bytes=len(body),
-            upstream_request_id=response.headers.get("x-request-id") or response.headers.get("request-id", ""))
+            model_request_id=activity.request_id if activity else None,upstream_request_id=upstream_id or None)
         try:
             async with asyncio.timeout_at(deadline):
                 await activity_store.authorize_capability(claims,"check")

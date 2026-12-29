@@ -38,3 +38,28 @@ def test_trace_uses_stable_links_across_services_and_excludes_other_turns(tmp_pa
     assert len([r for r in result["matches"] if r["direct"]])==1
     with pytest.raises(ValueError):
         correlate([path],"bad")
+
+
+def test_model_correlation_with_unambiguous_legacy_header_and_capped_timeline(tmp_path):
+    ref='a'*32
+    request='b'*32
+    header='req_'+'e'*32
+    def row(name,**attrs):
+        return {'event_name':name,'trace_id':'c'*32,'attributes':{
+            'updream.turn_id':'d'*32,'http.response.status_code':400,
+            **{'updream.'+k:v for k,v in attrs.items()}}}
+    failure=row('model.failure.diagnosed',troubleshooting_id=ref,model_request_id=request,
+                reason='invalid_value',source='messages[5].tool_result',error_code='model_tool_result_invalid')
+    failure['attributes']['error.type']='secret'
+    events=[row('runtime.event.received')]*501+[row('upstream.response.headers',upstream_request_id=header),failure]
+    path=tmp_path/'events.jsonl'
+    def read():
+        path.write_text(''.join(json.dumps(e)+'\n' for e in events))
+        return correlate([path],ref)['model_failures'][0]
+    result=read()
+    assert result['upstream_request_id']==header and result['direct']
+    assert result['parameter']=='messages.5.tool_result' and 'secret' not in str(result)
+    events.append(row('upstream.response.headers',upstream_request_id='req_'+'f'*32))
+    assert not read()['upstream_request_id']
+    failure['attributes']['updream.upstream_request_id']=header
+    assert read()['upstream_request_id']==header

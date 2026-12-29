@@ -81,7 +81,7 @@ def turn_exception_code(exc):
 
 
 async def reconcile_native_model_error(store,turn_id:str,error_code:str,error_detail:str)->tuple[str,str]:
-    if error_code not in {'model_rate_limited','harness_failed','other'}:return error_code,error_detail
+    if error_code not in {'model_rate_limited','harness_failed','other','model_request_invalid','model_upstream_rejected'}:return error_code,error_detail
     observed=await store.latest_model_activity_error(turn_id)
     resolved=verified_model_cause(error_code,observed)
     return (resolved,resolved) if resolved!=error_code else (error_code,error_detail)
