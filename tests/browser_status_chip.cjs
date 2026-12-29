@@ -44,6 +44,14 @@ const assert=require('node:assert/strict');
    await page.waitForFunction(i=>window.transitions.length>i,index);
    return page.evaluate(i=>{
     const a=window.transitions[i];
+    if(i===1){
+     // Observe the interval after the finish handler runs, before React
+     // necessarily detaches the node. No frame may restore the full chip.
+     a.addEventListener('finish',()=>{
+      const el=document.querySelector('.status-chip');
+      window.exitOpacity=el?Number(getComputedStyle(el).opacity):0;
+     },{once:true});
+    }
     const sizes=[.02,.5,.98].map(t=>{
      a.currentTime=t*a.effect.getTiming().duration;
      return document.querySelector('.status-chip').getBoundingClientRect().width;
@@ -82,6 +90,7 @@ const assert=require('node:assert/strict');
    const [d,e,f]=await measure(1);
    assert.ok(d>e&&e>f);
    await chip.waitFor({state:'detached'});
+   assert.equal(await page.evaluate(()=>window.exitOpacity),0,'chip flashed between finish and unmount');
    assert.equal(await page.evaluate(()=>window.transitions.length),2);
    await page.reload();
    await page.locator('.user-message').waitFor();

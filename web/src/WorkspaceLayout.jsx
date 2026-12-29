@@ -84,6 +84,8 @@ export function StatusChip({running,mobile,expanded,onToggle,children}){
   if(animation?.playState==='running'){
    animation.reverse();
   }else{
+   // A new run can start while the previous exit is still holding its last frame.
+   animation?.cancel();
    // Give the occupied space back on the same curve as the visual scale.
    const style=getComputedStyle(el);
    const gap=parseFloat(getComputedStyle(el.parentElement).gap)||0;
@@ -96,12 +98,24 @@ export function StatusChip({running,mobile,expanded,onToggle,children}){
    motion.current=animation;
   }
   animation.onfinish=()=>{
-   if(!running)setMounted(false);
+   if(!running){
+    // Keep the filled exit frame until React detaches the button. Cancelling
+    // here would restore its full size and opacity for a frame.
+    setMounted(false);
+    return;
+   }
    animation.cancel();
    motion.current=null;
   };
   return()=>{animation.onfinish=null};
  },[running,mobile]);
+ useLayoutEffect(()=>{
+  if(!mounted&&!running){
+   motion.current?.cancel();
+   motion.current=null;
+   last.current=null;
+  }
+ },[mounted,running]);
  if(!running&&!mounted)return null;
  return <button type="button" className="status-chip" ref={button} inert={!running}
    aria-label="查看执行进度" aria-expanded={expanded} onClick={onToggle}>
