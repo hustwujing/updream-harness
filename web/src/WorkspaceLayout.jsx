@@ -23,28 +23,33 @@ function useNarrowScreen(){
  return small;
 }
 
-export function useWorkspace(thread,turn,opening,hasSteps){
+const dockPreference='vela.workspace.desktop.open';
+
+export function useWorkspace(thread){
  const mobile=useNarrowScreen();
  const [choice,choose]=useState(null);
  const [focus,setFocus]=useState(false);
  const [collapsed,setCollapsed]=useState(false);
  const id=thread?.id||'';
- // Short replies stay in reading mode. A user selection always wins.
- const [longTurn,setLongTurn]=useState(null);
- useEffect(()=>{
-  if(!turn||mobile||hasSteps)return;
-  const timer=setTimeout(()=>setLongTurn(turn.id),6000);
-  return()=>clearTimeout(timer);
- },[turn?.id,mobile,hasSteps]);
- const selected=choice?.thread===id?choice:null;
+ const [desktopOpen,setDesktopOpen]=useState(()=>{
+  try{return localStorage.getItem(dockPreference)!=='false'}catch{return true}
+ });
+ const selected=choice?.thread===id&&choice.mobile===mobile?choice:null;
  const view=selected?.view||'progress';
- const open=!opening&&!focus&&(selected?selected.open:!!turn&&!mobile&&(hasSteps||longTurn===turn.id));
+ const open=!focus&&(mobile?Boolean(selected?.open):desktopOpen);
+ function setPanel(open,view){
+  choose({thread:id,mobile,view,open});
+  if(!mobile){
+   setDesktopOpen(open);
+   try{localStorage.setItem(dockPreference,String(open))}catch{}
+  }
+ }
  function switchTo(view){
   setFocus(false);
-  choose({thread:id,view,open:true});
+  setPanel(true,view);
  }
- function close(){choose({thread:id,view,open:false})}
- useEffect(()=>{choose(null);setFocus(false)},[id]);
+ function close(){setPanel(false,view)}
+ useEffect(()=>{choose(null);setFocus(false)},[id,mobile]);
  useEffect(()=>{
   if(!open&&!focus)return;
   function escape(e){

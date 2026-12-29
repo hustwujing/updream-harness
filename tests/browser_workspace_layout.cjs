@@ -40,6 +40,16 @@ const fs=require('node:fs');
    const box=await divider.boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
    await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(Math.max(0,x+amount),y,{steps:8});await page.mouse.up();
   }
+  turn.state='COMPLETED';
+  await go();
+  await panel.waitFor();
+  await page.getByRole('button',{name:'收起工作区'}).click();
+  await panel.waitFor({state:'hidden'});
+  turn.state='RUNNING';
+  await go();
+  assert.equal(await panel.isVisible(),false);
+  await page.getByLabel('查看执行进度',{exact:true}).click();
+  await panel.waitFor();
   await go();
   await page.locator('.workspace-progress .activity').waitFor();
   assert.equal(await chat.locator('.run-panel').count(),0);

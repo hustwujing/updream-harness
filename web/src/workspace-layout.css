@@ -24,7 +24,7 @@
 .app .thread-heading>span{font-size:11px}
 .app .status-chip{
  display:inline-flex;align-items:center;justify-content:flex-start;gap:8px;border:1px solid #cfe8e4;
- background:#f3fbf9;color:var(--teal);border-radius:99px;min-height:32px;max-width:170px;
+ background:#f3fbf9;color:var(--teal);border-radius:99px;min-height:32px;max-width:286px;
  font-size:12px;line-height:1.5;padding:5px 11px;margin-right:5px;cursor:pointer;
 }
 .app .status-chip>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:inherit;color:inherit;margin:0;display:block}
@@ -85,12 +85,19 @@
  .app .topbar .execution-graph-trigger{width:32px;flex-basis:32px;padding:0}
  .app .topbar .execution-graph-trigger:after{display:none}
  .app .topbar{padding-inline:8px;gap:4px}
- .app .topbar .status-chip{max-width:114px}
+ .app .topbar .status-chip{max-width:272px;gap:6px;padding-inline:9px}
  .composer .composer-bar{gap:4px;padding:0}
  .composer-bar .composer-config{order:-1;flex-basis:100%}
 }
+@container conversation (min-width:641px){
+ .app .topbar .status-chip:has(.workspace-signal){min-width:182px}
+ .app .topbar .status-chip>span{flex:1;text-align:left}
+}
+@container conversation (max-width:640px){
+ .app .topbar .status-chip{max-width:244px}
+}
 @container conversation (max-width:600px){
- .app .topbar .status-chip{max-width:91px}
+ .app .topbar .status-chip{max-width:172px;gap:5px;padding-inline:7px}
  .app .topbar .task-mode-link{font-size:11px;padding:0 4px}
 }
 @media(min-width:1081px){
@@ -127,5 +134,10 @@
 .approval-toggle:hover b{background:#fff0d3}
 .approval-toggle[aria-expanded=false]~:is(.media-confirmations,.job-group-confirmations,.site-confirmations){display:none}
 .approval-toggle[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
-.status-chip time{font-size:11px;font-variant-numeric:tabular-nums;color:var(--muted)}
-@container conversation (max-width:760px){.topbar .status-chip time{display:none}}
+.status-chip time{flex:none;white-space:nowrap;font-size:11px;font-variant-numeric:tabular-nums;color:var(--muted)}
+@container conversation (max-width:540px){.topbar .status-chip time{display:none}}
+.workspace-empty{display:grid;justify-items:center;gap:10px;padding:52px 20px;text-align:center;color:var(--muted);line-height:1.6;font-size:13px}
+.workspace-empty svg{color:var(--teal)}
+.workspace-empty b{color:var(--ink);font-size:14px}
+.app .topbar .status-chip{min-width:0;flex:0 1 auto}
+.app .topbar .status-chip .workspace-signal{display:inline-flex;flex:none}

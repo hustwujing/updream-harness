@@ -33,6 +33,7 @@ const assert=require('node:assert/strict');
    await page.goto(base+'?thread=queue');
    const progress=page.locator('.status-chip');
    await progress.filter({hasText:'等待其他会话完成（并发上限 3）'}).waitFor();
+   assert.ok(await progress.locator('span[title]').evaluate(n=>n.clientWidth>=n.scrollWidth),'queue label must be readable');
    assert.doesNotMatch(await page.locator('.topbar').innerText(),/等待沙箱/);
    turn.queue_reason='sandbox_capacity';
    await progress.filter({hasText:'等待沙箱资源'}).waitFor();
