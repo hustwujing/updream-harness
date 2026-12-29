@@ -1,6 +1,6 @@
 import ModelPicker from './ModelPicker';
 import AgentMarkdown,{preloadMarkdown} from './ViewportMarkdown';
-import {observeConversation} from './conversation-performance';
+import {observeConversation,frameBatch,streamTiming} from './conversation-performance';
 import {failureHeading,failureText} from './failure-display';
 import {pendingChatWrites,writeSignature} from './pending-writes';
 import {distinctAttachments} from './attachment-names';
@@ -23,7 +23,7 @@ import {indexModelActivityRounds,modelActivityTitle,modelCharacterTotals} from '
 import {mediaSource,previewKind,previewable} from './file-preview';
 import {visibleNetworkAccess} from './network-access';
 import {attachWJ} from './wj';
-import {jobWaitCounts,groupTranscriptItems,mergeLiveTranscript,mergeModelCharacterProgress,recordLiveTranscript,recordModelCharacterProgress} from './live-transcript';
+import {coversTextDelta,jobWaitCounts,groupTranscriptItems,mergeLiveTranscript,mergeModelCharacterProgress,recordLiveTranscript,recordModelCharacterProgress} from './live-transcript';
 import {withoutCitationMarkers} from './public-agent-text';
 import {ModelCharacterCount,unicodeCharacterCount} from './animated-number';
 import {environmentStageLabel,preModelStageLabel,queuedStageLabel} from './environment-stage';
@@ -835,7 +835,17 @@ function App(){
  useEffect(()=>{modelProgress.current=new Map()},[thread?.id]);
  useEffect(()=>{document.body.dataset.networkAccess=currentNetworkAccess;return()=>{delete document.body.dataset.networkAccess}},[currentNetworkAccess]);
  useEffect(()=>{const url=accountAvatarUrl(session?.user);document.body.dataset.hasAvatar=url?'true':'false';if(url)document.body.style.setProperty('--account-avatar',`url(${JSON.stringify(url)})`);else document.body.style.removeProperty('--account-avatar');return()=>{delete document.body.dataset.hasAvatar;document.body.style.removeProperty('--account-avatar')}},[session?.user?.avatar_version]);
- const closeStream=()=>{clearTimeout(refreshTimer.current);refreshTimer.current=null;source.current?.close();source.current=null;streamTurn.current=null};
+ const displayedItems=useRef(items),liveBatch=useRef(null),pendingCommit=useRef(null);
+ useLayoutEffect(()=>{
+  displayedItems.current=items;
+  if(pendingCommit.current){
+   const {received,timing}=pendingCommit.current;
+   pendingCommit.current=null;
+   timing.committed(received);
+  }
+ },[items]);
+ const closeStream=()=>{liveBatch.current?.cancel();liveBatch.current=null;pendingCommit.current=null;clearTimeout(refreshTimer.current);refreshTimer.current=null;source.current?.close();source.current=null;streamTurn.current=null};
+ useEffect(()=>()=>closeStream(),[]);
  const connect=(turn,selected,resume)=>{
   if(selectedThread.current!==selected.id||streamTurn.current===turn.id)return;
   const covered=resume?.turn_id===turn.id&&Number.isSafeInteger(resume.after)&&resume.after>=0;
@@ -843,18 +853,45 @@ function App(){
   const stream=new EventSource(apiUrl(`turns/${turn.id}/events`+(covered?`?after=${resume.after}`:'')));
   source.current=stream;
   const epoch=viewEpoch.current;
-  let progressOnly=true;
-  const update=event=>{
+  const timing=streamTiming();
+  const current=()=>epoch===viewEpoch.current&&source.current===stream&&selectedThread.current===selected.id;
+  const batch=frameBatch(received=>{
+   if(!current())return;
+   const text=liveTranscript.current,counts=modelProgress.current;
+   pendingCommit.current={timing,received};
+   setItems(rows=>{
+    const withText=text.size?mergeLiveTranscript(rows,text).items:rows;
+    return counts.size?mergeModelCharacterProgress(withText,counts).items:withText;
+   });
+  });
+  liveBatch.current=batch;
+  let progressOnly=true,lastSkipped=-Infinity,waitingForText=true;
+  const update=(event,immediate=false)=>{
    if(epoch!==viewEpoch.current||source.current!==stream||selectedThread.current!==selected.id)return;
    progressOnly=progressOnly&&['item.delta','text_delta','tool_output','step_progress'].includes(event?.type);
-   if(refreshTimer.current)return;
+   if(refreshTimer.current&&!immediate)return;
+   if(immediate)clearTimeout(refreshTimer.current);
    refreshTimer.current=setTimeout(()=>{
     refreshTimer.current=null;
     const partial=progressOnly;progressOnly=true;
     if(source.current===stream)refresh(selected,epoch,false,null,partial).catch(()=>{});
-   },100);
+   },immediate?0:100);
   };
-  for(const event of ['item.created','item.updated','item.delta','text_delta','tool_started','tool_output','tool_finished','step_started','step_progress','step_finished','artifact_created','waiting_user','warning','error'])stream.addEventListener(event,update);
+  stream.addEventListener('text_delta',event=>{
+   if(!current())return;
+   try{
+    const value=JSON.parse(event.data);
+    const now=performance.now();
+    if(now-lastSkipped>=8000&&coversTextDelta(displayedItems.current,liveTranscript.current,turn.id,value)){
+     lastSkipped=now;
+     return;
+    }
+   }catch{/* Fall back to the durable snapshot. */}
+   timing.text();
+   update(event,waitingForText);
+   waitingForText=false;
+  });
+  for(const event of ['item.created','item.updated','item.delta','tool_started','tool_output','tool_finished','step_started','step_progress','step_finished','artifact_created','waiting_user','warning','error'])stream.addEventListener(event,update);
   stream.addEventListener('item.updated',event=>{
    if(epoch!==viewEpoch.current||source.current!==stream||selectedThread.current!==selected.id)return;
    try{
@@ -863,11 +900,28 @@ function App(){
    }catch{} // Owner-scoped list refresh reconciles missing or malformed events.
   });
   stream.addEventListener('state',event=>{if(source.current!==stream||epoch!==viewEpoch.current)return;try{const sequence=Number(event.lastEventId),payload=JSON.parse(event.data),next=recordTurnStateEvent(turnStateEvents.current,{turn_id:turn.id,sequence,payload});if(next!==turnStateEvents.current){turnStateEvents.current=next;setTurns(current=>mergeTurnStateEvents(current,next))}}catch{update();return}update()});
-  stream.addEventListener('live_text_delta',event=>{if(source.current!==stream||epoch!==viewEpoch.current)return;try{liveTranscript.current=recordLiveTranscript(liveTranscript.current,JSON.parse(event.data));setItems(current=>{const merged=mergeLiveTranscript(current,liveTranscript.current);liveTranscript.current=merged.overlays;return merged.items})}catch{update()}});
-  stream.addEventListener('model_character_progress',event=>{if(source.current!==stream||epoch!==viewEpoch.current)return;try{modelProgress.current=recordModelCharacterProgress(modelProgress.current,JSON.parse(event.data));setItems(current=>{const merged=mergeModelCharacterProgress(current,modelProgress.current);modelProgress.current=merged.overlays;return merged.items})}catch{update()}});
+  stream.addEventListener('live_text_delta',event=>{
+   if(!current())return;
+   try{
+    const value=JSON.parse(event.data);
+    if(!value.parts?.length)return;
+    timing.text();
+    liveTranscript.current=recordLiveTranscript(liveTranscript.current,value);
+    batch.schedule();
+   }catch{update()}
+  });
+  stream.addEventListener('model_character_progress',event=>{
+   if(!current())return;
+   try{
+    modelProgress.current=recordModelCharacterProgress(modelProgress.current,JSON.parse(event.data));
+    batch.schedule();
+   }catch{update()}
+  });
   let skipInitial=covered;
-  stream.onerror=()=>{skipInitial=false;update()};
+  stream.onerror=()=>{if(!current())return;timing.error();skipInitial=false;update()};
   stream.onopen=()=>{
+   if(!current())return;
+   timing.open();
    if(!skipInitial)update();
    skipInitial=false;
   };

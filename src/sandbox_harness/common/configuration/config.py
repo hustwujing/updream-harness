@@ -279,7 +279,7 @@ class Settings(ConnectionPoolSettings):
     gateway_model_total_timeout_seconds: float = Field(default=1200, ge=10, le=7200,
         description="单次模型上游请求总时限（秒），受授权剩余时间限制，心跳不续期")
     gateway_model_idle_timeout_seconds: float = Field(default=300, ge=10, le=1800)
-    stream_live_publish_seconds: float = Field(default=.3, ge=.05, le=5)
+    stream_live_publish_seconds: float = Field(default=.1, ge=.05, le=5)
     stream_persist_seconds: float = Field(default=5, ge=.5, le=60)
     runtime_model_start_timeout_seconds: float = Field(default=150, ge=10, le=900)
     runtime_event_idle_timeout_seconds: float = Field(default=900, ge=60, le=3600)

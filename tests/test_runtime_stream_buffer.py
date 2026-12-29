@@ -123,3 +123,44 @@ async def test_child_collector_uses_the_shared_text_batching_and_ack_protocol():
     assert [(row[2],row[3],row[4]['text']) for row in backend.store.rows]==[
         (1,'text_delta','a'),(3,'text_delta','bc')]
     assert backend.runtime.acked==[1,3]
+
+
+async def test_live_publication_drains_tail_arriving_during_redis_wait():
+    entered=asyncio.Event()
+    resume=asyncio.Event()
+    delivered=asyncio.Event()
+    writes=[]
+    async def persist(value):
+        writes.append(value.payload['text'])
+        return {'item_id':'item'}
+    async def publish(value):
+        if value['text']=='a':
+            entered.set()
+            await resume.wait()
+        elif value['text']=='b':
+            delivered.set()
+    buffer=RuntimeStreamBuffer(execution_id='execution',persist_event=persist,
+        live_seconds=.01,publish_live=publish)
+    try:
+        await buffer.add(RuntimeEvent(kind=EventKind.TEXT_DELTA,payload={'text':'a'},runtime_sequence=1))
+        await asyncio.wait_for(entered.wait(),1)
+        await buffer.add(RuntimeEvent(kind=EventKind.TEXT_DELTA,payload={'text':'b'},runtime_sequence=2))
+        resume.set()
+        await asyncio.wait_for(delivered.wait(),1)
+        assert writes==['a']
+    finally:
+        await buffer.close()
+    assert writes==['a','b']
+
+
+async def test_failed_live_notification_does_not_interrupt_final_commit():
+    writes=[]
+    async def persist(value):
+        writes.append(value.payload['text'])
+    async def unavailable(value):
+        raise TimeoutError
+    buffer=RuntimeStreamBuffer(execution_id='execution',persist_event=persist,publish_live=unavailable)
+    for n in (1,2):
+        await buffer.add(RuntimeEvent(kind=EventKind.TEXT_DELTA,payload={'text':str(n)},runtime_sequence=n))
+    await buffer.close()
+    assert writes==['1','2']

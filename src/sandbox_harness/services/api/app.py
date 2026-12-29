@@ -1930,11 +1930,17 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
                     rows = await store.events_after(turn_id, cursor, 1000)
                 for event in rows:
                     cursor = event.sequence
-                    yield f"id: {event.sequence}\nevent: {event.kind.value}\ndata: {json.dumps(event.payload, ensure_ascii=False)}\n\n"
+                    payload=event.payload
+                    if event.kind.value=="text_delta" and event.item_id:
+                        payload={**payload,"item_id":event.item_id}
+                    yield f"id: {event.sequence}\nevent: {event.kind.value}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
                 with anyio.fail_after(5, shield=True):
                     turn = await store.get_turn(turn_id)
-                if turn and turn.state.value in {"COMPLETED", "WAITING_USER", "FAILED", "CANCELLED", "PAUSED"} and not rows:
-                    return
+                if turn and turn.state.value in {"COMPLETED", "WAITING_USER", "FAILED", "CANCELLED", "PAUSED"}:
+                    # Drain the final race with the state read without another blocking Redis wait.
+                    if not rows:return
+                    continue
+                if len(rows)==1000:continue
                 if store.events:
                     while not await request.is_disconnected():
                         durable,live_cursor,live=await store.events.wait_turn_activity(

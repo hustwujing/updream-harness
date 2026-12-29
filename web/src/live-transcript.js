@@ -42,8 +42,10 @@ export function mergeModelCharacterProgress(items,overlays){
   if(!progress)return item;
   const output=Math.max(0,Number(item.payload.output_characters||0));
   const response=Math.max(output,Number(item.payload.response_characters||0));
-  if(output>=progress.output_characters&&response>=progress.response_characters)
+  if(output>=progress.output_characters&&response>=progress.response_characters){
    retained.delete(requestId);
+   return item;
+  }
   return {...item,payload:{...item.payload,
    output_characters:Math.max(output,progress.output_characters),
    response_characters:Math.max(response,progress.response_characters)}};
@@ -83,4 +85,25 @@ export function jobWaitCounts(wait){
  const queued=Math.min(remaining-capacity,(wait.remaining_jobs||[])
   .filter(job=>job.state==='CREATED'||job.state==='QUEUED').length);
  return {capacity,queued,executing:remaining-capacity-queued};
+}
+
+// Only suppress a read if the authoritative event matches an already displayed
+// segment exactly. A missing first item, sequence gap or old server needs a read.
+export function coversTextDelta(items,overlays,turnId,value){
+ const {item_id:id,sequence_start:start,sequence_end:end,text}=value||{};
+ if(!id||!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<1||end<start||typeof text!=='string')return false;
+ const item=items.find(row=>row.id===id&&row.turn_id===turnId&&row.type==='agent_message');
+ if(!item)return false;
+ const committed=item.payload?._runtime_sequence;
+ if(!Number.isSafeInteger(committed))return false;
+ if(committed>=end)return true;
+ const parts=overlays.get('item:'+id);
+ if(!parts||start!==committed+1||end-start>=parts.size||!(item.payload._live_sequence>=end))return false;
+ let offset=0;
+ for(let n=start;n<=end;n++){
+  const part=parts.get(n);
+  if(typeof part!=='string'||!text.startsWith(part,offset))return false;
+  offset+=part.length;
+ }
+ return offset===text.length;
 }

@@ -246,7 +246,7 @@ def test_model_body_budget_is_separately_configurable_and_bounded(monkeypatch):
 
 def test_stream_flush_intervals_are_shared_configurable_and_bounded():
     settings=Settings(_env_file=None)
-    assert settings.stream_live_publish_seconds==.3
+    assert settings.stream_live_publish_seconds==.1
     assert settings.stream_persist_seconds==5
     assert Settings(_env_file=None,stream_live_publish_seconds=.5,
         stream_persist_seconds=9).stream_persist_seconds==9

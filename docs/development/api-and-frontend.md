@@ -470,10 +470,12 @@ job durations are unions within each group and can overlap the main execution.
 
 ### Long replies and concurrent typing
 
-While following the newest message, for an in-progress public message with at least 1,200 characters, keep the
-formatted prefix mounted and paint appended text immediately as escaped text.
-Reparse Markdown after a 320 ms pause, at the next opportunity after two
-seconds of sustained appends, or on completion. Replacements must display
+While following the newest message, keep the formatted prefix mounted and
+paint appended text as escaped text. Small foreground bursts may split across
+two frames at grapheme boundaries. Reduced motion, hidden tabs, catch-up
+chunks over 512 characters and terminal snapshots skip smoothing. Reparse
+Markdown after a 320 ms pause, after 1.5 to 6 seconds of sustained appends
+depending on message length, or on completion. Replacements must display
 immediately. Scrub the full public text before comparing prefixes so split
 references and preview URLs cannot bypass filtering. Sidebar row callbacks
 must use the latest committed selection and archive state.
@@ -482,3 +484,23 @@ Run `tests/browser_stream_typing.cjs` against a built UI with
 `TEST_BASE_URL`. It uses synthetic SSE and a fourfold CPU slowdown. The
 two-frame timing is a local rendering proxy, not end-user network latency.
 Verify final rich text and draft retention alongside scroll and switch tests.
+
+### SSE delivery
+
+Runtime public text and model counters target 100 ms live publication.
+Durable text aggregation remains five seconds with first-fragment and boundary
+commits. Live notification failure must not block terminal persistence.
+A terminal reader drains PostgreSQL until empty before closing. Only durable
+events carry the reconnect cursor. Durable text events also identify the
+transcript item, allowing the browser to skip a redundant fetch when the exact
+sequence, text and visible item agree. Allow at most one skip per eight seconds.
+Missing items, gaps and reconnects reconcile from the API.
+
+Live text and model counts share a browser frame batch, with a 120 ms timer
+fallback for suspended frames. User Timing measures under `conversation.sse.`
+record first-text from the connection attempt, text-gap, max-gap, reconnect
+downtime (one sample per successful reconnect) and commit from batch arrival
+to React layout. These local bounded metrics carry no content or IDs. Gaps
+can include model and tool waits. They are not network-only measurements.
+Run browser_sse_delivery.cjs, browser_stream_typing.cjs, browser_turn_state_sse.cjs
+and test_sse_delivery.py when changing these paths.

@@ -17,7 +17,7 @@ class RuntimeStreamBuffer:
     """Coalesce public text while preserving ordered control-event commits."""
 
     def __init__(self, *, execution_id:str, persist_event:PersistEvent,
-                 persist_seconds:float=5, live_seconds:float=.3,
+                 persist_seconds:float=5, live_seconds:float=.1,
                  publish_live:PublishLive|None=None,
                  acknowledge:AckSequence|None=None):
         self.execution_id=execution_id
@@ -125,14 +125,11 @@ class RuntimeStreamBuffer:
             self._failure=exc
 
     async def _delayed_live(self)->None:
-        try:
+        while self._live_parts:
             await asyncio.sleep(self.live_seconds)
             await self._flush_live()
-        except asyncio.CancelledError:
-            raise
-        except BaseException as exc:
-            logger.warning('Live Runtime stream publication unavailable execution=%s error=%s',
-                self.execution_id,type(exc).__name__)
+            # A new fragment can arrive while the previous publication is
+            # awaiting Redis. Keep draining without requiring another add().
 
     async def _flush_persisted(self)->None:
         async with self._commit_lock:
@@ -164,7 +161,12 @@ class RuntimeStreamBuffer:
                 'sequence_start':parts[0][0],
                 'sequence_end':parts[-1][0],'text':''.join(text for _,text in parts),
                 'parts':[{'sequence':sequence,'text':text} for sequence,text in parts]}
-        await self.publish_live(value)
+        try:
+            await self.publish_live(value)
+        except Exception as exc:
+            # A best-effort notification must never prevent a durable flush.
+            logger.warning('Live Runtime stream publication unavailable execution=%s error=%s',
+                self.execution_id,type(exc).__name__)
 
     async def _flush_tool_output(self)->None:
         async with self._commit_lock:

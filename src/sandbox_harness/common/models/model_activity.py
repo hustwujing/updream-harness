@@ -267,7 +267,7 @@ class OutputProbe:
 
 class ModelActivity:
     def __init__(self, store, claims, progress_persist_seconds:float=5,
-                 progress_live_seconds:float=.3):
+                 progress_live_seconds:float=.1):
         self.store = store
         self.claims = claims
         self.request_id = uuid.uuid4().hex

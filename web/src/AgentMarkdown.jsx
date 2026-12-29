@@ -47,11 +47,36 @@ const Formatted=React.memo(function Formatted({text,artifacts,files,onPreview}){
  (a.artifacts===b.artifacts||(a.artifacts?.length===b.artifacts?.length&&
   a.artifacts?.every((item,i)=>item===b.artifacts[i]))));
 
+// Smooth only small foreground bursts. Never queue whole replies or hold back
+// a completed snapshot. Segment the appended portion only, including emoji.
+let segmenter;
+function LiveTail({text}){
+ const previous=React.useRef('');
+ const [finished,setFinished]=React.useState('');
+ const extra=text.length-previous.current.length;
+ const split=React.useMemo(()=>{
+  if(extra<8||extra>512||!text.startsWith(previous.current)||document.hidden||
+     !globalThis.Intl?.Segmenter||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return text;
+  segmenter??=new Intl.Segmenter(undefined,{granularity:'grapheme'});
+  const parts=Array.from(segmenter.segment(text.slice(-extra)));
+  return text.slice(0,text.length-extra+parts[Math.floor(parts.length/2)].index);
+ },[text]);
+ React.useLayoutEffect(()=>{
+  previous.current=text;
+  if(split===text)return;
+  const finish=()=>setFinished(text);
+  const frame=requestAnimationFrame(finish);
+  const timer=setTimeout(finish,48);
+  return ()=>{cancelAnimationFrame(frame);clearTimeout(timer)};
+ },[text,split]);
+ return <span className="message-text-preview stream-tail">{finished===text?text:split}</span>;
+}
+
 export default function AgentMarkdown({text,streaming,...props}){
  // Scrub the entire message before splitting. A delta can complete a private marker or URL.
  const visible=publicAgentText(text);
  const [formatted,setFormatted]=React.useState(visible);
- const append=streaming&&visible.length>=1200&&visible.startsWith(formatted)&&visible!==formatted;
+ const append=streaming&&visible.startsWith(formatted)&&visible!==formatted;
  const last=React.useRef(null);
  React.useEffect(()=>{
   if(!append){
@@ -59,16 +84,16 @@ export default function AgentMarkdown({text,streaming,...props}){
    if(formatted!==visible)setFormatted(visible);
    return;
   }
-  // Show every delta immediately but only reparse on a pause or at the bounded deadline.
+  // Give large replies a longer reuse window while the stream is busy.
   const now=performance.now();
   last.current??=now;
   const timer=setTimeout(()=>{
    last.current=null;
-   setFormatted(visible);
-  },Math.min(320,Math.max(0,2000-(now-last.current))));
+   React.startTransition(()=>setFormatted(visible));
+  },Math.min(320,Math.max(0,Math.min(6000,1500+visible.length/2)-(now-last.current))));
   return ()=>clearTimeout(timer);
  },[append,visible,formatted]);
  return <><Formatted {...props} text={append?formatted:visible}/>
-  {append&&<span className="message-text-preview">{visible.slice(formatted.length)}</span>}
+  {append&&<LiveTail text={visible.slice(formatted.length)}/>}
  </>;
 }

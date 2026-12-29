@@ -49,3 +49,52 @@ export function observeConversation(node,clicked){
   node.removeEventListener('scroll',scroll);
  };
 }
+
+// Per EventSource, independent of model generation and network latency attribution.
+export function streamTiming(){
+ const start=performance.now();
+ let previous=null,longest=0,disconnected=null,reconnections=0;
+ return {
+  text(){
+   const now=performance.now();
+   if(previous===null)sample('sse.first-text',start,now-start);
+   else{
+    const gap=now-previous;
+    sample('sse.text-gap',previous,gap);
+    if(gap>longest){longest=gap;sample('sse.max-gap',previous,gap)}
+   }
+   previous=now;
+  },
+  error(){disconnected??=performance.now()},
+  open(){
+   if(disconnected===null)return;
+   sample('sse.reconnect',disconnected,performance.now()-disconnected);
+   disconnected=null;
+   reconnections++;
+  },
+  committed(received){sample('sse.commit',received,performance.now()-received)},
+  summary(){return {reconnections,longest}}
+ };
+}
+
+// One state update per frame. The timer covers background tabs where rAF is suspended.
+export function frameBatch(flush){
+ let frame=null,timer=null,received;
+ function cancel(){
+  if(frame!==null)cancelAnimationFrame(frame);
+  clearTimeout(timer);frame=timer=null;
+ }
+ function send(){
+  if(frame===null)return;
+  cancel();flush(received);
+ }
+ return {
+  schedule(){
+   if(frame!==null)return;
+   received=performance.now();
+   frame=requestAnimationFrame(send);
+   timer=setTimeout(send,120);
+  },
+  cancel
+ };
+}
