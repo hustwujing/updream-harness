@@ -59,6 +59,24 @@ const assert=require('node:assert/strict');
    const [a,b,c]=await measure(0);
    assert.ok(a<b&&b<c);
    await page.waitForFunction(()=>window.events?.state&&window.transitions[0].playState==='idle');
+   await page.evaluate(()=>document.fonts.ready);
+   const measureChip=()=>chip.evaluate(el=>{
+    const elements=[el,el.querySelector('time'),el.querySelector('svg:last-child'),
+     document.querySelector('.task-mode-link'),document.querySelector('.composer')];
+    return elements.map(node=>{
+     const {x,y,width,height}=node.getBoundingClientRect();
+     return [x,y,width,height].map(Math.round);
+    });
+   });
+   const before=await measureChip();
+   for(const [i,phase] of ['saving_outputs','saving_checkpoint','verifying_checkpoint'].entries()){
+    const data={state:'CHECKPOINTING',environment_phase:phase,
+     environment_bytes_current:123456789,environment_bytes_total:2345678901};
+    await page.evaluate(({i,data})=>window.events.state({lastEventId:String(i+2),data:JSON.stringify(data)}),{i,data});
+    await chip.filter({hasText:['保存成果','保存工作区','校验并提交工作区'][i]}).waitFor();
+    assert.deepEqual(await measureChip(),before,'a status update shifted the chip or adjacent controls');
+   }
+   assert.equal(await page.evaluate(()=>window.transitions.length),1);
    thread.latest_turn_state=turn.state=end;
    await page.evaluate(state=>window.events.state({lastEventId:'10',data:JSON.stringify({state})}),end);
    const [d,e,f]=await measure(1);
