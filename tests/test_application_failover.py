@@ -342,7 +342,7 @@ async def test_simultaneous_platform_bootstrap_and_expired_reclaim():
         for store in stores:await store.close()
 
 
-def gateway_process(pipe,data,sock,index,ports):
+def gateway_process(pipe,data,sock,index,ports,upstream=None):
     import socket
     import uvicorn
     import os
@@ -353,6 +353,9 @@ def gateway_process(pipe,data,sock,index,ports):
         database_url='sqlite+aiosqlite:///'+str(data/'gateway.db'),redis_url='unix://'+str(sock),
         gateway_bind_host='127.0.0.1',gateway_proxy_port=ports[1],gateway_bind_port=ports[0],
         service_instance_index=index,service_instance_count=2)
+    if upstream:
+        settings.upstream_codex=upstream
+        os.environ['SANDBOX_HARNESS_UPSTREAM_CODEX_KEY']='test-only'
     app=create_gateway(settings)
     with socket.socket() as listener:
         listener.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
@@ -414,3 +417,90 @@ def test_projector_replicas_share_existing_global_process_budget():
         task_projection_processes=5))) for i in (0,1)]
     assert not groups[0].intersection(groups[1])
     assert groups[0]|groups[1]==set(range(5))
+
+
+@pytest.mark.skipif(not shutil.which('redis-server'),reason='private Redis fixture unavailable')
+async def test_revoke_on_peer_closes_actual_sse_stream(tmp_path):
+    import socket,httpx,time
+    from sandbox_harness.common.security.capability import CapabilityCodec
+    stopped=asyncio.Event()
+    async def upstream(reader,writer):
+        try:
+            await reader.readuntil(b'\r\n\r\n')
+            writer.write(b'HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n')
+            while True:
+                writer.write(b'data: {"type":"response.output_text.delta","delta":"x"}\n\n')
+                await writer.drain()
+                await asyncio.sleep(.025)
+        except (ConnectionError,asyncio.CancelledError):
+            pass
+        finally:
+            writer.close()
+            stopped.set()
+    server=await asyncio.start_server(upstream,'127.0.0.1',0)
+    backend='http://127.0.0.1:'+str(server.sockets[0].getsockname()[1])
+    sockets=[socket.socket() for _ in range(4)]
+    for s in sockets:s.bind(('127.0.0.1',0))
+    ports=[s.getsockname()[1] for s in sockets]
+    for s in sockets:s.close()
+    ctx=multiprocessing.get_context('spawn')
+    settings=Settings(_env_file=None,backend='fake')
+    core=CoreRepository('sqlite+aiosqlite:///'+str(tmp_path/'gateway.db'),namespace=settings.namespace)
+    await core.initialize()
+    try:
+        profile=HarnessCatalog().resolve('codex','gpt-5.6','standard')
+        thread=await core.create_thread(ThreadCreate(harness=Harness.CODEX,model='gpt-5.6'),profile,'owner')
+        turn,_,_=await core.create_turn(thread.id,TurnCreate(message='fixture',
+            idempotency_key='gateway-revocation-test'),profile,'owner')
+    finally:
+        await core.close()
+    token,claim=CapabilityCodec(settings.gateway_signing_key).issue(thread_id=thread.id,turn_id=turn.id,
+        sandbox_id='fixture',harness=Harness.CODEX,model='gpt-5.6',routes=['/v1/models/codex'],
+        ttl_seconds=60,max_requests=5,max_public_requests=1,token_budget=100000)
+    with tempfile.TemporaryDirectory(dir=Path('.data').resolve()) as folder:
+        sock=Path(folder)/'r.sock'
+        with isolated_redis(sock) as cache:
+            await ready(sock,cache)
+            processes=[]
+            try:
+                async with httpx.AsyncClient(timeout=5,trust_env=False) as client:
+                    addresses=[f'http://127.0.0.1:{p}' for p in ports[:2]]
+                    for i,base in enumerate(addresses):
+                        rx,tx=ctx.Pipe(duplex=False)
+                        proc=ctx.Process(target=gateway_process,
+                            args=(tx,tmp_path,sock,i,(ports[i],ports[i+2]),backend))
+                        proc.start()
+                        tx.close()
+                        processes.append(proc)
+                        assert await asyncio.to_thread(rx.poll,10) and rx.recv()=='bound'
+                        rx.close()
+                        for _ in range(60):
+                            try:
+                                if (await client.get(base+'/health')).json()['ready']:break
+                            except httpx.HTTPError:pass
+                            await asyncio.sleep(.05)
+                        else:pytest.fail('test gateway not ready')
+                    url=addresses[0]+'/v1/models/codex/responses'
+                    args=dict(headers={'authorization':'Bearer '+token},json={'max_output_tokens':128,'stream':True})
+                    async with client.stream('POST',url,**args) as response:
+                        assert response.status_code==200
+                        chunks=response.aiter_bytes()
+                        assert await anext(chunks)
+                        started=time.monotonic()
+                        revoked=await client.post(addresses[1]+'/internal/revoke/'+claim.nonce,
+                            headers={'x-sandbox-harness-control':settings.gateway_control_key})
+                        assert revoked.status_code==200
+                        async with asyncio.timeout(3):
+                            try:
+                                async for _ in chunks:pass
+                            except httpx.RemoteProtocolError:pass
+                        print('peer_stream_close_ms',round((time.monotonic()-started)*1000))
+                        await asyncio.wait_for(stopped.wait(),2)
+                    assert (await client.post(url,**args)).status_code==401
+            finally:
+                server.close()
+                await server.wait_closed()
+                for proc in processes:
+                    if proc.is_alive():proc.kill()
+                    proc.join(4)
+                    proc.close()
