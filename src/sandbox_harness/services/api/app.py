@@ -16,7 +16,6 @@ import time
 import unicodedata
 from botocore.exceptions import ClientError
 from datetime import datetime,timedelta
-from collections import defaultdict, deque
 from contextlib import suppress
 from contextlib import asynccontextmanager
 from pathlib import Path, PurePosixPath
@@ -73,7 +72,7 @@ from sandbox_harness.common.user_skill_import import (unpack_user_skill,validate
 from sandbox_harness.common.contracts.sandbox_contracts import (SandboxProviderError)
 from sandbox_harness.common.sites.site_bundle import (safe_site_path)
 from sandbox_harness.services.api.transfers import Transfers
-from sandbox_harness.services.api.sessions import (COOKIE, Sessions)
+from sandbox_harness.services.api.sessions import (COOKIE, Sessions, LoginWindow)
 
 logger = logging.getLogger(__name__)
 
@@ -370,7 +369,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     sessions = Sessions(settings.session_signing_key)
     account_auth = AccountAuth(store, settings.auth_session_ttl_seconds)
     inspector = SandboxInspector(settings, store, objects, pool, broker.runtime, broker)
-    login_failures: dict[str, deque[float]] = defaultdict(deque)
+    login_window = LoginWindow(store.core.events,single_process=settings.service_instance_count==1)
     projection_redis_url=settings.task_projection_redis_url or settings.redis_url
     task_projection_cache = task_projection_cache_override or (TaskProjectionCache(
         projection_redis_url,settings.redis_prefix,policy_digest=projection_policy_digest(settings),
@@ -1049,19 +1048,12 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         try: canonical_username = normalize_username(value.username)
         except ValueError: canonical_username = "invalid-user"
         identity = hashlib.sha256((source + "\0" + canonical_username).encode()).hexdigest()
-        current = time.monotonic()
-        if len(login_failures) > 10_000:
-            for key, values in list(login_failures.items()):
-                if not values or values[-1] < current - 300:login_failures.pop(key,None)
-            if len(login_failures) > 10_000:raise HTTPException(429,"login_rate_limited")
-        failures = login_failures[identity]
-        while failures and failures[0] < current - 300:failures.popleft()
-        if len(failures) >= 5:raise HTTPException(429,"login_rate_limited")
+        ticket=await login_window.reserve(identity)
+        if not ticket:raise HTTPException(429,"login_rate_limited")
         account = await account_auth.authenticate(value.username, value.password)
         if not account:
-            failures.append(current)
             raise HTTPException(401,"invalid_credentials")
-        login_failures.pop(identity,None)
+        await login_window.success(identity,ticket)
         token, _ = await account_auth.create_session(account.id)
         response = JSONResponse({"authenticated":True,"user":account.model_dump(mode="json")})
         response.set_cookie(AUTH_COOKIE, token, httponly=True, samesite="lax", secure=secure_cookie(request),

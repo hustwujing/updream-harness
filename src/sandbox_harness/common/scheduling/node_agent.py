@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import uuid
+from sandbox_harness.common.observability.observability import event
 import shutil
 import subprocess
 from pathlib import Path
@@ -69,3 +72,54 @@ class NodeAgent:
             await self.run_once()
             try:await asyncio.wait_for(self.stop_event.wait(),timeout=self.heartbeat_seconds)
             except asyncio.TimeoutError:pass
+
+class NodeRegistrar:
+    """Elect a single inventory writer independently of Job execution claims."""
+    def __init__(self,node):
+        self.node=node
+        self.store=node.scheduler.store
+        self.owner="node-"+uuid.uuid4().hex
+        self.identity="job-node-"+hashlib.sha256(node.node_id.encode()).hexdigest()[:48]
+        self.lease_seconds=max(12,int(node.heartbeat_seconds*3))
+        self.epoch=None
+
+    async def heartbeat(self):
+        epoch=await self.store.claim_platform_leader(self.identity,self.owner,self.lease_seconds)
+        if epoch is None:
+            self.epoch=None
+            return False
+        first=self.epoch!=epoch
+        inventory=await asyncio.to_thread(self.node.inventory)
+        generation=await self.node.scheduler.register_node(inventory,
+            registration=(self.identity,self.owner,epoch),takeover=first)
+        if generation is None:
+            self.epoch=None
+            return False
+        self.node.generation=generation
+        self.epoch=epoch
+        if first:
+            event("scheduler.registrar.acquired",node_id=self.node.node_id,generation=generation)
+            try:
+                live=await self.store.pending_job_cleanup_ids()
+                released=await self.node.scheduler.reap_stale_reservations(
+                    self.node.node_id,generation,live)
+                if released:event("scheduler.stale_reservations.released",count=len(released),node_id=self.node.node_id)
+            except Exception as exc:
+                event("scheduler.stale_reservations.reconcile_failed",level=40,node_id=self.node.node_id,exc=exc)
+        return True
+
+    async def run(self):
+        try:
+            while not self.node.stop_event.is_set():
+                try:
+                    await asyncio.wait_for(self.node.stop_event.wait(),timeout=self.node.heartbeat_seconds)
+                    break
+                except asyncio.TimeoutError:
+                    pass
+                try:
+                    await self.heartbeat()
+                except Exception as exc:
+                    event("scheduler.registrar.failed",level=40,node_id=self.node.node_id,exc=exc)
+        finally:
+            if self.epoch is not None:
+                await self.store.release_platform_leader(self.identity,self.owner,self.epoch)

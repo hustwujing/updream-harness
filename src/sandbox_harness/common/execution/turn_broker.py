@@ -274,10 +274,11 @@ class Broker:
             if self.store.events else "0-0")
         await self.reconcile()
         await self.deliver_pending_interaction_responses()
-        try:
-            await self.cleanup_startup_orphans()
-        except Exception:
-            logger.exception("Startup orphan reconciliation failed")
+        if start_reaper:
+            try:
+                await self.cleanup_startup_orphans()
+            except Exception:
+                logger.exception("Startup orphan reconciliation failed")
         self.recovery_task = asyncio.create_task(self._recovery_loop(), name="turn-recovery-loop")
         if self.store.events:
             self.ready_task=asyncio.create_task(self._ready_loop(ready_cursor),
@@ -287,11 +288,14 @@ class Broker:
 
     async def cleanup_startup_orphans(self) -> None:
         await self.pool.retry_deletions()
+        # A peer may create an object concurrently. Its durable allocation intent
+        # precedes visibility, so take the ownership snapshot after inventory.
+        inventory=await self.pool.list_owned()
         active_keys=({self.pool.sandbox_key(sandbox) for sandbox in self.active_sandboxes.values()}
             | await self.pool.managed_sandbox_keys() | await self.store.active_sandbox_keys())
         allocations=getattr(self.store,'active_sandbox_allocations',None)
         active_allocations=await allocations() if allocations else set()
-        for sandbox in await self.pool.list_owned():
+        for sandbox in inventory:
             allocation=(sandbox.handle.provider,sandbox.handle.allocation_id)
             if self.pool.sandbox_key(sandbox) not in active_keys and allocation not in active_allocations:
                 event("sandbox.orphan.delete",level=logging.WARNING,sandbox_id=sandbox.id)

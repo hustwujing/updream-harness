@@ -65,6 +65,13 @@ def _child(index: int):
     asyncio.run(serve_process(settings, index))
 
 
+def assigned_indices(settings):
+    slots=range(settings.service_instance_index,settings.task_projection_processes,
+        settings.service_instance_count)
+    if not slots:raise RuntimeError("task_projection_replica_without_slot")
+    return slots
+
+
 def run():
     settings = load_settings()
     if not settings.task_projection_enabled:
@@ -72,7 +79,7 @@ def run():
     configure("task-projector", settings.data_root / "logs", settings)
     context = multiprocessing.get_context("spawn")
     children = [context.Process(target=_child, args=(index,),
-        name=f"task-projector-{index}") for index in range(settings.task_projection_processes)]
+        name=f"task-projector-{index}") for index in assigned_indices(settings)]
     stopping = False
     def stop(*_):
         nonlocal stopping

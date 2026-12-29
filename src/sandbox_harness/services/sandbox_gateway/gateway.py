@@ -12,6 +12,7 @@ from collections import defaultdict, OrderedDict
 from contextlib import asynccontextmanager, suppress
 from datetime import timedelta
 import os
+import socket
 import time
 import json
 import hashlib
@@ -386,6 +387,40 @@ def gateway_repositories(settings):
         SiteRepository(databases["sites"],**settings.handoff_options))
 
 
+async def close_local_streams(nonces, active, tunnels):
+    tasks=[]
+    responses=[]
+    for nonce in nonces:
+        tasks.extend(tunnels.pop(nonce,()))
+        responses.extend(active.pop(nonce,()))
+    for task in tasks:
+        task.cancel()
+    if tasks or responses:
+        await asyncio.gather(*tasks,*(response.aclose() for response in responses),
+            return_exceptions=True)
+    return len(tasks)+len(responses)
+
+
+async def reconcile_streams(store,active,tunnels):
+    # The owner of a stream may differ from the replica receiving revoke.
+    keys=set(active)|set(tunnels)
+    if not keys:return 0
+    try:
+        async with asyncio.timeout(2):
+            invalid=await store.invalid_stream_capabilities(keys)
+    except Exception:
+        event("gateway.stream.authority_unavailable",level=logging.WARNING,count=len(keys))
+        invalid=keys
+    return await close_local_streams(invalid,active,tunnels)
+
+
+async def watch_streams(store,active,tunnels):
+    while True:
+        await asyncio.sleep(1)
+        closed=await reconcile_streams(store,active,tunnels)
+        if closed:event("gateway.stream.closed",count=closed)
+
+
 def create_gateway(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
     validate_service_settings(settings)
@@ -460,16 +495,20 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
             return claims
 
         proxy = await start_proxy(settings.gateway_bind_host, settings.gateway_proxy_port, authorize_public,
-            connections=public_connections, policy=public_policy,
+            connections=public_connections, policy=public_policy, reuse_port=settings.service_instance_count>1,
             policy_selector=lambda claims: unrestricted_public_policy
                 if claims.network_access == "public" else public_policy,
             maximum_body=settings.public_proxy_request_max_bytes,
             connect_timeout=settings.public_proxy_connect_timeout_seconds,
             body_idle_timeout=settings.public_proxy_body_idle_timeout_seconds,
             body_total_timeout=settings.public_proxy_body_total_timeout_seconds)
+        watcher=asyncio.create_task(watch_streams(activity_store,active,public_connections),
+            name="capability-stream-watch")
         try:
             yield
         finally:
+            watcher.cancel()
+            await asyncio.gather(watcher,return_exceptions=True)
             proxy.close()
             await proxy.wait_closed()
             await redis.aclose()
@@ -498,6 +537,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
             app.state.redis_available=False;app.state.redis_last_error=type(exc).__name__
         payload={"status": "ok" if database["available"] and app.state.redis_available else "degraded",
             "ready":database["available"],"database":database,
+            "instance":{"index":settings.service_instance_index,"count":settings.service_instance_count},
             "redis":{"available":app.state.redis_available,"required_for_readiness":False,
                 "error":app.state.redis_last_error},
             "observability":telemetry().status() if telemetry() else {"enabled":False},
@@ -523,15 +563,8 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                 "1",ex=settings.capability_ttl_seconds)
         except Exception as exc:
             event("capability.revocation_cache_failed",level=logging.WARNING,exc=exc)
-        tunnels = list(public_connections.pop(nonce, set()))
-        for task in tunnels:
-            task.cancel()
-        if tunnels:
-            await asyncio.gather(*tunnels, return_exceptions=True)
-        responses = list(active.pop(nonce, set()))
-        if responses:
-            await asyncio.gather(*(response.aclose() for response in responses), return_exceptions=True)
-        event("capability.revoked",count=len(tunnels)+len(responses))
+        closed=await close_local_streams({nonce},active,public_connections)
+        event("capability.revoked",count=closed)
         return {"revoked": True}
 
     @app.post("/v1/telemetry/{signal}")
@@ -1408,7 +1441,17 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
 def run() -> None:
     settings = load_settings()
     configure("gateway", settings.data_root / "logs", settings)
-    uvicorn.run(create_gateway(settings), host=settings.gateway_bind_host, port=settings.gateway_bind_port, log_config=None, access_log=False)
+    app=create_gateway(settings)
+    config=uvicorn.Config(app,host=settings.gateway_bind_host,port=settings.gateway_bind_port,
+        log_config=None,access_log=False)
+    if settings.service_instance_count==1:
+        uvicorn.Server(config).run()
+        return
+    with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as listener:
+        listener.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+        listener.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEPORT,1)
+        listener.bind((settings.gateway_bind_host,settings.gateway_bind_port))
+        uvicorn.Server(config).run(sockets=[listener])
 
 
 if __name__ == "__main__":

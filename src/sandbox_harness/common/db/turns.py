@@ -4,7 +4,7 @@ import json
 import hashlib
 from datetime import (timedelta)
 from sqlalchemy import (and_, case, func, or_, select, update)
-from sandbox_harness.common.observability.observability import (observed)
+from sandbox_harness.common.observability.observability import (observed,event)
 from sandbox_harness.common.contracts.domain import (Event, EventKind, ItemType, ThreadControlState, TurnCreate, TurnInputCreate, TurnInputView, TurnState, TurnView, TERMINAL, identifier, now)
 from sandbox_harness.common.catalog.catalog import (ResolvedProfile)
 from sandbox_harness.common.contracts.job_contracts import (TERMINAL_JOB_STATES)
@@ -332,12 +332,17 @@ class TurnsTransactions:
                             TurnRow.created_at==row.created_at,TurnRow.id<row.id))))
                 if older>=available:return None
                 admission.updated_at=timestamp
-            if row.lease_owner!=owner:row.recovery_generation+=1
+            expired=row.lease_expires_at and utc_datetime(row.lease_expires_at)<=timestamp
+            delay=(timestamp-utc_datetime(row.lease_expires_at)).total_seconds() if expired else None
+            if row.lease_owner!=owner or expired:row.recovery_generation+=1
             row.lease_owner=owner
             row.lease_expires_at=timestamp+timedelta(seconds=lease_seconds)
             if require_admission and row.state != TurnState.QUEUED.value and row.admitted_at is None:
                 row.admitted_at = timestamp
             row.updated_at=timestamp
+        if delay is not None:
+            event("turn.recovery.claimed",turn_id=row.id,generation=row.recovery_generation,
+                duration_ms=round(delay*1000,3))
         return self.turn_view(row) if row else None
 
 

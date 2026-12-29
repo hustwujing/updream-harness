@@ -153,6 +153,19 @@ class SandboxPool:
                 if self._user_slots.locked():self._capacity_debt+=1
                 else:await self._user_slots.acquire()
 
+    async def reconcile_restored_capacity(self,load_capacity):
+        """Forget only untouched startup reservations retired by a peer worker."""
+        async with self._lock:
+            restored=dict(self._retained_allocations)
+        if not restored:return
+        current={(row['provider'],row['allocation_id']) for row in await load_capacity()}
+        async with self._lock:
+            for key in restored.keys()-current:
+                if self._retained_allocations.get(key)==restored[key]:
+                    del self._retained_allocations[key]
+                    self._release_user_slot()
+                    self._capacity_changed.set()
+
     def _release_user_slot(self):
         # A reduced configured limit cannot discard existing durable ownership.
         if self._capacity_debt:self._capacity_debt-=1

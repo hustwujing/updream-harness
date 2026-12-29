@@ -7,7 +7,7 @@ from datetime import (datetime, timedelta)
 from sqlalchemy import (and_, or_, delete, func, select, update)
 from sandbox_harness.common.contracts.domain import (ThreadControlState, PauseParticipantState, identifier, now)
 from sandbox_harness.common.contracts.job_errors import (normalize_job_error)
-from sandbox_harness.common.observability.observability import canonical_traceparent
+from sandbox_harness.common.observability.observability import canonical_traceparent, event
 from sandbox_harness.common.contracts.job_contracts import (JobAttemptReceipt, JobGroupState, JobKind, JobState, JobView, JobRequest, TERMINAL_JOB_STATES)
 from .models import (BudgetAccountRow, BudgetLedgerRow, BudgetReservationRow, JobAttemptRow, JobGroupRow, JobLeaseRow, JobRow, OwnerAdmissionRow, PauseParticipantRow, ThreadControlRow, TurnRow, canonical_json, utc_datetime)
 
@@ -331,6 +331,7 @@ class JobAttemptsTransactions:
                 lease = await db.get(JobLeaseRow, job_id, with_for_update=True)
                 if lease and utc_datetime(lease.expires_at) > now() and lease.worker_id != worker_id:
                     raise RuntimeError("job_already_leased")
+                expired_at=utc_datetime(lease.expires_at) if lease else None
                 if lease:
                     lease.attempt_id = attempt.id
                     lease.worker_id = worker_id
@@ -349,7 +350,11 @@ class JobAttemptsTransactions:
                 origin=await db.get(TurnRow,job.origin_turn_id)
                 traceparent=(canonical_traceparent(origin.last_traceparent)
                     or canonical_traceparent(origin.submit_traceparent)) if origin else ""
-                return self.job_attempt_view(attempt).model_copy(update={"traceparent":traceparent})
+                receipt=self.job_attempt_view(attempt).model_copy(update={"traceparent":traceparent})
+        if expired_at and expired_at<=receipt.started_at:
+            event("job.recovery.claimed",job_id=job_id,generation=receipt.generation,
+                duration_ms=round((receipt.started_at-expired_at).total_seconds()*1000,3))
+        return receipt
 
 
     async def release_job_lease(self, job_id: str, worker_id: str, generation: int) -> bool:
@@ -366,7 +371,7 @@ class JobAttemptsTransactions:
         async with self.connections.begin() as db:
             result = await db.execute(update(JobLeaseRow).where(
                 JobLeaseRow.job_id == job_id, JobLeaseRow.worker_id == worker_id,
-                JobLeaseRow.generation == generation,
+                JobLeaseRow.generation == generation, JobLeaseRow.expires_at>now(),
             ).values(expires_at=now()+timedelta(seconds=lease_seconds),updated_at=now()))
             return bool(result.rowcount)
 

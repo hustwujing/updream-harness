@@ -85,11 +85,13 @@ fi
 
 case "${SANDBOX_HARNESS_BACKEND:-}" in
   opensandbox)
-    if systemctl is-active --quiet sandbox-harness-parallel-ali-sandbox-gateway-aliyun.service; then
+    if systemctl is-active --quiet sandbox-harness-parallel-ali-sandbox-gateway-aliyun.service || systemctl is-active --quiet sandbox-harness-parallel-ali-sandbox-gateway-aliyun-1.service; then
       echo "provider switch requires deploy/ali/stop.sh first" >&2; exit 1
     fi
     start_transient sandbox-harness-parallel-ali-sandbox-gateway-opensandbox sandbox-harness \
       "$root/deploy/ali/run-service.sh" sandbox-gateway-opensandbox
+    start_transient sandbox-harness-parallel-ali-sandbox-gateway-opensandbox-1 sandbox-harness \
+      "$root/deploy/ali/run-service.sh" sandbox-gateway-opensandbox-1
     wait_port 172.31.0.1 29882
     wait_port 172.31.0.1 29883
     ;;
@@ -97,11 +99,13 @@ case "${SANDBOX_HARNESS_BACKEND:-}" in
     [[ "${SANDBOX_HARNESS_ALIYUN_SANDBOX_GATEWAY_URL:-}" == "http://10.194.49.8:29882" && \
        "${SANDBOX_HARNESS_ALIYUN_SANDBOX_PROXY_URL:-}" == "http://10.194.49.8:29883" ]] || {
       echo "Aliyun sandbox routes are not explicitly configured" >&2; exit 1; }
-    if systemctl is-active --quiet sandbox-harness-parallel-ali-sandbox-gateway-opensandbox.service; then
+    if systemctl is-active --quiet sandbox-harness-parallel-ali-sandbox-gateway-opensandbox.service || systemctl is-active --quiet sandbox-harness-parallel-ali-sandbox-gateway-opensandbox-1.service; then
       echo "provider switch requires deploy/ali/stop.sh first" >&2; exit 1
     fi
     start_transient sandbox-harness-parallel-ali-sandbox-gateway-aliyun sandbox-harness \
       "$root/deploy/ali/run-service.sh" sandbox-gateway-aliyun
+    start_transient sandbox-harness-parallel-ali-sandbox-gateway-aliyun-1 sandbox-harness \
+      "$root/deploy/ali/run-service.sh" sandbox-gateway-aliyun-1
     wait_port 10.194.49.8 29882
     wait_port 10.194.49.8 29883
     ;;
@@ -109,29 +113,47 @@ case "${SANDBOX_HARNESS_BACKEND:-}" in
 esac
 start_transient sandbox-harness-parallel-ali-gpu-scheduler sandbox-harness \
   "$root/deploy/ali/run-service.sh" gpu-scheduler
+start_transient sandbox-harness-parallel-ali-gpu-scheduler-1 sandbox-harness \
+  "$root/deploy/ali/run-service.sh" gpu-scheduler-1
 wait_port 127.0.0.1 8913
 if [[ ! -f "$root/.data/services/image-layered/service/app.py" ]]; then
   "$root/deploy/ali/materialize-image-decompose.sh"
 fi
 start_transient sandbox-harness-parallel-ali-image-inference root \
   "$root/deploy/ali/run-service.sh" image-inference
+start_transient sandbox-harness-parallel-ali-image-inference-1 root \
+  "$root/deploy/ali/run-service.sh" image-inference-1
 wait_port 127.0.0.1 8912
 if [[ "${SANDBOX_HARNESS_JOB_ALLOCATION_DISPATCHER_ENABLED:-false}" == "true" ]]; then
   start_transient sandbox-harness-parallel-ali-allocation-worker sandbox-harness \
     "$root/deploy/ali/run-service.sh" allocation-worker
+  start_transient sandbox-harness-parallel-ali-allocation-worker-1 sandbox-harness \
+    "$root/deploy/ali/run-service.sh" allocation-worker-1
 fi
 start_transient sandbox-harness-parallel-ali-job-worker sandbox-harness \
   "$root/deploy/ali/run-service.sh" job-worker
+start_transient sandbox-harness-parallel-ali-job-worker-1 sandbox-harness \
+  "$root/deploy/ali/run-service.sh" job-worker-1
 start_transient sandbox-harness-parallel-ali-controlled-worker root \
   "$root/deploy/ali/run-service.sh" controlled-worker
+start_transient sandbox-harness-parallel-ali-controlled-worker-1 root \
+  "$root/deploy/ali/run-service.sh" controlled-worker-1
 start_transient sandbox-harness-parallel-ali-media-worker sandbox-harness \
   "$root/deploy/ali/run-service.sh" media-worker
+start_transient sandbox-harness-parallel-ali-media-worker-1 sandbox-harness \
+  "$root/deploy/ali/run-service.sh" media-worker-1
 start_transient sandbox-harness-parallel-ali-site-worker sandbox-harness \
   "$root/deploy/ali/run-service.sh" site-worker
+start_transient sandbox-harness-parallel-ali-site-worker-1 sandbox-harness \
+  "$root/deploy/ali/run-service.sh" site-worker-1
 start_transient sandbox-harness-parallel-ali-platform-worker sandbox-harness \
   "$root/deploy/ali/run-service.sh" platform-worker
+start_transient sandbox-harness-parallel-ali-platform-worker-1 sandbox-harness \
+  "$root/deploy/ali/run-service.sh" platform-worker-1
 start_transient sandbox-harness-parallel-ali-task-projector sandbox-harness \
   "$root/deploy/ali/run-service.sh" task-projector
+start_transient sandbox-harness-parallel-ali-task-projector-1 sandbox-harness \
+  "$root/deploy/ali/run-service.sh" task-projector-1
 # One-time convergence from the former single-instance unit names. They are not
 # restarted; the two indexed units below own the public ports from this release.
 systemctl stop sandbox-harness-parallel-ali-api.service 2>/dev/null || true

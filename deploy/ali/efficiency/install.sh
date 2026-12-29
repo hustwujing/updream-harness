@@ -9,7 +9,7 @@ target=".data/efficiency-$revision"
 link=.data/efficiency-current
 [[ ! -e $link || -L $link ]]
 stage=$(mktemp -d .data/efficiency-stage.XXXXXXXX)
-git archive "$revision" tools/{efficiency_watch,agent_efficiency_report,model_usage_report,sandbox_health}.py \
+git archive "$revision" tools/{efficiency_watch,agent_efficiency_report,model_usage_report,sandbox_health,application_health}.py \
   src/sandbox_harness/common deploy/ali/efficiency | tar -x -C "$stage"
 chmod 755 "$stage"
 chmod -R go-w "$stage"
@@ -35,3 +35,7 @@ health=sandbox-harness-parallel-ali-sandbox-health
 systemctl start "$health.service"
 systemctl enable --now "$health.timer"
 systemctl is-active "$health.timer"
+application=sandbox-harness-parallel-ali-application-health
+systemctl start "$application.service"
+systemctl enable --now "$application.timer"
+systemctl is-active "$application.timer"

@@ -20,7 +20,7 @@ from sandbox_harness.common.execution.job_worker import (JobWorker)
 from sandbox_harness.common.catalog.job_catalog import (JobCatalog)
 from sandbox_harness.common.jobs.job_coordinator import (JobCoordinator)
 from sandbox_harness.common.jobs.media_authority import (MediaAuthorityClient)
-from sandbox_harness.common.scheduling.node_agent import (NodeAgent)
+from sandbox_harness.common.scheduling.node_agent import (NodeAgent, NodeRegistrar)
 from sandbox_harness.common.catalog.media_catalog import (MediaCatalog)
 from sandbox_harness.services.job_worker.media_job_adapter import (CAPABILITY_SCOPES, MediaProviderJobAdapter)
 from sandbox_harness.services.job_worker.media_render_adapter import (MediaRenderOperationAdapter)
@@ -159,15 +159,8 @@ async def serve(settings: Settings, *, stop_event: asyncio.Event | None = None) 
     validate=getattr(pool.backend,"validate_active_providers",None)
     if validate:validate(await store.active_sandbox_providers())
     await pool.restore_allocation_capacity(await store.job_sandbox_capacity())
-    await node.run_once()
-    try:
-        live_job_ids=await store.pending_job_cleanup_ids()
-        released=await scheduler.reap_stale_reservations(
-            node.node_id,node.generation,live_job_ids)
-        if released:event("scheduler.stale_reservations.released",count=len(released),node_id=node.node_id)
-    except Exception as exc:
-        event("scheduler.stale_reservations.reconcile_failed",level=40,node_id=node.node_id,
-            exc=exc)
+    registrar=NodeRegistrar(node)
+    await registrar.heartbeat()
     stop=stop_event or asyncio.Event();loop=asyncio.get_running_loop()
     if stop_event is None:
         for name in (signal.SIGTERM,signal.SIGINT):
@@ -186,19 +179,30 @@ async def serve(settings: Settings, *, stop_event: asyncio.Event | None = None) 
                 delay=30
             try:await asyncio.wait_for(stop.wait(),timeout=delay)
             except asyncio.TimeoutError:pass
-    node_task=asyncio.create_task(node.run(),name="job-node-agent")
+    async def sync_restored_capacity():
+        while not stop.is_set():
+            try:
+                await asyncio.wait_for(stop.wait(),timeout=settings.job_node_heartbeat_seconds)
+                break
+            except asyncio.TimeoutError:
+                pass
+            try:await pool.reconcile_restored_capacity(store.job_sandbox_capacity)
+            except Exception as exc:
+                event("job.capacity.reconcile_failed",level=40,exc=exc)
+    capacity_task=asyncio.create_task(sync_restored_capacity(),name="job-restored-capacity")
+    node_task=asyncio.create_task(registrar.run(),name="job-node-agent")
     worker_task=asyncio.create_task(worker.run(),name="durable-job-worker")
     media_outbox_task=asyncio.create_task(
         relay_media_terminal_outbox(),name='media-terminal-outbox-relay')
     stop_task=asyncio.create_task(stop.wait(),name="job-service-stop")
     try:
-        done,_=await asyncio.wait((node_task,worker_task,media_outbox_task,stop_task),
+        done,_=await asyncio.wait((capacity_task,node_task,worker_task,media_outbox_task,stop_task),
             return_when=asyncio.FIRST_COMPLETED)
         for task in done:
             if task is not stop_task and task.exception():raise task.exception()
     finally:
         node.stop_event.set();worker.stop_event.set();stop.set()
-        await asyncio.gather(node_task,worker_task,media_outbox_task,return_exceptions=True)
+        await asyncio.gather(capacity_task,node_task,worker_task,media_outbox_task,return_exceptions=True)
         stop_task.cancel();await asyncio.gather(stop_task,return_exceptions=True)
         preserved={pool.sandbox_key(value) for value in child_backend.sessions.values()}
         await pool.close(preserve_sandbox_keys=preserved)

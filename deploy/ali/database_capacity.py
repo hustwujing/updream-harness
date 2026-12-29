@@ -52,12 +52,14 @@ def running(unit):
     if not pid:
         return None
     keep = {PREFIX + key.upper() for key in ConnectionPoolSettings.model_fields}
-    keep.update({PREFIX+"TASK_PROJECTION_PROCESSES", PREFIX+"RELEASE_DIGEST"})
+    keep.update({PREFIX+"TASK_PROJECTION_PROCESSES", PREFIX+"RELEASE_DIGEST", PREFIX+"SERVICE_INSTANCE_COUNT", PREFIX+"SERVICE_INSTANCE_INDEX"})
     values = {}
     for part in Path(f"/proc/{pid}/environ").read_bytes().split(b"\0"):
         key, _, value = part.partition(b"=")
         if key.decode(errors="ignore") in keep:
             values[key.decode()] = value.decode()
+    if PREFIX+"RELEASE_DIGEST" not in values and b"standby.py" in Path(f"/proc/{pid}/cmdline").read_bytes():
+        return None
     return values
 
 
@@ -69,8 +71,31 @@ def inventory(env, extra):
         units = [service]
         if service == "api":
             units = ["api-0", "api-1"]
+        elif service in {"platform-worker","job-worker","allocation-worker","site-worker","media-worker"}:
+            units = [service,service+"-1"]
         elif service == "sandbox-gateway":
-            units = [service+"-"+env[PREFIX+"BACKEND"]]
+            base = service+"-"+env[PREFIX+"BACKEND"]
+            units = [base,base+"-1"]
+        if service=="task-projector":
+            active=0
+            for unit in (service,service+"-1"):
+                current=running(unit)
+                if current is None:continue
+                count=int(current.get(PREFIX+"SERVICE_INSTANCE_COUNT",1))
+                index=int(current.get(PREFIX+"SERVICE_INSTANCE_INDEX",0))
+                n=int(current.get(PREFIX+"TASK_PROJECTION_PROCESSES",4))
+                if not 0<=index<count<=n:raise ValueError("invalid_projector_shard")
+                cost=budget(service,current,modern_release(service,current[PREFIX+"RELEASE_DIGEST"]))
+                active+=cost//n * len(range(index,n,count))
+            totals[service]=max(target,active)+target*extra.count(service)
+            continue
+        if service in {"controlled-worker","gpu-scheduler"}:
+            # Either unit can own the exclusive process. The waiting launcher
+            # has no database connections. Count both if an old release overlaps.
+            current=[v for unit in (service,service+"-1") if (v:=running(unit)) is not None]
+            cost=sum(budget(service,v,modern_release(service,v[PREFIX+"RELEASE_DIGEST"])) for v in current)
+            totals[service]=max(cost,target)+target*extra.count(service)
+            continue
         total = target * extra.count(service)
         for unit in units:
             current = running(unit)

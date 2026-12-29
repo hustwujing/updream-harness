@@ -19,8 +19,10 @@ class PlatformLeaderTransactions:
     async def claim_platform_leader(self, identity: str, owner: str,
                                     lease_seconds: int) -> int | None:
         self._valid_leader(identity,owner,lease_seconds)
-        timestamp=now()
         async with self.transaction() as db:
+            # A row lock alone cannot serialize a first claim on an empty table.
+            await self.handoff._identity_lock(db,"platform-leader",identity)
+            timestamp=now()
             row=await db.scalar(select(PlatformLeaderRow).where(
                 PlatformLeaderRow.id==identity).with_for_update())
             if row is None:
@@ -30,7 +32,7 @@ class PlatformLeaderTransactions:
             if (row.owner!=owner and row.expires_at is not None
                     and utc_datetime(row.expires_at)>timestamp):
                 return None
-            if row.owner!=owner:
+            if row.owner!=owner or not row.expires_at or utc_datetime(row.expires_at)<=timestamp:
                 row.generation+=1
             row.owner=owner
             row.expires_at=timestamp+timedelta(seconds=lease_seconds)

@@ -60,11 +60,11 @@ def test_ali_upstreams_balance_two_independent_instances():
     for port in (24767,24769,24768,24770):assert f"127.0.0.1:{port}" in source
 
 
-def test_login_stays_on_one_process_local_rate_limit_bucket():
+def test_login_uses_shared_replica_pool():
     for name in ("nginx-ali.conf","nginx-wj-ali-shared-location.conf"):
         source=(ROOT/"deploy"/name).read_text()
         assert "location = /sandbox-harness-platform-parallel-ali/api/auth/login" in source
-        assert "proxy_pass http://127.0.0.1:24767/api/auth/login;" in source
+        assert source.count("proxy_pass http://sandbox_harness_parallel_ali_api/api/auth/login;")==2
 
 
 def test_vela_ingress_mirrors_legacy_security_and_preserves_query():

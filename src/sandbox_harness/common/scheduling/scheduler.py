@@ -10,7 +10,7 @@ from sqlalchemy import select,exists
 
 from sandbox_harness.common.contracts.domain import (identifier, now)
 from sandbox_harness.common.contracts.job_contracts import (TERMINAL_JOB_STATES)
-from sandbox_harness.common.db.models import (JobRow, JobAttemptRow, JobCleanupRow, NodeRow,
+from sandbox_harness.common.db.models import (PlatformLeaderRow, JobRow, JobAttemptRow, JobCleanupRow, NodeRow,
                                               ResourceReservationRow, utc_datetime)
 
 
@@ -103,15 +103,24 @@ class Scheduler:
             cpu=row.cpu,memory_mb=row.memory_mb,disk_mb=row.disk_mb,
             gpu_ids=tuple(json.loads(row.gpu_ids_json)),state=row.state,expires_at=utc_datetime(row.expires_at))
 
-    async def register_node(self, value: NodeInventory) -> None:
+    async def register_node(self, value: NodeInventory, *, registration=None, takeover=False) -> int | None:
         async with self.store.connections.begin() as db:
+            if registration:
+                identity,owner,generation=registration
+                lease=await db.get(PlatformLeaderRow,identity,with_for_update=True)
+                if (not lease or lease.owner!=owner or lease.generation!=generation
+                        or not lease.expires_at or utc_datetime(lease.expires_at)<=now()):
+                    return None
             row=await db.get(NodeRow,value.node_id,with_for_update=True);timestamp=now()
+            if registration and takeover and row:
+                value=value.model_copy(update={"generation":max(row.generation+1,value.generation)})
             if row and value.generation < row.generation:raise RuntimeError("stale_node_generation")
             if row:
                 row.generation=value.generation;row.status="ready";row.inventory_json=value.model_dump_json()
                 row.heartbeat_at=timestamp;row.updated_at=timestamp
             else:db.add(NodeRow(id=value.node_id,generation=value.generation,status="ready",
                 inventory_json=value.model_dump_json(),heartbeat_at=timestamp,created_at=timestamp,updated_at=timestamp))
+            return value.generation
 
     async def reap_stale_reservations(self,node_id:str,node_generation:int,
                                       live_sandbox_job_ids:set[str])->list[str]:

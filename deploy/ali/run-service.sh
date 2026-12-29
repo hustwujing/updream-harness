@@ -14,7 +14,15 @@ component=${1:-}
 instance_index=${2:-0}
 service_component=$component
 case "$component" in api-[01]) service_component=api;instance_index=${component#api-} ;;
+  platform-worker-1|task-projector-1|job-worker-1|media-worker-1|site-worker-1|allocation-worker-1|gpu-scheduler-1|controlled-worker-1|image-inference-1|sandbox-gateway-aliyun-1|sandbox-gateway-opensandbox-1)
+    service_component=${component%-1};instance_index=1 ;;
   task-client-[01]) service_component=task-client;instance_index=${component#task-client-} ;;
+esac
+case "$service_component" in
+  gpu-scheduler|controlled-worker|image-inference)
+    if [[ "${2:-}" != active ]];then
+      exec /usr/bin/python3 -IB "$root/deploy/ali/standby.py" "$component"
+    fi ;;
 esac
 trap 'status=$?; echo "service launcher failed component=$component line=$LINENO status=$status" >&2' ERR
 env_file="$root/.data/config/platform.env"
@@ -35,10 +43,10 @@ mkdir -p "$log_root" "$root/.data/tmp"
 restrict_database_credentials() {
   unset SANDBOX_HARNESS_ADMIN_DATABASE_URL SANDBOX_HARNESS_DATABASE_URL
   unset SANDBOX_HARNESS_INTERNAL_TASK_WEBHOOKS
-  if [[ "$component" != gpu-scheduler ]]; then
+  if [[ "$service_component" != gpu-scheduler ]]; then
     unset SANDBOX_HARNESS_GPU_DATABASE_URL
   fi
-  if [[ "$component" != allocation-worker ]]; then
+  if [[ "$service_component" != allocation-worker ]]; then
     unset SANDBOX_HARNESS_ALIYUN_OPENAPI_ACCESS_KEY_ID
     unset SANDBOX_HARNESS_ALIYUN_OPENAPI_ACCESS_KEY_SECRET
     unset SANDBOX_HARNESS_ALIYUN_OPENAPI_SECURITY_TOKEN
@@ -145,7 +153,7 @@ if [[ -n "$service" ]]; then
   export SANDBOX_HARNESS_RELEASE=${release[3]}
 fi
 
-if [[ "$service_component" == api || "$service_component" == task-client ]]; then
+if [[ "$service_component" == api || "$service_component" == task-client || "$service_component" == task-projector || "$service_component" == sandbox-gateway-* ]]; then
   export SANDBOX_HARNESS_SERVICE_INSTANCE_COUNT=2
   export SANDBOX_HARNESS_SERVICE_INSTANCE_INDEX=$instance_index
 fi
@@ -185,7 +193,9 @@ case "$service_component" in
     command=("$image_python" -m uvicorn
       service.app:app --host 127.0.0.1 --port 8912 --no-access-log)
     ;;
-  job-worker) command=("$release_python" -m sandbox_harness.services.job_worker.job_service) ;;
+  job-worker)
+    export SANDBOX_HARNESS_JOB_RECOVERY_CONCURRENCY="${SANDBOX_HARNESS_JOB_RECOVERY_CONCURRENCY:-2}"
+    command=("$release_python" -m sandbox_harness.services.job_worker.job_service) ;;
   allocation-worker) command=("$release_python" -m sandbox_harness.services.allocation_worker.allocation_service) ;;
   controlled-worker) command=("$release_python" -m sandbox_harness.services.controlled_worker.controlled_service) ;;
   gpu-scheduler) command=("$release_python" -m sandbox_harness.services.gpu_scheduler.gpu_service) ;;

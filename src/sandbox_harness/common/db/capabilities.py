@@ -70,6 +70,24 @@ class CapabilitiesTransactions:
                 "token_unspent":max(0,min(b.token_budget-b.token_consumed for b in budgets))}
 
 
+    async def invalid_stream_capabilities(self, nonces):
+        """Check current streams against durable revocations, including parents."""
+        from sqlalchemy.orm import aliased
+        current=CapabilityLedgerRow
+        parent=aliased(current)
+        timestamp=int(now().timestamp())
+        valid=set()
+        keys=sorted(set(nonces))
+        async with self.connections() as db:
+            for offset in range(0,len(keys),256):
+                valid.update((await db.scalars(select(current.nonce).outerjoin(
+                    parent,parent.nonce==current.parent_nonce).where(
+                    current.nonce.in_(keys[offset:offset+256]),
+                    current.revoked.is_(False),current.expires_at>timestamp,
+                    (current.parent_nonce=="") | ((parent.revoked.is_(False))
+                        & (parent.expires_at>timestamp))))).all())
+        return set(keys)-valid
+
     async def revoke_capability(self, nonce: str, expires_at: int) -> None:
         if not nonce or len(nonce) > 64:
             raise ValueError("capability_nonce_invalid")

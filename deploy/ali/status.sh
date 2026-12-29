@@ -13,16 +13,27 @@ printf 'selected sandbox backend: %s\n' "${SANDBOX_HARNESS_BACKEND:-unset}"
 units=(
   sandbox-harness-parallel-ali-postgresql
   sandbox-harness-parallel-ali-network
+  sandbox-harness-parallel-ali-sandbox-gateway-opensandbox-1
   sandbox-harness-parallel-ali-sandbox-gateway-opensandbox
+  sandbox-harness-parallel-ali-sandbox-gateway-aliyun-1
   sandbox-harness-parallel-ali-sandbox-gateway-aliyun
+  sandbox-harness-parallel-ali-image-inference-1
   sandbox-harness-parallel-ali-image-inference
+  sandbox-harness-parallel-ali-gpu-scheduler-1
   sandbox-harness-parallel-ali-gpu-scheduler
+  sandbox-harness-parallel-ali-job-worker-1
   sandbox-harness-parallel-ali-job-worker
+  sandbox-harness-parallel-ali-allocation-worker-1
   sandbox-harness-parallel-ali-allocation-worker
+  sandbox-harness-parallel-ali-controlled-worker-1
   sandbox-harness-parallel-ali-controlled-worker
+  sandbox-harness-parallel-ali-media-worker-1
   sandbox-harness-parallel-ali-media-worker
+  sandbox-harness-parallel-ali-site-worker-1
   sandbox-harness-parallel-ali-site-worker
+  sandbox-harness-parallel-ali-platform-worker-1
   sandbox-harness-parallel-ali-platform-worker
+  sandbox-harness-parallel-ali-task-projector-1
   sandbox-harness-parallel-ali-task-projector
   sandbox-harness-parallel-ali-api-0
   sandbox-harness-parallel-ali-api-1

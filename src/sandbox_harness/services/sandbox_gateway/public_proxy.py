@@ -406,7 +406,7 @@ async def handle_proxy(reader: asyncio.StreamReader, writer: asyncio.StreamWrite
         writer.close()
 
 
-async def start_proxy(host: str, port: int, authorize, *, connections=None,
+async def start_proxy(host: str, port: int, authorize, *, connections=None, reuse_port=False,
         policy: DestinationPolicy | None = None, policy_selector=None,
         maximum_body: int = 16*1024*1024, body_idle_timeout: float = 15,
         body_total_timeout: float = 120,connect_timeout:float=10) -> asyncio.Server:
@@ -416,4 +416,4 @@ async def start_proxy(host: str, port: int, authorize, *, connections=None,
             body_idle_timeout=body_idle_timeout,body_total_timeout=body_total_timeout,
             connect_timeout=connect_timeout)
 
-    return await asyncio.start_server(handle, host, port, limit=MAX_HEADER + 1)
+    return await asyncio.start_server(handle, host, port, limit=MAX_HEADER + 1,reuse_port=reuse_port)

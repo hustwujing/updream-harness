@@ -106,6 +106,9 @@ async def test_postgres_upgrade_preserves_unknown_allocation_and_original_claim(
                 await db.execute(text('ALTER TABLE sandbox_allocations DROP COLUMN '+column))
             await db.execute(text('ALTER TABLE jobs DROP COLUMN allocation_replacements'))
         await asyncio.gather(store.initialize(),store.initialize())
+        # This fixture drops columns on a live pool. Read the upgraded schema
+        # from a fresh connection, as a new service process would.
+        await store.engine.dispose()
         async with store.connections() as db:
             row=await db.get(SandboxAllocationRow,identity)
             assert row.state=='UNKNOWN' and row.claim_owner=='original-create-owner'

@@ -104,3 +104,43 @@ are separate. Unmatched provider objects are candidates only, including any
 warm sandboxes that do not yet have an owner. No deletion or quota release is
 performed. Reservation and cleanup totals cover Core. Seven-day figures only
 include retained rows and cannot reconstruct deleted Threads.
+
+### Application failover
+
+The application-health timer runs every minute and reports 24 systemd unit
+states, HTTP readiness, the inference listener, elected coordinator, Job node
+heartbeat and overdue claims. The ten-minute log summary counts distinct
+affected Turns and Jobs, measuring lease expiry to successful takeover in ms.
+It excludes time before expiry and subsequent execution. The 24-hour Turn
+figures count retained rows with multiple generations and can include planned
+restarts. A listener probe does not exercise model inference. Read the current
+result with `journalctl -u sandbox-harness-parallel-ali-application-health.service`.
+Missing reports and unavailable checks are not evidence of healthy services.
+
+API and task client use two endpoints. Linux Gateway replicas share the model
+and public proxy ports using SO_REUSEPORT. Existing streams cannot migrate.
+Each replica reconciles its local live connections against durable revocations
+every second, including parent grants. Credential failures stop affected streams.
+Unknown external submissions must never be replayed solely on connection loss.
+
+Platform, Job, Allocation, Media and Site workers run two peers. Only the elected
+Platform coordinator runs singleton cleanup and inventory work. Job registrars
+use a separate node-scoped lease, with inventory generation fenced inside the
+write transaction. Each Job worker allows two concurrent dedicated recoveries
+unless overridden. Task Projector divides the existing process indices between
+two supervisors. Keep their process count and global concurrency settings equal.
+
+GPU Scheduler, Controlled Worker and Image Inference each have two launchers
+and one active application. A Linux abstract socket elects the local process
+before loading the service environment. A waiting launcher starts the current
+selected release after the active process exits. This is a cold standby on
+the same host. It does not allocate GPU devices. All GPU use still requires a
+scheduler reservation. Inspect both units before rotating these pairs. Never
+mix an unguarded older launcher with an active standby. During initial upgrade,
+restart the original exclusive process with the new launcher first.
+
+Keep the HTTP SIGKILL rollout and validate recovery with the isolated
+`tests/test_application_failover.py` cases. For a fresh deployment use
+`deploy/ali/start.sh`. For an upgrade select and verify each release, restart
+one peer at a time, check both HTTP and worker claims, and reload the approved
+Nginx login routes only after all API replicas enforce shared admission.

@@ -19,15 +19,17 @@ guard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guard)
 
 
-@pytest.mark.parametrize('modern,expected', [(False,81),(True,60)])
+@pytest.mark.parametrize('modern,expected', [(False,105),(True,84)])
 def test_full_topology_and_projector_overlap(modern, expected):
     costs = {service:guard.budget(service, {}, modern) for service in guard.SERVICES}
     costs['api'] *= 2
+    for service in ('platform-worker','job-worker','site-worker','media-worker','allocation-worker','sandbox-gateway'):
+        costs[service] *= 2
     assert sum(costs.values()) == expected
     assert not guard.assess(costs,97,95,8)['allowed']
-    assert guard.assess(costs,97,50,8)['allowed']
-    costs['task-projector'] *= 2
     assert guard.assess(costs,97,50,8)['allowed'] is modern
+    costs['task-projector'] *= 2
+    assert not guard.assess(costs,97,50,8)['allowed']
 
 
 def test_pool_customization_cannot_expand_global_or_hide_processes():
@@ -97,9 +99,9 @@ def test_live_legacy_budget_persists_until_workers_reload(tmp_path,monkeypatch):
     for service in guard.SERVICES:
         (current/(service+'.json')).write_text('{"digest":"new"}')
     monkeypatch.setattr(guard,'modern_release',lambda service,digest:digest=='new')
-    monkeypatch.setattr(guard,'running',lambda unit:{guard.PREFIX+'RELEASE_DIGEST':'old'})
+    monkeypatch.setattr(guard,'running',lambda unit:None if unit in ('controlled-worker-1','gpu-scheduler-1','task-projector-1') else {guard.PREFIX+'RELEASE_DIGEST':'old'})
     env = {guard.PREFIX+'BACKEND':'aliyun'}
-    assert sum(guard.inventory(env,[]).values()) == 81
+    assert sum(guard.inventory(env,[]).values()) == 105
     monkeypatch.setattr(guard,'running',lambda unit:None)
-    assert sum(guard.inventory(env,[]).values()) == 60
-    assert sum(guard.inventory(env,['task-projector']).values()) == 76
+    assert sum(guard.inventory(env,[]).values()) == 84
+    assert sum(guard.inventory(env,['task-projector']).values()) == 100
