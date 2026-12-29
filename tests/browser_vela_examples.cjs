@@ -51,7 +51,7 @@ const assert=require('node:assert/strict');
    }
    for(const width of [390,320]){
     await page.setViewportSize({width,height:820});
-    assert.ok(await page.locator('dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    assert.ok(await page.getByRole('dialog',{name:'示例库'}).evaluate(el=>el.scrollWidth<=el.clientWidth+1));
    }
    const example=await page.locator('#prompt').textContent();
    await page.locator('#apply').click();
