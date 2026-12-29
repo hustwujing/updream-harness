@@ -3,7 +3,7 @@
  --nav-width:218px;--dock-size:0px;
  position:relative;grid-template-columns:var(--nav-width) minmax(0,1fr) var(--dock-size);
 }
-.app.with-inspector{--dock-size:var(--dock-width,368px)}
+.app.with-inspector{--dock-size:var(--dock-width,328px)}
 .app>main{grid-column:2;grid-row:1;min-width:0;container:conversation / inline-size}
 .app>.sidebar{grid-column:1;grid-row:1}
 .app>.inspector{grid-column:3;grid-row:1;min-height:0;scrollbar-gutter:stable;background:linear-gradient(#f6fbfc,#fcfefe)}
@@ -58,8 +58,8 @@
 .app .inspector-switch button:hover{color:var(--teal)}
 .app .inspector .sandbox-workbench{height:calc(100dvh - 56px);container:sandbox / inline-size}
 .workspace-progress{padding:0 20px 20px;min-width:0;container:progress / inline-size}
-.workspace-progress .progress-intro{padding:22px 0 17px;border-bottom:1px solid var(--line)}
-.workspace-progress .run-label{color:var(--teal);font-size:16px;font-weight:600;letter-spacing:0}
+.workspace-progress .progress-intro{padding:17px 0 12px;border-bottom:1px solid var(--line)}
+.workspace-progress .run-label{display:flex;align-items:center;gap:6px;line-height:1.5;color:var(--teal);font-size:16px;font-weight:600;letter-spacing:0}
 .workspace-progress h3{margin:9px 0;color:var(--copy);font-size:13px;font-weight:460;line-height:1.7;overflow-wrap:anywhere}
 .workspace-progress .run-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:15px 12px}
 .workspace-progress .run-stats span{display:flex;flex-direction:column;padding:0;color:var(--muted);font-size:12px;gap:3px;min-width:0}
@@ -77,7 +77,31 @@
 .workspace-progress .activity-row>span{min-width:0;overflow-wrap:anywhere}
 .workspace-progress .activity-row small{white-space:pre-wrap;overflow-wrap:anywhere}
 .workspace-progress .activity-row time{white-space:nowrap}
+@media(min-width:821px){
+ .app .inspector>header{padding-inline:14px 10px}
+ .app .inspector-switch{gap:10px}
+ .app .inspector-switch button{font-size:12px;gap:5px}
+ .workspace-progress{padding:0 15px 14px}
+ .workspace-progress .progress-intro{padding:15px 0 10px}
+ .workspace-progress .run-label{font-size:15px}
+ .workspace-progress h3{font-size:12px;margin:6px 0;line-height:1.55}
+ .workspace-progress .run-stats{gap:10px 8px;margin-top:11px}
+ .workspace-progress .run-stats span{font-size:11px;gap:2px}
+ .workspace-progress .run-stats span strong{font-size:18px;gap:4px}
+ .workspace-progress .run-stats em{font-size:11px}
+ .workspace-progress :is(.run-graph,.workspace-files-link){margin-top:7px;font-size:12px;gap:5px}
+ .workspace-progress .activity{margin:4px 0}
+ .workspace-progress .activity>summary{padding:9px 0}
+ .workspace-progress .activity .activity-group{margin:8px 0}
+ .workspace-progress .activity .activity-group.running{padding:9px 9px 2px}
+ .workspace-progress .activity .activity-row{padding-block:7px}
+ .workspace-progress .activity .activity-row b{font-size:12px}
+}
+@container progress (min-width:520px){
+ .workspace-progress .run-stats{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
+}
 @container progress (max-width:380px){
+ .workspace-progress .activity-row small.activity-model-progress{text-wrap:balance}
  .workspace-progress .activity-group .activity-row{grid-template-columns:17px minmax(0,1fr);gap:3px 7px}
  .workspace-progress .activity-row time{grid-column:2;justify-self:start;padding:0;background:none;font-size:11px}
 }

@@ -138,8 +138,8 @@ export function WorkspaceTabs({view,onChange,onClose}){
 // never update conversation state, so the transcript stays mounted.
 export function WorkspaceDivider({mobile}){
  const key=mobile?'vela.workspace.height':'vela.workspace.width';
- const min=mobile?180:328;
- const initial=()=>mobile?Math.round(innerHeight*.72):368;
+ const min=mobile?180:304;
+ const initial=()=>mobile?Math.round(innerHeight*.72):328;
  const position=e=>mobile?e.clientY:e.clientX;
  const ref=useRef(null);
  const preferred=useRef(null);

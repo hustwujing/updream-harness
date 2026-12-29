@@ -182,7 +182,7 @@ function WorkspaceProgress({turn,items,graphButton,preparation,waits,files,onFil
   (running.length>1?`正在执行 ${running.length} 个步骤`:step?activityName(step,rounds.get(step.id)):received?'':stage);
  return <div className={'workspace-progress run-panel'+(active?' is-running':'')}>
   <div className="progress-intro">
-   <div className="run-label"><StatusSignal active={active}/>{statusLabels[turn.state]||turn.state}</div>
+   <div className="run-label"><StatusSignal active={active}/><span>{statusLabels[turn.state]||turn.state}</span></div>
    {active&&label&&<h3 className={!received?'agent-environment-progress':''}>{label}</h3>}
    <div className="run-stats">
     {Number.isFinite(start)&&(active?<RunClock start={start} label={queued?'已排队':'已运行'}/>:elapsed>=0&&<span>本轮耗时<strong>{formatDuration(elapsed)}</strong></span>)}

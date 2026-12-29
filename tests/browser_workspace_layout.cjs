@@ -40,9 +40,23 @@ const fs=require('node:fs');
    const box=await divider.boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
    await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(Math.max(0,x+amount),y,{steps:8});await page.mouse.up();
   }
+  async function checkAlignment(fontSize){
+   await page.evaluate(()=>document.fonts.ready);
+   const metrics=await panel.locator('.run-label').evaluate(el=>{
+    const icon=el.firstElementChild.getBoundingClientRect();
+    const text=el.querySelector('span').getBoundingClientRect();
+    return {gap:text.left-icon.right,offset:text.top+text.height/2-icon.top-icon.height/2,
+      size:parseFloat(getComputedStyle(el).fontSize)};
+   });
+   assert.equal(metrics.gap,6);
+   assert.ok(Math.abs(metrics.offset)<0.5,JSON.stringify(metrics));
+   assert.equal(metrics.size,fontSize);
+   assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  }
   turn.state='COMPLETED';
   await go();
   await panel.waitFor();
+  await checkAlignment(15);
   await page.getByRole('button',{name:'收起工作区'}).click();
   await panel.waitFor({state:'hidden'});
   turn.state='RUNNING';
@@ -55,7 +69,13 @@ const fs=require('node:fs');
   assert.equal(await chat.locator('.run-panel').count(),0);
   await draft.fill('草稿保持不变');
   const start=await width(panel),initial=await width(chat);
+  assert.equal(start,328);
+  await checkAlignment(15);
   await snap('workspace-default');
+  await move(100);
+  assert.equal(await width(panel),304);
+  await checkAlignment(15);
+  await divider.dblclick();
   await move(-160);
   assert.equal(await width(panel),start+160);assert.equal(await width(chat),initial-160);
   await snap('workspace-wide');
@@ -89,6 +109,7 @@ const fs=require('node:fs');
   }
   await page.waitForTimeout(100);
   assert.ok(Math.abs((await panel.boundingBox()).height-before+100)<3);
+  await checkAlignment(16);
   await snap('workspace-sheet');
   await page.keyboard.press('Escape');await panel.waitFor({state:'hidden'});
   await page.setViewportSize({width:320,height:700});
