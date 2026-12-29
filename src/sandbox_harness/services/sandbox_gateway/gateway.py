@@ -50,6 +50,7 @@ from sandbox_harness.common.configuration.databases import (DatabaseSettings)
 from sandbox_harness.common.contracts.domain import (Harness, MediaDraftCreate, now)
 from sandbox_harness.common.models.model_routes import (ModelRoutes)
 from sandbox_harness.common.models.model_activity import (ModelActivity)
+from sandbox_harness.common.events.stream_timing import record_stage
 from sandbox_harness.common.catalog.media_catalog import (MediaCatalog)
 from sandbox_harness.common.catalog.media_references import (resolve_media_references)
 from sandbox_harness.common.providers.contracts import ReferenceVideoTooLong
@@ -1330,24 +1331,39 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                     await activity.finish(response.status_code)
                     await finalize_tokens(complete=activity.probe.completed)
 
+        first_arrival=loop.time()
         async def content():
             stream_error = ""
+            arrival=first_arrival
+            request_id=activity.request_id if activity else ""
             try:
                 chunk = first_chunk
                 while True:
                     if chunk is not None:
                         if loop.time() >= deadline:
                             raise TimeoutError
+                        processing=loop.time()
                         async with asyncio.timeout_at(deadline):
                             await observe_chunk(chunk)
+                        if activity:
+                            record_stage("gateway_observe",loop.time()-processing,request_id=request_id)
                         # Never leave a timeout active in the consumer's task across yield.
+                        sending=loop.time()
                         yield chunk
+                        if activity:
+                            record_stage("gateway_send",loop.time()-sending,request_id=request_id)
                     if loop.time() >= deadline:
                         raise TimeoutError
                     async with asyncio.timeout_at(deadline):
                         try:
+                            waiting=loop.time()
                             chunk=await asyncio.wait_for(iterator.__anext__(),
                                 timeout=settings.gateway_model_idle_timeout_seconds)
+                            received=loop.time()
+                            if activity:
+                                record_stage("upstream_wait",received-waiting,request_id=request_id)
+                                record_stage("upstream_gap",received-arrival,request_id=request_id)
+                            arrival=received
                         except StopAsyncIteration:
                             break
                         except TimeoutError as exc:

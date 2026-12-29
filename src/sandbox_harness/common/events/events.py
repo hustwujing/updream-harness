@@ -4,6 +4,8 @@ import asyncio
 import hashlib
 import json
 import logging
+import time
+from .stream_timing import record_stage
 
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
@@ -169,6 +171,8 @@ class RedisEventBus:
             log_event('redis.live.payload.skipped',level=logging.WARNING,
                 reason='live_payload_limit',scope=scope)
             return
+        started=time.monotonic()
+        outcome="success"
         try:
             async with asyncio.timeout(REDIS_IO_TIMEOUT), self.redis.pipeline(transaction=True) as pipeline:
                 pipeline.xadd(key,{"event":payload},maxlen=512,approximate=True)
@@ -176,9 +180,15 @@ class RedisEventBus:
                 await pipeline.execute()
             self.available=True
         except (RedisError,TimeoutError) as exc:
+            outcome='failed'
             self.available=False
             log_event('redis.live.publish.failed',level=logging.WARNING,exc=exc,
                 reason='database_progress_fallback')
+        except asyncio.CancelledError:
+            outcome="cancelled"
+            raise
+        finally:
+            record_stage("redis_publish",time.monotonic()-started,outcome=outcome)
 
     async def read_live(self,scope:str,identity:str,after:str='0-0',
                         block_ms:int=1000)->tuple[str,list[dict]]:

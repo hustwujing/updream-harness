@@ -164,3 +164,70 @@ async def test_failed_live_notification_does_not_interrupt_final_commit():
         await buffer.add(RuntimeEvent(kind=EventKind.TEXT_DELTA,payload={'text':str(n)},runtime_sequence=n))
     await buffer.close()
     assert writes==['1','2']
+
+
+async def test_ack_wait_never_blocks_text_or_control_and_coalesces_commits():
+    entered=asyncio.Event()
+    resume=asyncio.Event()
+    delivered=asyncio.Event()
+    committed=[]
+    acked=[]
+    async def persist(value):
+        committed.append(value.runtime_sequence)
+        return {'item_id':'item'}
+    async def ack(sequence):
+        assert sequence in committed
+        acked.append(sequence)
+        entered.set()
+        await resume.wait()
+    async def publish(value):
+        if value['sequence_end']==2:
+            delivered.set()
+    buffer=RuntimeStreamBuffer(execution_id='e',persist_event=persist,acknowledge=ack,
+        live_seconds=.01,publish_live=publish)
+    try:
+        await asyncio.wait_for(buffer.add(RuntimeEvent(kind=EventKind.TEXT_DELTA,
+            payload={'text':'a'},runtime_sequence=1)),.5)
+        await asyncio.wait_for(entered.wait(),.5)
+        await buffer.add(RuntimeEvent(kind=EventKind.TEXT_DELTA,payload={'text':'b'},runtime_sequence=2))
+        await asyncio.wait_for(delivered.wait(),.5)
+        await asyncio.wait_for(buffer.add(RuntimeEvent(kind=EventKind.TOOL_STARTED,
+            payload={'name':'shell'},runtime_sequence=3)),.5)
+        assert committed==[1,2,3] and acked==[1]
+    finally:
+        resume.set()
+        await buffer.close()
+    assert acked==[1,3]
+
+
+async def test_abandon_cancels_inflight_ack():
+    entered=asyncio.Event()
+    stopped=asyncio.Event()
+    async def persist(value):return {}
+    async def ack(sequence):
+        entered.set()
+        try:await asyncio.Event().wait()
+        finally:stopped.set()
+    buffer=RuntimeStreamBuffer(execution_id='e',persist_event=persist,acknowledge=ack)
+    await asyncio.wait_for(buffer.add(RuntimeEvent(kind=EventKind.TEXT_DELTA,
+        payload={'text':'a'},runtime_sequence=1)),.5)
+    await asyncio.wait_for(entered.wait(),.5)
+    await buffer.abandon()
+    assert stopped.is_set()
+
+
+def test_stream_metrics_are_numeric_and_slow_events_have_only_bounded_fields(monkeypatch):
+    from sandbox_harness.common.events import stream_timing as metrics
+    samples=[];slow=[]
+    monkeypatch.setattr(metrics,'telemetry',lambda:SimpleNamespace(
+        record_operation=lambda *args:samples.append(args)))
+    monkeypatch.setattr(metrics,'event',lambda name,**fields:slow.append((name,fields)))
+    for stage in metrics.STAGES:
+        metrics.record_stage(stage,.12)
+        metrics.record_stage(stage,.35)
+    assert len(samples)==len(metrics.STAGES)*2
+    assert all(name.startswith('stream.') and ms in (120,350) and outcome=='success'
+        for name,ms,outcome in samples)
+    assert len(slow)==len(metrics.STAGES)
+    assert all(name=='stream.stage.slow' and set(fields)=={'phase','duration_ms','outcome','model_request_id'}
+        for name,fields in slow)

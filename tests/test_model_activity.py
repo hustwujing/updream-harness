@@ -62,6 +62,7 @@ async def test_model_wait_stage_records_actual_model_and_updates_one_item(tmp_pa
         item=(await store.items_after(thread.id))[-1]
         assert item.summary=='等待 frozen-model 响应' and item.status=='in_progress'
         await activity.observe(b'data: {"type":"response.output_text.delta","delta":"hi"}\n\n')
+        await activity.flush_progress()
         changed=(await store.items_after(thread.id))[-1]
         assert changed.id==item.id and changed.summary=='frozen-model 正在输出'
         await activity.finish(503)
@@ -250,3 +251,28 @@ async def test_failed_gateway_receipt_requires_matching_source(tmp_path,status,c
         assert await store.latest_model_activity_error(turn.id,job_id="a"*32)==""
     finally:
         await store.close()
+
+
+async def test_stream_progress_writes_are_serial_and_do_not_block_forwarding():
+    import asyncio
+    entered=asyncio.Event()
+    resume=asyncio.Event()
+    updates=[]
+    class SlowStore:
+        async def update_model_activity(self,item,*,phase,status,payload):
+            updates.append((phase,payload['output_characters']))
+            if phase=='streaming':
+                entered.set()
+                await resume.wait()
+    activity=ModelActivity(SlowStore(),SimpleNamespace(model='test'),progress_persist_seconds=0)
+    activity.item_id='item'
+    chunk=b'data: {"type":"response.output_text.delta","delta":"x"}\n\n'
+    try:
+        await asyncio.wait_for(activity.observe(chunk),.3)
+        await asyncio.wait_for(entered.wait(),.3)
+        for _ in range(20):await asyncio.wait_for(activity.observe(chunk),.3)
+        assert updates==[('streaming',1)]
+    finally:
+        resume.set()
+    await activity.finish(200)
+    assert updates==[('streaming',1),('streaming',21),('completed',21)]

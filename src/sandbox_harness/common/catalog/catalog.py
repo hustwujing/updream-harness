@@ -38,16 +38,16 @@ DEFAULT_CATALOG = {
     },
     "claude": {
         "label": "Claude",
-        "default_model": "claude-4.6-sonnet",
-        "models": [{"id": "claude-4.6-sonnet", "label": "Claude 4.6 Sonnet", "reasoning": [
+        "default_model": "claude-opus-5-6",
+        "models": [{"id": model, "label": label, "hidden": hidden, "reasoning": [
             {"id": "quick", "label": "快速", "native": "low"},
             {"id": "standard", "label": "标准", "native": "medium"},
             {"id": "deep", "label": "深入", "native": "high"},
-        ]}, {"id": "origin/claude-opus-5-5", "label": "原厂claude-opus-5-5", "hidden": True,"reasoning": [
-            {"id": "quick", "label": "快速", "native": "low"},
-            {"id": "standard", "label": "标准", "native": "medium"},
-            {"id": "deep", "label": "深入", "native": "high"},
-        ]}],
+        ]} for model, label, hidden in (
+            ("claude-opus-5-6", "Claude Opus 5.6", False),
+            ("claude-4.6-sonnet", "Claude 4.6 Sonnet", False),
+            ("origin/claude-opus-5-5", "原厂claude-opus-5-5", True),
+        )],
     },
     "deepseek": {
         "label": "DeepSeek",

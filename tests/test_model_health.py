@@ -246,7 +246,7 @@ async def test_hidden_model_is_not_probed_even_on_an_explicit_route(tmp_path):
             "claude/"+hidden: {"base_url":"https://hidden.test/v1","credential_env":"TEST_KEY"}}))
     discovery = ModelDiscovery(settings, HarnessCatalog(), httpx.MockTransport(handle))
     await discovery.refresh()
-    assert posts == ["claude-4.6-sonnet"]
+    assert sorted(posts) == ["claude-4.6-sonnet", "claude-opus-5-6"]
     assert discovery.catalog.resolve("claude",hidden,"deep").reasoning_effort == "high"
 
 

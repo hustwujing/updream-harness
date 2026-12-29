@@ -50,26 +50,41 @@ const Formatted=React.memo(function Formatted({text,artifacts,files,onPreview}){
 // Smooth only small foreground bursts. Never queue whole replies or hold back
 // a completed snapshot. Segment the appended portion only, including emoji.
 let segmenter;
-function LiveTail({text}){
+export function burstFrames(gap,length){
+ if(length>512||length<4||gap<60)return 1;
+ if(gap>=240)return length>=12?3:2;
+ return length>=8?2:1;
+}
+
+function LiveTail({text,gap}){
  const previous=React.useRef('');
- const [finished,setFinished]=React.useState('');
- const extra=text.length-previous.current.length;
- const split=React.useMemo(()=>{
-  if(extra<8||extra>512||!text.startsWith(previous.current)||document.hidden||
-     !globalThis.Intl?.Segmenter||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return text;
+ const [shown,setShown]=React.useState(null);
+ const slices=React.useMemo(()=>{
+  const base=previous.current;
+  const frames=burstFrames(gap,text.length-base.length);
+  if(frames===1||!text.startsWith(base)||document.hidden||
+     !globalThis.Intl?.Segmenter||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return [text];
   segmenter??=new Intl.Segmenter(undefined,{granularity:'grapheme'});
-  const parts=Array.from(segmenter.segment(text.slice(-extra)));
-  return text.slice(0,text.length-extra+parts[Math.floor(parts.length/2)].index);
- },[text]);
+  const parts=Array.from(segmenter.segment(text.slice(base.length)));
+  const count=Math.min(frames,parts.length);
+  return Array.from({length:count},(_,i)=>i+1===count?text:
+   text.slice(0,base.length+parts[Math.floor(parts.length*(i+1)/count)].index));
+ },[text,gap]);
  React.useLayoutEffect(()=>{
   previous.current=text;
-  if(split===text)return;
-  const finish=()=>setFinished(text);
-  const frame=requestAnimationFrame(finish);
+  if(slices.length===1)return;
+  let index=0,frame;
+  const finish=()=>{cancelAnimationFrame(frame);setShown({slices,text})};
+  const advance=()=>{
+   if(++index===slices.length-1){clearTimeout(timer);finish();return}
+   setShown({slices,text:slices[index]});
+   frame=requestAnimationFrame(advance);
+  };
   const timer=setTimeout(finish,48);
+  frame=requestAnimationFrame(advance);
   return ()=>{cancelAnimationFrame(frame);clearTimeout(timer)};
- },[text,split]);
- return <span className="message-text-preview stream-tail">{finished===text?text:split}</span>;
+ },[text,slices]);
+ return <span className="message-text-preview stream-tail">{shown?.slices===slices?shown.text:slices[0]}</span>;
 }
 
 export default function AgentMarkdown({text,streaming,...props}){
@@ -78,6 +93,10 @@ export default function AgentMarkdown({text,streaming,...props}){
  const [formatted,setFormatted]=React.useState(visible);
  const append=streaming&&visible.startsWith(formatted)&&visible!==formatted;
  const last=React.useRef(null);
+ const previousArrival=React.useRef(null);
+ const arrival=React.useMemo(()=>performance.now(),[visible]);
+ const gap=React.useMemo(()=>previousArrival.current===null?0:arrival-previousArrival.current,[arrival]);
+ React.useLayoutEffect(()=>{previousArrival.current=arrival},[arrival]);
  React.useEffect(()=>{
   if(!append){
    last.current=null;
@@ -94,6 +113,6 @@ export default function AgentMarkdown({text,streaming,...props}){
   return ()=>clearTimeout(timer);
  },[append,visible,formatted]);
  return <><Formatted {...props} text={append?formatted:visible}/>
-  {append&&<LiveTail text={visible.slice(formatted.length)}/>}
+  {append&&<LiveTail text={visible.slice(formatted.length)} gap={gap}/>}
  </>;
 }

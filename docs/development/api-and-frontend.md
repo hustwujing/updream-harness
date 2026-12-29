@@ -471,8 +471,10 @@ job durations are unions within each group and can overlap the main execution.
 ### Long replies and concurrent typing
 
 While following the newest message, keep the formatted prefix mounted and
-paint appended text as escaped text. Small foreground bursts may split across
-two frames at grapheme boundaries. Reduced motion, hidden tabs, catch-up
+paint appended text as escaped text. Foreground bursts adapt to the time since
+the previous visible text. Updates less than 60 ms apart appear immediately.
+After gaps of at least 240 ms, small bursts use up to three frames at grapheme
+boundaries. A 48 ms fallback cuts off the animation. Reduced motion, hidden tabs, catch-up
 chunks over 512 characters and terminal snapshots skip smoothing. Reparse
 Markdown after a 320 ms pause, after 1.5 to 6 seconds of sustained appends
 depending on message length, or on completion. Replacements must display

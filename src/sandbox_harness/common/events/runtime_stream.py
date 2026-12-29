@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
+from .stream_timing import record_stage
 from collections.abc import Awaitable, Callable
 
 from sandbox_harness.common.contracts.domain import EventKind, RuntimeEvent
@@ -26,6 +28,8 @@ class RuntimeStreamBuffer:
         self.live_seconds=live_seconds
         self.publish_live=publish_live
         self.acknowledge=acknowledge
+        self._ack_task:asyncio.Task|None=None
+        self._ack_target=0
         self._lock=asyncio.Lock()
         self._commit_lock=asyncio.Lock()
         self._text:list[str]=[]
@@ -58,7 +62,7 @@ class RuntimeStreamBuffer:
                 self._tool_end=value.runtime_sequence
             self._ensure_persist_timer();return
         if value.kind!=EventKind.TEXT_DELTA:
-            await self.flush()
+            await self._flush_events()
             await self._persist(value)
             if (value.kind in {EventKind.TOOL_STARTED,EventKind.STEP_STARTED}
                     and not value.payload.get('model_request_id')):
@@ -82,6 +86,13 @@ class RuntimeStreamBuffer:
         self._ensure_live_timer()
 
     async def flush(self)->None:
+        try:
+            await self._flush_events()
+        finally:
+            if self._ack_task:
+                await self._ack_task
+
+    async def _flush_events(self)->None:
         self._raise_failure()
         await self._cancel_timer('_live_task')
         await self._flush_live()
@@ -96,6 +107,7 @@ class RuntimeStreamBuffer:
     async def abandon(self)->None:
         await self._cancel_timer('_live_task')
         await self._cancel_timer('_persist_task')
+        await self._cancel_timer('_ack_task')
 
     def _append_text(self,text:str,sequence:int)->None:
         if not self._text:self._text_start=sequence
@@ -190,12 +202,32 @@ class RuntimeStreamBuffer:
 
     async def _persist_unlocked(self,value:RuntimeEvent):
         result=await self.persist_event(value)
-        if self.acknowledge and value.runtime_sequence:
-            try:await self.acknowledge(value.runtime_sequence)
-            except Exception as exc:
-                logger.warning('Runtime stream acknowledgement unavailable execution=%s sequence=%s error=%s',
-                    self.execution_id,value.runtime_sequence,type(exc).__name__)
+        # Only advance after a successful commit. Runtime journal ACKs are
+        # cumulative. A slow RPC cannot hold the commit lock or grow a queue.
+        if self.acknowledge and value.runtime_sequence>self._ack_target:
+            self._ack_target=value.runtime_sequence
+            if self._ack_task is None or self._ack_task.done():
+                self._ack_task=asyncio.create_task(self._send_ack(self._ack_target))
         return result
+
+    async def _send_ack(self,sequence):
+        while True:
+            started=time.monotonic()
+            outcome="success"
+            try:
+                await self.acknowledge(sequence)
+            except asyncio.CancelledError:
+                outcome="cancelled"
+                raise
+            except Exception as exc:
+                outcome="failed"
+                logger.warning('Runtime stream acknowledgement unavailable execution=%s sequence=%s error=%s',
+                    self.execution_id,sequence,type(exc).__name__)
+            finally:
+                record_stage("runtime_ack",time.monotonic()-started,outcome=outcome)
+            if self._ack_target<=sequence:
+                return
+            sequence=self._ack_target
 
     async def _cancel_timer(self,name:str)->None:
         task=getattr(self,name)

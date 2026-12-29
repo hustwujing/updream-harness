@@ -2,7 +2,7 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {describe,expect,it} from 'vitest';
 
-import AgentMarkdown,{publicAgentText} from './AgentMarkdown';
+import AgentMarkdown,{publicAgentText,burstFrames} from './AgentMarkdown';
 
 describe('agent markdown public URL boundary',()=>{
  it('replaces raw and markdown localhost preview links',()=>{
@@ -31,4 +31,13 @@ describe('unresolved search references',()=>{
   expect(html).toContain('说明。');
   expect(html).toContain('href="https://example.org/"');
  });
+});
+
+it('adapts smoothing to arrival gaps without queuing replay or single-character updates',()=>{
+ expect(burstFrames(30,20)).toBe(1);
+ expect(burstFrames(125,10)).toBe(2);
+ expect(burstFrames(280,6)).toBe(2);
+ expect(burstFrames(900,20)).toBe(3);
+ expect(burstFrames(900,2)).toBe(1);
+ expect(burstFrames(900,900)).toBe(1);
 });

@@ -725,3 +725,22 @@ Monitor the ten-minute sandbox-health report described in
 `deploy/ali/efficiency/README.md`. Provider inventory failures cannot change
 ownership or authorize resource release. Regress with `test_sandbox_health.py`,
 `test_sandbox_ownership.py` and the isolated PostgreSQL allocation races.
+
+### Stream stalls
+
+`RuntimeStreamBuffer` advances a single cumulative ACK target only after
+persistence. One sender drains it without holding the commit lock. Terminal
+flush waits for the sender, while abandonment cancels it. The existing journal
+cursor and replay rules apply on RPC failure. Gateway in-progress writes run
+serially with one pending cumulative update. Drain them before final status
+and token settlement. Neither change increases the periodic persistence rate.
+
+Compare operation duration histograms for `stream.upstream_gap` (time between
+reads), `stream.upstream_wait` (awaiting the next upstream bytes),
+`stream.gateway_observe` (chunk processing, including finalization on a
+terminal chunk), `stream.gateway_send` (time until the downstream consumer
+resumes), `stream.progress_write`, `stream.redis_publish` and `stream.runtime_ack`.
+A stage taking at least 250 ms emits a content-free `stream.stage.slow` event.
+These durations overlap. A slow upstream read includes transport and upstream
+service time and cannot distinguish those causes by itself. Never capture
+chunks, prompts or authorization data for this comparison.

@@ -76,7 +76,7 @@ async def test_model_discovery_refreshes_catalog_and_persists_snapshot(tmp_path,
     refreshed = await discovery.refresh()
     assert refreshed[Harness.CODEX] == ["gpt-6.3-astra", "gpt-6-sol"]
     assert [model.id for model in catalog.options[Harness.CLAUDE].models] == [
-        "claude-4.6-sonnet", "claude-sonnet-5-5",
+        "claude-opus-5-6", "claude-4.6-sonnet", "claude-sonnet-5-5",
     ]
     assert catalog.resolve("deepseek", "deepseek-r1", "deep").model == "deepseek-r1"
     assert discovery.snapshot.is_file()
@@ -164,3 +164,8 @@ def test_codex_default_preserves_explicit_legacy_selection():
     catalog = HarnessCatalog()
     assert catalog.resolve("codex", None, "standard").model == "gpt-6.3-astra"
     assert catalog.resolve("codex", "gpt-6", "standard").model == "gpt-6"
+
+def test_claude_default_preserves_explicit_selection():
+    catalog = HarnessCatalog()
+    assert catalog.resolve("claude", None, "standard").model == "claude-opus-5-6"
+    assert catalog.resolve("claude", "claude-4.6-sonnet", "standard").model == "claude-4.6-sonnet"

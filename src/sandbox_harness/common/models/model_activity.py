@@ -1,5 +1,6 @@
 """Payload-free Gateway timing observations for the conversation transcript."""
 import asyncio
+from sandbox_harness.common.events.stream_timing import record_stage
 from dataclasses import dataclass
 import json
 import logging
@@ -288,6 +289,8 @@ class ModelActivity:
         self.live_character_target=0
         self.live_output_character_target=0
         self.live_character_task=None
+        self._progress_task=None
+        self._progress_target=None
         self.publish_live_progress=True
 
     async def _observe(self, awaitable):
@@ -333,9 +336,7 @@ class ModelActivity:
             self.last_character_update_at=observed_at
             self.last_live_character_update_at=observed_at
             self._queue_live_character_progress()
-            await self.update('streaming', 'in_progress',
-                output_characters=self.probe.output_characters,
-                response_characters=self.probe.response_characters)
+            self._queue_progress()
             return
         changed=self.probe.response_characters>before
         if changed and (self.last_live_character_update==0 or
@@ -345,9 +346,29 @@ class ModelActivity:
         if changed and observed_at-self.last_character_update_at>=self.progress_persist_seconds:
             self.last_character_update=self.probe.response_characters
             self.last_character_update_at=observed_at
-            await self.update('streaming','in_progress',
-                output_characters=self.probe.output_characters,
-                response_characters=self.probe.response_characters)
+            self._queue_progress()
+
+    def _queue_progress(self):
+        if self.finished or not self.item_id:
+            return
+        self._progress_target=(self.probe.output_characters,self.probe.response_characters)
+        if self._progress_task is None or self._progress_task.done():
+            self._progress_task=asyncio.create_task(self._write_progress())
+
+    async def _write_progress(self):
+        while self._progress_target is not None:
+            output,response=self._progress_target
+            self._progress_target=None
+            started=time.monotonic()
+            try:
+                await self.update('streaming','in_progress',
+                    output_characters=output,response_characters=response)
+            finally:
+                record_stage('progress_write',time.monotonic()-started,request_id=self.request_id)
+
+    async def flush_progress(self):
+        if self._progress_task:
+            await self._progress_task
 
     def _queue_live_character_progress(self)->None:
         if not self.publish_live_progress or not hasattr(self.store,'publish_model_activity_progress'):return
@@ -387,6 +408,9 @@ class ModelActivity:
                      'elapsed_ms': elapsed, **extra}))
 
     async def finish(self, status_code=None, error_code=''):
+        if self.finished:
+            return
+        await asyncio.shield(self.flush_progress())
         if self.finished:
             return
         self.finished = True
