@@ -72,10 +72,16 @@ async def listener(port):
 def recoveries(root,since):
     groups=defaultdict(dict)
     # Only parse takeover events. Do not emit identifiers, model input or output.
-    for prefix in ('platform-worker','job-worker','controlled-worker'):
+    # Root-owned controlled-operation logs remain private. Their outstanding
+    # leases are covered by the all-Job work query.
+    for prefix in ('platform-worker','job-worker'):
         for path in root.glob(prefix+'-*.telemetry.jsonl'):
-            if path.is_symlink() or path.stat().st_mtime<since.timestamp():continue
-            with path.open('rb') as handle:
+            try:
+                if path.is_symlink() or path.stat().st_mtime<since.timestamp():continue
+                source=path.open('rb')
+            except FileNotFoundError:
+                continue
+            with source as handle:
                 for line in handle:
                     if b'.recovery.claimed' not in line:continue
                     try:

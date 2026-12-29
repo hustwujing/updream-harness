@@ -109,7 +109,7 @@ include retained rows and cannot reconstruct deleted Threads.
 
 The application-health timer runs every minute and reports 24 systemd unit
 states, HTTP readiness, the inference listener, elected coordinator, Job node
-heartbeat and overdue claims. The ten-minute log summary counts distinct
+heartbeat and overdue claims. The ten-minute Platform Worker and Job Worker log summary counts distinct
 affected Turns and Jobs, measuring lease expiry to successful takeover in ms.
 It excludes time before expiry and subsequent execution. The 24-hour Turn
 figures count retained rows with multiple generations and can include planned
