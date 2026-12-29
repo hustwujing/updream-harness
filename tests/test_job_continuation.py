@@ -22,8 +22,8 @@ class StoreBroker:
         return turn
 
 
-async def setup(tmp_path,*,active_origin=False,traceparent=""):
-    store=Store('sqlite+aiosqlite:///'+str(tmp_path/'continuation.db'));await store.initialize()
+async def setup(tmp_path,*,active_origin=False,traceparent="",database_url=None):
+    store=Store(database_url or 'sqlite+aiosqlite:///'+str(tmp_path/'continuation.db'));await store.initialize()
     profile=HarnessCatalog().resolve('codex','gpt-5.6','standard')
     thread=await store.create_thread(ThreadCreate(harness=Harness.CODEX,model='gpt-5.6',
         reasoning_level='standard',title='Continuation'),profile,'owner')
@@ -309,7 +309,7 @@ async def test_live_results_only_after_all_members_terminal_and_require_receipt(
         group,jobs=await store.create_job_group('owner',JobGroupCreate(thread_id=thread.id,
             origin_turn_id=origin.id,idempotency_key='live-group-key',jobs=requests))
         async def notices():
-            _,rows=await store.live_job_notices(origin.id,'execution','live',gen)
+            _,rows,_=await store.live_job_notices(origin.id,'execution','live',gen)
             return rows
         await store.transition_job(jobs[0].id,JobState.SUCCEEDED,expected_generation=0,
             result={'value':'private-output'})
@@ -344,7 +344,7 @@ async def test_finished_group_routes_to_newer_running_turn_not_an_extra_turn(tmp
         group,_=await terminal_group(store,thread,origin,'recent')
         dispatcher=ContinuationDispatcher(store,StoreBroker(store))
         assert await dispatcher.run_once()==0
-        _,notices=await store.live_job_notices(other.id,'now','worker',claim.recovery_generation)
+        _,notices,_=await store.live_job_notices(other.id,'now','worker',claim.recovery_generation)
         assert len(notices)==1 and group.id in notices[0][1]
         # No acceptance receipt: the durable outbox must still be available.
         await store.set_turn_state(other.id,TurnState.COMPLETED)

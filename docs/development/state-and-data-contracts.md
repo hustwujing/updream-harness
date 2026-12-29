@@ -65,6 +65,22 @@ Nested results stay with their direct parent. When no live delivery applies,
 uses the durable batch claim rules. Verify partial completion, late receipt,
 takeover and duplicate delivery with [continuation tests](../../tests/test_job_continuation.py).
 
+Live delivery reads at most 64 outbox keys ordered by `(created_at, id)` and
+fetches up to eight eligible bodies. Skip IDs sent to this execution before
+reading bodies. A stored result or serialized fact above 64,000 bytes becomes
+an on-demand lookup hint. An empty page can still have a next cursor when
+nested or previously sent entries occupy the window. Release the input lock
+and check user input before the next page. The cursor is local to one scan.
+Neither cursor advancement nor Runtime append is an authoritative receipt.
+
+Terminal budget repair walks eligible group IDs in pages of 32, excluding
+reservations created after the pass began. Recheck terminal state under the
+group row lock. Within a group, read reservations in pages of 32 ordered by
+account and budget key. Keep a single transaction for that group, including
+its release ledger. An interrupted pass starts at the first eligible group.
+See [batch and restart tests](../../tests/test_job_batch_bounds.py) and the
+[PostgreSQL verification](../test-evidence/job-batches-20261229.md).
+
 Direct Media output is authoritative in the Media database until promotion. A
 successful `workspace` or `delivery` output must cross the typed
 `media.promote` command and receive a Core Project File identity before

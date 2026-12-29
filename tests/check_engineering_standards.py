@@ -93,7 +93,8 @@ def main():
                            env=env, cwd=ROOT, check=True)
 
     check('tests/test_engineering_standards.py', 'tests/test_development_guides.py',
-          'tests/test_job_durability_review10.py',
+          'tests/test_job_durability_review10.py', 'tests/test_job_batch_bounds.py',
+          'tests/test_broker.py::test_request_only_broker_wakes_separate_live_writer_before_completion',
           'tests/test_runtime_stream_buffer.py', 'tests/test_observability.py', 'tests/test_allocation_recovery.py',
           'tests/test_domain_lifecycle.py', 'tests/test_usage_ledger.py', 'tests/test_user_skills.py',
           'tests/test_job_continuation.py', 'tests/test_runtime_boundaries.py', 'tests/test_model_health.py',
@@ -134,6 +135,7 @@ def main():
                 ('queue', 'tests/test_queue_reasons.py::test_three_parallel_threads_and_fenced_followers'),
                 ('titles', 'tests/test_store.py::test_title_is_owner_scoped_fenced_once_and_not_a_message'),
                 ('confirmations', 'tests/test_confirmation_versions.py'),
+                ('job_batches', 'tests/test_job_batch_bounds.py'),
             ):
                 env['PARALLEL_TEST_POSTGRES_URL'] = database(name)
                 check(suite)

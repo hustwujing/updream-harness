@@ -1051,6 +1051,7 @@ class Broker:
     async def _forward_live_inputs(self,turn_id,execution_id,sandbox,wake,stop):
         """One ordered writer per attached runtime. Hints carry no user data."""
         sent=set()
+        notice_cursor=None
         generation=self.leases[turn_id]
         while not stop.is_set():
             await wake.wait()
@@ -1075,14 +1076,20 @@ class Broker:
                 if stop.is_set():return
                 if pending:continue
                 async with self.input_lock(turn_id):
-                    effort,notices=await self.store.live_job_notices(turn_id,execution_id,self.instance_id,generation)
+                    effort,notices,next_cursor=await self.store.live_job_notices(
+                        turn_id,execution_id,self.instance_id,generation,after=notice_cursor,sent=sent)
                     for identity,message in notices:
-                        if identity in sent:continue
                         if stop.is_set():return
                         mode=await self.runtime.append_input(sandbox,message=message,attachments=[],
                             reasoning_effort=effort,execution_id=execution_id,input_id=identity)
                         if not mode:break
                         sent.add(identity)
+                    else:
+                        # Only advance after the page was accepted. Release the lock
+                        # and recheck user input between pages, even with one wake.
+                        notice_cursor=next_cursor
+                        if notice_cursor is not None:
+                            wake.set()
             except Exception as exc:
                 event("turn.live_input.deferred",turn_id=turn_id,level=logging.WARNING,exc=exc)
 
