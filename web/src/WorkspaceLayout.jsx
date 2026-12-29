@@ -65,6 +65,50 @@ export function useWorkspace(thread){
   toggleFocus:()=>setFocus(!focus)};
 }
 
+// Keep the last active content mounted until its exit finishes. Changes to
+// elapsed time, labels and workspace tabs must not restart the transition.
+export function StatusChip({running,mobile,expanded,onToggle,children}){
+ const button=useRef(null),motion=useRef(null),last=useRef(null);
+ const [mounted,setMounted]=useState(running);
+ useLayoutEffect(()=>{if(running)last.current=children},[running,children]);
+ useLayoutEffect(()=>{
+  const el=button.current;
+  if(!el)return;
+  if(running)setMounted(true);
+  if(!el.animate||matchMedia('(prefers-reduced-motion: reduce)').matches){
+   motion.current?.cancel();
+   setMounted(running);
+   return;
+  }
+  let animation=motion.current;
+  if(animation?.playState==='running'){
+   animation.reverse();
+  }else{
+   // Give the occupied space back on the same curve as the visual scale.
+   const style=getComputedStyle(el);
+   const gap=parseFloat(getComputedStyle(el.parentElement).gap)||0;
+   const side=mobile?'marginTop':'marginLeft';
+   const extent=mobile?el.offsetHeight+parseFloat(style.marginBottom):el.offsetWidth+parseFloat(style.marginRight);
+   animation=el.animate([
+    {opacity:0,transform:'scale(.12,.55)',[side]:-(extent+gap)+'px'},
+    {opacity:1,transform:'scale(1)',[side]:'0px'}
+   ],{duration:300,easing:'cubic-bezier(.4,0,.2,1)',direction:running?'normal':'reverse',fill:'both'});
+   motion.current=animation;
+  }
+  animation.onfinish=()=>{
+   if(!running)setMounted(false);
+   animation.cancel();
+   motion.current=null;
+  };
+  return()=>{animation.onfinish=null};
+ },[running,mobile]);
+ if(!running&&!mounted)return null;
+ return <button type="button" className="status-chip" ref={button} inert={!running}
+   aria-label="查看执行进度" aria-expanded={expanded} onClick={onToggle}>
+  {running?children:last.current}
+ </button>;
+}
+
 export function WorkspaceTabs({view,onChange,onClose}){
  return <header>
   <div className="inspector-switch">

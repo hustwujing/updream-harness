@@ -141,3 +141,8 @@
 .workspace-empty b{color:var(--ink);font-size:14px}
 .app .topbar .status-chip{min-width:0;flex:0 1 auto}
 .app .topbar .status-chip .workspace-signal{display:inline-flex;flex:none}
+
+/* Expand away from the neighboring controls, then retract to the same point. */
+.top-actions>.status-chip{transform-origin:right center}
+.conversation-controls>.status-chip{transform-origin:left bottom}
+.status-chip[inert]{pointer-events:none}

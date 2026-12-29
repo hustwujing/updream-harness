@@ -21,7 +21,9 @@ const assert=require('node:assert/strict');
   for(const width of [1440,390]){
    await page.setViewportSize({width,height:850});
    await page.goto((process.env.TEST_BASE_URL||'http://127.0.0.1:24778/')+'?thread=sample');
-   await page.locator('details.activity > summary').first().click({timeout:5000});
+   const activity=page.locator('details.activity').first();
+   await activity.waitFor();
+   if(!await activity.evaluate(node=>node.open))await activity.locator(':scope > summary').click();
    const rows=page.locator('.activity-row .tool-failure');
    assert.equal(await rows.count(),3);
    assert.match(await rows.nth(1).innerText(),/没有访问/);
