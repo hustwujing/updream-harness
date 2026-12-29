@@ -124,11 +124,19 @@ must not depend on Redis.
   leave Gateway; only their cumulative contribution to the response total does. The durable progress
   interval remains independently configurable, Redis loss falls back to that
   database baseline, and neither path may delay or fail a model response.
-- Before the first observed model character, the main transcript shows the same
-  factual queue/environment phase as the Turn projection: `排队等待沙箱`, prior
-  Turn serialization, sandbox allocation, Runtime setup, checkpoint restore,
-  Project File synchronization or Harness start. It switches to animated
-  response/public counters only after a positive observed count.
+- Keep the header and workspace aligned with the Turn projection. Use
+  [queue and environment labels](../../web/src/environment-stage.js) with
+  [admission reasons](../../src/sandbox_harness/common/db/turn_admission.py).
+  Distinguish a previous Turn, owner or global limits, sandbox capacity,
+  cleanup, pause and dispatch. Display the supplied owner limit when present.
+  A position or elapsed time cannot establish the cause. Reconcile on the
+  existing refresh cycle even when the state remains QUEUED. After admission,
+  use recorded preparation phases and observed character counts.
+- A title update is Thread metadata. Apply `thread_title` from the matching
+  `item.updated` event to the correct Thread without creating a transcript
+  message. Check fallback, search, reload and stale updates with
+  [title fixtures](../../tests/browser_thread_title.cjs) and the PostgreSQL
+  [owner and lease test](../../tests/test_store.py).
 - Durable `state` SSE payloads update the matching Turn immediately, fenced by
   monotonically increasing Event IDs. The ordinary multi-slice refresh still
   reconciles PostgreSQL state, but merges the newest state overlay so an older

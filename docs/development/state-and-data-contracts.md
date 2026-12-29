@@ -26,8 +26,9 @@ are not substitutes for database state.
 
 ## Thread and Turn serialization
 
-- Browser ownership is `ThreadRow.owner_id`, derived from the signed anonymous
-  session cookie.
+- Browser ownership is `ThreadRow.owner_id`. Follow the
+  [principal rules](authentication-and-ingress.md) for stable account ownership,
+  anonymous direct access and authentication on WJ ingress.
 - `ThreadRow.active_turn_id` is the serialization head.
 - `ThreadRow.archived_at` removes a Thread from the default list. Archiving is
   allowed only after every Turn is terminal; archived Threads reject new Turns.
@@ -46,6 +47,23 @@ the user's public message verbatim. The context forbids replaying completed
 external work. Forwarding remains eligible if the recipient also fails before
 Runtime execution starts; `start_runtime_execution` marks it delivered, after
 which it is never attached again.
+
+For user input the API persists the request and wakes the lease holder.
+[TurnBroker](../../src/sandbox_harness/common/execution/turn_broker.py)
+serializes live sends by Turn. A RUNNING execution processes pending inputs
+before group notices. AWAITING_USER drains interaction responses. If the
+transport loses acknowledgement the input is unknown. Only explicit refusal
+can release a live reservation for deferred handling.
+
+For a directly delegated group, [Job terminal transactions](../../src/sandbox_harness/common/db/job_terminal.py)
+expose a live notice only once the group is terminal and the outbox is ready,
+unsuppressed and outside a frozen batch. The current RUNNING execution can be
+newer than the source Turn. The notice uses a stable outbox-derived input ID.
+Only a matching execution receipt under the active lease consumes the notice.
+Nested results stay with their direct parent. When no live delivery applies,
+[PlatformWorker](../../src/sandbox_harness/services/platform_worker/job_continuation.py)
+uses the durable batch claim rules. Verify partial completion, late receipt,
+takeover and duplicate delivery with [continuation tests](../../tests/test_job_continuation.py).
 
 Direct Media output is authoritative in the Media database until promotion. A
 successful `workspace` or `delivery` output must cross the typed
@@ -93,6 +111,10 @@ waiting or failed outcome becomes `CANCELLED` unless cleanup itself failed.
   file paths or content. API refresh projects the latest phase while the Turn
   is in sandbox allocation or environment restore; terminal history remains an
   audit trail and never changes Turn authority.
+- A Runtime `THREAD_TITLE` frame updates eligible Thread metadata under the
+  current lease. [Event persistence](../../src/sandbox_harness/common/db/events.py)
+  maps the durable notification to `ITEM_UPDATED` with a `thread_title` payload.
+  A new wire frame does not automatically extend the PostgreSQL event constraint.
 - Runtime replay identity is `(source_execution_id, source_sequence)`.
 - Items are the durable, Thread-ordered transcript. Text deltas update an
   existing agent Item instead of inserting one row per token. Native public

@@ -744,3 +744,11 @@ A stage taking at least 250 ms emits a content-free `stream.stage.slow` event.
 These durations overlap. A slow upstream read includes transport and upstream
 service time and cannot distinguish those causes by itself. Never capture
 chunks, prompts or authorization data for this comparison.
+
+### 从排队到首段正文
+
+排查“卡在等待响应”时，按 Thread、Turn、执行 ID 和模型请求 ID 区分各轮。先查[准入原因](../../src/sandbox_harness/common/db/turn_admission.py)和持久化环境阶段，再查[模型观测](../../src/sandbox_harness/common/models/model_activity.py)及[流传输阶段](../../src/sandbox_harness/common/events/stream_timing.py)。把排队、准备、上游响应、下游传输和页面可见分别记录。
+
+- 网关使用单调时钟。响应头、首个有效输出、首段公开正文和页面首屏是四个观察点。不要跨进程相减单调时间，也不要累加重叠区间。
+- `first_output_ms` 使用 `OutputProbe.feed` 的判断。工具调用或思考增量也可能触发首个有效输出。此时正文计数仍可为零。首段正文需另有非空公开文本证据，用户何时看到还需浏览器测量。
+- 按[模型活动测试](../../tests/test_model_activity.py)复验空帧、工具、正文和终态。只保留计数、耗时及允许的关联字段。报告窗口、样本量、缺失与冲突数量。缺测不能填零，日志缺失不能据此重试外部工作。

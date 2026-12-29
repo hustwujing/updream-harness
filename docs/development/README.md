@@ -1,6 +1,12 @@
 # Vela · Development Guide Index
 
-The ongoing [2026-12-16 production watch](../test-evidence/ali-live-watch-20261216.md)
+从 [工程规范](coding-standards.md) 按实际改动选路径，开发前确定要跑的反例，开发后按
+[专项清单](review-checklists.md) 和 [完工复审](completion-review.md) 登记结果。
+涉及浏览器时按 [页面矩阵](vela-layout-review.md) 核对桌面与移动端。
+[本轮对照记录](../test-evidence/engineering-review-20261229.md)列出采用范围、验证结果和剩余问题。
+统一检查入口为 `tests/check_engineering_standards.py`，可按需增加 `--postgres`、`--web` 和 `--capacity FILE`。
+
+The [2026-12-16 production watch](../test-evidence/ali-live-watch-20261216.md)
 records workspace saturation recovery, cross-domain retention metrics and
 accepted media timeout/late-result reconciliation. New asynchronous media
 Providers must pass the late-result gates in [Media generation](media-generation.md#accepted-execution-exceeds-the-normal-polling-window).
@@ -25,7 +31,7 @@ Every code change requires:
 
 Every deployment setting, default, unit and purpose is available from the
 [configuration reference](../configuration-reference.md); its generated inventory is
-checked against the service models in CI.
+checked against the service models by [the configuration tests](../../tests/test_configuration_reference.py).
 
 The current PostgreSQL DDL, JSONB and upload-identity migration is recorded in
 the [database standards migration evidence](../test-evidence/ali-database-standards-migration.md).
@@ -108,7 +114,7 @@ retains the original split-database evidence.
 | Public network or proxy policy | [Gateway, security and Providers](gateway-security-providers.md), [Changing public network policy](change-public-network-policy.md) |
 | Account, Cookie, ingress or WJ authentication | [Authentication and ingress](authentication-and-ingress.md), [Database migrations](database-migration.md) |
 | Signed internal task API, task mode, external-user mapping, Webhook or task progress | [API and frontend](api-and-frontend.md), [Authentication and ingress](authentication-and-ingress.md), [State and data contracts](state-and-data-contracts.md), [Recovery and observability](recovery-and-observability.md), [External execution error contract](external-error-contracts.md) |
-| API, SSE or browser behavior | [API and frontend](api-and-frontend.md), [State and data contracts](state-and-data-contracts.md) when persistence changes |
+| API, SSE or browser behavior | [Layout and interaction matrix](vela-layout-review.md), [API and frontend](api-and-frontend.md), [State and data contracts](state-and-data-contracts.md) when persistence changes |
 | Live sandbox files, terminal, processes, ports or takeover | [Sandbox Inspector](sandbox-inspector.md), [Sandbox and Harness](sandbox-and-harness.md), [Recovery and observability](recovery-and-observability.md) |
 | Upload, file card or online document preview | [File upload and preview](file-upload-and-preview.md), [API and frontend](api-and-frontend.md) |
 | Static interactive site preparation, deployment, rollback or serving | [Static site deployment](static-site-deployment.md), [Adding a Runtime tool](add-runtime-tool.md), [Adding a Gateway capability](add-gateway-capability.md), [API and frontend](api-and-frontend.md) |

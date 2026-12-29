@@ -158,6 +158,14 @@ points. They share one output batch: Runtime preserves existing outputs and
 cleanup intents while the Turn ID is unchanged. Only a new Turn batch resets
 the delivery directory.
 
+For a pending local CLI question, a completed native call may still have
+an unanswered interaction. [Runtime](../../src/sandbox_runtime/app.py)
+checks verified resume support, native Thread identity and pending input IDs
+before `resume_after_cli`. Resume with the answered interaction only. Never
+replay the original request. Check response, cancellation, timeout and
+unverified resume against [Runtime boundaries](../../tests/test_runtime_boundaries.py).
+Keep this path separate from a terminal Turn waiting for a later user message.
+
 ## Native Harness implementations
 
 - Codex CLI `0.177.4` uses `codex_runner.py` and app-server control messages. It supports

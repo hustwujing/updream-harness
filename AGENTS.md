@@ -183,7 +183,8 @@ claims made by documentation.
 ## Development Discipline
 
 - Use the [engineering standards](docs/development/coding-standards.md) for new
-  and changed paths. Review the finished diff with the
+  and changed paths. Select the applicable [change checklists](docs/development/review-checklists.md)
+  before implementation. Review the finished diff with the
   [completion checklist](docs/development/completion-review.md) and distinguish
   offline checks, measured deployment limits and live evidence.
 
