@@ -197,7 +197,15 @@ case "$service_component" in
     export SANDBOX_HARNESS_JOB_RECOVERY_CONCURRENCY="${SANDBOX_HARNESS_JOB_RECOVERY_CONCURRENCY:-2}"
     command=("$release_python" -m sandbox_harness.services.job_worker.job_service) ;;
   allocation-worker) command=("$release_python" -m sandbox_harness.services.allocation_worker.allocation_service) ;;
-  controlled-worker) command=("$release_python" -m sandbox_harness.services.controlled_worker.controlled_service) ;;
+  controlled-worker)
+    # Resolve the checkout alias before the worker compares the runtime with its physical data root.
+    runtime_path=$(realpath -e -- "$SANDBOX_HARNESS_CONTROLLED_RUNTIME_ROOT")
+    [[ "$runtime_path" == "$physical_data/controlled-runtime/$SANDBOX_HARNESS_CONTROLLED_RUNTIME_DIGEST" ]] || {
+      echo "controlled_runtime_identity_mismatch" >&2; exit 1; }
+    [[ $(realpath -e -- "$SANDBOX_HARNESS_DATA_ROOT") == "$physical_data" ]] || exit 1
+    export SANDBOX_HARNESS_DATA_ROOT="$physical_data"
+    export SANDBOX_HARNESS_CONTROLLED_RUNTIME_ROOT="$runtime_path"
+    command=("$release_python" -m sandbox_harness.services.controlled_worker.controlled_service) ;;
   gpu-scheduler) command=("$release_python" -m sandbox_harness.services.gpu_scheduler.gpu_service) ;;
   media-worker) command=("$release_python" -m sandbox_harness.services.media_worker.media_service) ;;
   site-worker) command=("$release_python" -m sandbox_harness.services.site_worker.site_service) ;;
