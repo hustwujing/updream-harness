@@ -467,3 +467,18 @@ from owner-scoped Job, Media and Site stage columns only. The direct Turn route
 does not rebuild the full thread. Stage durations in the graph use durable
 event boundaries; no open interval gets a fabricated end. Model and associated
 job durations are unions within each group and can overlap the main execution.
+
+### Long replies and concurrent typing
+
+While following the newest message, for an in-progress public message with at least 1,200 characters, keep the
+formatted prefix mounted and paint appended text immediately as escaped text.
+Reparse Markdown after a 320 ms pause, at the next opportunity after two
+seconds of sustained appends, or on completion. Replacements must display
+immediately. Scrub the full public text before comparing prefixes so split
+references and preview URLs cannot bypass filtering. Sidebar row callbacks
+must use the latest committed selection and archive state.
+
+Run `tests/browser_stream_typing.cjs` against a built UI with
+`TEST_BASE_URL`. It uses synthetic SSE and a fourfold CPU slowdown. The
+two-frame timing is a local rendering proxy, not end-user network latency.
+Verify final rich text and draft retention alongside scroll and switch tests.

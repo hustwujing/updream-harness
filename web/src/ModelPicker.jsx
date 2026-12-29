@@ -1,11 +1,11 @@
-import {useEffect,useId,useRef,useState} from 'react';
+import {memo,useEffect,useId,useRef,useState} from 'react';
 import {Check,ChevronDown,RefreshCw,Search,X} from 'lucide-react';
 import {modelHealthLabel} from './model-choice';
 import './model-picker.css';
 
 const normalize=value=>String(value||'').toLowerCase().replace(/[\s_.-]/g,'');
 
-export default function ModelPicker({harness,models,value,disabled,onChoose,refresh}){
+function ModelPicker({harness,models,value,disabled,onChoose,refresh}){
  const dialog=useRef(null),search=useRef(null),list=useRef(null);
  const id=useId(),[query,setQuery]=useState(''),[cursor,setCursor]=useState('');
  const [status,setStatus]=useState('');
@@ -79,3 +79,5 @@ export default function ModelPicker({harness,models,value,disabled,onChoose,refr
   </dialog>
  </>;
 }
+
+export default memo(ModelPicker);

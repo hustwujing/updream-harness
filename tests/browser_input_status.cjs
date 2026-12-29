@@ -7,7 +7,7 @@ const assert=require('node:assert/strict');
   const page=await browser.newPage({viewport:{width:1440,height:900}});const errors=[];
   page.on('pageerror',error=>errors.push(error.message));
   page.on('requestfailed',request=>errors.push(`request failed: ${request.url()} ${request.failure()?.errorText}`));
-  await page.addInitScript(()=>{window.streams=[];window.EventSource=class{constructor(){this.events={};window.streams.push(this)}addEventListener(name,fn){this.events[name]=fn}close(){}}});
+  await page.addInitScript(()=>{window.streams=[];window.EventSource=class{constructor(){this.events={};window.streams.push(this)}addEventListener(name,fn){const previous=this.events[name];this.events[name]=event=>{previous?.(event);fn(event)}}close(){}}});
   let itemStatus='in_progress',inputStatus='pending',turnState='RUNNING',turnId='turn',blockItems=false,releaseItems;
   const timestamp=new Date().toISOString();
   const thread={id:'thread',title:'Input status',harness:'codex',model:'gpt-5.6',reasoning_level:'standard',updated_at:timestamp};

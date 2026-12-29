@@ -22,7 +22,7 @@ export function workspaceFile(href,artifacts,files){
  return file?{id:file.id,source:'project-file',name:file.path,mime:file.mime,download:apiUrl(`project-files/${file.id}`),previewUrl:apiUrl(`previews/project-file/${file.id}`)}:null;
 }
 
-export default function AgentMarkdown({text,artifacts,files,onPreview}){
+const Formatted=React.memo(function Formatted({text,artifacts,files,onPreview}){
  const components={
   a:({href,children})=>{
    if(internalPreviewUrl(href))return <span className="message-file-pending">请使用页面中的“打开预览”</span>;
@@ -42,5 +42,33 @@ export default function AgentMarkdown({text,artifacts,files,onPreview}){
    return <button className="message-image" onClick={()=>onPreview({...file,url:`${file.download}?inline=true`})}><img src={mediaSource(`${file.download}?inline=true`)} alt={alt||file.name}/></button>;
   },
  };
- return <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={components}>{publicAgentText(text)}</ReactMarkdown>;
+ return <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={components}>{text}</ReactMarkdown>;
+},(a,b)=>a.text===b.text&&a.files===b.files&&a.onPreview===b.onPreview&&
+ (a.artifacts===b.artifacts||(a.artifacts?.length===b.artifacts?.length&&
+  a.artifacts?.every((item,i)=>item===b.artifacts[i]))));
+
+export default function AgentMarkdown({text,streaming,...props}){
+ // Scrub the entire message before splitting. A delta can complete a private marker or URL.
+ const visible=publicAgentText(text);
+ const [formatted,setFormatted]=React.useState(visible);
+ const append=streaming&&visible.length>=1200&&visible.startsWith(formatted)&&visible!==formatted;
+ const last=React.useRef(null);
+ React.useEffect(()=>{
+  if(!append){
+   last.current=null;
+   if(formatted!==visible)setFormatted(visible);
+   return;
+  }
+  // Show every delta immediately but only reparse on a pause or at the bounded deadline.
+  const now=performance.now();
+  last.current??=now;
+  const timer=setTimeout(()=>{
+   last.current=null;
+   setFormatted(visible);
+  },Math.min(320,Math.max(0,2000-(now-last.current))));
+  return ()=>clearTimeout(timer);
+ },[append,visible,formatted]);
+ return <><Formatted {...props} text={append?formatted:visible}/>
+  {append&&<span className="message-text-preview">{visible.slice(formatted.length)}</span>}
+ </>;
 }
