@@ -51,7 +51,14 @@ export function environmentStageLabel(turn){
 
 export function queuedStageLabel(turn,activeTurn){
  if(turn?.execution_stage!=='queued')return '';
- return activeTurn&&activeTurn.id!==turn.id?'等待前一轮完成':'排队等待沙箱';
+ if(turn.cancel_requested)return '正在取消';
+ if(turn.admitted_at)return '已调度，准备启动';
+ if(turn.queue_reason==='owner_limit'){
+  return turn.queue_owner_limit>0?`等待其他会话完成（并发上限 ${turn.queue_owner_limit}）`:'等待其他会话完成';
+ }
+ const reason={previous_turn:'等待前一轮完成',global_limit:'平台繁忙，等待执行名额',
+  sandbox_capacity:'等待沙箱资源',cleanup:'等待旧沙箱回收',paused:'等待会话恢复',dispatch:'等待调度'};
+ return reason[turn.queue_reason]||(activeTurn&&activeTurn.id!==turn.id?'等待前一轮完成':'等待调度');
 }
 
 export function preModelStageLabel(turn,activeTurn){
@@ -60,6 +67,6 @@ export function preModelStageLabel(turn,activeTurn){
  return ({sandbox_wait:'等待沙箱',environment_restore:'准备运行环境',
   recovery:'恢复执行',harness:'等待模型响应',provider:'等待外部服务',
   collection:'收集成果'})[turn?.execution_stage]||
-  ({QUEUED:'排队等待沙箱',RESTORING:'领取并启动沙箱',STARTING:'准备运行环境',
+  ({QUEUED:'等待调度',RESTORING:'领取并启动沙箱',STARTING:'准备运行环境',
    RUNNING:'等待模型响应'})[turn?.state]||'准备执行';
 }

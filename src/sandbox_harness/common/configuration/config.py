@@ -383,8 +383,8 @@ class Settings(ConnectionPoolSettings):
     job_node_heartbeat_seconds: float = Field(default=10,ge=1,le=60)
     job_worker_concurrency: int = Field(default=8,ge=1,le=128)
     job_owner_concurrency: int = Field(default=4,ge=1,le=128)
-    turn_owner_concurrency: int = Field(default=1,ge=1,le=128,
-        description="同一 owner 同时执行的主 Turn 数；默认 1，JobGroup 子任务并发另由 JOB_OWNER_CONCURRENCY 控制。")
+    turn_owner_concurrency: int = Field(default=3,ge=1,le=128,
+        description="同一账号可并行执行的主会话数，默认 3。单个会话仍串行，子任务并发由 JOB_OWNER_CONCURRENCY 控制。")
     turn_global_concurrency: int = Field(default=8, ge=1, le=128)
     turn_priority_levels: int = Field(default=3, ge=1, le=32)
     turn_priority_max_wait_seconds: int = Field(default=120, ge=1, le=86400)

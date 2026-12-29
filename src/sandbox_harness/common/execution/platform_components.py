@@ -103,6 +103,11 @@ def build_platform_components(settings: Settings, *, execution_enabled: bool,
         tripo_configured=bool(settings.tripo_api_key))
     discovery=ModelDiscovery(settings,catalog)
     if settings.model_catalog_discovery:discovery.load_snapshot()
+    store.admission_limits = {
+        "owner_limit": settings.turn_owner_concurrency,
+        "global_limit": settings.turn_global_concurrency,
+        "sandbox_limit": pool.max_sandboxes - sum(pool.targets.values()) if pool.ownership else 0,
+    }
     broker=Broker(settings,store,objects,pool,runtime,catalog,
         execution_enabled=execution_enabled)
     return PlatformComponents(store,objects,pool,catalog,discovery,media_catalog,broker)

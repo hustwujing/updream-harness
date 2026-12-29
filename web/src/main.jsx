@@ -1135,7 +1135,14 @@ function App(){
     failures=0;setSidebarRefresh({stale:false,error:''});
     delay=rows.some(value=>value.latest_turn_state&&!terminalStates.has(value.latest_turn_state))?2000:5000;
     const current=rows.find(value=>value.id===selectedThread.current);
-    if(current&&!refreshFailureRef.current&&`${current.latest_turn_id||''}:${current.latest_turn_state||''}`!==selectedRevision.current)await refresh(current).catch(()=>{});
+    if(current&&!refreshFailureRef.current){
+     const changed=`${current.latest_turn_id||''}:${current.latest_turn_state||''}`!==selectedRevision.current;
+     // Capacity can change without a state event on this Turn. Reuse the
+     // existing sidebar tick and the incremental overview, not a new timer.
+     if(changed||current.latest_turn_state==='QUEUED'){
+      await refresh(current,viewEpoch.current,false,null,!changed).catch(()=>{});
+     }
+    }
    }catch(value){failures+=1;delay=Math.min(30000,5000*2**Math.min(failures-1,3));setSidebarRefresh({stale:true,error:value.message||'会话状态刷新失败'})}
    finally{running=false;schedule(delay)}
   };

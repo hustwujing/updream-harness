@@ -2,7 +2,7 @@
 from datetime import timedelta
 from random import randrange
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import case, func, or_, select, true
 
 from sandbox_harness.common.contracts.domain import TERMINAL, ThreadControlState, TurnState, TurnView, now
 from .models import OwnerAdmissionRow, ThreadControlRow, ThreadRow, TurnRow, utc_datetime
@@ -21,7 +21,56 @@ def choose_priority(candidates, overdue_at):
     raise AssertionError("turn_priority_ticket_invalid")
 
 
+
+def _occupied_turns():
+    # A claimed QUEUED turn already owns a slot, even before RESTORING.
+    return select(TurnRow.thread_id).where(
+        TurnRow.state.not_in([state.value for state in TERMINAL]),
+        or_(TurnRow.admitted_at.is_not(None), TurnRow.state != TurnState.QUEUED.value)).subquery()
+
+
 class TurnAdmissionTransactions:
+    async def turn_queue_reasons(self, thread_id, owner_id, turn_ids, *,
+                                 owner_limit, global_limit, sandbox_limit):
+        """Read-only admission snapshot. Only the active head can compete for capacity."""
+        if not turn_ids:
+            return {}
+        async with self.connections() as db:
+            active = _occupied_turns()
+            counts = select(func.count().label("total"),
+                func.count().filter(ThreadRow.owner_id == owner_id).label("used")
+            ).select_from(active).join(ThreadRow, ThreadRow.id == active.c.thread_id).subquery()
+            ownership = self.ownership.live_allocations().where(SandboxOwnershipRow.thread_id == thread_id)
+            reusable = ownership.where(SandboxOwnershipRow.state == "RETAINED",
+                SandboxOwnershipRow.retained_until > now(), SandboxOwnershipRow.handle_json != "").exists()
+            retiring = ownership.where(SandboxOwnershipRow.state.in_(["DELETE_PENDING", "ABSENT"])).exists()
+            head = (await db.execute(select(ThreadRow.active_turn_id, ThreadControlRow.state,
+                    counts.c.total, counts.c.used, reusable, retiring)
+                .select_from(ThreadRow).join(counts, true())
+                .outerjoin(ThreadControlRow, ThreadControlRow.thread_id == ThreadRow.id)
+                .where(ThreadRow.id == thread_id, ThreadRow.owner_id == owner_id,
+                       ThreadRow.archived_at.is_(None)))).one_or_none()
+            if not head:
+                return {}
+            current, control, total, used, can_reuse, cleanup = head
+            result = {tid: "previous_turn" for tid in turn_ids if current and tid != current}
+            if current not in turn_ids:
+                return result
+            if control and control != ThreadControlState.RUNNING.value:
+                reason = "paused"
+            elif cleanup:
+                reason = "cleanup"
+            elif used >= owner_limit:
+                reason = "owner_limit"
+            elif total >= global_limit:
+                reason = "global_limit"
+            elif sandbox_limit and not can_reuse and await self.ownership.occupied_capacity(db) >= sandbox_limit:
+                reason = "sandbox_capacity"
+            else:
+                reason = "dispatch"
+            result[current] = reason
+            return result
+
     async def fail_cleanup_blocked_turns(self, *, limit:int=100)->list[str]:
         """Terminalize pre-admission Turns that cannot safely replace a retiring Sandbox."""
         if not 1<=limit<=1000:raise ValueError("turn_cleanup_blocked_limit_invalid")
@@ -89,9 +138,7 @@ class TurnAdmissionTransactions:
         async with self.transaction() as db:
             await self.ownership.lock_capacity(db)
             timestamp = now()
-            terminal = [state.value for state in TERMINAL]
-            active = select(TurnRow.thread_id).where(TurnRow.state.not_in(terminal),
-                or_(TurnRow.admitted_at.is_not(None), TurnRow.state != TurnState.QUEUED.value)).subquery()
+            active = _occupied_turns()
             if await db.scalar(select(func.count()).select_from(active)) >= global_limit:
                 return None
             owner_slots = select(ThreadRow.owner_id, func.count().label("used")).join(

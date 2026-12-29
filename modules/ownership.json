@@ -442,6 +442,10 @@
       "owner": "common/events",
       "target": "src/sandbox_harness/common/events/runtime_stream.py"
     },
+    "src/sandbox_harness/common/events/stream_timing.py": {
+      "owner": "common/events",
+      "target": "src/sandbox_harness/common/events/stream_timing.py"
+    },
     "src/sandbox_harness/common/execution/__init__.py": {
       "owner": "namespace initializer",
       "target": "src/sandbox_harness/common/execution/__init__.py"

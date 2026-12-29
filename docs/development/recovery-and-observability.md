@@ -229,7 +229,7 @@ charged until provider absence is confirmed.
 
 The controls are `SANDBOX_HARNESS_TURN_PRIORITY_LEVELS` (default 3),
 `SANDBOX_HARNESS_TURN_PRIORITY_MAX_WAIT_SECONDS` (default 120),
-`SANDBOX_HARNESS_TURN_OWNER_CONCURRENCY`, and
+`SANDBOX_HARNESS_TURN_OWNER_CONCURRENCY` (default 3 across distinct Threads), and
 `SANDBOX_HARNESS_TURN_GLOBAL_CONCURRENCY` (default 8). All Worker replicas
 use the same settings. Signed-in users can set their default under Task
 Scheduling in the account panel. Guest owners default to level 1. The

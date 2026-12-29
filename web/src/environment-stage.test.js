@@ -35,7 +35,7 @@ describe('environment stage detail',()=>{
   expect(queuedStageLabel({id:'next',execution_stage:'queued'},
    {id:'active',execution_stage:'harness'})).toBe('等待前一轮完成');
   expect(queuedStageLabel({id:'only',execution_stage:'queued'},
-   {id:'only',execution_stage:'queued'})).toBe('排队等待沙箱');
+   {id:'only',execution_stage:'queued'})).toBe('等待调度');
   expect(queuedStageLabel({id:'run',execution_stage:'harness'},null)).toBe('');
  });
  it('uses factual preparation before the first model characters',()=>{
@@ -48,4 +48,15 @@ describe('environment stage detail',()=>{
   expect(preModelStageLabel({state:'RUNNING',execution_stage:'harness'}))
    .toBe('等待模型响应');
  });
+});
+
+it('distinguishes queue constraints without guessing from elapsed time',()=>{
+ const turn={id:'active',state:'QUEUED',execution_stage:'queued',queue_owner_limit:3};
+ for(const [queue_reason,label] of Object.entries({
+  owner_limit:'等待其他会话完成（并发上限 3）',global_limit:'平台繁忙，等待执行名额',
+  sandbox_capacity:'等待沙箱资源',previous_turn:'等待前一轮完成',dispatch:'等待调度',
+  cleanup:'等待旧沙箱回收',paused:'等待会话恢复'
+ }))expect(preModelStageLabel({...turn,queue_reason},turn)).toBe(label);
+ expect(queuedStageLabel({...turn,queue_reason:'owner_limit',admitted_at:'2026-12-29T00:01:00Z'})).toBe('已调度，准备启动');
+ expect(queuedStageLabel({...turn,state:'RUNNING',execution_stage:'harness',queue_reason:'owner_limit'})).toBe('');
 });

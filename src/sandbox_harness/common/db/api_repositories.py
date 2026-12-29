@@ -1,6 +1,7 @@
 """Restricted repository surface for the API service."""
 from __future__ import annotations
 
+from sandbox_harness.common.contracts.domain import TurnView
 from .accounts import AccountsRepository
 from .core import CoreRepository
 from .cross_domain import CrossDomainCommands
@@ -35,11 +36,18 @@ SITE_METHODS = frozenset({
 })
 
 
+class QueuedTurnView(TurnView):
+    """Browser-only hints, derived on read rather than persisted in the Turn."""
+    queue_reason: str
+    queue_owner_limit: int
+
+
 class ApiRepositories:
     def __init__(self, accounts: AccountsRepository, core: CoreRepository,
                  media: MediaRepository, sites: SiteRepository):
         self.accounts, self.core, self.media, self.sites = accounts, core, media, sites
         self.commands = CrossDomainCommands(core, media, sites)
+        self.admission_limits = None
 
     @property
     def events(self):
@@ -133,6 +141,10 @@ class ApiRepositories:
         sites=await self.sites.list_site_jobs_stages(thread_id,owner_id,dynamic) if dynamic else []
         preparing = [t.id for t,stage in zip(turns,stages) if stage in {"sandbox_wait","environment_restore"} or t.state.value=="CHECKPOINTING"]
         phases = await self.core.latest_turn_environment_phases(preparing) if preparing else {}
+        limits=getattr(self,"admission_limits",None)
+        queued=[t.id for t,stage in zip(turns,stages) if stage=="queued" and not t.admitted_at
+                and not t.cancel_requested] if limits else []
+        reasons=await self.core.turn_queue_reasons(thread_id,owner_id,queued,**limits) if queued else {}
         result=[]
         for turn,stage in zip(turns,stages):
             if stage == "harness":
@@ -146,7 +158,11 @@ class ApiRepositories:
                 for key in ("environment_phase","environment_current","environment_total",
                     "environment_bytes_current","environment_bytes_total")}
                 if stage in {"sandbox_wait","environment_restore","collection"} else {})
-            result.append(turn.model_copy(update={"execution_stage":stage,**detail}))
+            if turn.id in reasons:
+                result.append(QueuedTurnView(**dict(turn.model_copy(update={"execution_stage":stage})),
+                    queue_reason=reasons[turn.id],queue_owner_limit=limits["owner_limit"]))
+            else:
+                result.append(turn.model_copy(update={"execution_stage":stage,**detail}))
         return result
 
     @property
