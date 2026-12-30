@@ -25,6 +25,7 @@ REQUIRED_FILES = {
     "brand-guidelines": ["LICENSE.txt"],
     "canvas-design": ["canvas-fonts/InstrumentSans-Regular.ttf"],
     "claude-api": ["shared/models.md", "curl/examples.md"],
+    "cn-shopping": ["scripts/search.py", "LICENSE.txt"],
     "codex-ppt": ["scripts/assemble_ppt.py", "docs/workflow-gates-and-progress.md"],
     "diagram-design": ["assets/example-flowchart.html", "scripts/self_check.py"],
     "discernment-nudge": ["LICENSE.txt"],
@@ -155,6 +156,15 @@ def audit(ROOT, WORK, results):
 
     def check(skill_id):
         return probe(results["skills"][skill_id])
+
+    with check("cn-shopping"):
+        import runpy
+        select = runpy.run_path(str(ROOT / "cn-shopping/scripts/search.py"))["select_items"]
+        item = dict(platform="jd", price_final=840, title="保温杯",
+                    detail_url="https://yuantoutao.com/p/jd/example")
+        rows = select([dict(item, demo=True), item, item], "jd", 3)
+        assert len(rows) == 1 and rows[0]["货架参考价（元）"] == "8.40"
+        evidence("cn-shopping", "validated_shelf_price")
 
     with check("algorithmic-art"):
         run("node", "--check", str(ROOT / "algorithmic-art/templates/generator_template.js"))

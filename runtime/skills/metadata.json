@@ -99,6 +99,20 @@
       },
       "requires_gpu": false
     },
+    "cn-shopping": {
+      "summary": "Compare curated Taobao, Tmall, JD and Pinduoduo products and reference prices.",
+      "supported_harnesses": [
+        "codex",
+        "claude",
+        "deepseek"
+      ],
+      "required_capabilities": [],
+      "network": {
+        "mode": "required",
+        "origins": []
+      },
+      "requires_gpu": false
+    },
     "codex-ppt": {
       "summary": "Create visually unified presentation decks from source material.",
       "supported_harnesses": [

@@ -23,7 +23,7 @@ def test_skill_bundle_manifest_is_frozen_complete_and_licensed():
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     expected=json.loads((ROOT/'runtime/skills/manifest.json').read_text())
     assert module.expanded()==expected
-    assert len(expected['skills'])==34
+    assert len(expected['skills'])==35
     assert expected['retired_skills']==[]
     assert {'pptx','codex-ppt'}<={row['id'] for row in expected['skills']}
     assert {row['id'] for row in expected['skills']}=={
@@ -151,11 +151,11 @@ def test_skills_materialize_for_each_native_harness_and_upgrade_managed_entries(
         (root/'.image-bundle.json').write_text(json.dumps({'bundle_version':'old','skills':['anatomy','removed-skill']}))
         (root/'removed-skill').mkdir()
         result=materialize_skills(harness,workspace,all_ids)
-        assert result['bundle_version']==json.loads((ROOT/'runtime/skills/manifest.json').read_text())['bundle_version'] and result['skill_count']==34
+        assert result['bundle_version']==json.loads((ROOT/'runtime/skills/manifest.json').read_text())['bundle_version'] and result['skill_count']==35
         assert (root/'anatomy').is_symlink() and (root/'anatomy/SKILL.md').is_file()
         assert not (root/'removed-skill').exists()
         assert (root/'custom-skill').is_dir()
-        assert len(list(root.glob('*/SKILL.md')))==34
+        assert len(list(root.glob('*/SKILL.md')))==35
 
 
 def test_private_skill_overlay_coexists_with_signed_global_bundle(tmp_path,monkeypatch):

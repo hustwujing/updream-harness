@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "bundle_version": "2026.12.28.1",
+  "bundle_version": "2026.12.31.1",
   "retired_skills": [],
   "dependency_profiles": {
     "instructions": {
@@ -86,6 +86,13 @@
     }
   },
   "sources": [
+    {
+      "id": "vela-shopping",
+      "url": "https://github.com/hustwujing/vela",
+      "commit": "builtin-2026-12-31",
+      "license": "per-skill LICENSE.txt",
+      "skills": [{"id": "cn-shopping", "version": "1.0.0", "profile": "instructions", "network": "Public HTTPS to mcp.yuantoutao.com for read-only shelf_search", "test_case": "Compare insulated cups from tb, jd and pdd using shelf prices and validated product links"}]
+    },
     {
       "id": "sandbox-harness-platform-parallel",
       "url": "https://github.com/hustwujing/sandbox-harness-platform-parallel",

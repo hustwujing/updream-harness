@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "bundle_version": "2026.12.28.1",
+  "bundle_version": "2026.12.31.1",
   "retired_skills": [],
   "skills": [
     {
@@ -352,6 +352,40 @@
       },
       "content_sha256": "4406aeb954a66754971c731957c411690490c4ad0c5c73085c099aa47a16cc8c",
       "file_count": 97
+    },
+    {
+      "id": "cn-shopping",
+      "version": "1.0.0",
+      "profile": "instructions",
+      "network": {
+        "mode": "required",
+        "origins": []
+      },
+      "test_case": "Compare insulated cups from tb, jd and pdd using shelf prices and validated product links",
+      "network_notes": "Public HTTPS to mcp.yuantoutao.com for read-only shelf_search",
+      "source": "vela-shopping",
+      "source_url": "https://github.com/hustwujing/vela",
+      "source_commit": "builtin-2026-12-31",
+      "license": "per-skill LICENSE.txt",
+      "summary": "Compare curated Taobao, Tmall, JD and Pinduoduo products and reference prices.",
+      "supported_harnesses": [
+        "codex",
+        "claude",
+        "deepseek"
+      ],
+      "required_capabilities": [],
+      "requires_gpu": false,
+      "entry": "SKILL.md",
+      "dependencies": {
+        "commands": [
+          "python3",
+          "node"
+        ],
+        "python_modules": [],
+        "node_modules": []
+      },
+      "content_sha256": "6960a7833f86abe322110ad3f8e455e42a715a89ac645a795c5c6c7aa492c06f",
+      "file_count": 3
     },
     {
       "id": "codex-ppt",
