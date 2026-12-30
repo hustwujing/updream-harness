@@ -102,6 +102,21 @@ class Transfers:
             self.save(path, dict(key=key, expires=time.time()+self.cfg.browser_transfer_ttl_seconds))
             return self.public_url(key)
 
+    def reusable_header(self, digest: str, size: int) -> bytes | None:
+        # iter_bytes checks actual object size against maximum before reading.
+        # Check equality too: a truncated object must not yield a receipt.
+        reference = "sha256:" + digest
+        try:
+            if self.store.size(reference, maximum=size) != size:
+                return None
+            return b"".join(self.store.iter_bytes(reference, maximum=size, end=min(size, 4096)-1))
+        except (FileNotFoundError, ValueError):
+            return None
+        except Exception as exc:
+            if missing(exc):
+                return None
+            raise
+
     def exchange(self, owner, digest, size, action, number, data, direct):
         if not self.available():
             if action == "prepare":

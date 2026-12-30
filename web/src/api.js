@@ -158,7 +158,7 @@ export const compareProjectFiles=(leftId,rightId)=>api(`project-file-versions/co
 export const listTurnProjectFiles=turnId=>api(`turns/${turnId}/project-files`);
 export const renameProjectFile=(id,path)=>api(`project-files/${id}/rename`,{method:'POST',body:JSON.stringify({path})});
 export const deleteProjectFile=id=>api(`project-files/${id}`,{method:'DELETE'});
-export const uploadProjectFile=(threadId,file)=>transferFile(file,()=>{},threadId,()=>api(`threads/${threadId}/project-files?path=${encodeURIComponent(`assets/${file.name}`)}&mime=${encodeURIComponent(file.type||'application/octet-stream')}`,{method:'POST',body:file,headers:{'Content-Type':file.type||'application/octet-stream'}}));
+export const uploadProjectFile=(threadId,file,onProgress=()=>{})=>transferFile(file,onProgress,threadId,()=>api(`threads/${threadId}/project-files?path=${encodeURIComponent(`assets/${file.name}`)}&mime=${encodeURIComponent(file.type||'application/octet-stream')}`,{method:'POST',body:file,headers:{'Content-Type':file.type||'application/octet-stream'}}));
 export const listBackgroundJobs=(turnId,signal)=>api(`turns/${turnId}/background-jobs`,{signal});
 export const cancelBackgroundJob=(turnId,jobId)=>api(`turns/${turnId}/background-jobs/${jobId}/cancel`,{method:'POST'});
 export const stopBackgroundService=(turnId,jobId)=>api(`turns/${turnId}/background-jobs/${jobId}/stop`,{method:'POST'});
@@ -187,7 +187,7 @@ export const createPortGrant=(id,port,requireHtml=false)=>api(`threads/${id}/san
 export const revokePortGrant=id=>api(`sandbox-preview/${id}`,{method:'DELETE'});
 export function terminalSocketUrl(id,ticket,since=0){const url=new URL(apiUrl(`threads/${id}/sandbox/terminal`));url.protocol=url.protocol==='https:'?'wss:':'ws:';url.searchParams.set('ticket',ticket);url.searchParams.set('since',String(since));return url.toString()}
 function transferFile(file,onProgress,threadId,fallback){
- if(file.size<1024*1024 || typeof file.arrayBuffer!=='function')return fallback();
+ if(!file.size || typeof file.arrayBuffer!=='function')return fallback();
  return import('./transfer').then(({transfer})=>transfer(file,onProgress,threadId,api,fallback,apiUrl));
 }
 export function upload(file,onProgress=()=>{}){

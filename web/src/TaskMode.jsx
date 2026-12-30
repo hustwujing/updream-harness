@@ -684,7 +684,7 @@ function TaskWorkspace(){
      {files.map((entry,index)=><div className={'task-attachment '+entry.status} key={entry.id}>
       <span>{entry.file.name}<small title={entry.error}>{entry.status==='uploading'?
        `上传中 ${entry.percent||0}% · ${formatBytes(entry.loaded)}/${formatBytes(entry.total)}`:
-       {pending:'等待上传',succeeded:`已上传 · ${formatBytes(entry.total)}`,failed:'上传失败'}[entry.status]}</small>
+       {pending:'等待上传',succeeded:`${entry.reused?'已秒传':'已上传'} · ${formatBytes(entry.total)}`,failed:'上传失败'}[entry.status]}</small>
        {entry.status==='uploading'&&<i aria-hidden="true"><b style={{width:(entry.percent||0)+'%'}}/></i>}</span>
       <button type="button" disabled={busy} onClick={()=>{
        setFiles(files.filter((_,position)=>position!==index));setFormError('');request.current=null;

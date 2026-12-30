@@ -2720,9 +2720,23 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         owner,_ = await task_principal(request,create=True,upload_body=True)
         if thread_id and not await store.get_visible_thread(thread_id,owner):
             raise HTTPException(404,"Thread not found")
+        reuse = request.query_params.get("reuse") == "1" and action in {"prepare", "complete"}
+        if reuse:
+            if not re.fullmatch("[a-f0-9]{64}", digest) or not 0 < size <= settings.max_attachment_bytes:
+                raise HTTPException(422, "invalid_upload")
+            owned = await store.reusable_upload(owner, digest, size)
+            if action == "prepare" and (owned or size < 1024**2):
+                return JSONResponse({"reusable": True} if owned else {"fallback": True},
+                                    headers={"Cache-Control": "no-store"})
         try:
-            result = await asyncio.to_thread(transfers.exchange,owner,digest,size,action,number,data,
-                request.query_params.get("direct")=="1")
+            if reuse and action == "complete":
+                # Re-authorize even when the caller skips prepare or switches accounts.
+                result = await asyncio.to_thread(transfers.reusable_header, digest, size) if owned else None
+                if result is None:
+                    return JSONResponse({"reusable": False}, headers={"Cache-Control": "no-store"})
+            else:
+                result = await asyncio.to_thread(transfers.exchange,owner,digest,size,action,number,data,
+                    request.query_params.get("direct")=="1")
         except HTTPException:
             raise
         except Exception as exc:

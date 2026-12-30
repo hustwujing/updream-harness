@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 from sqlalchemy import (func, select, tuple_, update)
+from sqlalchemy.orm import aliased
 from sqlalchemy.ext.asyncio import (AsyncSession)
 from sqlalchemy.dialects.postgresql import (insert as postgresql_insert)
 from sqlalchemy.dialects.sqlite import (insert as sqlite_insert)
@@ -597,6 +598,28 @@ class FilesTransactions:
                 TurnRow.thread_id==thread_id,ThreadRow.owner_id==owner_id))).scalars().all()
         if set(rows)!=identities:raise RuntimeError('job_input_artifact_outside_scope')
 
+
+    async def reusable_upload(self, owner_id: str, digest: str, size: int) -> bool:
+        """Only verified uploads by this owner, never a global CAS existence probe."""
+        reference = "sha256:" + digest
+        async with self.connections() as db:
+            row = await db.get(UploadRow, self.upload_identity(owner_id, reference))
+            if row is not None:
+                return (row.owner_id, row.object_ref, row.sha256, row.size) == (
+                    owner_id, reference, digest, size)
+            # Direct project uploads have no UploadRow. A later version or a
+            # tombstone invalidates that path as evidence of current access.
+            newer = aliased(ProjectFileRow)
+            superseded = select(newer.id).where(
+                newer.thread_id == ProjectFileRow.thread_id, newer.path == ProjectFileRow.path,
+                newer.version > ProjectFileRow.version).exists()
+            source = await db.scalar(select(ProjectFileRow.thread_id).join(
+                ThreadRow, ThreadRow.id == ProjectFileRow.thread_id).where(
+                ThreadRow.owner_id == owner_id, ProjectFileRow.source_type == "upload",
+                ProjectFileRow.object_ref == reference, ProjectFileRow.sha256 == digest,
+                ProjectFileRow.size == size, ProjectFileRow.deleted.is_(False), ~superseded
+            ).limit(1))
+        return bool(source and not await self.committing_thread_deletions(owner_id, thread_id=source))
 
     async def record_upload(self, owner_id: str, attachment) -> None:
         async with self.connections.begin() as db:

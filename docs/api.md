@@ -147,6 +147,7 @@ Runtime-supervised processes belonging to the active execution.
 
 ```text
 POST   /api/uploads?name=&mime=
+POST   /api/uploads/{prepare,part,complete}?digest=&size=&name=&mime=
 GET    /api/threads/{thread_id}/items/{item_id}/attachments/{position}?inline=&preview=
 GET    /api/artifacts/{artifact_id}?inline=
 GET    /api/threads/{thread_id}/project-files
@@ -159,6 +160,14 @@ POST   /api/project-files/{file_id}/restore
 GET    /api/project-file-versions/compare?left_id=&right_id=
 DELETE /api/project-files/{file_id}
 ```
+
+The browser and signed task upload routes accept opt-in `reuse=1` on
+`prepare` and `complete`. If preparation returns `{"reusable":true}`, send
+an empty completion with the same parameters. It rechecks the authenticated
+owner and returns the usual attachment or project file. On
+`{"reusable":false}` at completion, restart without reuse. Ordinary multipart
+completion must omit the flag. A preparation response with `fallback:true`
+uses the full body upload route. File names may change across receipts.
 
 Uploads and downloads enforce ownership, safe names/paths, byte limits and
 content-addressed integrity. Inline rendering is limited to approved media/text

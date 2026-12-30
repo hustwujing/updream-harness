@@ -854,3 +854,17 @@ def test_task_guide_python_example(tmp_path, monkeypatch):
         code, _, task = call("POST", payload=payload)
         assert code == 202 and call("POST", payload=payload)[2] == task
         assert call("GET", "/" + task["task_id"], params=user)[2]["status"] == "QUEUED"
+
+
+def test_signed_repeat_upload_is_bound_to_external_owner(tmp_path):
+    with TestClient(make_app(tmp_path)) as client:
+        data = b"repeat fixture"
+        path = ROOT+"/uploads?extern_user_id=first&name=demo.txt"
+        receipt = client.post(path,content=data,headers=headers(path,method="POST",body=data)).json()
+        def check(action,owner):
+            target = (ROOT+"/uploads/"+action+"?extern_user_id="+owner+"&name=other.txt&reuse=1"
+                      +"&size="+str(len(data))+"&digest="+hashlib.sha256(data).hexdigest())
+            return client.post(target,headers=headers(target,method="POST")).json()
+        assert check("prepare","first") == {"reusable":True}
+        assert check("complete","second") == {"reusable":False}
+        assert check("complete","first") == {**receipt,"name":"other.txt"}

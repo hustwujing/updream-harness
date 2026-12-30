@@ -27,6 +27,13 @@ inline previews and document conversion. The source entries are
   Keep the original filename, bytes and digest. An image brand is a type hint,
   never proof of successful decoding or permission to render inline.
   Artifact validation must still reject a mismatched declared type.
+- For nonempty files, `web/src/transfer.js` requests owner-scoped reuse with
+  `reuse=1` on upload preparation. A match requires a second empty completion
+  request with the same flag. Recheck ownership there, including visibility
+  of any source project upload, verify current object size, and read at most
+  4096 bytes for image type detection. Never authorize from a digest alone.
+  On a miss, small files use the body route and larger files retain multipart
+  resume. Keep the reuse indicator out of immutable attachment receipts.
 - Browser uploads expose per-file sent/total bytes and percentage through the
   upload transport. After Turn creation, Host-to-Runtime attachment transfer
   uses the durable `materializing_input` phase with bounded aggregate byte

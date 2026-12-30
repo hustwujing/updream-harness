@@ -32,13 +32,28 @@ export async function transfer(file,onProgress,threadId,api,fallback,apiUrl){
   const params=new URLSearchParams({digest:hash.hex(),name:file.name,size:String(file.size),
     mime:file.type||'application/octet-stream',thread_id:threadId||'',direct:'1'});
   const send=(action,body)=>api('uploads/'+action+'?'+params,{method:'POST',body});
-  let session;
-  try{session=await retry(()=>send('prepare'))}
-  catch(error){
-    if([404,405,503].includes(error.status))return fallback();
-    throw error;
+  async function prepare(){
+    try{return await retry(()=>send('prepare'))}
+    catch(error){
+      if([404,405,503].includes(error.status))return {fallback:true};
+      throw error;
+    }
   }
-  if(session.fallback)return fallback();
+  params.set('reuse','1');
+  let session=await prepare();
+  if(session?.reusable===true){
+    const receipt=await send('complete');
+    if(receipt.reusable!==false){
+      onProgress({loaded:file.size,total:file.size,percent:100,reused:true});
+      return receipt;
+    }
+    // The source disappeared between prepare and complete.
+    if(file.size<1024*1024)return fallback();
+    params.delete('reuse');
+    session=await prepare();
+  }
+  params.delete('reuse');
+  if(session?.fallback||(!session?.part_size&&file.size<1024*1024))return fallback();
   const {part_size:partSize,urls,done}=session;
   const count=Math.ceil(file.size/partSize);
   let loaded=0;

@@ -186,3 +186,30 @@ def test_task_spool_rejects_symlink(tmp_path):
     (root / "task-client-spool").symlink_to(tmp_path, target_is_directory=True)
     with pytest.raises(PermissionError,match="task_client_spool_invalid"):
         create_app(ClientSettings(task_client_appid="demo-app",task_client_appkey="x"*32,data_root=tmp_path))
+
+
+def test_reuse_requests_forward_empty_signed_body_with_stable_owner(tmp_path,monkeypatch):
+    resource=tmp_path/"resources"/"web"/"dist"
+    resource.mkdir(parents=True)
+    (resource/"index.html").write_text("<html><head></head></html>")
+    monkeypatch.setenv("SANDBOX_HARNESS_RESOURCE_ROOT",str(tmp_path/"resources"))
+    secret="s"*32
+    owners=[]
+    def handler(request):
+        assert request.content==b""
+        assert request.url.params["reuse"]=="1"
+        assert request.url.params["digest"]=="a"*64
+        owners.append(request.url.params["extern_user_id"])
+        expected=sign_internal_task_request(secret,appid="demo-app",
+            timestamp=request.headers["timestamp"],nonce=request.headers["nonce"],
+            method="POST",path=request.url.raw_path.split(b"?")[0],query=request.url.query,
+            content_type="",body_sha256=hashlib.sha256(b"").hexdigest())
+        assert request.headers["sign"]==expected
+        return httpx.Response(200,json={"reusable":True})
+    settings=ClientSettings(task_client_appid="demo-app",task_client_appkey=secret,data_root=tmp_path)
+    with TestClient(create_app(settings,transport=httpx.MockTransport(handler))) as client:
+        for action in ("prepare","complete"):
+            response=client.post("/api/uploads/"+action,params={"digest":"a"*64,
+                "size":16384,"name":"clip.mp4","reuse":1,"extern_user_id":"ignored"})
+            assert response.json()=={"reusable":True}
+    assert owners[0]==owners[1] and owners[0].startswith("anon_")

@@ -17,3 +17,41 @@ test('resume skips committed parts and falls back when direct PUT is refused',as
    expect(urls[2]).toContain('number=3');
  }finally{vi.unstubAllGlobals()}
 });
+
+
+function file(size){
+ return Object.assign(new Blob([new Uint8Array(size)]),{name:'renamed.bin'});
+}
+
+test.each([24,1048576])('reuses %i bytes without sending a payload or mutating the receipt',async size=>{
+ const result={name:'renamed.bin',size};
+ const progress=vi.fn(),fallback=vi.fn();
+ const api=vi.fn().mockResolvedValueOnce({reusable:true}).mockResolvedValueOnce(result);
+ expect(await transfer(file(size),progress,'thread',api,fallback)).toBe(result);
+ expect(api.mock.calls.map(([url])=>url.split('?')[0])).toEqual(['uploads/prepare','uploads/complete']);
+ for(const [url,options] of api.mock.calls){
+  const params=new URLSearchParams(url.split('?')[1]);
+  expect(params.get('thread_id')).toBe('thread');
+  expect(params.get('reuse')).toBe('1');
+  expect(params.get('size')).toBe(String(size));
+  expect(options.body).toBeUndefined();
+ }
+ expect(progress).toHaveBeenCalledWith({loaded:size,total:size,percent:100,reused:true});
+ expect(fallback).not.toHaveBeenCalled();
+ expect(result).not.toHaveProperty('reused');
+});
+
+test('resumes ordinary multipart without the reuse flag after an expired hit',async()=>{
+ const session={part_size:1048576,done:[1],urls:{}};
+ const api=vi.fn().mockResolvedValueOnce({reusable:true}).mockResolvedValueOnce({reusable:false})
+  .mockResolvedValueOnce(session).mockResolvedValueOnce({name:'renamed.bin'});
+ await transfer(file(1048576),vi.fn(),'',api,vi.fn());
+ expect(api.mock.calls).toHaveLength(4);
+ for(const [url] of api.mock.calls.slice(2))expect(url).not.toContain('reuse=');
+});
+
+test('uses the regular body upload for a small miss',async()=>{
+ const fallback=vi.fn().mockResolvedValue('uploaded');
+ expect(await transfer(file(20),vi.fn(),'',async()=>({fallback:true}),fallback)).toBe('uploaded');
+ expect(fallback).toHaveBeenCalledTimes(1);
+});
