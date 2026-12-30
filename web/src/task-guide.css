@@ -1,0 +1,27 @@
+.task-guide{height:100dvh;overflow:auto;background:#f7fbfc;color:#263f4b;font-size:15px;line-height:1.8;overflow-wrap:anywhere}
+.task-guide a{display:inline-flex;align-items:center;gap:7px;color:#096d70;text-decoration:none}
+.task-guide a:hover{text-decoration:underline}
+.task-guide header{display:flex;justify-content:space-between;background:white;padding:15px 5%;border-bottom:1px solid #dce8eb;font-size:14px}
+.guide-layout{max-width:1120px;margin:auto;display:grid;grid-template-columns:185px minmax(0,1fr);gap:30px;padding:36px 22px}
+.guide-layout nav{position:sticky;top:24px;align-self:start;display:flex;flex-direction:column;gap:10px;max-height:85dvh;overflow:auto}
+.guide-layout main{background:white;border:1px solid #dce8eb;border-radius:18px;padding:32px clamp(16px,4vw,50px);min-width:0}
+.task-guide small,.task-guide summary{color:#096d70;font-weight:600}
+.task-guide summary{cursor:pointer}
+.task-guide h1{font-size:30px;margin:6px 0}
+.task-guide h2{font-size:21px;margin:0 0 14px}
+.task-guide section{margin-top:26px;padding-top:22px;border-top:1px solid #dce8eb}
+.task-guide p,.task-guide li{margin:9px 0}
+.task-guide ol,.task-guide ul{padding-left:22px}
+.task-guide code{font:13px/1.7 ui-monospace,monospace;background:#edf5f6;border-radius:4px;padding:2px 4px}
+.task-guide pre{overflow:auto;background:#163441;color:#ecfbff;padding:16px;border-radius:10px}
+.task-guide pre code{background:none;padding:0;color:inherit}
+.task-guide table{width:100%;border-collapse:collapse;font-size:14px}
+.task-guide th,.task-guide td{text-align:left;vertical-align:top;padding:10px;border-bottom:1px solid #e4edef}
+.task-guide th{background:#edf5f6}
+.task-guide td:first-child{width:37%}
+@media(max-width:760px){
+ .guide-layout{display:block;padding:12px}
+ .guide-layout nav{position:static;flex-flow:row wrap;gap:5px 15px;margin:4px 5px 16px;font-size:14px}
+ .task-guide th,.task-guide td{padding:7px 4px}
+ .task-guide h1{font-size:25px}
+}

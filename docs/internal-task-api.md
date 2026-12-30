@@ -1,5 +1,7 @@
 # Vela · Internal Task API
 
+Open **接入文档** in the task center or visit `/vela/task-client/?docs=api` for the [integration guide](../web/src/task-api.md) and [Python example](../web/src/vela_tasks.py).
+
 Open the Vela task center at `/vela/task-client/` or choose **任务模式** in chat.
 Its server holds an app credential, signs this API and injects the required
 external-user identity. The page polls the B-side server; it never receives an
@@ -38,7 +40,7 @@ UPDREAM-TASK-V1
 <nonce>
 <UPPERCASE HTTP method>
 <raw path starting at /internal/v1/tasks, excluding the deployment prefix>
-<raw query string without ?>
+<canonical query string without ?>
 <Content-Type header value with surrounding whitespace removed>
 <lowercase SHA-256 hex of exact HTTP body bytes>
 ```

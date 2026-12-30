@@ -822,3 +822,35 @@ def test_cancel_task_with_uncancellable_media_still_stops_primary(tmp_path,monke
         assert result.status_code==202 and result.json()["accepted"]
         cancel_media.assert_not_awaited()
         cancel_primary.assert_awaited_once()
+
+
+def test_task_guide_python_example(tmp_path, monkeypatch):
+    import io
+    import runpy
+    from pathlib import Path
+    from urllib.parse import urlsplit
+
+    example = runpy.run_path(str(Path(__file__).parents[1] / "web/src/vela_tasks.py"))
+    monkeypatch.setenv("VELA_BASE_URL", "https://example.com/vela")
+    monkeypatch.setenv("VELA_APPID", "test-app")
+    monkeypatch.setenv("VELA_APPKEY", SECRET)
+    user = {"extern_user_id": "用户 + 42"}
+    with TestClient(make_app(tmp_path)) as client:
+        def send(req, timeout):
+            url = urlsplit(req.full_url)
+            assert url.path.startswith("/vela/internal/v1/tasks")
+            assert not req.has_header("Appkey")
+            response = client.request(req.get_method(), url.path.removeprefix("/vela") + "?" + url.query,
+                                      headers=dict(req.header_items()), content=req.data)
+            response.raise_for_status()
+            stream = io.BytesIO(response.content)
+            stream.status, stream.headers = response.status_code, response.headers
+            return stream
+
+        call = example["request"]
+        monkeypatch.setitem(call.__globals__, "build_opener", lambda handler: SimpleNamespace(open=send))
+        assert call("GET", "/catalog", params=user)[2]["max_priority"] >= 1
+        payload = {**user, "idempotency_key": "demo-order-0001", "message": "用一句话说明什么是幂等性。"}
+        code, _, task = call("POST", payload=payload)
+        assert code == 202 and call("POST", payload=payload)[2] == task
+        assert call("GET", "/" + task["task_id"], params=user)[2]["status"] == "QUEUED"

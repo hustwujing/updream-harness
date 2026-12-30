@@ -6,7 +6,7 @@ import {failureText,errorPhaseLabels} from './failure-display';
 import {distinctAttachments,attachmentLimits,checkAttachments} from './attachment-names';
 import AttachmentPicker from './AttachmentPicker';
 import React,{useEffect,useRef,useState} from 'react';
-import {ArrowLeft,ClipboardList,Paperclip,Play} from 'lucide-react';
+import {ArrowLeft,BookOpen,ClipboardList,Paperclip,Play} from 'lucide-react';
 import {api,apiUrl,ensureSession,getHarnessCatalog,upload} from './api';
 import AgentMarkdown from './AgentMarkdown';
 import ExecutionGraph from './ExecutionGraph';
@@ -344,7 +344,13 @@ function TaskAction({taskId,action,onRespond,busy,position,total,submission}){
  </section>;
 }
 
+const TaskGuide=React.lazy(()=>import('./TaskGuide'));
 export default function TaskMode(){
+ if(new URLSearchParams(location.search).get('docs')==='api')return <TaskGuide/>;
+ return <TaskWorkspace/>;
+}
+
+function TaskWorkspace(){
  const [casesKey,setCasesKey]=useState(''),[title,setTitle]=useState(''),[message,setMessage]=useState(''),[files,setFiles]=useState([]);
  const [limits,setLimits]=useState(()=>attachmentLimits());
  const [catalog,setCatalog]=useState([]),[harness,setHarness]=useState(''),[operations,setOperations]=useState([]);
@@ -635,7 +641,9 @@ export default function TaskMode(){
   <header className="task-header">
    <button className="icon-button mobile-only" aria-label="打开任务列表" onClick={()=>setDrawer(true)}><Menu size={18}/></button>
    <a href={globalThis.__ALI_CHAT_URL__||'../'}><ArrowLeft size={16}/>返回聊天</a>
-   <span><ClipboardList size={17}/>Vela 任务中心</span>{!creating&&<button className="vela-new" onClick={beginCreate}>新建任务</button>}
+   <span><ClipboardList size={17}/>Vela 任务中心</span>
+   <a href="?docs=api" className="task-guide-link" target="_blank" rel="noopener"><BookOpen size={16}/>接入文档</a>
+   {!creating&&<button className="vela-new" onClick={beginCreate}>新建任务</button>}
   </header>
   <div className={`task-grid ${selected?'has-selected':''}`}>
    {creating&&<section className="task-card task-sidebar">
