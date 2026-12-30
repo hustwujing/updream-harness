@@ -163,12 +163,34 @@ function WorkSummary({work}){
  </section>;
 }
 
+function TaskElapsed({task}){
+ const start=timestamp(task.created_at);
+ const live=Number.isFinite(start)&&!complete.has(task.status);
+ const [now,setNow]=useState(Date.now);
+ useEffect(()=>{
+  if(!live)return;
+  let timer;
+  const tick=()=>setNow(Date.now());
+  const sync=()=>{
+   clearInterval(timer);
+   if(document.hidden)return;
+   tick();
+   timer=setInterval(tick,1000);
+  };
+  sync();
+  document.addEventListener('visibilitychange',sync);
+  return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',sync)};
+ },[live]);
+ const end=live?Math.max(now,start):timestamp(task.completed_at||task.updated_at);
+ if(!(end>=start))return null;
+ return <span>{live?'提交至今':'总耗时'} {formatDuration(end-start)}</span>;
+}
+
 function TaskOverview({task}){
  const subtasks=task.subtasks||{},hasWork=task.work_summary?.total>0;
  const hasProgress=!hasWork&&subtasks.total>0;
  const progress=hasProgress?Math.min(100,Math.round(subtasks.finished/subtasks.total*100)):0;
  const updated=task.progress?.last_activity_at||task.updated_at;
- const elapsed=timestamp(task.completed_at||task.updated_at)-timestamp(task.created_at);
  return <section className="task-overview" aria-label="当前任务状态">
   <div className="task-overview-top">
    <div className={'task-status '+String(task.status).toLowerCase()} role="status">
@@ -179,7 +201,7 @@ function TaskOverview({task}){
   <h3>{taskHeadline(task)}</h3>
   <p>{taskDetail(task)}</p>
   <div className="task-facts">
-   {elapsed>=0&&<span>提交至最近更新 {formatDuration(elapsed)}</span>}
+   <TaskElapsed key={task.task_id} task={task}/>
    {task.pending_actions?.length>0&&<span>{task.pending_actions.length} 项待确认</span>}
    {task.status==='QUEUED'&&<span>{queueText(task.queue)}</span>}
    {hasProgress&&<span>{subtasks.finished}/{subtasks.total} 项处理已返回</span>}
@@ -425,7 +447,7 @@ export default function TaskMode(){
     if(value.__not_modified){schedule(value.poll_after_ms||taskRef.current?.poll_after_ms||5000,
      taskRef.current?.poll_after_max_ms||value.poll_after_ms||10000);return;}
     if(value.status==='PROJECTION_PENDING'){
-     const pending={...value,status:'PROJECTION_PENDING'};taskRef.current=pending;setTask(pending);
+     const pending={...value,created_at:value.created_at||(snapshot?.task_id===selected?snapshot.created_at:undefined),status:'PROJECTION_PENDING'};taskRef.current=pending;setTask(pending);
      schedule(value.retry_after_ms||1000);return;
     }
     let next=value;

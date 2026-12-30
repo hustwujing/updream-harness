@@ -7,6 +7,8 @@ async function check(browser,width,mode){
  const page=await browser.newPage({viewport:{width,height:840}});
  const id='a'.repeat(32),errors=[];
  let reads=0,posts=0,statusReads=0;
+ const start=Date.now()-426000;
+ let done=false;
  const other='b'.repeat(32);
  let release,started,finish;
  const held=new Promise(resolve=>{release=resolve});
@@ -45,6 +47,12 @@ async function check(browser,width,mode){
    return send({text:'PROBE_RECOVERED',artifacts:[]});
   }
   if(url.pathname.endsWith('/'+id)){
+   if(mode==='elapsed'){
+    const times={task_id:id,created_at:new Date(start).toISOString(),updated_at:new Date(start+5000).toISOString()};
+    if(done)return send({...times,status:'SUCCEEDED',completed_at:new Date(start+430000).toISOString(),result:{text:'OK'}});
+    if(statusReads++)return route.fulfill({status:304});
+    return send({...times,status:'RUNNING',generation:1,poll_after_ms:300,poll_after_max_ms:400});
+   }
    if(++statusReads===1)return send({task_id:id,status:'PROJECTION_PENDING',generation:4,retry_after_ms:100},202);
    // The projection may become ready without changing its generation.
    if(request.headers()['if-none-match'])return route.fulfill({status:304});
@@ -53,6 +61,20 @@ async function check(browser,width,mode){
   return send({items:[]});
  });
  await page.goto('http://127.0.0.1:24986/?mode=tasks&task='+id);
+ if(mode==='elapsed'){
+  const clock=page.locator('.task-facts span').first();
+  const initial=await clock.innerText({timeout:5000});
+  assert.match(initial,/提交至今 7 分/);
+  await page.waitForFunction(text=>document.querySelector('.task-facts span')?.innerText!==text,initial,{timeout:3500});
+  assert.ok(statusReads>1);
+  done=true;
+  await page.getByText('总耗时 7 分 10 秒',{exact:true}).waitFor({timeout:5000});
+  await page.waitForTimeout(1100);
+  assert.equal(await clock.innerText(),'总耗时 7 分 10 秒');
+  assert.deepEqual(errors,[]);
+  console.log(width,mode,'passed');
+  await page.close();return;
+ }
  if(mode==='switch'||mode==='delete'){
   if(mode==='delete')await page.getByRole('button',{name:'删除任务'}).click();
   await requested;
@@ -86,6 +108,6 @@ async function check(browser,width,mode){
 }
 (async()=>{
  const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
- try{await Promise.all([check(browser,1280,'automatic'),check(browser,390,'bounded'),check(browser,1280,'switch'),check(browser,1280,'delete')]);}
+ try{await Promise.all([check(browser,390,'elapsed'),check(browser,1280,'elapsed'),check(browser,1280,'automatic'),check(browser,390,'bounded'),check(browser,1280,'switch'),check(browser,1280,'delete')]);}
  finally{await browser.close()}
 })().catch(error=>{console.error(error);process.exitCode=1});
