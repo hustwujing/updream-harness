@@ -41,7 +41,31 @@ const assert=require('node:assert/strict');
  assert.ok(await page.getByLabel('Harness').isVisible());assert.equal(await page.getByText('OLD CONTENT',{exact:true}).count(),0);assert.ok(await page.getByText('今天想做什么？',{exact:true}).isVisible());
  assert.equal(await page.getByLabel('Harness').inputValue(),'codex');assert.equal(await page.getByLabel('模型',{exact:true}).getAttribute('data-model'),'gpt-5.6');await page.getByLabel('Harness').selectOption('deepseek');assert.equal(await page.locator('.mp-list [role=option][data-model="deepseek-r1"]').evaluate(option=>option.disabled),true);
  await page.locator('.thread-list button').filter({hasText:'Done thread'}).click();await page.waitForTimeout(100);
- assert.equal(await page.getByLabel('Harness').count(),0);assert.ok(await page.getByLabel('模型',{exact:true}).isVisible());assert.equal(await page.getByLabel('模型',{exact:true}).getAttribute('data-model'),'claude-4.6-sonnet');assert.ok(await page.getByLabel('推理强度').isVisible());assert.deepEqual(errors,[]);
+ assert.equal(await page.getByLabel('Harness').count(),0);assert.ok(await page.getByLabel('模型',{exact:true}).isHidden());assert.equal(await page.getByLabel('模型',{exact:true}).getAttribute('data-model'),'claude-4.6-sonnet');assert.ok(await page.getByLabel('推理强度').isHidden());assert.deepEqual(errors,[]);
+ assert.equal(await page.locator('.composer .composer-config').count(),0);
+ for(const width of [390,1280]){
+  await page.setViewportSize({width,height:800});
+  const gear=page.getByRole('button',{name:'会话配置'});
+  const input=page.locator('.composer textarea');
+  const before=await input.boundingBox();
+  await gear.click();
+  const panel=page.getByRole('dialog',{name:'会话配置'});
+  const box=await panel.boundingBox();
+  assert.ok(width===390?Math.abs(box.y+box.height-800)<2:box.width<400&&box.y<120);
+  assert.ok(await panel.getByText('Claude',{exact:true}).isVisible());
+  await panel.locator('.model-trigger').click({timeout:3000});
+  await page.getByLabel('搜索模型').waitFor({timeout:3000});
+  await page.keyboard.press('Escape');
+  await page.getByLabel('推理强度').selectOption(width===390?'deep':'standard');
+  await page.getByRole('button',{name:'关闭会话配置'}).click();
+  assert.deepEqual(await input.boundingBox(),before);
+  const lines=await page.locator('.composer textarea').evaluate(el=>{
+   const style=getComputedStyle(el);
+   return (el.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom))/parseFloat(style.lineHeight);
+  });
+  assert.ok(lines>=4);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ }
  assert.equal(await page.locator('.thread-status.done').count(),1);
  assert.ok(await page.locator('.artifact-media img').isVisible());await page.locator('.artifact-media > button').click();assert.ok(await page.locator('.media-preview img').isVisible());await page.getByLabel('关闭预览').click();await page.getByTitle('Workspace 与 Sandbox').click();await page.getByRole('button',{name:/report.txt/}).click();await page.waitForFunction(()=>document.querySelector('.media-preview pre')?.textContent==='workspace preview text');assert.equal(await page.locator('.media-preview pre').textContent(),'workspace preview text');await page.getByLabel('关闭预览').click();assert.equal(await page.locator('.inspector').getByTitle('下载').count(),1);await page.locator('.inspector header .icon-button').click();
  await page.locator('.thread-list button').filter({hasText:'Tool presentation'}).click();await page.waitForTimeout(100);await page.locator('.activity > summary').click();assert.ok(await page.locator('.activity-group.history > .activity-row b').filter({hasText:'执行命令'}).first().isVisible());assert.ok(await page.getByText('Inspect workspace 9',{exact:true}).isVisible());assert.ok(await page.getByText('较早的 2 个步骤',{exact:true}).isVisible());assert.ok(await page.getByText('10 个执行步骤',{exact:true}).isVisible());

@@ -1,0 +1,32 @@
+dialog.thread-settings {
+  position:fixed;inset:var(--gear-bottom) min(var(--gear-right),100vw - 344px) auto auto;
+  margin:0;width:332px;max-width:100vw;max-height:calc(100dvh - var(--gear-bottom) - 12px);
+  padding:0;border:0;border-radius:18px;background:white;color:var(--ink);
+  box-shadow:0 12px 48px #113e5130,0 0 0 1px #153c4912;
+}
+.thread-settings::backdrop {background:#102f4014}
+.thread-settings-body {padding:14px 20px 18px}
+.thread-settings-body header {display:flex;align-items:center;justify-content:space-between;font-size:16px}
+.thread-settings-body small {display:block;font-size:12px;color:var(--muted);margin-top:10px}
+.thread-config {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:4px 14px;margin-top:10px;font-size:14px}
+.thread-config label {display:contents}
+.thread-config span {color:var(--muted)}
+.thread-config>strong,.thread-config .model-trigger,.thread-config select {
+  display:flex;align-items:center;justify-content:flex-end;gap:7px;
+  height:42px;min-width:0;padding:0 7px;border:none;border-radius:9px;
+  background:transparent;color:inherit;text-align:right;font:inherit;
+}
+.thread-config select {text-align-last:right}
+.thread-config>strong svg {color:var(--muted)}
+.thread-config .model-trigger svg {margin:0}
+.thread-config :is(.model-trigger,select):enabled {background:#f2f8f8;color:#126761;cursor:pointer}
+.thread-config :is(.model-trigger,select):enabled:hover {background:#e4f4f1}
+@media(max-width:700px){
+  dialog.thread-settings {
+    inset:auto 0 0;width:100%;max-height:90dvh;border-radius:22px 22px 0 0;
+    padding-bottom:env(safe-area-inset-bottom);
+  }
+  .thread-settings::backdrop {background:#102f4055}
+  .thread-config {font-size:16px;row-gap:8px}
+  .thread-config .model-trigger,.thread-config select {height:46px}
+}

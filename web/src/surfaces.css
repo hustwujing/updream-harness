@@ -260,3 +260,11 @@ button:disabled,select:disabled{cursor:default}
  .app>main:not(.vela-home)>.conversation-controls{max-height:calc(100dvh - 86px)}
  .app>main:not(.vela-home) .composer textarea{min-height:42px;height:44px;padding-block:6px}
 }
+
+.app>main:not(.vela-home) .composer textarea {
+ line-height:1.45;padding-block:8px;height:calc(4lh + 18px);min-height:0;
+}
+@media(max-height:480px){
+ .app>main:not(.vela-home) .composer textarea {height:calc(3lh + 18px)}
+}
+.control-stack>.model-health-note {padding:6px 12px}

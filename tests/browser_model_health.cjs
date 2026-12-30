@@ -55,11 +55,13 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
   await page.locator('textarea').fill('hello');await page.getByRole('button',{name:'发送',exact:true}).click();
   await page.waitForURL('**/?thread=health-thread');await page.waitForTimeout(200);
   assert.equal(submitted.model,'gpt-6-astra');assert.equal(submitted.reasoning_level,'maximum');
+  const gear=page.getByRole('button',{name:'会话配置'});
+  await gear.click();
   await chooseModel('gpt-5.6');await page.getByLabel('推理强度').selectOption('quick');
-  await page.reload();await page.waitForSelector('.thread-config');assert.equal(await page.getByLabel('模型',{exact:true}).getAttribute('data-model'),'gpt-5.6');assert.equal(await page.getByLabel('推理强度').inputValue(),'quick');
+  await page.reload();await gear.click();assert.equal(await page.getByLabel('模型',{exact:true}).getAttribute('data-model'),'gpt-5.6');assert.equal(await page.getByLabel('推理强度').inputValue(),'quick');
   await chooseModel('gpt-6-astra');phase='unavailable';await refreshCatalog();await page.waitForFunction(()=>document.querySelector('.model-health-note')?.textContent.includes('不支持'));
-  assert.equal(await page.getByLabel('模型',{exact:true}).getAttribute('data-model'),'gpt-6-astra');await page.locator('textarea').fill('hello');assert(await page.getByRole('button',{name:'发送',exact:true}).isDisabled());
-  turnState='RUNNING';await page.reload();await page.waitForSelector('.thread-config');await page.locator('textarea').fill('append');await page.getByRole('button',{name:'追加消息',exact:true}).click();await page.waitForTimeout(150);assert.equal(appends,1);
+  assert.equal(await page.getByLabel('模型',{exact:true}).getAttribute('data-model'),'gpt-6-astra');await page.keyboard.press('Escape');await page.locator('textarea').fill('hello');assert(await page.getByRole('button',{name:'发送',exact:true}).isDisabled());
+  turnState='RUNNING';await page.reload();await gear.click();assert.ok(await page.getByLabel('推理强度').isDisabled());assert.ok(await page.getByLabel('模型',{exact:true}).isDisabled());await page.keyboard.press('Escape');await page.locator('textarea').fill('append');await page.getByRole('button',{name:'追加消息',exact:true}).click();await page.waitForTimeout(150);assert.equal(appends,1);
   await page.locator('.composer .send.stop').click();await page.waitForFunction(()=>document.querySelector('.topbar')?.textContent.includes('正在暂停'));
   assert(await page.locator('.composer .send.stop').isDisabled());assert(await page.locator('textarea').isDisabled());
   assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,busy_selectable:true,no_auto_switch:true,draft_reload:true,thread_reload:true,hard_failure_blocks_new_turn:true,active_turn_accepts_input:true,catalog_failure_visible:true,inventory_stale_visible:true,catalog_recovery_without_reload:true}));
