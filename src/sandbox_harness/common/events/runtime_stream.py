@@ -64,8 +64,8 @@ class RuntimeStreamBuffer:
         if value.kind!=EventKind.TEXT_DELTA:
             await self._flush_events()
             await self._persist(value)
-            if (value.kind in {EventKind.TOOL_STARTED,EventKind.STEP_STARTED}
-                    and not value.payload.get('model_request_id')):
+            if ((value.kind in {EventKind.TOOL_STARTED,EventKind.STEP_STARTED}
+                    and not value.payload.get('model_request_id')) or value.payload.get('input_completed')):
                 self._first_text_committed=False
                 self._live_item_id=''
             return
@@ -74,13 +74,20 @@ class RuntimeStreamBuffer:
         if not text:
             await self._persist(value)
             return
+        message_start = value.payload.get("message_start") is True
+        if message_start:
+            # Finish the previous item, including its live tail. The first
+            # fragment below must obtain a durable item ID before publication.
+            await self._flush_events()
+            self._first_text_committed = False
+            self._live_item_id = ""
         async with self._lock:
             self._append_text(text,value.runtime_sequence)
             if self.publish_live:
                 self._append_live(text,value.runtime_sequence)
             first=not self._first_text_committed
         if first:
-            await self._flush_persisted()
+            await self._flush_persisted(message_start=message_start)
         else:
             self._ensure_persist_timer()
         self._ensure_live_timer()
@@ -143,16 +150,18 @@ class RuntimeStreamBuffer:
             # A new fragment can arrive while the previous publication is
             # awaiting Redis. Keep draining without requiring another add().
 
-    async def _flush_persisted(self)->None:
+    async def _flush_persisted(self, *, message_start=False)->None:
         async with self._commit_lock:
             async with self._lock:
                 if not self._text:return
                 text=''.join(self._text);start=self._text_start;end=self._text_end
                 self._text=[];self._text_start=0;self._text_end=0
             try:
+                payload = {'text':text, 'sequence_start':start, 'sequence_end':end}
+                if message_start:
+                    payload["message_start"] = True
                 receipt=await self._persist_unlocked(RuntimeEvent(kind=EventKind.TEXT_DELTA,
-                    payload={'text':text,'sequence_start':start,'sequence_end':end},
-                    runtime_sequence=end))
+                    payload=payload, runtime_sequence=end))
                 item_id=getattr(receipt,'item_id','')
                 if not item_id and isinstance(receipt,dict):item_id=str(receipt.get('item_id') or '')
                 if item_id:self._live_item_id=str(item_id)

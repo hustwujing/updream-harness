@@ -908,3 +908,43 @@ print(json.dumps(dict(type='harness.input.completed',input_ids=[msg['id']],statu
     rows=app.state.execution.events
     assert ''.join(e['payload']['text'] for e in rows if e.get('kind')=='text_delta')=='正文'
     assert [e['payload']['title'] for e in rows if e.get('kind')=='thread_title']==(['销售趋势分析'] if expected else [])
+
+
+@pytest.mark.parametrize('harness', ['codex', 'claude', 'deepseek'])
+async def test_reply_start_only_on_native_assistant_message(tmp_path, monkeypatch, harness):
+    def message(identity, first, last):
+        if harness == 'codex':
+            item = dict(type='agentMessage', id=identity)
+            return [
+                dict(method='item/started', params=dict(item=item)),
+                dict(method='item/agentMessage/delta', params=dict(itemId=identity, delta=first)),
+                dict(method='item/agentMessage/delta', params=dict(itemId=identity, delta=last)),
+                dict(method='item/completed', params=dict(item={**item, 'text':first+last})),
+            ]
+        if harness == 'claude':
+            return [
+                dict(type='stream_event', event=dict(type='message_start',message=dict(id=identity))),
+                dict(type='stream_event', event=dict(type='content_block_delta',delta=dict(type='text_delta',text=first))),
+                dict(type='stream_event', event=dict(type='content_block_stop',index=0)),
+                dict(type='stream_event', event=dict(type='content_block_delta',delta=dict(type='text_delta',text=last))),
+                dict(type='assistant',message=dict(id=identity,content=[dict(type='text',text=first+last)])),
+            ]
+        return [dict(type='deepseek.notification', event=dict(payload=dict(event={
+            'type':'assistant/message','data':{'message':{'id':identity,'content':[{'type':'text','text':text}]}}
+        }))) for text in (first, first, first+last)]
+
+    frames = message('private-id-one', '开始一段代码\n```py\n', 'print(1)\n```') + message('private-id-two','第二','段')
+    app = runtime(tmp_path, monkeypatch, f"""
+import json,sys
+msg=json.loads(sys.stdin.readline())
+for frame in {frames!r}:
+ print(json.dumps(frame),flush=True)
+print(json.dumps(dict(type='harness.input.completed',input_ids=[msg['id']],status='completed')),flush=True)
+""")
+    monkeypatch.setenv('HARNESS_KIND', harness)
+    await endpoint(app, '/v1/turns')(runtime_app.TurnRequest(message='hello'))
+    assert (await completed(app))['status'] == 'completed'
+    payloads = [e['payload'] for e in app.state.execution.events if e.get('kind')=='text_delta']
+    assert [p['text'] for p in payloads] == ['开始一段代码\n```py\n','print(1)\n```','第二','段']
+    assert [bool(p.get('message_start')) for p in payloads] == [True, False, True, False]
+    assert 'private-id' not in json.dumps(payloads)

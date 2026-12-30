@@ -101,7 +101,8 @@ class EventsTransactions:
                     "script":str(payload.get("script") or "")[:500]}
                 await self._record_turn_user_skill_usage(db,turn_id,payload)
                 payload["name"]="使用个人 Skill："+payload["slug"]
-            if value.kind in {EventKind.TOOL_STARTED, EventKind.STEP_STARTED} and not payload.get("model_request_id"):
+            if ((value.kind in {EventKind.TOOL_STARTED, EventKind.STEP_STARTED} and not payload.get("model_request_id"))
+                    or (value.kind == EventKind.TEXT_DELTA and payload.get("message_start") is True)):
                 await db.execute(update(ItemRow).where(ItemRow.turn_id == turn_id,
                     ItemRow.type == ItemType.AGENT_MESSAGE.value, ItemRow.status == "in_progress")
                     .values(status="completed", updated_at=timestamp))

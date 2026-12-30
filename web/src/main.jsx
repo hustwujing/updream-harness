@@ -24,7 +24,7 @@ import {indexModelActivityRounds,modelActivityTitle,modelCharacterTotals} from '
 import {attachmentMime,mediaSource,previewKind,previewable} from './file-preview';
 import {visibleNetworkAccess} from './network-access';
 import {attachWJ} from './wj';
-import {coversTextDelta,jobWaitCounts,groupTranscriptItems,mergeLiveTranscript,mergeModelCharacterProgress,recordLiveTranscript,recordModelCharacterProgress} from './live-transcript';
+import {coversTextDelta,jobWaitCounts,groupTranscriptItems,turnExchanges,mergeLiveTranscript,mergeModelCharacterProgress,recordLiveTranscript,recordModelCharacterProgress} from './live-transcript';
 import {withoutCitationMarkers} from './public-agent-text';
 import {ModelCharacterCount,unicodeCharacterCount} from './animated-number';
 import {environmentStageLabel,preModelStageLabel,queuedStageLabel} from './environment-stage';
@@ -331,14 +331,44 @@ const sameRows=(a,b)=>a===b||(a.length===b.length&&a.every((row,index)=>row===b[
 const TranscriptMarkdown=React.memo(AgentMarkdown,(a,b)=>a.streaming===b.streaming&&a.text===b.text&&a.files===b.files&&
  a.onPreview===b.onPreview&&sameRows(a.artifacts,b.artifacts));
 
+function UserMessage({item,turn,onArtifact}){
+ const status=item.payload?.input_status||(item.status==='failed'?'failed':item.status==='completed'?'applied':'pending');
+ const appended=Boolean(item.payload?.input_id);
+ const laterFailure=status==='applied'&&appended&&turn?.state==='FAILED';
+ const label=status==='failed'?'未能确认处理，请核对后重试':
+  status==='unknown'?'送达状态待确认，请稍后检查':
+  status==='pending'?'消息已记录，等待处理':
+  laterFailure?(turn.error_code==='model_rate_limited'?'消息已处理，但本轮后续执行因限流失败':'消息已处理，但本轮后续执行失败'):'';
+ const delivered=appended&&status==='delivered'&&turn&&!terminalStates.has(turn.state);
+ return <>
+  <SentFiles message={item} onOpen={onArtifact}/>
+  <div className="user-message">{item.summary}
+   {label&&<small className={`input-status ${laterFailure?'applied-warning':status}`}>{label}</small>}
+   {delivered&&<small className="append-receipt"><CircleCheck size={12}/>已追加到本轮</small>}
+  </div>
+ </>;
+}
+
 // Live counts change a single request. Keep all other turns and markdown trees mounted.
 const TranscriptTurn=React.memo(function TranscriptTurn({group,turn,inDock,projectFiles,readingHistory,
  turnWaits,turnInteractions,onInteraction,onArtifact}){
- const agentMessages=group.items.filter(item=>item.type==='agent_message') ,
-  activity=group.items.filter(item=>activityTypes.has(item.type)).map(item=>displayItem(item,turn)),active=turn&&!terminalStates.has(turn.state),artifacts=group.items.filter(item=>item.type==='artifact'),userMessages=group.items.filter(item=>item.type==='user_message'&&!item.payload?.internal&&!item.summary.startsWith('[media_group_completed]'));
- return <section className="turn" >{userMessages.map(item=>{const inputStatus=item.payload?.input_status||(item.status==='failed'?'failed':item.status==='completed'?'applied':'pending'),laterFailure=inputStatus==='applied'&&item.payload?.input_id&&turn?.state==='FAILED',label=inputStatus==='failed'?'未能确认处理，请核对后重试':inputStatus==='unknown'?'送达状态待确认，请稍后检查':inputStatus==='pending'?'消息已记录，等待处理':laterFailure?(turn?.error_code==='model_rate_limited'?'消息已处理，但本轮后续执行因限流失败':'消息已处理，但本轮后续执行失败'):'';return <React.Fragment key={item.id}>
-  <SentFiles message={item} onOpen={onArtifact}/>
-  <div className="user-message">{item.summary}{label&&<small className={`input-status ${laterFailure?'applied-warning':inputStatus}`}>{label}</small>}</div></React.Fragment>})}{agentMessages.map((item,index)=><div className={`agent-message ${item.status==='in_progress'?'streaming':''}`} key={item.id}>{index===0?<div className="agent-avatar"><HarnessIcon harness={turn?.harness}/></div>:<div className="agent-avatar-spacer" aria-hidden="true"/>}<TranscriptMarkdown streaming={Boolean(!readingHistory&&active&&item.status==='in_progress')} text={item.summary} artifacts={artifacts} files={projectFiles||[]} onPreview={onArtifact}/></div>)}{!inDock&&<JobWaitSteps waits={turnWaits}/>}{turnInteractions.map(interaction=><InteractionCard key={interaction.id} interaction={interaction} onRespond={onInteraction}/>)}<ArtifactCollection items={artifacts} onOpen={onArtifact}/>
+ const activity=group.items.filter(item=>activityTypes.has(item.type)).map(item=>displayItem(item,turn));
+ const active=turn&&!terminalStates.has(turn.state);
+ const artifacts=group.items.filter(item=>item.type==='artifact');
+ const exchanges=turnExchanges(group.items);
+ return <section className="turn">
+  {exchanges.map(({id,user,replies,artifacts:files},position)=><React.Fragment key={id}>
+   {user&&<UserMessage item={user} turn={turn} onArtifact={onArtifact}/>}
+   {replies.map((item,index)=><div className={`agent-message ${item.status==='in_progress'?'streaming':''}`} key={item.id}>
+    {index===0?<div className="agent-avatar"><HarnessIcon harness={turn?.harness}/></div>:<div className="agent-avatar-spacer" aria-hidden="true"/>}
+    <TranscriptMarkdown streaming={Boolean(!readingHistory&&active&&item.status==='in_progress')}
+     text={item.summary} artifacts={artifacts} files={projectFiles||[]} onPreview={onArtifact}/>
+   </div>)}
+   {position<exchanges.length-1&&<ArtifactCollection items={files} onOpen={onArtifact}/>}
+  </React.Fragment>)}
+  {!inDock&&<JobWaitSteps waits={turnWaits}/>}
+  {turnInteractions.map(interaction=><InteractionCard key={interaction.id} interaction={interaction} onRespond={onInteraction}/>)}
+  <ArtifactCollection items={exchanges.at(-1)?.artifacts||[]} onOpen={onArtifact}/>
   {!inDock&&!active&&activity.length>0&&<div className="run-panel history-record">
    <Activity items={activity} active={false} endedAt={turn?.updated_at} completed={turn?.state==='COMPLETED'}/>
   </div>}

@@ -190,6 +190,44 @@ def normalize_many(harness, line, state=None, *, native=None):
     return [event] if event is not None else []
 
 
+def starts_assistant_message(harness: str, native: dict, state: dict) -> bool:
+    """Recognize native reply boundaries. Never export the native message ID."""
+    identity = None
+    explicit_start = False
+    if harness == "codex":
+        params = native.get("params") or {}
+        method = native.get("method")
+        if method == "item/agentMessage/delta":
+            identity = params.get("itemId")
+        elif method in ("item/started", "item/completed"):
+            item = params.get("item") or {}
+            if item.get("type") == "agentMessage":
+                identity = item.get("id")
+                explicit_start = method == "item/started"
+        elif native.get("type") == "item.completed":
+            item = native.get("item") or {}
+            if item.get("type") == "agent_message":
+                identity = item.get("id")
+    elif harness == "claude" and native.get("type") == "stream_event":
+        event = native.get("event") or {}
+        if event.get("type") == "message_start":
+            identity = (event.get("message") or {}).get("id")
+            explicit_start = True
+    elif harness == "deepseek" and native.get("type") == "deepseek.notification":
+        event = ((native.get("event") or {}).get("payload") or {}).get("event") or {}
+        if event.get("type") == "assistant/message":
+            data = event.get("data") or {}
+            identity = (data.get("message") or {}).get("id") or data.get("id")
+    if not identity:
+        if explicit_start:
+            state.pop("assistant_message_id", None)
+        return explicit_start
+    if identity == state.get("assistant_message_id"):
+        return False
+    state["assistant_message_id"] = identity
+    return True
+
+
 def _tool_failed(item):
     return bool(item.get("is_error") or item.get("isError") or
         item.get("status") in ("failed","declined","error") or

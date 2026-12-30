@@ -10,6 +10,25 @@ export function groupTranscriptItems(items){
  return [...byTurn.values()];
 }
 
+// The API already orders Items by their durable sequence. A follow-up
+// starts another exchange inside this Turn, even while its input is pending.
+export function turnExchanges(items){
+ const exchanges=[];
+ let current;
+ for(const item of items){
+  const user=item.type==='user_message';
+  if(user&&(item.payload?.internal||item.summary.startsWith('[media_group_completed]')))continue;
+  if(!user&&item.type!=='agent_message'&&item.type!=='artifact')continue;
+  if(user||!current){
+   current={id:item.id,user:user?item:null,replies:[],artifacts:[]};
+   exchanges.push(current);
+  }
+  if(item.type==='agent_message')current.replies.push(item);
+  if(item.type==='artifact')current.artifacts.push(item);
+ }
+ return exchanges;
+}
+
 export function recordLiveTranscript(overlays,value){
  if(!value||typeof value.execution_id!=='string'||!Array.isArray(value.parts))return overlays;
  const target=value.item_id?`item:${value.item_id}`:`execution:${value.execution_id}`;

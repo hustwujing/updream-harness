@@ -53,7 +53,7 @@
 
 - [统一入口](../../tests/check_engineering_standards.py)组合模块、配置、错误投影、适配器、网关和 Runtime 测试。按[测试指南](testing-and-real-cases.md)另跑实际受影响路径。可选检查会报告跳过。
 - [文档检查](../../tests/test_development_guides.py)检查开发指南索引、行内相对链接、Markdown 标题锚点及上表的实现、回归和清单链接。文件存在不能证明描述准确，复审仍需沿调用链检查。
-- `--web` 需要已按锁文件安装的 web 依赖、Node 和仓库 `.data/playwright-browsers` 下的 Chromium。执行 Vitest、临时 Vite 构建和[页面矩阵](vela-layout-review.md)中的六组模拟接口回归。使用回环地址随机端口，不覆盖 `web/dist`。需要双页 API 竞争、真实后端或截图时另行执行对应脚本。
+- `--web` 需要已按锁文件安装的 web 依赖、Node 和仓库 `.data/playwright-browsers` 下的 Chromium。执行 Vitest、临时 Vite 构建和[页面矩阵](vela-layout-review.md)中的七组模拟接口回归。使用回环地址随机端口，不覆盖 `web/dist`。需要双页 API 竞争、真实后端或截图时另行执行对应脚本。
 - `--postgres` 另建隔离库验证准入与迁移、排队原因、标题事件和确认版本。不会使用外部传入的 `PARALLEL_TEST_*` 测试库。未启用参数时不会验证这些 PostgreSQL 路径。
 - [扫描器](../../tests/engineering_audit.py)仅匹配异步函数内指定的直接阻塞调用和省略 limit 的 events_after。别名、封装、同步回调、实际参数值和 SDK 内部行为需人工复核。发现候选先复现，合理例外须加最小反例测试。
 - [预算检查](../../tests/test_engineering_standards.py)按 UTF-8 统计源码默认提示和两种 Job CLI schema。基线取首次测量值，上限为本次设定的工程回归阈值，约留 5% 至 8% 余量。超限先验证去重或按需读取，调整阈值需说明行为、成本和失败反例。不能靠删除安全约束通过。

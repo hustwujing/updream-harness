@@ -9,7 +9,7 @@
 | 首页、侧栏、历史记录、示例库 | 空会话无运行图、草稿恢复、抽屉关闭后不遮挡操作、长标题 | browser_vela_examples.cjs、browser_thread_navigation.cjs |
 | 会话标题和排队 | 初始标题、更新、搜索和刷新一致，排队原因变化后能切换到真实准备阶段 | browser_thread_title.cjs、browser_queue_reason.cjs |
 | 进度胶囊与工作区 | 文字变化不带动相邻控件，结束只收起一次，窄屏与桌面偏好独立 | browser_status_chip.cjs、browser_workspace_layout.cjs |
-| 对话、执行明细、输入与问答 | 字符数对齐、长消息、工具错误、等待确认、重复提交、重试 | browser_character_progress.cjs、browser_tool_failure.cjs、browser_interaction_lock.cjs |
+| 对话、执行明细、输入与问答 | 字符数对齐、长消息、工具错误、等待确认、重复提交、重试 | browser_input_timeline.cjs、browser_character_progress.cjs、browser_tool_failure.cjs、browser_interaction_lock.cjs |
 | 图片、视频、音频、3D 确认 | 模型、参考素材、风险说明、长提示词、主次按钮、保存中锁定 | browser_media_confirmation.cjs、browser_media_batch_confirmation.cjs、browser_media_model_choices.cjs |
 | 站点、并行任务与多个确认区 | 确认范围、整组启动、横屏输入框可见、不同类型同时出现 | browser_site_deployment.cjs、browser_job_confirmation.cjs、browser_layout_matrix.cjs |
 | 运行图 | 分组、缩放、拖动、长阶段耗时列表、选中节点、详情边界 | browser_execution_graph.cjs、browser_task_mode.cjs |
@@ -17,7 +17,7 @@
 | 工作区、沙箱和预览 | 切换、文件版本、终端、链接、图片、文档和三维预览 | browser_sandbox_workbench.cjs、browser_project_files.cjs、browser_media_gallery.cjs、browser_document_previews.cjs、browser_model3d_preview.cjs |
 | 账号和个人 Skill | 登录、表单报错、权限差异、列表、编辑、对话中选择和删除 | browser_auth.cjs、browser_user_skills.cjs、browser_conversation_skills.cjs、browser_chat_skill_delete.cjs |
 
-[统一检查](coding-standards.md)的 `--web` 覆盖标题、排队、胶囊、工作区、确认布局矩阵和运行图六组脚本。它用临时构建，结束后清理截图。需要留图或检查其他页面时按下文单独执行。另查进度图标与标题在同一行垂直居中、字号切换后不重叠，胶囊的宽度断言无法证明这些视觉细节。
+[统一检查](coding-standards.md)的 `--web` 覆盖标题、排队、追加消息顺序、胶囊、工作区、确认布局矩阵和运行图七组脚本。它用临时构建，结束后清理截图。需要留图或检查其他页面时按下文单独执行。另查进度图标与标题在同一行垂直居中、字号切换后不重叠，胶囊的宽度断言无法证明这些视觉细节。
 
 ## 关键反例
 

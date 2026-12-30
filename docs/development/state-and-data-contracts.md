@@ -131,6 +131,15 @@ waiting or failed outcome becomes `CANCELLED` unless cleanup itself failed.
   current lease. [Event persistence](../../src/sandbox_harness/common/db/events.py)
   maps the durable notification to `ITEM_UPDATED` with a `thread_title` payload.
   A new wire frame does not automatically extend the PostgreSQL event constraint.
+- Appending an input never closes an assistant message. The Runtime recognizes
+  Codex assistant item identity, Claude message starts and DeepSeek assistant
+  message identity. The first nonempty public fragment carries `message_start`
+  in the journal. Native message IDs stay inside the Runtime. Flush buffered
+  text before this marker, atomically close the earlier open reply and create
+  the next Item with its receipt, then bind subsequent live deltas to its ID.
+  Without a marker, keep the existing tool, step and input-completion boundaries.
+  Do not infer a split from text, time, a user action or an acknowledgement.
+  Test the [stream and input sequence](../../tests/test_input_timeline.py).
 - Runtime replay identity is `(source_execution_id, source_sequence)`.
 - Items are the durable, Thread-ordered transcript. Text deltas update an
   existing agent Item instead of inserting one row per token. Native public

@@ -35,7 +35,7 @@ from sandbox_harness.common.observability.observability import (RequestLoggingMi
 
 from sandbox_harness.common.contracts.job_contracts import JobExpectedOutput
 from .output_check import check_outputs
-from .adapters import (ConversationTitle,command,control_interaction_response,control_user_message,normalize_many,
+from .adapters import (ConversationTitle,command,control_interaction_response,control_user_message,normalize_many,starts_assistant_message,
     normalize_error_code,streaming_user_message)
 from .instructions import RUNTIME_GUIDANCE, input_guidance
 from .runtime_bundle import (MAX_BUNDLE_BYTES,activate_runtime_bundle,
@@ -1167,6 +1167,7 @@ def create_app() -> FastAPI:
         process = execution.process
         substantive = False
         waiting_cli = {}
+        reply_start = False
         continuation_id = ""
         original_ids = []
         try:
@@ -1232,6 +1233,11 @@ def create_app() -> FastAPI:
                             "native_thread_id": execution.native_thread_id,
                             "input_ids": execution_input_ids(execution)})
                         return
+                # A steer is not a text boundary. Wait for the next native
+                # assistant message, even if more of the old reply is in flight.
+                if starts_assistant_message(harness, native, execution.protocol_state):
+                    reply_start = True
+                    execution.saw_text_delta = False
                 events=normalize_many(harness,decoded,execution.protocol_state,native=native)
                 terminal_input = (
                     native.get("type") == "harness.input.completed"
@@ -1267,7 +1273,13 @@ def create_app() -> FastAPI:
                             if not text:
                                 continue
                             event = {**event,"payload":{**payload,"text":text}}
-                        execution.saw_text_delta |= event.get("kind") == "text_delta"
+                        if event.get("kind") == "text_delta":
+                            if not event["payload"].get("text"):
+                                continue
+                            if reply_start:
+                                event["payload"]["message_start"] = True
+                                reply_start = False
+                            execution.saw_text_delta = True
                         await publish(execution, event)
                     substantive = substantive or event.get("kind") in {
                         "text_delta", "tool_started", "tool_finished", "step_progress",

@@ -80,6 +80,13 @@ must not depend on Redis.
   private-Skill management load only when rendered. Long offscreen Turn blocks
   use browser `content-visibility` containment without changing durable data or
   scroll ownership.
+- Inside one Turn, render the ordered public message exchanges from
+  [the transcript](../../web/src/live-transcript.js). Each visible user message
+  keeps its attachments. Continue updating a streaming response above a newer
+  user message until a native assistant boundary. Keep one activity history and
+  graph per Turn. A delivery receipt does not establish that the model has
+  applied the request. Replay the same order after reload with
+  [the browser regression](../../tests/browser_input_timeline.cjs).
 - The composer remains available during active work for appended input. A
   Harness is fixed per Thread; model and reasoning behavior follows the current
   product controls and frozen Turn record.

@@ -5,6 +5,7 @@
 .app .topbar h1+span,.app .task-mode-link{font-size:12px}
 .app .transcript{background:transparent}
 .transcript .user-message{line-height:1.8;font-size:15px;border:1px solid #c6e9e5;background:linear-gradient(120deg,#e1f8f2,#dcf0f5);padding:14px 19px;border-radius:20px 5px 20px 20px;margin-bottom:10px}
+.user-message .append-receipt{display:flex;align-items:center;gap:5px;margin-top:5px;color:#356a68;font-size:11px;line-height:1.5}
 .agent-message .agent-avatar{border:1px solid #9ed7ce;border-radius:10px;box-shadow:0 0 0 4px #3ac7ab10,0 5px 18px #0d756412}
 .agent-message .agent-copy,.agent-message .markdown-copy{font-size:15px;line-height:1.85}
 .turn .artifact-row,.turn .artifact-media{border-color:#cfe3e6;border-radius:14px;background:#fff;box-shadow:0 6px 20px #11394208}

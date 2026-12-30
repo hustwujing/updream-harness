@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 
-import {jobWaitCounts,groupTranscriptItems,applyModelCharacterProgress,mergeLiveTranscript,mergeModelCharacterProgress,
+import {jobWaitCounts,groupTranscriptItems,turnExchanges,applyModelCharacterProgress,mergeLiveTranscript,mergeModelCharacterProgress,
  recordLiveTranscript,recordModelCharacterProgress} from './live-transcript';
 
 
@@ -89,5 +89,31 @@ describe('job wait counts',()=>{
    .toEqual({executing:1,queued:2,capacity:1});
   expect(jobWaitCounts({progress:{total:1,terminal:1},remaining_jobs:[{state:'QUEUED'}]}))
    .toEqual({executing:0,queued:0,capacity:0});
+ });
+});
+
+describe('chronological replies inside a turn',()=>{
+ const row=(id,type,summary=id,payload={})=>({id,type,summary,payload,turn_id:'turn'});
+ it('keeps inline user corrections, files and the next reply together',()=>{
+  const question=row('q','user_message'),first=row('first','agent_message'),asset=row('file','artifact');
+  const steer=row('steer','user_message','edit',{input_id:'extra',attachments:[{name:'a.txt'}]});
+  const second=row('second','agent_message');
+  const rows=[question,first,asset,row('hidden','user_message','secret',{internal:true}),
+   row('system','user_message','[media_group_completed] hidden'),steer,row('activity','plan'),second];
+  expect(turnExchanges(rows)).toEqual([
+   {id:'q',user:question,replies:[first],artifacts:[asset]},
+   {id:'steer',user:steer,replies:[second],artifacts:[]}
+  ]);
+ });
+ it('allows incomplete history, two consecutive steers and a late delta for either segment',()=>{
+  const text=id=>row(id,'agent_message',id,{_execution_id:'exec',_runtime_sequence:1});
+  const rows=[text('first'),row('a','user_message'),row('b','user_message'),text('last')];
+  let live=new Map();
+  for(const [item_id,sequence] of [['last',5],['first',2]]){
+   live=recordLiveTranscript(live,{execution_id:'exec',item_id,parts:[{sequence,text:'!'}]});
+  }
+  const merged=turnExchanges(mergeLiveTranscript(rows,live).items);
+  expect(merged.map(x=>x.user?.id)).toEqual([undefined,'a','b']);
+  expect(merged.map(x=>x.replies.map(r=>r.summary))).toEqual([['first!'],[],['last!']]);
  });
 });

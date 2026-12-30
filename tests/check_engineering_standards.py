@@ -62,7 +62,7 @@ def check_web(env):
             thread = Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
-                for suite in ('queue_reason', 'thread_title', 'status_chip', 'workspace_layout',
+                for suite in ('queue_reason', 'thread_title', 'input_timeline', 'status_chip', 'workspace_layout',
                               'layout_matrix', 'execution_graph'):
                     script = ROOT/'tests'/f'browser_{suite}.cjs'
                     print(f'Browser fixture {script.name}', flush=True)
@@ -95,7 +95,7 @@ def main():
     check('tests/test_engineering_standards.py', 'tests/test_development_guides.py',
           'tests/test_job_durability_review10.py', 'tests/test_job_batch_bounds.py',
           'tests/test_broker.py::test_request_only_broker_wakes_separate_live_writer_before_completion',
-          'tests/test_runtime_stream_buffer.py', 'tests/test_observability.py', 'tests/test_allocation_recovery.py',
+          'tests/test_input_timeline.py', 'tests/test_runtime_stream_buffer.py', 'tests/test_observability.py', 'tests/test_allocation_recovery.py',
           'tests/test_domain_lifecycle.py', 'tests/test_usage_ledger.py', 'tests/test_user_skills.py',
           'tests/test_job_continuation.py', 'tests/test_runtime_boundaries.py', 'tests/test_model_health.py',
           'tests/test_queue_reasons.py', 'tests/test_confirmation_versions.py',
@@ -136,6 +136,7 @@ def main():
                 ('titles', 'tests/test_store.py::test_title_is_owner_scoped_fenced_once_and_not_a_message'),
                 ('confirmations', 'tests/test_confirmation_versions.py'),
                 ('job_batches', 'tests/test_job_batch_bounds.py'),
+                ('input_timeline', 'tests/test_input_timeline.py'),
             ):
                 env['PARALLEL_TEST_POSTGRES_URL'] = database(name)
                 check(suite)
