@@ -18,7 +18,6 @@
 .run-panel .activity>summary svg{margin-left:auto}
 .run-panel .activity-group .activity-row{border-top:1px solid #edf3f4;padding:9px 0}
 .run-panel .activity-row b,.run-panel .activity-row small,.run-panel .activity-row time{font-size:12px}
-.run-warning{margin:12px 16px 0;padding:10px 13px;color:#915414;background:#fff6e6;border-radius:11px;font-size:13px}
 .is-running .activity-row.failed :is(b,.tool-failure,.activity-status,.tool-failure strong){color:#9d600e}
 @media(min-width:1001px){
  .top-actions .execution-graph-trigger{display:flex;align-items:center;justify-content:center;gap:6px;flex-basis:auto;width:auto;padding:0 10px;background:#f8fdfc;border:1px solid #c8e0df;color:#0a6965;border-radius:10px}

@@ -73,7 +73,6 @@
 .workspace-progress .activity .activity-group{padding:0;border:none;margin:12px 0}
 .workspace-progress .activity .activity-group.running{padding:12px 10px 3px}
 .workspace-progress .job-wait-step{margin-left:0}
-.workspace-progress .run-warning{margin:12px 0}
 .workspace-progress .activity-row>span{min-width:0;overflow-wrap:anywhere}
 .workspace-progress .activity-row small{white-space:pre-wrap;overflow-wrap:anywhere}
 .workspace-progress .activity-row time{white-space:nowrap}

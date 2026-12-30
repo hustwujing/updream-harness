@@ -194,7 +194,6 @@ function WorkspaceProgress({turn,items,graphButton,preparation,waits,files,onFil
    </div>
    <button type="button" className="run-graph" onClick={()=>graphButton.current?.click()}><Workflow size={15}/>查看运行图<ChevronRight size={14}/></button>
   </div>
-  {active&&activity.some(item=>item.type==='tool'&&item.status==='failed')&&<div className="run-warning">有工具调用失败，详情见执行记录</div>}
   <Activity items={activity} active={active} endedAt={turn.updated_at} docked/>
   <JobWaitSteps waits={waits.filter(item=>item.turn_id===turn.id)}/>
   {files.length>0&&<button className="workspace-files-link" onClick={onFiles}><File size={15}/>查看项目文件 · {files.length}<ChevronRight size={14}/></button>}
