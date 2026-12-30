@@ -47,44 +47,60 @@ const Formatted=React.memo(function Formatted({text,artifacts,files,onPreview}){
  (a.artifacts===b.artifacts||(a.artifacts?.length===b.artifacts?.length&&
   a.artifacts?.every((item,i)=>item===b.artifacts[i]))));
 
-// Smooth only small foreground bursts. Never queue whole replies or hold back
-// a completed snapshot. Segment the appended portion only, including emoji.
+// Keep deadlines across arrivals so a faster stream cannot starve queued text.
 let segmenter;
-export function burstFrames(gap,length){
- if(length>512||length<4||gap<60)return 1;
- if(gap>=240)return length>=12?3:2;
- return length>=8?2:1;
+export function scheduleTail(queue,base,text,now,gap){
+ if(!text.startsWith(base)||text.length-base.length>512||!globalThis.Intl?.Segmenter)return [];
+ segmenter??=new Intl.Segmenter(undefined,{granularity:'grapheme'});
+ const parts=Array.from(segmenter.segment(text.slice(base.length)));
+ const start=queue.at(-1)?.due??now;
+ const duration=Math.min(gap||120,220,parts.length*45);
+ const finish=Math.min(now+240,Math.max(now+duration,start+duration*0.5));
+ const step=(finish-start)/parts.length;
+ return queue.concat(parts.map(({index,segment},i)=>({
+  end:base.length+index+segment.length,
+  due:start+step*(i+(queue.length?1:0)),
+ })));
 }
 
 function LiveTail({text,gap}){
- const previous=React.useRef('');
- const [shown,setShown]=React.useState(null);
- const slices=React.useMemo(()=>{
-  const base=previous.current;
-  const frames=burstFrames(gap,text.length-base.length);
-  if(frames===1||!text.startsWith(base)||document.hidden||
-     !globalThis.Intl?.Segmenter||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return [text];
-  segmenter??=new Intl.Segmenter(undefined,{granularity:'grapheme'});
-  const parts=Array.from(segmenter.segment(text.slice(base.length)));
-  const count=Math.min(frames,parts.length);
-  return Array.from({length:count},(_,i)=>i+1===count?text:
-   text.slice(0,base.length+parts[Math.floor(parts.length*(i+1)/count)].index));
- },[text,gap]);
+ const playback=React.useRef({base:'',queue:[]});
+ const [shown,setShown]=React.useState('');
  React.useLayoutEffect(()=>{
-  previous.current=text;
-  if(slices.length===1)return;
-  let index=0,frame;
-  const finish=()=>{cancelAnimationFrame(frame);setShown({slices,text})};
-  const advance=()=>{
-   if(++index===slices.length-1){clearTimeout(timer);finish();return}
-   setShown({slices,text:slices[index]});
+  const state=playback.current;
+  const motion=window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  if(state.base!==text){
+   state.queue=scheduleTail(state.queue,state.base,text,performance.now(),gap);
+   state.base=text;
+  }
+  let frame,timer;
+  function finish(){
+   cancelAnimationFrame(frame);
+   clearTimeout(timer);
+   state.queue=[];
+   setShown(text);
+  }
+  function advance(){
+   const now=performance.now();
+   let end;
+   while(state.queue.length&&state.queue[0].due<=now)end=state.queue.shift().end;
+   if(!state.queue.length)return finish();
+   if(end!==undefined)setShown(text.slice(0,end));
    frame=requestAnimationFrame(advance);
+  }
+  if(document.hidden||motion?.matches||!state.queue.length)return finish();
+  timer=setTimeout(finish,250);
+  document.addEventListener('visibilitychange',finish);
+  motion?.addEventListener('change',finish);
+  advance();
+  return ()=>{
+   cancelAnimationFrame(frame);
+   clearTimeout(timer);
+   document.removeEventListener('visibilitychange',finish);
+   motion?.removeEventListener('change',finish);
   };
-  const timer=setTimeout(finish,48);
-  frame=requestAnimationFrame(advance);
-  return ()=>{cancelAnimationFrame(frame);clearTimeout(timer)};
- },[text,slices]);
- return <span className="message-text-preview stream-tail">{shown?.slices===slices?shown.text:slices[0]}</span>;
+ },[text,gap]);
+ return <span className="message-text-preview stream-tail">{text.startsWith(shown)?shown:text}</span>;
 }
 
 export default function AgentMarkdown({text,streaming,...props}){

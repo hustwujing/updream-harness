@@ -61,9 +61,9 @@ const assert=require('node:assert/strict');
     const start=performance.now(),typing=[];
     const input=document.querySelector('.composer textarea');
     input.focus();
-    let streamed=false;
+    let streamed=false;const samples=new Set();
     const intervals=[];let last=0,done=false;
-    function tick(t){if(last)intervals.push(t-last);last=t;if(!done)requestAnimationFrame(tick)}
+    function tick(t){samples.add(document.querySelector('.stream-tail')?.textContent);if(last)intervals.push(t-last);last=t;if(!done)requestAnimationFrame(tick)}
     requestAnimationFrame(tick);
     for(let i=1;i<=20;i++){
      window.stream.events.live_text_delta({data:JSON.stringify({execution_id:'e69',item_id:'m69',parts:[{sequence:i+1,text:' 增量'+i+'。'+(i===20?' **最终格式** \ue200cite\ue202turn99search2\ue201 http://localhost:4173/app':'')}]})});
@@ -72,17 +72,17 @@ const assert=require('node:assert/strict');
      requestAnimationFrame(()=>requestAnimationFrame(()=>typing.push(performance.now()-t)));
      window.stream.events.model_character_progress({data:JSON.stringify({model_request_id:'active',response_characters:1000*i,output_characters:0})});
      await new Promise(r=>setTimeout(r,80));
-     if(i===10)streamed=document.querySelector('.agent-message.streaming .message-text-preview')?.textContent.includes('增量10。');
+     if(i===10)streamed=document.querySelector('.agent-message.streaming .agent-copy')?.textContent.includes('增量9。');
     }
     await new Promise(r=>setTimeout(r,600));done=true;
     const message=document.querySelector('.agent-message.streaming .agent-copy');
-    return {streamed,typed:input.value.length,tail:message.textContent.includes('增量20。'),
+    return {streamed,updates:samples.size,typed:input.value.length,tail:message.textContent.includes('增量20。'),
      formatted:[...message.querySelectorAll('strong')].some(el=>el.textContent==='最终格式'),
      privateVisible:/turn99search2|localhost/.test(message.textContent),
      typingP95:Math.round(typing.sort((a,b)=>a-b)[18]),elapsed:Math.round(performance.now()-start),frames:intervals.length,long:intervals.filter(t=>t>50).length,max:Math.round(Math.max(...intervals)),total:document.querySelector('.agent-character-progress')?.dataset.responseCharacterCount};
    });
    console.log({width,...stats});
-   assert.ok(stats.streamed);assert.ok(stats.formatted);assert.equal(stats.privateVisible,false);
+   assert.ok(stats.updates>40);assert.ok(stats.streamed);assert.ok(stats.formatted);assert.equal(stats.privateVisible,false);
    assert.equal(stats.typed,20);assert.ok(stats.tail);
    assert.equal(stats.total,'20000');
    assert.ok(stats.long<8,'most updates must not block animation for 50ms');

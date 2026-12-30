@@ -2,7 +2,7 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {describe,expect,it} from 'vitest';
 
-import AgentMarkdown,{publicAgentText,burstFrames} from './AgentMarkdown';
+import AgentMarkdown,{publicAgentText,scheduleTail} from './AgentMarkdown';
 
 describe('agent markdown public URL boundary',()=>{
  it('replaces raw and markdown localhost preview links',()=>{
@@ -33,11 +33,17 @@ describe('unresolved search references',()=>{
  });
 });
 
-it('adapts smoothing to arrival gaps without queuing replay or single-character updates',()=>{
- expect(burstFrames(30,20)).toBe(1);
- expect(burstFrames(125,10)).toBe(2);
- expect(burstFrames(280,6)).toBe(2);
- expect(burstFrames(900,20)).toBe(3);
- expect(burstFrames(900,2)).toBe(1);
- expect(burstFrames(900,900)).toBe(1);
+it('spreads a burst across the arrival interval and bounds overlapping bursts',()=>{
+ const text='一二三四五六七八九十';
+ const first=scheduleTail([],'',text,0,200);
+ expect(first.map(p=>p.due)).toEqual([0,20,40,60,80,100,120,140,160,180]);
+ const next=scheduleTail(first.slice(3),text,text+text,50,150);
+ expect(next[0].due).toBe(60);
+ expect(next.at(-1)).toEqual({end:20,due:255});
+});
+
+it('keeps graphemes intact and skips replacements and large replay',()=>{
+ expect(scheduleTail([],'','👩‍💻好',10,100).map(p=>p.end)).toEqual([5,6]);
+ expect(scheduleTail([],'旧','新',10,100)).toEqual([]);
+ expect(scheduleTail([],'','字'.repeat(513),10,100)).toEqual([]);
 });
