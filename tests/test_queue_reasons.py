@@ -81,3 +81,68 @@ def test_browser_queue_projection_after_three_claims(tmp_path):
         assert client.get(direct).json()['queue_reason']=='owner_limit'
         client.cookies.clear()
         assert client.get(direct).status_code==404
+
+
+def test_cleanup_queue_http_cancel_and_worker_rescan(tmp_path):
+    from datetime import timedelta
+    from fastapi.testclient import TestClient
+    from sandbox_harness.common.contracts.domain import Harness, now
+    from sandbox_harness.common.contracts.sandbox_contracts import SandboxCreateRequest
+    from sandbox_harness.common.sandbox.sandbox import FakeSandboxBackend
+    from test_job_api import create_app, settings
+
+    app=create_app(settings(tmp_path))
+    with TestClient(app) as client:
+        core=app.state.store.core
+        broker=app.state.broker
+        call=client.portal.call
+        thread=client.post('/api/threads',json={'harness':'codex','model':'gpt-5.6',
+            'reasoning_level':'standard','title':'Cleanup'}).json()['id']
+        path=f'/api/threads/{thread}/turns'
+        def send(key,mode='start'):
+            response=client.post(path,json={'message':key,'idempotency_key':key,'delivery_mode':mode})
+            assert response.status_code==200
+            return response.json()['id']
+        previous=send('previous-001')
+
+        async def retire():
+            owner=(await core.get_thread(thread)).owner_id
+            turn=await core.claim_ready_turn('previous',60,owner_limit=1,global_limit=1,
+                priority_levels=3,max_wait_seconds=120,sandbox_limit=8)
+            assert turn.id==previous
+            backend=FakeSandboxBackend(namespace=core.sandbox_namespace)
+            request=SandboxCreateRequest(harness=Harness.CODEX,environment={},allocation_id=previous,
+                profile=backend.legacy_profile(Harness.CODEX,'image'),ttl_seconds=300)
+            await core.ownership.begin_create(owner,thread,request)
+            await core.ownership.abandon_unstarted_binding(owner,thread,previous,'previous',turn.recovery_generation)
+            await core.set_turn_state(previous,TurnState.FAILED,error_code='sandbox_provider_unavailable',
+                lease_owner='previous',recovery_generation=turn.recovery_generation)
+            await core.claim_next_turn(thread,previous)
+            claim,=await core.ownership.claim_retained_cleanup('cleanup')
+            return claim['id'],'cleanup',claim['claim_generation']
+
+        claim=call(retire)
+        head=send('cleanup-head')
+        assert send('cleanup-head')==head
+        follower=send('cleanup-next','queue')
+        def reason(turn):
+            return client.get('/api/turns/'+turn).json()['queue_reason']
+        assert reason(head)=='cleanup' and reason(follower)=='previous_turn'
+        assert client.post('/api/turns/'+head+'/cancel').is_success
+        assert reason(follower)=='cleanup'
+        scheduled=[]
+        broker._schedule=scheduled.append
+        broker.execution_enabled=True
+        try:
+            call(broker._dispatch_ready_turns)
+            assert not scheduled and reason(follower)=='cleanup'
+            async def release():
+                await core.ownership.confirm_absent(*claim,empty_inventory_at=now()+timedelta(seconds=400),
+                                                    expiry_safety_seconds=30)
+                await core.ownership.confirm_capacity_released(*claim)
+            call(release)
+            call(broker.reconcile)
+            call(broker._dispatch_ready_turns)
+            assert scheduled==[follower]
+        finally:
+            broker.execution_enabled=False

@@ -12,7 +12,7 @@ from typing import Awaitable,Callable
 from sandbox_harness.common.contracts.domain import (Harness, identifier)
 from sandbox_harness.common.contracts.persistent_workspace import (PersistentWorkspaceMount)
 from sandbox_harness.common.sandbox.sandbox import (Sandbox, SandboxBackend, SandboxNotFound, SandboxProfileUnavailable)
-from sandbox_harness.common.contracts.sandbox_contracts import (SandboxCreateOutcomeUnknown, SandboxCreateRequest, SandboxCapacityUnavailable, SandboxHandle, SandboxProfile, SandboxScope, SandboxState)
+from sandbox_harness.common.contracts.sandbox_contracts import (SandboxCreateOutcomeUnknown, SandboxCreateRequest, SandboxCapacityUnavailable, SandboxHandle, SandboxProfile, SandboxProviderUnavailable, SandboxScope, SandboxState)
 from sandbox_harness.common.sandbox.sandbox_factory import (SandboxProfileResolver)
 from sandbox_harness.common.sandbox.allocation_identity import (decode_request)
 from sandbox_harness.common.sandbox.renewal import SandboxRenewal
@@ -442,8 +442,22 @@ class SandboxPool:
         task.add_done_callback(lambda value: logger.exception("Warm sandbox refill failed", exc_info=value.exception())
             if not value.cancelled() and value.exception() else None)
 
-    async def _verify_existing(self,sandbox:Sandbox)->None:
-        current=await self.backend.get(sandbox.handle)
+    async def _read_retained(self,handle:SandboxHandle)->Sandbox:
+        # Only retry a read on the identical handle, never create, bind or execute.
+        try:
+            async with asyncio.timeout(5):
+                return await self.backend.get(handle)
+        except (TimeoutError, SandboxProviderUnavailable):
+            await asyncio.sleep(.25)
+        try:
+            async with asyncio.timeout(10):
+                return await self.backend.get(handle)
+        except TimeoutError as exc:
+            raise SandboxProviderUnavailable("sandbox_lookup_timeout",provider=handle.provider) from exc
+
+    async def _verify_existing(self,sandbox:Sandbox,*,retained=False)->None:
+        current=(await self._read_retained(sandbox.handle) if retained
+                 else await self.backend.get(sandbox.handle))
         for name in ("expires_at","expires_at_monotonic","health_state","health_error",
                      "state","runtime_url","runtime_headers","runtime_endpoint_refresh_at_monotonic"):
             setattr(sandbox,name,getattr(current,name))
@@ -579,7 +593,7 @@ class SandboxPool:
                 try:
                     identity=""
                     authorization=None
-                    await self._verify_existing(attached)
+                    await self._verify_existing(attached,retained=True)
                     if self.ownership:
                         identity=self.ownership.identity(attached.handle.provider,attached.handle.allocation_id)
                         authorization=await self.ownership.authorization(identity,ownership_owner_id,thread_id)
@@ -656,7 +670,9 @@ class SandboxPool:
                     try:
                         sandbox=None
                         if existing["handle"]:
-                            sandbox=await self.backend.get(SandboxHandle.from_mapping(existing["handle"]))
+                            handle=SandboxHandle.from_mapping(existing["handle"])
+                            sandbox=(await self._read_retained(handle) if existing["state"]=="RETAINED"
+                                     else await self.backend.get(handle))
                         else:
                             sandbox=await self.backend.reconcile_create(
                                 SandboxScope(self.backend.namespace),allocation_id)
@@ -666,7 +682,9 @@ class SandboxPool:
                         if sandbox is None:
                             raise SandboxCreateOutcomeUnknown(
                                 "Sandbox creation requires reconciliation",provider=desired_profile.provider)
-                        await self._verify_existing(sandbox)
+                        # A retained handle was just verified by the read above.
+                        if not existing["handle"] or existing["state"]!="RETAINED":
+                            await self._verify_existing(sandbox)
                         await self.ownership.record_handle(existing["id"],sandbox.handle)
                         if (existing["state"] in {"CREATING","ALLOCATED"}
                                 and decode_request(existing["request_json"]).ttl_seconds<self.ttl_seconds):

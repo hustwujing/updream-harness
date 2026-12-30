@@ -135,9 +135,13 @@ async def test_owner_limit_and_sandbox_reservation_filter_candidate_tiers(tmp_pa
         await store.close()
 
 
-async def test_retiring_thread_rejects_new_turn_and_terminalizes_queued_race(tmp_path):
-    store=CoreRepository("sqlite+aiosqlite:///"+str(tmp_path/"cleanup-blocked.db"),
-        namespace="turn-admission-cleanup")
+@pytest.mark.parametrize("postgres,prequeued", [(False, False), (False, True), (True, False)])
+async def test_retiring_thread_accepts_queue_until_release(tmp_path, postgres, prequeued):
+    url = os.environ.get("PARALLEL_TEST_CLEANUP_QUEUE_URL") if postgres else (
+        "sqlite+aiosqlite:///"+str(tmp_path/"cleanup-blocked.db"))
+    if not url:
+        pytest.skip("disposable cleanup queue PostgreSQL database not configured")
+    store=CoreRepository(url,namespace="turn-admission-cleanup")
     backend=FakeSandboxBackend(namespace=store.sandbox_namespace)
     await store.initialize()
     settings=dict(owner_limit=1,global_limit=1,priority_levels=3,max_wait_seconds=120,
@@ -149,14 +153,16 @@ async def test_retiring_thread_rejects_new_turn_and_terminalizes_queued_race(tmp
         first_value=TurnCreate(message="first",delivery_mode="queue",
             idempotency_key="cleanup-first")
         first,_,_=await store.create_turn(thread.id,first_value,profile,"owner")
-        second,_,_=await store.create_turn(thread.id,TurnCreate(message="second",
-            delivery_mode="queue",idempotency_key="cleanup-second"),profile,"owner")
+        value=TurnCreate(message="second",delivery_mode="queue" if prequeued else "start",
+                         idempotency_key="cleanup-retry")
+        if prequeued:
+            second,created,head=await store.create_turn(thread.id,value,profile,"owner")
+            assert created and not head
         assert first.admitted_at is None
         claimed=await store.claim_ready_turn("worker",30,**settings)
         assert claimed.admitted_at is not None
         visible=await store.get_turn_for_owner(first.id,"owner")
         assert visible.model_dump(mode="json")["admitted_at"]
-        assert (await store.get_turn_for_owner(second.id,"owner")).admitted_at is None
         request=SandboxCreateRequest(harness=Harness.CODEX,
             profile=backend.legacy_profile(Harness.CODEX,"image"),environment={},
             ttl_seconds=300,allocation_id=first.id)
@@ -166,17 +172,44 @@ async def test_retiring_thread_rejects_new_turn_and_terminalizes_queued_race(tmp
         await store.set_turn_state(first.id,TurnState.FAILED,
             error_code="sandbox_allocation_timeout",error_detail="unknown create",
             lease_owner="worker",recovery_generation=claimed.recovery_generation)
-        assert (await store.claim_next_turn(thread.id,first.id)).id==second.id
-        duplicate,created,_=await store.create_turn(thread.id,first_value,profile,"owner")
-        assert duplicate.id==first.id and created is False
-        with pytest.raises(RuntimeError,match="sandbox_cleanup_pending"):
-            await store.create_turn(thread.id,TurnCreate(message="third",
-                delivery_mode="queue",idempotency_key="cleanup-third"),profile,"owner")
-        assert await store.fail_cleanup_blocked_turns()==[second.id]
-        blocked=await store.get_turn(second.id)
-        assert blocked.state==TurnState.FAILED
-        assert blocked.error_code=="sandbox_cleanup_pending"
-        assert (await store.get_thread(thread.id)).active_turn_id==""
+        advanced=await store.claim_next_turn(thread.id,first.id)
+        if prequeued:
+            assert advanced.id==second.id
+        else:
+            assert advanced is None
+            second,created,head=await store.create_turn(thread.id,value,profile,"owner")
+            assert created and head and second.state==TurnState.QUEUED
+        duplicate,created,_=await store.create_turn(thread.id,value,profile,"owner")
+        assert duplicate.id==second.id and not created
+        _,third=await make_turn(store,"owner",thread=thread)
+        _,cancelled=await make_turn(store,"owner",thread=thread)
+        assert (await store.request_turn_cancel(cancelled.id)).state==TurnState.CANCELLED
+        limits={k:settings[k] for k in ("owner_limit","global_limit","sandbox_limit")}
+        assert await store.turn_queue_reasons(thread.id,"owner",[second.id,third.id],**limits)=={
+            second.id:"cleanup",third.id:"previous_turn"}
+        assert await store.claim_ready_turn("worker",30,**settings) is None
+        assert await store.claim_turn(second.id,"recovery",30,require_admission=True) is None
+        assert (await store.get_turn(second.id)).admitted_at is None
+        # A different conversation can use the only execution slot.
+        _,other=await make_turn(store,"owner")
+        other_claim=await store.claim_ready_turn("worker",30,**settings)
+        assert other_claim.id==other.id
+        await store.set_turn_state(other.id,TurnState.COMPLETED,lease_owner="worker",
+                                   recovery_generation=other_claim.recovery_generation)
+        cleanup,=await store.ownership.claim_retained_cleanup("cleaner")
+        claim=(cleanup["id"],"cleaner",cleanup["claim_generation"])
+        await store.ownership.confirm_absent(*claim,empty_inventory_at=now()+timedelta(seconds=400),
+                                             expiry_safety_seconds=30)
+        assert await store.claim_ready_turn("worker",30,**settings) is None
+        await store.ownership.confirm_capacity_released(*claim)
+        winners=await asyncio.gather(*(store.claim_ready_turn(w,30,**settings) for w in ("a","b")))
+        winner,=[v for v in winners if v]
+        assert winner.id==second.id
+        await store.set_turn_state(second.id,TurnState.COMPLETED,
+            lease_owner=("a" if winners[0] else "b"),recovery_generation=winner.recovery_generation)
+        assert (await store.claim_next_turn(thread.id,second.id)).id==third.id
+        assert (await store.claim_ready_turn("worker",30,**settings)).id==third.id
+        assert (await store.get_turn(first.id)).state==TurnState.FAILED
     finally:
         await store.close()
 

@@ -860,3 +860,39 @@ async def test_cancelled_durable_create_retains_slot_until_confirmed_retirement(
         await pool.retire(sandbox)
         assert pool._user_slots._value==1
     finally:await pool.close()
+
+
+@pytest.mark.parametrize("outcome", ["recovered", "timeout", "cancelled", "denied"])
+async def test_attached_lookup_retry_never_replaces_unconfirmed_sandbox(outcome):
+    from sandbox_harness.common.contracts.sandbox_contracts import (
+        SandboxAuthenticationFailed, SandboxProviderUnavailable)
+    class Backend(FakeSandboxBackend):
+        attempts=None
+        async def get(self,handle):
+            if self.attempts is not None:
+                self.attempts.append(handle)
+                if outcome=="cancelled":raise asyncio.CancelledError()
+                if outcome=="denied":raise SandboxAuthenticationFailed("denied")
+                if outcome=="timeout":raise TimeoutError()
+                if len(self.attempts)==1:raise SandboxProviderUnavailable("transient")
+            return await super().get(handle)
+    backend=Backend()
+    pool=SandboxPool(backend,{h:'' for h in Harness},{h:0 for h in Harness},max_sandboxes=1)
+    try:
+        def acquire(turn):
+            return pool.acquire(thread_id='thread',turn_id=turn,harness=Harness.CODEX,environment={})
+        original=await acquire('one')
+        await pool.release(original,keep_attached=True,keepalive_seconds=60)
+        backend.attempts=[]
+        if outcome=="recovered":
+            assert await acquire('two') is original
+        else:
+            error={"timeout":SandboxProviderUnavailable,"cancelled":asyncio.CancelledError,
+                   "denied":SandboxAuthenticationFailed}[outcome]
+            with pytest.raises(error):
+                await acquire('two')
+        assert backend.attempts==[original.handle]*(2 if outcome in ("recovered","timeout") else 1)
+        assert pool._attached['thread'] is original
+    finally:
+        backend.attempts=None
+        await pool.close()

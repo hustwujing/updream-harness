@@ -308,10 +308,18 @@ mount/read/unmount receipt before the top-level publisher emits its overlay.
 Native Debian packages use the pinned domestic USTC mirror; Python, Node and
 Playwright continue to use their configured domestic mirrors and project-local
 caches.
-While a Thread has `DELETE_PENDING` or `ABSENT` Sandbox ownership, new Turn
-creation fails with `sandbox_cleanup_pending`. Admission maintenance
-terminalizes any pre-existing queued race with the same code; the browser must
-offer a new-conversation path instead of displaying an indefinite queue.
+When reusing an attached or retained sandbox, retry a transient lookup failure
+once on the same handle (5 s then 10 s, within the original allocation deadline).
+A timeout never proves absence or authorizes a replacement. Never retry a
+create, bind or Harness input as part of this read retry.
+
+During `DELETE_PENDING` and `ABSENT`, accept and persist otherwise valid
+Turns under the normal idempotency and FIFO rules. The queue head reports
+`cleanup` and followers report `previous_turn`. Admission skips this Thread
+until cleanup confirms `RELEASED`. The periodic Worker scan resumes admission
+even without a new notification. Cancellation remains available. A failed
+prior Turn is never replayed by this mechanism.
+
 Native dependencies, helper executables, Harness clients, system packages,
 Bootstrap or either Bundle verification protocol still require an image build.
 
