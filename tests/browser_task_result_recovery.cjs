@@ -1,7 +1,7 @@
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const path=require('node:path');
-const dist=path.resolve(__dirname,'../web/dist');
+const dist=process.env.TEST_WEB_DIST||path.resolve(__dirname,'../web/dist');
 
 async function check(browser,width,mode){
  const page=await browser.newPage({viewport:{width,height:840}});
@@ -49,7 +49,9 @@ async function check(browser,width,mode){
   if(url.pathname.endsWith('/'+id)){
    if(mode==='elapsed'){
     const times={task_id:id,created_at:new Date(start).toISOString(),updated_at:new Date(start+5000).toISOString()};
-    if(done)return send({...times,status:'SUCCEEDED',completed_at:new Date(start+430000).toISOString(),result:{text:'OK'}});
+    if(done)return send({...times,status:'SUCCEEDED',completed_at:new Date(start+430000).toISOString(),work_summary:{
+     completed:2,total:2,groups:[{id:'media',label:'内容生成',state:'completed',items:{audio:1,video:1},total:2,completed:2}]},
+     result:{text:'OK',artifacts:[{id:'file',path:'sample.mp4',mime:'video/mp4',size:1024}]}});
     if(statusReads++)return route.fulfill({status:304});
     return send({...times,status:'RUNNING',generation:1,poll_after_ms:300,poll_after_max_ms:400});
    }
@@ -71,6 +73,12 @@ async function check(browser,width,mode){
   await page.getByText('总耗时 7 分 10 秒',{exact:true}).waitFor({timeout:5000});
   await page.waitForTimeout(1100);
   assert.equal(await clock.innerText(),'总耗时 7 分 10 秒');
+  const overview=page.locator('.vela-console');
+  assert.equal(await overview.locator('canvas').count(),0);
+  assert.equal(await overview.getByText('已完成',{exact:true}).count(),1);
+  assert.match(await overview.locator('.task-work-compact').innerText(),/音频 1 · 视频 1/);
+  assert.ok(await overview.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  assert.ok(await page.locator('.task-deliverables + .task-result').isVisible());
   assert.deepEqual(errors,[]);
   console.log(width,mode,'passed');
   await page.close();return;
@@ -107,7 +115,7 @@ async function check(browser,width,mode){
  await page.close();
 }
 (async()=>{
- const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+ const browser=await chromium.launch({headless:true,args:['--no-sandbox'],ignoreDefaultArgs:['--disable-dev-shm-usage']});
  try{await Promise.all([check(browser,390,'elapsed'),check(browser,1280,'elapsed'),check(browser,1280,'automatic'),check(browser,390,'bounded'),check(browser,1280,'switch'),check(browser,1280,'delete')]);}
  finally{await browser.close()}
 })().catch(error=>{console.error(error);process.exitCode=1});

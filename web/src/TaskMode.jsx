@@ -1,4 +1,4 @@
-import {ModeLink,HistorySearch,OtherHistory,Motion,Examples} from './Vela';
+import {ModeLink,HistorySearch,OtherHistory,Examples} from './Vela';
 import {Menu,PanelsTopLeft,X as CloseMenu} from 'lucide-react';
 import brand from './assets/brand/vela-mark.svg?no-inline';
 import {formatDuration,timestamp} from './activity-time';
@@ -6,7 +6,7 @@ import {failureText,errorPhaseLabels} from './failure-display';
 import {distinctAttachments,attachmentLimits,checkAttachments} from './attachment-names';
 import AttachmentPicker from './AttachmentPicker';
 import React,{useEffect,useRef,useState} from 'react';
-import {ArrowLeft,BookOpen,ClipboardList,Paperclip,Play} from 'lucide-react';
+import {ArrowLeft,BookOpen,CheckCircle2,Clock3,Layers,ClipboardList,Paperclip,Play} from 'lucide-react';
 import {api,apiUrl,ensureSession,getHarnessCatalog,upload} from './api';
 import AgentMarkdown from './AgentMarkdown';
 import ExecutionGraph from './ExecutionGraph';
@@ -119,7 +119,7 @@ function taskHeadline(task){
   PROJECTION_PENDING:'正在同步任务状态',QUEUED:'任务正在等待开始',
   ACTION_REQUIRED:'需要确认 '+(task.pending_actions?.length||1)+' 项操作',
   PAUSING:'正在安全暂停任务',PAUSED:'任务已暂停',RESUMING:'正在继续任务',
-  CANCELLING:'正在停止任务',SUCCEEDED:'任务已完成',FAILED:'任务执行失败',
+  CANCELLING:'正在停止任务',FAILED:'任务执行失败',
   CANCELLED:'任务已取消',
  }[task.status]||statusLabels[task.status]||task.status;
 }
@@ -133,17 +133,25 @@ function taskDetail(task){
  if(task.status==='PAUSED')return task.pause_degraded?'任务已暂停，部分参与任务未能保存完整状态。':'执行位置已保存，可以继续或取消。';
  if(task.status==='RESUMING')return '正在继续上次进度并等待开始。';
  if(task.status==='CANCELLING')return '正在停止执行并回收相关资源。';
- if(task.status==='SUCCEEDED')return '结果和交付文件已经保存。';
  if(task.status==='FAILED')return failureText(task.error?.message,task.error?.action);
  if(task.status==='CANCELLED')return '执行已停止，不会继续产生任务结果。';
  return '';
 }
 
-function WorkSummary({work}){
+function WorkSummary({work,compact}){
  const groups=work?.groups||[];
  if(!work?.total||!groups.length)return null;
- const groupText=group=>[Object.entries(group.items||{}).map(([kind,count])=>
-  (workItemLabels[kind]||'任务')+' '+count).join(' · '),
+ const itemsText=group=>Object.entries(group.items||{}).map(([kind,count])=>
+  (workItemLabels[kind]||'任务')+' '+count).join(' · ');
+ const single=groups[0];
+ if(compact&&groups.length===1&&single.state==='completed'&&work.completed===work.total&&
+    !work.unknown&&!work.failed&&!work.waiting_confirmation&&!work.active){
+  return <section className="task-work-compact" aria-label="任务组成">
+   <Layers size={15}/><b>{single.label}</b>
+   <span>{itemsText(single)}</span><strong>{work.completed}/{work.total}</strong>
+  </section>;
+ }
+ const groupText=group=>[itemsText(group),
   group.total>1?group.completed+'/'+group.total+' 已完成':''].filter(Boolean).join(' · ');
  const renderGroup=group=><div className={'task-work-row '+group.state} key={group.id}>
   <i aria-hidden="true"/><span><b>{group.label}</b><small>{groupText(group)}</small></span>
@@ -183,35 +191,31 @@ function TaskElapsed({task}){
  },[live]);
  const end=live?Math.max(now,start):timestamp(task.completed_at||task.updated_at);
  if(!(end>=start))return null;
- return <span>{live?'提交至今':'总耗时'} {formatDuration(end-start)}</span>;
+ return <span><Clock3 size={14}/>{live?'提交至今':'总耗时'} {formatDuration(end-start)}</span>;
 }
 
 function TaskOverview({task}){
  const subtasks=task.subtasks||{},hasWork=task.work_summary?.total>0;
  const hasProgress=!hasWork&&subtasks.total>0;
  const progress=hasProgress?Math.min(100,Math.round(subtasks.finished/subtasks.total*100)):0;
- const updated=task.progress?.last_activity_at||task.updated_at;
+ const success=task.status==='SUCCEEDED';
+ const updated=(success&&task.completed_at)||task.updated_at||task.progress?.last_activity_at;
  return <section className="task-overview" aria-label="当前任务状态">
-  <div className="task-overview-top">
-   <div className={'task-status '+String(task.status).toLowerCase()} role="status">
-    {statusLabels[task.status]||task.status}
-   </div>
-   {updated&&<time dateTime={updated} title={new Date(updated).toLocaleString()}>更新于 {relativeTime(updated)}</time>}
-  </div>
-  <h3>{taskHeadline(task)}</h3>
-  <p>{taskDetail(task)}</p>
   <div className="task-facts">
    <TaskElapsed key={task.task_id} task={task}/>
+   {updated&&<time dateTime={updated} title={new Date(updated).toLocaleString()}>
+    {success&&task.completed_at?'完成于 '+new Date(updated).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'更新于 '+relativeTime(updated)}
+   </time>}
    {task.pending_actions?.length>0&&<span>{task.pending_actions.length} 项待确认</span>}
-   {task.status==='QUEUED'&&<span>{queueText(task.queue)}</span>}
    {hasProgress&&<span>{subtasks.finished}/{subtasks.total} 项处理已返回</span>}
    {hasProgress&&subtasks.succeeded>0&&<span>{subtasks.succeeded} 项成功</span>}
   </div>
+  {!success&&<><h3>{taskHeadline(task)}</h3><p>{taskDetail(task)}</p></>}
   {hasProgress&&<div className="task-subtask-progress"
    aria-label={'处理进度 '+subtasks.finished+'/'+subtasks.total}>
    <span style={{width:progress+'%'}}/>
   </div>}
-  <WorkSummary work={task.work_summary}/>
+  <WorkSummary work={task.work_summary} compact={success}/>
  </section>;
 }
 
@@ -231,7 +235,7 @@ function TaskProgress({progress,terminal}){
  },[]);
  return <section className="task-progress" aria-label="任务动态">
   {milestones.length>0&&<details className="task-progress-history">
-   <summary><h3>最新进展</h3>{progress.last_activity_at&&<time dateTime={progress.last_activity_at}
+   <summary><h3>{terminal?'执行记录':'最新进展'}</h3>{progress.last_activity_at&&<time dateTime={progress.last_activity_at}
     title={new Date(progress.last_activity_at).toLocaleString()}>最近活动 {relativeTime(progress.last_activity_at)}</time>}</summary>
    <ol className="task-progress-steps">{milestones.map(({key,step})=><li
    className={String(step.status).toLowerCase()} key={step.id||key}>
@@ -695,8 +699,12 @@ function TaskWorkspace(){
    </section>}
    <section className="task-card vela-progress" aria-label="任务进度">
     <div className="vela-console">
-     <Motion task/>
-    <div className="task-detail-heading"><div><small>任务进度</small><h2>{selected?selectedTitle:'任务详情'}</h2></div>
+    <div className="task-detail-heading"><div className="task-title-line">
+     <h2>{selected?selectedTitle:'任务进度'}</h2>
+     {task&&<div className={'task-status '+String(task.status).toLowerCase()} role="status">
+      {task.status==='SUCCEEDED'&&<CheckCircle2 size={14}/>}{statusLabels[task.status]||task.status}
+     </div>}
+    </div>
      {selected&&<ExecutionGraph key={selected} thread={{id:selected}} loadGraph={loadTaskGraph}
       loadActivities={loadTaskActivities} artifactHref={taskGraphArtifact} active={task?.task_id===selected&&task.status==="RUNNING"}
       pollMinMs={polling.debug_min_ms} pollMaxMs={polling.debug_max_ms}
@@ -716,7 +724,7 @@ function TaskWorkspace(){
       {task.pending_actions.map((action,index)=><TaskAction key={action.action_id+action.version}
        taskId={task.task_id} action={action} onRespond={respond} busy={busy} position={index+1}
        total={task.pending_actions.length} submission={submissions[actionKey(action)]}/>)}</section>}
-     <TaskProgress progress={task.progress} terminal={complete.has(task.status)}/>
+     {!complete.has(task.status)&&<TaskProgress progress={task.progress}/>}
      {task.error&&<details className="task-diagnostic">
       <summary>查看排查信息</summary>
       <p>{task.error.message||'任务未能完成。'}</p>
@@ -733,9 +741,10 @@ function TaskWorkspace(){
        {item.error_guidance&&<p>{item.error_guidance}</p>}
        {item.troubleshooting_id&&<small>排查编号 {item.troubleshooting_id}</small>}
       </details>)}
+     <TaskDeliverables task={task} onPreview={setPreview}/>
      {task.result?.text&&<section className="task-result"><h3>任务结果</h3>
       <AgentMarkdown text={task.result.text} artifacts={[]} files={[]}/></section>}
-     <TaskDeliverables task={task} onPreview={setPreview}/>
+     {complete.has(task.status)&&<TaskProgress progress={task.progress} terminal/>}
      {!complete.has(task.status)&&<div className="task-buttons task-control-bar">
       {task.controls?.can_pause&&<button disabled={busy} onClick={()=>act('pause')}>暂停任务</button>}
       {task.controls?.can_resume&&<button disabled={busy}

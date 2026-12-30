@@ -1,7 +1,4 @@
 .task-overview{margin:2px 0 14px;border:1px solid var(--line);border-radius:8px;padding:14px;background:var(--wash)}
-.task-overview-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.task-overview-top .task-status{margin:0}
-.task-overview-top time{color:var(--muted);font-size:var(--caption)}
 .task-overview h3{margin:13px 0 5px;font-size:15px;font-weight:600;line-height:1.35}
 .task-overview>p{margin:0;color:var(--copy);font-size:var(--label);line-height:1.6}
 .task-facts{display:flex;flex-wrap:wrap;gap:6px;margin-top:11px}
