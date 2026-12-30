@@ -48,7 +48,7 @@ def main():
                 time.sleep(.1)
             if not server.started:
                 raise RuntimeError('isolated_api_start_timeout')
-            journeys = ['browser_approval_race.cjs', 'browser_workspace_journey.cjs', 'browser_sent_files.cjs']
+            journeys = ['browser_approval_race.cjs', 'browser_workspace_journey.cjs', 'browser_sent_files.cjs', 'browser_wait_send.cjs']
             if args.switch_stress:
                 journeys.append('browser_switch_stress.cjs')
             for journey in journeys:

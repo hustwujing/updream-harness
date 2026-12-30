@@ -90,6 +90,14 @@ must not depend on Redis.
 - The composer remains available during active work for appended input. A
   Harness is fixed per Thread; model and reasoning behavior follows the current
   product controls and frozen Turn record.
+- When an active Turn accepts input, default to immediate append. The user can
+  choose to wait for this submission only. Persist a follower with
+  `delivery_mode=queue` immediately, including attachment receipts. It runs
+  after the active Turn advances, even if the page closes. Label the follower
+  from `queue_reason=previous_turn` and keep the header on the current Turn.
+  Reset the choice after submission and restore it on failure for the same
+  Turn. A retry must keep its original idempotency key and target. Check the
+  [loopback browser journey](../../tests/browser_wait_send.cjs).
 - During DRAINING_INPUTS, CHECKPOINTING and CLEANING send new messages directly
   to the next queued Turn. Keep following the active Turn until it finishes.
   When state races with submission, only an explicit turn_not_accepting_input

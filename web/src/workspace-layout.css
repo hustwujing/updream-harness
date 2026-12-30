@@ -166,3 +166,22 @@
 .top-actions>.status-chip{transform-origin:right center}
 .conversation-controls>.status-chip{transform-origin:left bottom}
 .status-chip[inert]{pointer-events:none}
+
+/* Keep the delivery choice and both actions together when the pane is resized. */
+.composer .send-controls{display:flex;align-items:center;gap:6px;margin-left:auto;flex:none}
+.composer .send-mode{
+ position:relative;display:inline-flex;align-items:center;justify-content:center;gap:5px;
+ min-height:34px;padding:0 8px;color:#476574;background:#f3f7f8;
+ border:1px solid #dce9ed;border-radius:10px;font-size:12px;white-space:nowrap;
+}
+.composer .send-mode.is-waiting{color:#056c62;background:#e0f7f2;border-color:#9ddbd1}
+.composer .send-mode:focus-within{outline:2px solid var(--teal);outline-offset:2px}
+.composer .send-mode select{
+ position:absolute;inset:0;opacity:0;width:100%;height:100%;max-width:none;cursor:pointer;font-size:16px;
+}
+.composer .send-mode select:disabled{cursor:default}
+@container conversation (max-width:480px){
+ .composer .send-controls{gap:4px}
+ .composer .send-mode{gap:3px;padding:0 5px}
+ .composer-bar:has(.send-mode) .attach-button span{display:none}
+}
