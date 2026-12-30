@@ -948,3 +948,44 @@ print(json.dumps(dict(type='harness.input.completed',input_ids=[msg['id']],statu
     assert [p['text'] for p in payloads] == ['开始一段代码\n```py\n','print(1)\n```','第二','段']
     assert [bool(p.get('message_start')) for p in payloads] == [True, False, True, False]
     assert 'private-id' not in json.dumps(payloads)
+
+
+@pytest.mark.parametrize('second_result', ['batch', 'eof', 'unmatched'])
+async def test_claude_result_only_completes_replayed_inputs(tmp_path, monkeypatch, second_result):
+    # A second and third stdin write race the first result. Claude can batch
+    # them in the next model request and replay both UUIDs before one result.
+    app = runtime(tmp_path, monkeypatch, f"""
+import sys, json, uuid
+def echo(key):
+ print(json.dumps(dict(type='user',isReplay=True,uuid=key,message={{'content':'never-emit-echo'}})),flush=True)
+def result():
+ print(json.dumps(dict(type='result',subtype='success',session_id='native')),flush=True)
+a,b,c=[json.loads(sys.stdin.readline())['uuid'] for _ in range(3)]
+assert len({{uuid.UUID(a),uuid.UUID(b),uuid.UUID(c)}})==3
+echo(a)
+result()
+if {second_result!r}=='batch':
+ echo(b)
+ echo(c)
+ result()
+elif {second_result!r}=='unmatched':
+ echo(a)
+ echo('not-an-input')
+ result()
+""")
+    monkeypatch.setenv('HARNESS_KIND','claude')
+    monkeypatch.setattr(runtime_app, 'command', lambda *a: HarnessCommand(
+        [sys.executable, str(tmp_path/'runner.py')], {}, streaming_input=True, replay_user_messages=True))
+    value = runtime_app.TurnRequest(message='same text', execution_id='claude-input', input_id='first')
+    await endpoint(app, '/v1/turns')(value)
+    for key in ['second','group-result-extra']:
+        assert (await endpoint(app, '/v1/inputs')(value.model_copy(update={'input_id':key})))['accepted']
+    reply = await completed(app)
+    if second_result == 'batch':
+        assert reply['status'] == 'completed'
+        assert reply['input_ids'] == ['first', 'second', 'group-result-extra']
+    else:
+        assert reply['status'] == 'failed'
+        assert reply['error_code'] == 'harness_result_missing'
+        assert reply['input_ids'] == ['first']
+    assert 'never-emit-echo' not in json.dumps(app.state.execution.events)

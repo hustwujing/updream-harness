@@ -76,6 +76,7 @@ class HarnessCommand:
     streaming_input: bool = False
     control_input: bool = False
     batched_completion: bool = False
+    replay_user_messages: bool = False
 
 
 def command(harness: str, model: str, native_thread_id: str = "") -> HarnessCommand:
@@ -141,7 +142,7 @@ def command(harness: str, model: str, native_thread_id: str = "") -> HarnessComm
             argv += ["--resume", native_thread_id]
         return HarnessCommand(argv, {**common, "CLAUDE_CONFIG_DIR": "/workspace/state/claude",
             "ANTHROPIC_BASE_URL": gateway + "/v1/models/claude",
-            "ANTHROPIC_API_KEY": capability_token}, streaming_input=True, batched_completion=True)
+            "ANTHROPIC_API_KEY": capability_token}, streaming_input=True, replay_user_messages=True)
     if harness == "deepseek":
         argv = ["python", "-m", "sandbox_runtime.deepseek_runner", "--model", model]
         if native_thread_id:
@@ -157,10 +158,13 @@ def command(harness: str, model: str, native_thread_id: str = "") -> HarnessComm
     raise ValueError("Unsupported Harness")
 
 
-def streaming_user_message(message: str) -> bytes:
-    return (json.dumps({"type": "user", "message": {"role": "user", "content": [
+def streaming_user_message(message: str, *, message_id: str = "") -> bytes:
+    frame = {"type": "user", "message": {"role": "user", "content": [
         {"type": "text", "text": message},
-    ]}, "parent_tool_use_id": None, "session_id": ""}, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
+    ]}, "parent_tool_use_id": None, "session_id": ""}
+    if message_id:
+        frame["uuid"] = message_id
+    return (json.dumps(frame, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
 
 
 def control_user_message(message: str, input_id: str | None = None) -> bytes:

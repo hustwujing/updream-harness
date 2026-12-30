@@ -535,6 +535,8 @@ class Execution:
     pending_input_ids: list[str] = field(default_factory=list)
     completed_input_ids: list[str] = field(default_factory=list)
     received_input_ids: set[str] = field(default_factory=set)
+    replay_ids: dict[str, str] = field(default_factory=dict)
+    replayed_inputs: set[str] = field(default_factory=set)
     input_fingerprints: dict[str, str] = field(default_factory=dict)
     interaction_ids: dict[str, str] = field(default_factory=dict)
     interaction_responses: dict[str, dict] = field(default_factory=dict)
@@ -567,6 +569,9 @@ class Execution:
 
 
 def execution_input_ids(execution: Execution) -> list[str]:
+    if execution.selected.replay_user_messages:
+        # EOF, cancellation or timeout cannot turn queued stdin into an acknowledgement.
+        return list(execution.completed_input_ids)
     return list(dict.fromkeys([*execution.completed_input_ids,*execution.pending_input_ids]))
 
 
@@ -1195,6 +1200,14 @@ def create_app() -> FastAPI:
                     native = {}
                 if not isinstance(native, dict):
                     native = {}
+                if (execution.selected.replay_user_messages and native.get("type") == "user"
+                        and native.get("isReplay") is True):
+                    # Claude echoes each consumed stdin message. Never journal
+                    # the echoed content or match on user-provided text.
+                    identity = execution.replay_ids.pop(str(native.get("uuid") or ""), None)
+                    if identity:
+                        execution.replayed_inputs.add(identity)
+                    continue
                 if native.get("type")=="harness.interaction.applied":
                     native_id=str(native.get("id") or "")
                     public_id=next((public for public,value in execution.interaction_ids.items()
@@ -1292,6 +1305,14 @@ def create_app() -> FastAPI:
                             ids = set(native.get("input_ids") or [])
                             completed = [identity for identity in execution.pending_input_ids if identity in ids]
                             execution.pending_input_ids[:] = [identity for identity in execution.pending_input_ids if identity not in ids]
+                        elif execution.selected.replay_user_messages:
+                            # One result may cover multiple echoed messages, but
+                            # later writes can still be waiting in the CLI queue.
+                            completed = [key for key in execution.pending_input_ids
+                                         if key in execution.replayed_inputs]
+                            execution.pending_input_ids[:] = [key for key in execution.pending_input_ids
+                                                             if key not in execution.replayed_inputs]
+                            execution.replayed_inputs.clear()
                         elif execution.selected.batched_completion:
                             completed = list(execution.pending_input_ids)
                             execution.pending_input_ids.clear()
@@ -1301,6 +1322,13 @@ def create_app() -> FastAPI:
                         execution.completed_input_ids.extend(completed)
                         app.state.pending_inputs = len(execution.pending_input_ids)
                         done = not execution.pending_input_ids
+                        if execution.selected.replay_user_messages and not done:
+                            if native.get("is_error") or str(native.get("subtype", "")).startswith("error"):
+                                done = True
+                            elif not completed:
+                                # Ambiguous success must not acknowledge a different input.
+                                native = {"status":"failed", "error_code":"harness_result_missing"}
+                                done = True
                         if done:
                             execution.accepting_inputs = False
                     execution.saw_text_delta = False
@@ -2258,10 +2286,13 @@ def create_app() -> FastAPI:
                 prompt += "\n\nAttached files are available in /workspace/inbox. Their immutable records are listed in attachments.json."
                 (WORKSPACE / "inbox" / "attachments.json").write_text(json.dumps(value.attachments, ensure_ascii=False))
             selected = execution.selected
+            replay_id = str(uuid.uuid4()) if selected.replay_user_messages else ""
             payload = (control_user_message(prompt, value.input_id) if selected.control_input else
-                streaming_user_message(prompt) if selected.streaming_input else prompt.encode())
+                streaming_user_message(prompt, message_id=replay_id) if selected.streaming_input else prompt.encode())
             # Reserve before drain: a failed transport acknowledgement cannot authorize replay.
             execution.process.stdin.write(payload)
+            if replay_id:
+                execution.replay_ids[replay_id] = value.input_id
             execution.received_input_ids.add(value.input_id)
             execution.input_fingerprints[value.input_id] = digest
             execution.pending_input_ids.append(value.input_id)

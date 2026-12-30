@@ -169,9 +169,16 @@ Keep this path separate from a terminal Turn waiting for a later user message.
 ## Native Harness implementations
 
 - Codex CLI `0.177.4` uses `codex_runner.py` and app-server control messages. It supports
-  native steering and interactions.
+  native steering and interactions. A steer can end the current model response early.
+  Preserve every emitted fragment. An assistant item transition does not prove the
+  preceding answer was semantically complete.
 - Claude Code `2.1.346` uses CLI stream-json input/output and resumes with its native session
-  identifier.
+  identifier. Send a unique UUID on each stdin message. Associate only matching
+  `isReplay` receipts with the next result, including several receipts for one
+  result. A write to stdin alone cannot establish consumption. Keep waiting when
+  a result covers an earlier batch but later messages are still pending. Never
+  persist the replayed user content. Verify against
+  [the process-level regressions](../../tests/test_runtime_boundaries.py).
 - DeepSeek Harness SDK `0.2.3a3` uses `deepseek_runner.py` and a persistent SDK Session, accepting
   appended input at its controlled boundary. SDK `assistant/message` events are
   normalized as public text while the Run is active; the SDK
