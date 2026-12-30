@@ -309,7 +309,7 @@ Native Debian packages use the pinned domestic USTC mirror; Python, Node and
 Playwright continue to use their configured domestic mirrors and project-local
 caches.
 When reusing an attached or retained sandbox, retry a transient lookup failure
-once on the same handle (5 s then 10 s, within the original allocation deadline).
+twice on the same handle (5, 10 and 15 s attempts within the allocation deadline).
 A timeout never proves absence or authorizes a replacement. Never retry a
 create, bind or Harness input as part of this read retry.
 

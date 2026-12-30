@@ -862,7 +862,7 @@ async def test_cancelled_durable_create_retains_slot_until_confirmed_retirement(
     finally:await pool.close()
 
 
-@pytest.mark.parametrize("outcome", ["recovered", "timeout", "cancelled", "denied"])
+@pytest.mark.parametrize("outcome", ["recovered", "late", "timeout", "cancelled", "denied"])
 async def test_attached_lookup_retry_never_replaces_unconfirmed_sandbox(outcome):
     from sandbox_harness.common.contracts.sandbox_contracts import (
         SandboxAuthenticationFailed, SandboxProviderUnavailable)
@@ -874,7 +874,7 @@ async def test_attached_lookup_retry_never_replaces_unconfirmed_sandbox(outcome)
                 if outcome=="cancelled":raise asyncio.CancelledError()
                 if outcome=="denied":raise SandboxAuthenticationFailed("denied")
                 if outcome=="timeout":raise TimeoutError()
-                if len(self.attempts)==1:raise SandboxProviderUnavailable("transient")
+                if len(self.attempts)<(3 if outcome=="late" else 2):raise SandboxProviderUnavailable("transient")
             return await super().get(handle)
     backend=Backend()
     pool=SandboxPool(backend,{h:'' for h in Harness},{h:0 for h in Harness},max_sandboxes=1)
@@ -884,14 +884,14 @@ async def test_attached_lookup_retry_never_replaces_unconfirmed_sandbox(outcome)
         original=await acquire('one')
         await pool.release(original,keep_attached=True,keepalive_seconds=60)
         backend.attempts=[]
-        if outcome=="recovered":
+        if outcome in ("recovered","late"):
             assert await acquire('two') is original
         else:
             error={"timeout":SandboxProviderUnavailable,"cancelled":asyncio.CancelledError,
                    "denied":SandboxAuthenticationFailed}[outcome]
             with pytest.raises(error):
                 await acquire('two')
-        assert backend.attempts==[original.handle]*(2 if outcome in ("recovered","timeout") else 1)
+        assert backend.attempts==[original.handle]*{"recovered":2,"late":3,"timeout":3}.get(outcome,1)
         assert pool._attached['thread'] is original
     finally:
         backend.attempts=None

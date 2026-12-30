@@ -879,7 +879,15 @@ class Broker:
                 return sandbox
             except (SandboxCreateOutcomeUnknown, SandboxProviderUnavailable) as exc:
                 if isinstance(exc, SandboxProviderUnavailable) and phase != "reconciling_sandbox":
-                    raise
+                    # A restarted Worker can lose the first reconciliation read
+                    # before the previous Worker persisted its phase event.
+                    ledger=self.pool.ownership
+                    if not ledger:
+                        raise
+                    pending=await ledger.get(ledger.identity(self.pool.backend.provider,turn.id))
+                    if (not pending or pending["thread_id"]!=thread.id or pending["state"]!="CREATING"
+                            or pending["handle"]):
+                        raise
                 acquisition["reconciling"] = True
                 if phase != "reconciling_sandbox":
                     await self._environment_phase(turn.id, "reconciling_sandbox")
@@ -890,7 +898,13 @@ class Broker:
                 if not self.pool.ownership:
                     # Without durable identity another call could issue a fresh create.
                     await asyncio.Future()
-                await asyncio.sleep(self.settings.recovery_scan_seconds)
+                await asyncio.sleep(self.settings.primary_sandbox_reconcile_seconds)
+                current=await self.store.get_turn(turn.id)
+                if not current or current.cancel_requested:
+                    raise asyncio.CancelledError()
+                if (current.runtime_execution_id or current.state!=TurnState.RESTORING
+                        or not await self.store.owns_turn_lease(turn.id,self.instance_id,self.leases[turn.id])):
+                    raise asyncio.CancelledError()
                 continue
             except (RuntimeError, ValueError) as exc:
                 if (str(exc) not in {"sandbox_retained_cleanup_claimed",

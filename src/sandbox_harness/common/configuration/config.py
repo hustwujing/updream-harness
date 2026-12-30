@@ -319,7 +319,11 @@ class Settings(ConnectionPoolSettings):
     warm_pool_claude: int = Field(default=2, ge=0, le=32)
     warm_pool_deepseek: int = Field(default=1, ge=0, le=32)
     max_sandboxes: int = Field(default=13, ge=1, le=128)
-    primary_sandbox_allocation_timeout_seconds: float = Field(default=120, ge=1, le=900)
+    primary_sandbox_reconcile_seconds: float = Field(default=5, ge=1, le=60,
+        description="Delay between read-only Primary sandbox creation checks, in seconds.")
+    primary_sandbox_provision_ttl_seconds: int = Field(default=120, ge=60, le=3600,
+        description="Maximum initial Primary sandbox lifetime before handle persistence and renewal, in seconds.")
+    primary_sandbox_allocation_timeout_seconds: float = Field(default=60, ge=1, le=900)
     sandbox_cleanup_retry_seconds:float=Field(default=1,ge=.1,le=60)
     session_keepalive_seconds: int = Field(default=900, ge=0, le=3600)
     sandbox_control_ttl_seconds: int = Field(default=3000, ge=300, le=86400)

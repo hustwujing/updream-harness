@@ -13,6 +13,7 @@ from sandbox_harness.common.db.core import CoreRepository
 from sandbox_harness.common.db.domain_database import DomainIdentity
 from sandbox_harness.common.db.models import ThreadRow, TurnRow, canonical_digest
 from sandbox_harness.common.db.turn_admission import choose_priority
+from sandbox_harness.common.db.ownership_models import SandboxOwnershipRow
 from sandbox_harness.common.db.turn_admission_migration import migrate_turn_admission, previous_admission_shape
 from sandbox_harness.common.sandbox.sandbox import FakeSandboxBackend
 
@@ -198,6 +199,24 @@ async def test_retiring_thread_accepts_queue_until_release(tmp_path, postgres, p
                                    recovery_generation=other_claim.recovery_generation)
         cleanup,=await store.ownership.claim_retained_cleanup("cleaner")
         claim=(cleanup["id"],"cleaner",cleanup["claim_generation"])
+        # Only successful but inconclusive observations can shorten the backoff.
+        await store.ownership.defer_cleanup(*claim,"sandbox_creation_outcome_unknown")
+        async with store.transaction() as db:
+            await db.execute(update(SandboxOwnershipRow).where(SandboxOwnershipRow.id==claim[0])
+                .values(next_attempt_at=now()+timedelta(seconds=55)))
+        assert not await store.ownership.claim_retained_cleanup("other")
+        async with store.transaction() as db:
+            await db.execute(update(SandboxOwnershipRow).where(SandboxOwnershipRow.id==claim[0])
+                .values(updated_at=now()-timedelta(seconds=11),error_code="sandbox_cleanup_failed"))
+        assert not await store.ownership.claim_retained_cleanup("other")
+        async with store.transaction() as db:
+            await db.execute(update(SandboxOwnershipRow).where(SandboxOwnershipRow.id==claim[0])
+                .values(updated_at=now()-timedelta(seconds=11),error_code="sandbox_creation_outcome_unknown"))
+        retry,=await store.ownership.claim_retained_cleanup("cleaner")
+        claim=(retry["id"],"cleaner",retry["claim_generation"])
+        assert not await store.ownership.claim_retained_cleanup("other")
+        with pytest.raises(RuntimeError,match="sandbox_absence_not_proven"):
+            await store.ownership.confirm_absent(*claim,empty_inventory_at=now(),expiry_safety_seconds=30)
         await store.ownership.confirm_absent(*claim,empty_inventory_at=now()+timedelta(seconds=400),
                                              expiry_safety_seconds=30)
         assert await store.claim_ready_turn("worker",30,**settings) is None

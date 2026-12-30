@@ -291,11 +291,13 @@ class SandboxPool:
         async with self._lock:
             handles={value.handle for value in self._attached.values()}
             handles.update(value.handle for value,_ in self._retiring.values())
-        for handle in handles:
-            identity=self.ownership.identity(handle.provider,handle.allocation_id)
+            keys=set(self._pending_allocations)
+        keys.update((handle.provider,handle.allocation_id) for handle in handles)
+        for provider,allocation_id in keys:
+            identity=self.ownership.identity(provider,allocation_id)
             row=await self.ownership.get(identity)
             if row and row["state"]=="RELEASED":
-                await self.forget_absent_allocation(handle.provider,handle.allocation_id)
+                await self.forget_absent_allocation(provider,allocation_id)
 
     async def execution_available(self) -> bool:
         async with self._lock:
@@ -444,16 +446,17 @@ class SandboxPool:
 
     async def _read_retained(self,handle:SandboxHandle)->Sandbox:
         # Only retry a read on the identical handle, never create, bind or execute.
-        try:
-            async with asyncio.timeout(5):
-                return await self.backend.get(handle)
-        except (TimeoutError, SandboxProviderUnavailable):
-            await asyncio.sleep(.25)
-        try:
-            async with asyncio.timeout(10):
-                return await self.backend.get(handle)
-        except TimeoutError as exc:
-            raise SandboxProviderUnavailable("sandbox_lookup_timeout",provider=handle.provider) from exc
+        for delay, timeout in ((0,5), (.25,10), (2,15)):
+            if delay:
+                await asyncio.sleep(delay)
+            try:
+                async with asyncio.timeout(timeout):
+                    return await self.backend.get(handle)
+            except (TimeoutError, SandboxProviderUnavailable) as exc:
+                failure=exc
+        if isinstance(failure, SandboxProviderUnavailable):
+            raise failure
+        raise SandboxProviderUnavailable("sandbox_lookup_timeout",provider=handle.provider) from failure
 
     async def _verify_existing(self,sandbox:Sandbox,*,retained=False)->None:
         current=(await self._read_retained(sandbox.handle) if retained
@@ -666,7 +669,17 @@ class SandboxPool:
                                     provider=desired_profile.provider)
                             existing=None;allocation_id=requested_allocation_id
                 if existing and existing["state"] != "RELEASED":
-                    await self._reserve_user_slot(wait_for_capacity=wait_for_capacity)
+                    # An unanswered create still holds its original local slot.
+                    # A peer recovering the same intent has no such reservation.
+                    existing_key=(existing["provider"],existing["allocation_id"])
+                    async with self._lock:
+                        pending=self._pending_allocations.get(existing_key)
+                    if pending and (pending[0]!=thread_id or
+                            pending[1].compatibility_key!=desired_profile.compatibility_key):
+                        raise SandboxProfileUnavailable("Pending allocation owner/profile mismatch",
+                                                        provider=existing["provider"])
+                    if not pending:
+                        await self._reserve_user_slot(wait_for_capacity=wait_for_capacity)
                     try:
                         sandbox=None
                         if existing["handle"]:
@@ -701,22 +714,26 @@ class SandboxPool:
                         async with self._lock:
                             if self._closed:raise RuntimeError("sandbox_pool_closed")
                             self._attached[thread_id]=sandbox
-                            self._pending_allocations.pop(pending_key,None)
-                            self._retained_allocations.pop(pending_key,None)
+                            self._pending_allocations.pop(existing_key,None)
+                            self._retained_allocations.pop(existing_key,None)
                         acquired("retained")
                         return sandbox
                     except SandboxNotFound:
-                        self._release_user_slot()
-                        self._capacity_changed.set()
-                        handle=(SandboxHandle.from_mapping(existing["handle"])
-                            if existing.get("handle") else None)
-                        if handle is not None:
-                            await self.ownership.confirm_direct_release(handle)
+                        if not pending:
+                            self._release_user_slot()
+                        if not existing.get("handle"):
+                            raise SandboxCreateOutcomeUnknown("Unconfirmed allocation requires reconciliation",
+                                provider=existing["provider"])
+                        handle=SandboxHandle.from_mapping(existing["handle"])
+                        await self.ownership.confirm_direct_release(handle)
+                        if pending:
+                            await self.forget_absent_allocation(*existing_key)
                         if explicit_allocation:
                             raise
                         allocation_id=turn_id
                     except BaseException:
-                        self._release_user_slot()
+                        if not pending:
+                            self._release_user_slot()
                         raise
 
             async with self._lock:

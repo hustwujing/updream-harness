@@ -442,6 +442,18 @@ class SandboxOwnership:
         if not owner or not 1 <= limit <= 100 or not 1 <= lease_seconds <= 300:
             raise ValueError("sandbox_cleanup_claim_invalid")
         timestamp = now()
+        # A new head can arrive during the previous 60 s backoff. Only accelerate
+        # inconclusive inventory reads, never provider failures or live claims.
+        waiting = select(ThreadRow.id).join(TurnRow, TurnRow.id == ThreadRow.active_turn_id).where(
+            ThreadRow.id == SandboxOwnershipRow.thread_id,
+            ThreadRow.owner_id == SandboxOwnershipRow.owner_id,
+            ThreadRow.archived_at.is_(None), TurnRow.thread_id == ThreadRow.id,
+            TurnRow.state == TurnState.QUEUED.value, TurnRow.admitted_at.is_(None),
+            TurnRow.cancel_requested.is_(False)).exists()
+        expedited = ((SandboxOwnershipRow.state == "DELETE_PENDING")
+            & (SandboxOwnershipRow.error_code == "sandbox_creation_outcome_unknown")
+            & (SandboxOwnershipRow.updated_at <= timestamp - timedelta(seconds=10))
+            & waiting)
         async with self.core.transaction() as db:
             rows = (await db.scalars(select(SandboxOwnershipRow).where(
                 SandboxOwnershipRow.namespace == self.namespace,
@@ -458,7 +470,7 @@ class SandboxOwnership:
                 or_(SandboxOwnershipRow.claim_expires_at.is_(None),
                     SandboxOwnershipRow.claim_expires_at <= timestamp),
                 or_(SandboxOwnershipRow.next_attempt_at.is_(None),
-                    SandboxOwnershipRow.next_attempt_at <= timestamp))
+                    SandboxOwnershipRow.next_attempt_at <= timestamp, expedited))
                 .order_by(SandboxOwnershipRow.created_at).limit(limit).with_for_update(
                     of=SandboxOwnershipRow, skip_locked=True))).all()
             for row in rows:

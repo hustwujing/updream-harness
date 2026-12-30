@@ -721,6 +721,10 @@ async def test_replacement_pool_reconciles_lost_create_reply_without_resubmit(tm
         record = await ledger.get(ledger.identity(backend.provider, "lost-reply"))
         assert record["state"] == "LIVE" and record["handle"]["sandbox_id"] == sandbox.id
         await replacement.release(sandbox, keep_attached=False)
+        assert old._user_slots.locked()
+        await old._reconcile_released_local()
+        await old._reconcile_released_local()
+        assert not old._pending_allocations and old._user_slots._value==1
     finally:
         await old.close(preserve_sandbox_keys=set(await old.managed_sandbox_keys()))
         if replacement:
@@ -848,4 +852,34 @@ async def test_replacement_pool_retires_incompatible_durable_thread_sandbox(tmp_
     finally:
         if not first._closed:await first.close()
         if replacement:await replacement.close()
+        await core.close()
+
+
+async def test_lost_create_response_adopts_same_slot_at_capacity(tmp_path,monkeypatch):
+    from sandbox_harness.common.contracts.sandbox_contracts import SandboxCreateOutcomeUnknown
+    from sandbox_harness.common.sandbox.pool import SandboxPool
+    core,ledger,backend,thread,_=await setup_owned(tmp_path)
+    pool=SandboxPool(backend,{h:"image" for h in Harness},{h:0 for h in Harness},
+                     ownership=ledger,max_sandboxes=1,provision_ttl_seconds=120)
+    created=[]
+    create=backend.create
+    async def drop(request):
+        assert request.ttl_seconds==120
+        created.append(await create(request))
+        raise SandboxCreateOutcomeUnknown("response lost")
+    monkeypatch.setattr(backend,"create",drop)
+    async def acquire():
+        return await pool.acquire(thread_id=thread.id,turn_id="allocation",harness=Harness.CODEX,
+                                  environment={},ownership_owner_id="owner",wait_for_capacity=False)
+    try:
+        with pytest.raises(SandboxCreateOutcomeUnknown):
+            await acquire()
+        assert pool._user_slots.locked()
+        sandbox=await acquire()
+        assert created==[sandbox] and backend.renewed
+        assert not pool._pending_allocations and pool._user_slots.locked()
+        await pool.release(sandbox,keep_attached=False)
+        assert pool._user_slots._value==1
+    finally:
+        await pool.close()
         await core.close()

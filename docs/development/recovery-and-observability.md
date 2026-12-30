@@ -3,7 +3,7 @@
 ## Primary sandbox allocation
 
 The Primary Turn's first persisted allocation phase starts
-`SANDBOX_HARNESS_PRIMARY_SANDBOX_ALLOCATION_TIMEOUT_SECONDS` (default 120).
+`SANDBOX_HARNESS_PRIMARY_SANDBOX_ALLOCATION_TIMEOUT_SECONDS` (default 60).
 The budget covers capacity waits, create and reconciliation across Worker
 takeover. Queue time before allocation is excluded. An uncertain create emits
 `reconciling_sandbox` and subsequent observations reuse the original allocation.
@@ -701,8 +701,14 @@ tests/test_runtime_client.py.
 
 ### Sandbox allocation safety and reporting
 
-Cold Primary sandboxes with durable ownership use the shorter of the normal
-lifetime and `allocation_provision_ttl_seconds` during creation. Persist the
+Cold Primary sandboxes with durable ownership cap the normal lifetime and
+`allocation_provision_ttl_seconds` at `primary_sandbox_provision_ttl_seconds`
+(default 120 s). Job provisioning keeps its own 300 s default. During an
+uncertain create the Broker revisits the same intent after each observation
+with `primary_sandbox_reconcile_seconds` (default 5 s) between attempts, within the original deadline. After terminalization, a queued
+head caps the interval after an inconclusive empty inventory at 10 s.
+Transport failures retain normal backoff. Never infer absence until a
+successful scoped empty read after the frozen lifetime plus safety window. Persist the
 handle before renewing to normal lifetime and binding to a Turn. The stored
 creation request remains authoritative across a rollout. When a Provider
 result is unknown, do not shorten the lifetime already recorded. Continue

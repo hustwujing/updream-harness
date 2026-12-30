@@ -2277,3 +2277,49 @@ async def test_request_only_broker_wakes_separate_live_writer_before_completion(
         store.events=None
         await worker.close()
         await store.close()
+
+
+@pytest.mark.parametrize('cancel',[False,True])
+async def test_late_primary_at_full_capacity_recovers_once_or_cancels(tmp_path,cancel):
+    from sandbox_harness.common.db.core import CoreRepository
+    class LostResponse(FakeSandboxBackend):
+        creates=0
+        async def create(self,request):
+            self.creates+=1
+            await super().create(request)
+            raise SandboxCreateOutcomeUnknown("lost")
+    class CountingRuntime(Runtime):
+        runs=0
+        async def run(self,sandbox,**kwargs):
+            self.runs+=1
+            async for event in super().run(sandbox,**kwargs):yield event
+    backend=LostResponse()
+    settings=Settings(data_root=tmp_path,backend="fake",gateway_signing_key="k"*32,
+        primary_sandbox_reconcile_seconds=1,session_keepalive_seconds=0)
+    core=CoreRepository("sqlite+aiosqlite:///"+str(tmp_path/"late.db"),namespace=backend.namespace)
+    await core.initialize()
+    pool=SandboxPool(backend,{h:"" for h in Harness},{h:0 for h in Harness},max_sandboxes=1,
+        ownership=core.ownership,provision_ttl_seconds=settings.primary_sandbox_provision_ttl_seconds)
+    runtime=CountingRuntime()
+    catalog=HarnessCatalog()
+    broker=Broker(settings,core,ObjectStore(tmp_path/"objects"),pool,runtime,catalog)
+    try:
+        profile=catalog.resolve("codex","gpt-5.6","standard")
+        thread=await core.create_thread(ThreadCreate(harness=Harness.CODEX,model=profile.model),profile,"owner")
+        turn=await broker.submit(thread.id,TurnCreate(message="start",idempotency_key="lost-create"))
+        task=broker.tasks[turn.id]
+        async with asyncio.timeout(5):
+            while (await core.latest_turn_environment_phases([turn.id])).get(turn.id,{}).get(
+                    "environment_phase")!="reconciling_sandbox":
+                await asyncio.sleep(.01)
+        if cancel:
+            await core.request_turn_cancel(turn.id)
+        await asyncio.wait_for(task,7)
+        final=await core.get_turn(turn.id)
+        assert backend.creates==1
+        assert runtime.runs==(0 if cancel else 1)
+        assert final.state==(TurnState.CANCELLED if cancel else TurnState.COMPLETED),final.error_code
+    finally:
+        await broker.close()
+        await pool.close()
+        await core.close()
