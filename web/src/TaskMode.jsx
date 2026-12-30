@@ -3,7 +3,8 @@ import {Menu,PanelsTopLeft,X as CloseMenu} from 'lucide-react';
 import brand from './assets/brand/vela-mark.svg?no-inline';
 import {formatDuration,timestamp} from './activity-time';
 import {failureText,errorPhaseLabels} from './failure-display';
-import {distinctAttachments} from './attachment-names';
+import {distinctAttachments,attachmentLimits,checkAttachments} from './attachment-names';
+import AttachmentPicker from './AttachmentPicker';
 import React,{useEffect,useRef,useState} from 'react';
 import {ArrowLeft,ClipboardList,Paperclip,Play} from 'lucide-react';
 import {api,apiUrl,ensureSession,getHarnessCatalog,upload} from './api';
@@ -323,6 +324,7 @@ function TaskAction({taskId,action,onRespond,busy,position,total,submission}){
 
 export default function TaskMode(){
  const [casesKey,setCasesKey]=useState(''),[title,setTitle]=useState(''),[message,setMessage]=useState(''),[files,setFiles]=useState([]);
+ const [limits,setLimits]=useState(()=>attachmentLimits());
  const [catalog,setCatalog]=useState([]),[harness,setHarness]=useState(''),[operations,setOperations]=useState([]);
  const [priority,setPriority]=useState(1),[maxPriority,setMaxPriority]=useState(1);
  const [polling,setPolling]=useState({list_min_ms:10000,list_max_ms:30000,
@@ -349,6 +351,7 @@ export default function TaskMode(){
    const [rows,history,taskCatalog]=await Promise.all([
     getHarnessCatalog(),api('tasks'),api('tasks/catalog')]);
    const active=rows.filter(row=>row.available!==false);
+   setLimits(attachmentLimits(taskCatalog.attachment_limits));
    setCatalog(active);setTasks(history.items);setTaskCursor(history.next_cursor||'');
    setTasksHasMore(Boolean(history.has_more));setOperations(taskCatalog.operations||[]);
    if(taskCatalog.polling)setPolling(current=>({...current,...taskCatalog.polling}));
@@ -503,6 +506,8 @@ export default function TaskMode(){
   setFormError('');
  }
  async function uploadAttachments(entries){
+  const failure=checkAttachments(entries.map(item=>item.file),limits);
+  if(failure)throw new Error(failure);
   const results=new Map(entries.filter(entry=>entry.remote).map(entry=>[entry.id,entry.remote]));
   const pending=entries.filter(entry=>!entry.remote);let cursor=0;const failures=[];
   const update=(id,values)=>setFiles(current=>current.map(entry=>entry.id===id?{...entry,...values}:entry));
@@ -514,7 +519,7 @@ export default function TaskMode(){
     }catch(error){failures.push(entry.file.name);update(entry.id,{status:'failed',error:error.message||'上传失败'});}
    }
   }
-  await Promise.all(Array.from({length:Math.min(3,pending.length)},worker));
+  await Promise.all(Array.from({length:Math.min(limits.parallel,pending.length)},worker));
   if(failures.length)throw new Error(`${failures.length} 个附件上传失败，请再次提交重试。`);
   return entries.map(entry=>results.get(entry.id));
  }
@@ -635,11 +640,13 @@ export default function TaskMode(){
      <label>任务要求<textarea ref={input} rows={7} required value={message} disabled={busy}
       onChange={event=>{setMessage(event.target.value);request.current=null}}/></label>
      {previous&&<button type="button" className="vela-undo" disabled={busy} onClick={()=>{fillDraft(previous);setPrevious(null)}}>恢复原草稿</button>}
-     <label className="task-file"><Paperclip size={16}/>{files.some(entry=>entry.status==='uploading')?'正在上传附件':'添加附件'}
-      <input type="file" multiple disabled={busy} onChange={event=>{
-       const selected=distinctAttachments([...event.target.files],files.map(entry=>entry.file.name));
-       setFiles([...files,...selected.map(fileEntry)]);setFormError('');request.current=null;event.target.value='';
-      }}/></label>
+     <AttachmentPicker task limits={limits} disabled={busy} files={files} onFiles={selection=>{
+       const failure=checkAttachments([...files.map(e=>e.file),...selection],limits);
+       if(failure){setFormError(failure);return}
+       const selected=distinctAttachments(selection,files.map(entry=>entry.file.name));
+       setFiles([...files,...selected.map(fileEntry)]);setFormError('');request.current=null;
+     }}/>
+     {files.length>0&&<div className="batch-count">附件 {files.length} / {limits.count}</div>}
      {files.map((entry,index)=><div className={'task-attachment '+entry.status} key={entry.id}>
       <span>{entry.file.name}<small title={entry.error}>{entry.status==='uploading'?
        `上传中 ${entry.percent||0}% · ${formatBytes(entry.loaded)}/${formatBytes(entry.total)}`:

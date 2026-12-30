@@ -17,6 +17,25 @@ CHUNK_BYTES = 1024 * 1024
 MAX_AGE_SECONDS = 6 * 3600
 
 
+# These paths are relative to the archive, never matched by basename.
+# Skip both the generated plugin tree and its cache-validity marker.
+_REGENERATED=(
+    ("state","home",".cache","pkg"),
+    ("state","codex",".tmp","plugins"),
+    ("state","codex",".tmp","plugins.sha"),
+    ("state","claude","telemetry"),
+)
+
+
+def disposable_state(parts: tuple[str,...]) -> bool:
+    if any(parts[:len(prefix)]==prefix for prefix in _REGENERATED):
+        return True
+    # Only the diagnostic database family is disposable. Session, thread
+    # history, memory and all other databases retain their WAL and SHM.
+    return (len(parts)==3 and parts[:2]==("state","codex") and
+            parts[2] in {"logs_2.sqlite","logs_2.sqlite-wal","logs_2.sqlite-shm","logs_2.sqlite-journal"})
+
+
 class CheckpointSnapshots:
     def __init__(self, workspace: Path, persistent: tuple[str, ...], root: Path,
                  maximum: int):
@@ -45,6 +64,8 @@ class CheckpointSnapshots:
             if member.issym() or member.islnk() or member.isdev():
                 return None
             parts = PurePosixPath(member.name).parts
+            if disposable_state(parts):
+                return None
             if len(parts) >= 2 and parts[0] == "project" and parts[1] in {
                     "assets", "artifacts", "outputs"}:
                 return None

@@ -46,7 +46,7 @@ from .skills import (clear_materialized_skills,clear_materialized_user_skills,
 from .state import runtime_state_dir
 from .project_uploads import ProjectUploads, CHUNK_BYTES
 from .event_journal import ExecutionEventJournal
-from .checkpoint_snapshots import CheckpointSnapshots
+from .checkpoint_snapshots import CheckpointSnapshots, disposable_state
 from .persistent_workspace import PersistentWorkspaceMirror
 from .projectfs_manager import (GatewayProjectFileFetcher,ProjectFSManager,
     projectfs_activity_events)
@@ -1741,7 +1741,7 @@ def create_app() -> FastAPI:
                 raise tarfile.FilterError("Invalid checkpoint member") from exc
             if path.parts[0] not in PERSISTENT:
                 raise tarfile.FilterError("Invalid checkpoint member")
-            if member.issym() or member.islnk() or member.isdev():
+            if member.issym() or member.islnk() or member.isdev() or disposable_state(path.parts):
                 return None
             current = WORKSPACE
             for part in path.parts[:-1]:
@@ -2275,7 +2275,8 @@ def create_app() -> FastAPI:
             model = os.environ.get("HARNESS_MODEL", "default")
             os.environ["HARNESS_REASONING_EFFORT"] = value.reasoning_effort
             selected = command(harness, model, value.native_thread_id)
-            environment = {**os.environ, **selected.environment, "HOME": "/workspace/state/home", "PWD": "/workspace/project"}
+            environment = {**os.environ, **selected.environment, "HOME": "/workspace/state/home", "PWD": "/workspace/project",
+                "XDG_CACHE_HOME": str(WORKSPACE / "tmp" / "xdg-cache")}
             Path(environment["HOME"]).mkdir(parents=True, exist_ok=True)
             process = await asyncio.create_subprocess_exec(*selected.argv, cwd=WORKSPACE / "project", env=environment,
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,

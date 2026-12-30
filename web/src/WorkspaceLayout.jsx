@@ -67,12 +67,17 @@ export function useWorkspace(thread){
 
 // Keep the last active content mounted until its exit finishes. Changes to
 // elapsed time, labels and workspace tabs must not restart the transition.
-export function StatusChip({running,mobile,expanded,onToggle,children}){
+export function StatusChip({running,skipEntry=false,mobile,expanded,onToggle,children}){
  const button=useRef(null),motion=useRef(null),last=useRef(null);
  const [mounted,setMounted]=useState(running);
+ const openingActive=useRef(skipEntry&&running);
+ // A filled animation retains the detached button when switching active threads.
+ useLayoutEffect(()=>()=>{motion.current?.cancel();motion.current=null},[]);
  useLayoutEffect(()=>{if(running)last.current=children},[running,children]);
  useLayoutEffect(()=>{
   const el=button.current;
+  // An already running turn does not start again on a rapid thread switch.
+  if(openingActive.current){openingActive.current=false;return}
   if(!el)return;
   if(running)setMounted(true);
   if(!el.animate||matchMedia('(prefers-reduced-motion: reduce)').matches){

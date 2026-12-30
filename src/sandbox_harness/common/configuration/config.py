@@ -353,6 +353,8 @@ class Settings(ConnectionPoolSettings):
     job_allocation_poll_seconds: float = Field(default=1, ge=0.1, le=60)
     orphan_reaper_seconds: int = Field(default=60, ge=15, le=3600)
     platform_leader_lease_seconds: int = Field(default=30, ge=6, le=300)
+    max_attachment_count: int = Field(default=64,ge=1,le=64,
+        description="每次消息、追加输入或独立任务允许的附件数，不能超过 Runtime 协议上限 64。")
     max_attachment_bytes: int = Field(default=512 * 1024 * 1024, ge=1)
     max_artifact_bytes: int = Field(default=2 * 1024 * 1024 * 1024, ge=1)
     max_checkpoint_bytes: int = Field(default=4 * 1024 * 1024 * 1024, ge=1)

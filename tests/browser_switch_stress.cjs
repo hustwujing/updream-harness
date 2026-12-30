@@ -45,6 +45,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   assert.equal(await p.locator('.user-message').filter({hasText:'Message'+(1-which)}).count(),0);
   if([9,29,59,119,179].includes(i)){
    await p.waitForTimeout(450);
+   assert.ok(await p.locator('.top-actions .status-chip').count()<=1,'thread switch retained a stale status chip');
    assert.ok(lastPanel?.includes(threads[which]),"the settled thread must receive its panels");
    await session.send('HeapProfiler.collectGarbage');
    let m=Object.fromEntries((await session.send('Performance.getMetrics')).metrics.map(v=>[v.name,v.value]));

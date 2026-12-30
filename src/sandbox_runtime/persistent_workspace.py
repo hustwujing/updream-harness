@@ -12,6 +12,8 @@ import stat
 import tarfile
 import uuid
 
+from .checkpoint_snapshots import disposable_state
+
 
 class PersistentWorkspaceMirror:
     def __init__(self,workspace:Path,build_archive,*,require_mount:bool=True):
@@ -122,7 +124,7 @@ class PersistentWorkspaceMirror:
                 or not path.parts or path.parts[0] not in {'project','state'}
                 or member.issym() or member.islnk() or member.isdev()):
             raise tarfile.FilterError('checkpoint_archive_invalid')
-        return member
+        return None if disposable_state(path.parts) else member
 
     def _restore(self,digest:str,size:int)->bool:
         archive,manifest=self._paths(digest)

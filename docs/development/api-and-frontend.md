@@ -205,8 +205,10 @@ must not depend on Redis.
   audio, video, PDF, text, Word, Excel and GLB. Presentation preview uses a
   task-scoped owner-checked conversion endpoint. Raw HTML Artifacts are never
   framed directly; interactive output requires the isolated site protocol.
-- Task-mode attachment selection accepts up to the existing 64-item Turn
-  contract, numbers NFC-equivalent filenames before upload, and
+- Chat and task mode share SANDBOX_HARNESS_MAX_ATTACHMENT_COUNT (1–64, default 64)
+  via session and task catalog. Mobile offers mixed files, photos and confirmed
+  local ZIP import (64 MiB compressed and expanded). Repeated selections append.
+  Task mode numbers NFC-equivalent filenames before upload and
   displays per-file pending/uploading/succeeded/failed state beside the submit
   controls. Submission uploads at most three files concurrently; successful
   uploads are retained when a failed item is retried.

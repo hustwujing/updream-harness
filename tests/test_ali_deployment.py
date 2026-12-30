@@ -52,7 +52,9 @@ def test_ali_environment_regenerates_service_secrets_and_isolates_paths():
         "SANDBOX_HARNESS_DATA_ROOT":"/data2/wujing03/sandbox-harness-platform-parallel/.data",
     }
     tokens=iter(("db-secret","gateway-secret","control-secret","session-secret","gpu-secret","task-client-secret"))
+    source["SANDBOX_HARNESS_MAX_ATTACHMENT_COUNT"]="18"
     values=configure.build_environment(source,token=lambda:next(tokens))
+    assert values["SANDBOX_HARNESS_MAX_ATTACHMENT_COUNT"]=="18"
     assert values["SANDBOX_HARNESS_BACKEND"]=="opensandbox"
     assert values["SANDBOX_HARNESS_DATA_ROOT"]==str(ALI_ROOT/".data")
     assert values["SANDBOX_HARNESS_NAMESPACE"]=="sandbox-harness-platform-parallel-ali-wujing02"

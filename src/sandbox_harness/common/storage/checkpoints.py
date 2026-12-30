@@ -18,6 +18,7 @@ def verify_checkpoint_archive(path:Path,*,expected_size:int,expected_sha256:str,
     with path.open('rb') as stream:actual=hashlib.file_digest(stream,'sha256').hexdigest()
     if actual!=expected_sha256:raise ValueError('checkpoint_archive_invalid')
     members={};roots=set();native_present=None;integrity=None
+    areas={key:0 for key in ("project","home","codex","claude","dsh","other_state")}
     try:
         with tarfile.open(path,'r:*') as archive:
             for member in archive.getmembers():
@@ -28,6 +29,10 @@ def verify_checkpoint_archive(path:Path,*,expected_size:int,expected_sha256:str,
                         or member.issym() or member.islnk() or member.isdev()):
                     raise ValueError('checkpoint_archive_invalid')
                 roots.add(pure.parts[0]);members[pure.as_posix()]=member
+                group="project" if pure.parts[0]=="project" else (
+                    pure.parts[1] if len(pure.parts)>1 and pure.parts[1] in {"home","codex","claude","dsh"}
+                    else "other_state")
+                areas[group]+=member.offset_data-member.offset+((member.size+511)//512)*512
             if roots!={'project','state'}:raise ValueError('checkpoint_archive_invalid')
             if harness=='codex' and native_thread_id:
                 sqlite_name='state/codex/state_5.sqlite'
@@ -53,6 +58,6 @@ def verify_checkpoint_archive(path:Path,*,expected_size:int,expected_sha256:str,
     except (OSError,sqlite3.Error,tarfile.TarError) as exc:
         raise ValueError('checkpoint_archive_invalid') from exc
     return {'archive_sha256':actual,'archive_size':expected_size,
-        'member_count':len(members),'roots':sorted(roots),
+        'member_count':len(members),'roots':sorted(roots),'area_bytes':areas,
         'native_integrity':integrity or 'not_applicable',
         'native_thread_id_present':native_present}

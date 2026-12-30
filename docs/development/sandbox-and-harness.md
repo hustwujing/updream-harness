@@ -425,3 +425,12 @@ candidate gate adds a separate real read-only Reviewer against a saved child
 candidate. These two live gates use real model tokens. Unit cases separately
 check security reinjection on appended and resumed DeepSeek inputs, unchanged
 fallback behavior and failure uncertainty.
+
+### Checkpoint cache policy
+
+Use checkpoint_snapshots.disposable_state for archive creation and both restore
+paths. Skip the DeepSeek package cache, Codex temporary plugin tree and stamp,
+Codex diagnostic logs database and Claude telemetry. Preserve native history,
+session databases and their journals. Old checkpoints shrink on the next
+successful publication. Inspect verification_json.area_bytes for growth by
+workspace area without collecting filenames or file contents.

@@ -142,7 +142,7 @@ def test_wj_requires_account_while_direct_ingress_remains_anonymous(tmp_path):
         assert COOKIE in direct.cookies
         client.cookies.clear()
         required=client.get('/api/session',headers={'X-Updream-Ingress':'wj'})
-        assert required.json()=={'ready':True,'ingress':'wj','authentication_required':True,'authenticated':False,'user':None}
+        assert required.json()=={'attachment_limits':direct.json()['attachment_limits'],'ready':True,'ingress':'wj','authentication_required':True,'authenticated':False,'user':None}
         assert COOKIE not in required.cookies
         unknown=client.get('/api/threads',headers={'X-Updream-Ingress':'unknown'})
         assert unknown.status_code==401 and COOKIE not in unknown.cookies

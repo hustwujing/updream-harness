@@ -31,3 +31,37 @@ export function distinctAttachments(selected,existing=[]){
   }
  });
 }
+
+export function attachmentLimits(policy){
+ const count=Number(policy?.count),bytes=Number(policy?.bytes),parallel=Number(policy?.parallel);
+ return {
+  count:Number.isInteger(count)&&count>0?Math.min(64,count):64,
+  bytes:Number.isSafeInteger(bytes)&&bytes>0?bytes:512*1024*1024,
+  parallel:Number.isInteger(parallel)&&parallel>0?Math.min(3,parallel):2
+ };
+}
+
+export function checkAttachments(files,limits){
+ if(files.length>limits.count)return `每条消息最多添加 ${limits.count} 个附件，本次共选了 ${files.length} 个，请分批发送。`;
+ if(files.reduce((total,f)=>total+f.size,0)>limits.bytes)
+  return `附件总大小不能超过 ${Math.round(limits.bytes/1048576*100)/100} MB，请分批发送。`;
+ return '';
+}
+
+// Share the cap across successive selections, drops, paste and retries.
+export function uploadQueue(){
+ const pending=[],ids=new Set();
+ let busy=0;
+ function pump(){
+  while(pending.length&&busy<pending[0].width){
+   const {item,run,valid}=pending.shift();
+   if(!valid(item)){ids.delete(item.id);continue}
+   busy++;
+   Promise.resolve().then(()=>run(item)).finally(()=>{busy--;ids.delete(item.id);pump()});
+  }
+ }
+ return (item,width,valid,run)=>{
+  if(ids.has(item.id))return;
+  ids.add(item.id);pending.push({item,width,valid,run});pump();
+ };
+}

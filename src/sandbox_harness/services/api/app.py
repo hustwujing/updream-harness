@@ -1033,10 +1033,17 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         except KeyError:
             raise HTTPException(404, "Site project not found")
 
+    attachment_limits={"count":settings.max_attachment_count,"bytes":settings.max_attachment_bytes,
+        "parallel":min(3,admission.limits["upload"])}
+
+    def check_attachment_count(value):
+        if len(value.attachments)>settings.max_attachment_count:
+            raise HTTPException(422,"attachment_count_limit")
+
     @app.get("/api/session")
     async def session_ready(request: Request):
         account = request.state.account
-        return {"ready": True, "ingress": request.state.ingress,
+        return {"ready": True, "ingress": request.state.ingress,"attachment_limits":attachment_limits,
             "authentication_required": request.state.ingress == "wj" and not account,
             "authenticated": bool(account),
             "user": account.model_dump(mode="json") if account else None}
@@ -1581,6 +1588,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     async def create_turn(thread_id: str, value: ChatTurnCreate, request: Request):
         if not await store.get_visible_thread(thread_id, request.state.owner_id):
             raise HTTPException(404, "Thread not found")
+        check_attachment_count(value)
         if not await store.attachments_owned(request.state.owner_id, value.attachments):
             raise HTTPException(404, "Attachment not found")
         try:
@@ -1841,6 +1849,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         turn = await store.get_turn_for_owner(turn_id, request.state.owner_id)
         if not turn:
             raise HTTPException(404, "Turn not found")
+        check_attachment_count(value)
         if not await store.attachments_owned(request.state.owner_id, value.attachments):
             raise HTTPException(404, "Attachment not found")
         if sum(item.size for item in value.attachments) > settings.max_attachment_bytes:
@@ -2591,7 +2600,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             "max_priority",settings.turn_priority_levels)) if client_id
             else settings.turn_priority_levels)
         harnesses = [row for row in catalog.public() if row.get("available") is not False]
-        return {"harnesses":harnesses,"max_priority":maximum_priority,
+        return {"harnesses":harnesses,"max_priority":maximum_priority,"attachment_limits":attachment_limits,
             "polling":{"list_min_ms":settings.task_poll_list_min_milliseconds,
                 "list_max_ms":settings.task_poll_list_max_milliseconds,
                 "hidden_min_ms":settings.task_poll_hidden_min_milliseconds,
@@ -2624,6 +2633,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         if hasattr(request.state, "task_appid") and value.extern_user_id is None:
             raise HTTPException(422, "extern_user_id_required")
         owner_id, client_id = await task_principal(request, value.extern_user_id, create=True)
+        check_attachment_count(value)
         if not await store.attachments_owned(owner_id, value.attachments):
             raise HTTPException(404, "attachment_not_found")
         if sum(item.size for item in value.attachments) > settings.max_attachment_bytes:
