@@ -38,6 +38,11 @@ const assert=require('node:assert/strict');
    await page.goto((process.env.TEST_BASE_URL||'http://127.0.0.1:24767/')+'?thread=follow');
 
    await page.waitForFunction(()=>window.stream?.events.model_character_progress);
+   const avatar=page.locator('.agent-avatar[data-running]');
+   await avatar.waitFor();
+   assert.equal(await avatar.evaluate(el=>getComputedStyle(el).animationName),'avatar-breathe');
+   assert.equal(await page.locator('.agent-message.streaming .agent-copy').first()
+    .evaluate(el=>getComputedStyle(el,'::after').content),'none');
    const progress=page.getByLabel('查看执行进度',{exact:true});
    if(await progress.getAttribute('aria-expanded')!=='true')await progress.click();
    await page.waitForTimeout(750);
@@ -70,6 +75,10 @@ const assert=require('node:assert/strict');
    assert.equal(stats.typed,20);assert.ok(stats.tail);
    assert.equal(stats.total,'20000');
    assert.ok(stats.long<8,'most updates must not block animation for 50ms');
+   thread.latest_turn_state=turns.at(-1).state=width<700?"AWAITING_USER":"COMPLETED";
+   await page.evaluate(()=>window.stream.events.state({lastEventId:"9999"}));
+   await avatar.waitFor({state:"detached",timeout:6000});
+   assert.equal(await page.locator(".agent-avatar").last().evaluate(el=>getComputedStyle(el).animationName),"none");
    assert.deepEqual(errors,[]);
    await page.close();
   }

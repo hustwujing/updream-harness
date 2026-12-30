@@ -123,3 +123,15 @@
  .run-panel .activity-row time{grid-column:2;justify-self:start;padding:0;background:transparent;font-size:11px}
  .run-panel .activity-row small{font-size:12px}
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .agent-message .agent-avatar[data-running] {
+    animation: avatar-breathe 2s ease-in-out infinite;
+  }
+  @keyframes avatar-breathe {
+    50% {
+      border-color: #36ad99;
+      box-shadow: 0 0 0 4px #3ac7ab38, 0 5px 18px #0d756424;
+    }
+  }
+}

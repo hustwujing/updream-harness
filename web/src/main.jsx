@@ -358,11 +358,12 @@ const TranscriptTurn=React.memo(function TranscriptTurn({group,turn,inDock,proje
  const active=turn&&!terminalStates.has(turn.state);
  const artifacts=group.items.filter(item=>item.type==='artifact');
  const exchanges=turnExchanges(group.items);
+ const runningReply=turn?.state==='RUNNING'?exchanges.findLastIndex(exchange=>exchange.replies.length>0):-1;
  return <section className="turn">
   {exchanges.map(({id,user,replies,artifacts:files},position)=><React.Fragment key={id}>
    {user&&<UserMessage item={user} turn={turn} onArtifact={onArtifact}/>}
    {replies.map((item,index)=><div className={`agent-message ${item.status==='in_progress'?'streaming':''}`} key={item.id}>
-    {index===0?<div className="agent-avatar"><HarnessIcon harness={turn?.harness}/></div>:<div className="agent-avatar-spacer" aria-hidden="true"/>}
+    {index===0?<div className="agent-avatar" data-running={position===runningReply||undefined}><HarnessIcon harness={turn?.harness}/></div>:<div className="agent-avatar-spacer" aria-hidden="true"/>}
     <TranscriptMarkdown streaming={Boolean(!readingHistory&&active&&item.status==='in_progress')}
      text={item.summary} artifacts={artifacts} files={projectFiles||[]} onPreview={onArtifact}/>
    </div>)}
