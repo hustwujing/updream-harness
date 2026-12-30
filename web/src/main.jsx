@@ -8,7 +8,7 @@ import AttachmentPicker from './AttachmentPicker';
 import ToolFailure, {laterSuccessfulCommands} from './ToolFailure';
 import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {Archive,ArchiveRestore,ArrowDown,AudioLines,Box,ChevronDown,ChevronRight,CircleAlert,CircleCheck,CircleX,Clock3,Download,ExternalLink,EyeOff,File,Film,Globe2,Image as ImageIcon,KeyRound,LoaderCircle,LogIn,LogOut,Maximize2,Minimize2,Menu,MessageSquare,Paperclip,PanelRight,Pause,Pencil,Play,Plus,RotateCcw,Search,Send,Square,Trash2,Upload,UserRound,Workflow,X} from 'lucide-react';
+import {Archive,ArchiveRestore,ArrowDown,AudioLines,Box,ChevronDown,ChevronUp,ChevronRight,CircleAlert,CircleCheck,CircleX,Clock3,Download,ExternalLink,EyeOff,File,Film,Globe2,Image as ImageIcon,KeyRound,LoaderCircle,LogIn,LogOut,Maximize2,Minimize2,Menu,MessageSquare,Paperclip,PanelRight,Pause,Pencil,Play,Plus,RotateCcw,Search,Send,Square,Trash2,Upload,UserRound,Workflow,X} from 'lucide-react';
 import {coverItemTurns,activateSiteVersion,apiUrl,appendTurnInput,cancelBackgroundJob,cancelMediaBatch,cancelMediaDraft,cancelSiteDraft,compareProjectFiles,confirmJobGroupDraft,confirmMediaBatch,confirmMediaDraft,confirmSiteDraft,createPortGrant,createThread,createTurn,deleteAccountAvatar,deleteProjectFile,deleteThread,editJobGroupDraft,ensureSession,getHarnessCatalog,getMediaJob,getThreadPause,installUserSkillArtifact,interruptTurn,listBackgroundJobs,listInteractions,recentItems,threadOverview,workspaceSection,toolItem,HISTORY_PAGE,listJobGroupDrafts,listJobWaits,listMediaDrafts,listMediaJobs,listProjectFiles,listSiteDrafts,listSiteJobs,listSiteProjects,listThreads,listTurnProjectFiles,listUserSkills,loginAccount,pauseThread,registerAccount,rejectJobGroupDraft,resumeThread,retrySiteJob,revokePortGrant,logoutAccount,markThreadRead,projectFileHistory,refreshMediaJob,renameProjectFile,respondInteraction,restoreProjectFile,setThreadArchived,stopAllThread,stopBackgroundService,unpublishSite,updateAccountProfile,getAccountTurnPriority,updateAccountTurnPriority,upload,uploadAccountAvatar,uploadProjectFile,cancelMediaJob} from './api';
 import {passwordError,passwordHint,repeatError,usernameError,usernameHint} from './account-fields';
 import MediaPreview from './MediaPreview';
@@ -21,7 +21,7 @@ import claudeIcon from './assets/harness/claude.svg';
 import deepseekIcon from './assets/harness/deepseek.ico';
 import {activityTiming,formatDuration,timestamp} from './activity-time';
 import {indexModelActivityRounds,modelActivityTitle,modelCharacterTotals} from './harness-model-rounds';
-import {mediaSource,previewKind,previewable} from './file-preview';
+import {attachmentMime,mediaSource,previewKind,previewable} from './file-preview';
 import {visibleNetworkAccess} from './network-access';
 import {attachWJ} from './wj';
 import {coversTextDelta,jobWaitCounts,groupTranscriptItems,mergeLiveTranscript,mergeModelCharacterProgress,recordLiveTranscript,recordModelCharacterProgress} from './live-transcript';
@@ -36,6 +36,7 @@ import './mobile.css';
 import './enhancements.css';
 import './vela.css';
 import './studio.css';
+import './sent-files.css';
 import './examples.css';
 import './surfaces.css';
 import './workspace-layout.css';
@@ -239,17 +240,37 @@ function JobWaitSteps({waits}){
  })}</div>;
 }
 
-function mediaArtifact(item){const value={name:item.summary,mime:item.payload?.mime||''},kind=previewKind(value);return ['image','video','model3d','site','pdf','presentation','document','spreadsheet'].includes(kind)}
-function artifactSize(item){const size=item.payload?.size||0;return size>=1048576?`${(size/1048576).toFixed(1)} MB`:size?`${Math.max(1,Math.ceil(size/1024))} KB`:''}
+function mediaArtifact(item){const value={name:item.summary,mime:item.payload?.mime||'',source:item.attachmentUrl?'attachment':'artifact'},kind=previewKind(value);return ['image','video','model3d','site','pdf','presentation','document','spreadsheet'].includes(kind)}
+function artifactSize(item){const size=item.payload?.size||0;return item.attachmentUrl?uploadBytes(size):size>=1048576?`${(size/1048576).toFixed(1)} MB`:size?`${Math.max(1,Math.ceil(size/1024))} KB`:''}
 const uploadBytes=value=>{const size=Number(value)||0;return size>=1073741824?`${(size/1073741824).toFixed(2)} GB`:size>=1048576?`${(size/1048576).toFixed(1)} MB`:size>=1024?`${(size/1024).toFixed(1)} KB`:`${size} B`};
 function artifactDisplayName(item){const name=item.summary||'artifact',stem=name.replace(/\.[^.]+$/,'').toLowerCase(),generic=['artifact','candidate','foreground','mask','output','result'].includes(stem),job=item.payload?.local_job_id;return generic&&job?`${job}-${name}`:name}
 function VideoThumbnail({src,name}){return <video src={src} aria-label={name} preload="metadata" muted playsInline onLoadedMetadata={event=>{const video=event.currentTarget;if(Number.isFinite(video.duration)&&video.duration>0)video.currentTime=Math.min(.12,video.duration/10)}}/>}
 function ArtifactRow({item,onOpen}){
- const id=item.payload?.artifact_id,mime=item.payload?.mime||'application/octet-stream',url=apiUrl(`artifacts/${id}`),inline=`${url}?inline=true`,displayName=artifactDisplayName(item),name=displayName+(item.payload?.partial?'（未完成任务的文件）':''),base={id,source:'artifact',name:displayName,mime,url:inline,download:url,previewUrl:apiUrl(`previews/artifact/${id}`)},kind=previewKind(base),value=kind==='site'?{...base,url:apiUrl(`artifacts/${id}/site-preview/`)}:base,image=kind==='image',video=kind==='video',model3d=kind==='model3d',site=kind==='site',document=['pdf','presentation','document','spreadsheet'].includes(kind),skillPackage=displayName.toLowerCase().endsWith('.skill.zip'),labels={pdf:'PDF',presentation:'演示文稿',document:'Word',spreadsheet:'Excel',model3d:'3D 模型',site:'互动站点'};
+ const attachment=item.attachmentUrl;
+ const id=attachment?item.id:item.payload?.artifact_id;
+ const url=attachment||apiUrl(`artifacts/${id}`),inline=`${url}?inline=true`;
+ const displayName=artifactDisplayName(item),mime=item.payload?.mime||'application/octet-stream';
+ const name=displayName+(item.payload?.partial?'（未完成任务的文件）':'');
+ const base={id,source:attachment?'attachment':'artifact',name:displayName,mime,url:inline,download:url,
+  previewUrl:attachment?`${url}?preview=true`:apiUrl(`previews/artifact/${id}`)};
+ const kind=previewKind(base),value=kind==='site'?{...base,url:apiUrl(`artifacts/${id}/site-preview/`)}:base;
+ const image=kind==='image',video=kind==='video',model3d=kind==='model3d',site=kind==='site';
+ const document=['pdf','presentation','document','spreadsheet'].includes(kind);
+ const skillPackage=!attachment&&displayName.toLowerCase().endsWith('.skill.zip');
+ const labels={pdf:'PDF',presentation:'演示文稿',document:'Word',spreadsheet:'Excel',model3d:'3D 模型',site:'互动站点'};
+ const [thumbnailFailed,setThumbnailFailed]=useState(false);
  const [skillInstall,setSkillInstall]=useState({state:'idle',message:''});
  useEffect(()=>{if(!model3d)return;const start=()=>loadModel3DPreview(),idle=globalThis.requestIdleCallback?.(start,{timeout:1500}),timer=idle==null?setTimeout(start,250):null;return()=>{if(idle!=null)globalThis.cancelIdleCallback?.(idle);if(timer)clearTimeout(timer)}},[model3d]);
  if(skillPackage)return <article className="skill-artifact"><span className="skill-artifact-icon"><Box size={18}/></span><span><b>{name}</b><small>{skillInstall.state==='installed'?skillInstall.message:'Agent 创建的个人 Skill 包 · '+artifactSize(item)}</small>{skillInstall.state==='error'&&<em role="alert">{skillInstall.message}</em>}</span><a href={url} download title="下载 Skill 包"><Download size={13}/></a><button disabled={['installing','installed'].includes(skillInstall.state)} onClick={async()=>{setSkillInstall({state:'installing',message:''});try{const installed=await installUserSkillArtifact(id);setSkillInstall({state:'installed',message:`已保存 ${installed.name} · v${installed.active_version}${installed.default_enabled?' · 默认启用':''}`});dispatchEvent(new CustomEvent('user-skill-installed'))}catch(error){setSkillInstall({state:'error',message:error.message||'保存失败，请重试'})}}}>{skillInstall.state==='installing'?<><LoaderCircle size={13}/>保存中</>:skillInstall.state==='installed'?<><CircleCheck size={13}/>已保存</>:skillInstall.state==='error'?'重试保存':'保存到我的 Skill'}</button></article>;
- if(image||video||model3d||site||document)return <article className={`artifact-media ${document?'artifact-document-media':''} ${model3d?'artifact-model3d-media':''} ${site?'artifact-site-media':''}`}><button className="artifact-preview" aria-label={`预览 ${item.summary}`} onPointerEnter={()=>model3d&&loadModel3DPreview()} onFocus={()=>model3d&&loadModel3DPreview()} onClick={()=>onOpen(value)}><span className="artifact-thumbnail">{image?<img src={mediaSource(inline)} alt={item.summary} loading="lazy"/>:video?<VideoThumbnail src={mediaSource(inline)} name={item.summary}/>:model3d?<span className="model3d-thumbnail"><Box size={32}/><small>GLB</small></span>:site?<span className="site-thumbnail"><Globe2 size={30}/><small>HTML</small></span>:<React.Suspense fallback={<span className="document-thumbnail-loading">正在生成预览</span>}><DocumentThumbnail value={value} kind={kind}/></React.Suspense>}<span className="artifact-open"><Maximize2 size={13}/></span>{video&&<span className="artifact-play"><Play size={17} fill="currentColor"/></span>}</span><span className="artifact-caption"><b title={name}>{name}</b><small>{video?'视频':image?'图片':labels[kind]}{artifactSize(item)?` · ${artifactSize(item)}`:''}</small></span></button><a className="artifact-download" href={url} download title={`下载 ${item.summary}`} aria-label={`下载 ${item.summary}`}><Download size={13}/></a></article>;
+ if(image||video||model3d||site||document)return <article className={`artifact-media ${document?'artifact-document-media':''} ${model3d?'artifact-model3d-media':''} ${site?'artifact-site-media':''}`}><button className="artifact-preview" aria-label={`预览 ${item.summary}`} onPointerEnter={()=>model3d&&loadModel3DPreview()} onFocus={()=>model3d&&loadModel3DPreview()} onClick={()=>onOpen(value)}><span className="artifact-thumbnail" onErrorCapture={()=>setThumbnailFailed(true)}>{thumbnailFailed?<span className="thumbnail-failed"><File size={23}/>暂无缩略图</span>:image?<img src={mediaSource(inline)} alt={item.summary} loading="lazy"/>:video?<VideoThumbnail src={mediaSource(inline)} name={item.summary}/>:model3d?<span className="model3d-thumbnail"><Box size={32}/><small>GLB</small></span>:site?<span className="site-thumbnail"><Globe2 size={30}/><small>HTML</small></span>:<React.Suspense fallback={<span className="document-thumbnail-loading">正在生成预览</span>}><DocumentThumbnail value={value} kind={kind}/></React.Suspense>}<span className="artifact-open"><Maximize2 size={13}/></span>{video&&<span className="artifact-play"><Play size={17} fill="currentColor"/></span>}</span><span className="artifact-caption"><b title={name}>{name}</b><small>{video?'视频':image?'图片':labels[kind]}{artifactSize(item)?` · ${artifactSize(item)}`:''}</small></span></button><a className="artifact-download" href={url} download title={`下载 ${item.summary}`} aria-label={`下载 ${item.summary}`}><Download size={13}/></a></article>;
+ if(attachment){
+  const type=kind==='audio'?'音频':kind==='text'?'文本':name.includes('.')?name.split('.').pop().toUpperCase():'文件';
+  const caption=<>{kind==='audio'?<AudioLines size={17}/>:<File size={17}/>}<span><b title={name}>{name}</b><small>{type} · {artifactSize(item)}</small></span></>;
+  const download=<a href={url} download aria-label={`下载 ${name}`} title={`下载 ${name}`}><Download size={15}/></a>;
+  return previewable(value)?<article className="artifact-row sent-file">
+   <button onClick={()=>onOpen(value)} aria-label={`预览 ${name}`}>{caption}</button>{download}
+  </article>:<a className="artifact-row" href={url} download aria-label={`下载 ${name}`}>{caption}<Download size={15}/></a>;
+ }
  return previewable(value)?<button className="artifact-row artifact-document" onClick={()=>onOpen(value)}><File size={16}/><span><b>{name}</b><small>{mime} · {artifactSize(item)}</small></span><Maximize2 size={14}/></button>:<a className="artifact-row" href={url} download><File size={16}/><span><b>{name}</b><small>{mime} · {artifactSize(item)}</small></span><Download size={14}/></a>
 }
 function ArtifactCollection({items,onOpen}){const media=items.filter(mediaArtifact),files=items.filter(item=>!mediaArtifact(item));return <>{media.length>0&&<div className="artifact-gallery">{media.map(item=><ArtifactRow key={item.id} item={item} onOpen={onOpen}/>)}</div>}{files.map(item=><ArtifactRow key={item.id} item={item} onOpen={onOpen}/>)}</>}
@@ -286,6 +307,26 @@ function InteractionCard({interaction,onRespond}){
  </section>;
 }
 
+function SentFiles({message,onOpen}){
+ const [expanded,setExpanded]=useState(false);
+ const files=message.payload?.attachments;
+ if(!Array.isArray(files)||!files.length)return null;
+ const path=`threads/${encodeURIComponent(message.thread_id)}/items/${encodeURIComponent(message.id)}/attachments`;
+ const visible=expanded?files:files.slice(0,8);
+ const items=visible.map((file,index)=>({
+  id:`${message.id}-${index}`,summary:file.name,attachmentUrl:apiUrl(`${path}/${index}`),
+  payload:{mime:attachmentMime(file),size:file.size}
+ }));
+ return <section className="sent-files" aria-label={`已发送的附件，共 ${files.length} 个`}>
+  <ArtifactCollection items={items} onOpen={onOpen}/>
+  {files.length>8&&<div className="sent-files-more">
+   <button aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
+    {expanded?'收起附件':`查看其余 ${files.length-8} 个附件`}{expanded?<ChevronUp size={14}/>:<ChevronDown size={14}/>}
+   </button>
+  </div>}
+ </section>;
+}
+
 const sameRows=(a,b)=>a===b||(a.length===b.length&&a.every((row,index)=>row===b[index]));
 const TranscriptMarkdown=React.memo(AgentMarkdown,(a,b)=>a.streaming===b.streaming&&a.text===b.text&&a.files===b.files&&
  a.onPreview===b.onPreview&&sameRows(a.artifacts,b.artifacts));
@@ -295,7 +336,9 @@ const TranscriptTurn=React.memo(function TranscriptTurn({group,turn,inDock,proje
  turnWaits,turnInteractions,onInteraction,onArtifact}){
  const agentMessages=group.items.filter(item=>item.type==='agent_message') ,
   activity=group.items.filter(item=>activityTypes.has(item.type)).map(item=>displayItem(item,turn)),active=turn&&!terminalStates.has(turn.state),artifacts=group.items.filter(item=>item.type==='artifact'),userMessages=group.items.filter(item=>item.type==='user_message'&&!item.payload?.internal&&!item.summary.startsWith('[media_group_completed]'));
- return <section className="turn" >{userMessages.map(item=>{const inputStatus=item.payload?.input_status||(item.status==='failed'?'failed':item.status==='completed'?'applied':'pending'),laterFailure=inputStatus==='applied'&&item.payload?.input_id&&turn?.state==='FAILED',label=inputStatus==='failed'?'未能确认处理，请核对后重试':inputStatus==='unknown'?'送达状态待确认，请稍后检查':inputStatus==='pending'?'消息已记录，等待处理':laterFailure?(turn?.error_code==='model_rate_limited'?'消息已处理，但本轮后续执行因限流失败':'消息已处理，但本轮后续执行失败'):'';return <div className="user-message" key={item.id}>{item.summary}{label&&<small className={`input-status ${laterFailure?'applied-warning':inputStatus}`}>{label}</small>}</div>})}{agentMessages.map((item,index)=><div className={`agent-message ${item.status==='in_progress'?'streaming':''}`} key={item.id}>{index===0?<div className="agent-avatar"><HarnessIcon harness={turn?.harness}/></div>:<div className="agent-avatar-spacer" aria-hidden="true"/>}<TranscriptMarkdown streaming={Boolean(!readingHistory&&active&&item.status==='in_progress')} text={item.summary} artifacts={artifacts} files={projectFiles||[]} onPreview={onArtifact}/></div>)}{!inDock&&<JobWaitSteps waits={turnWaits}/>}{turnInteractions.map(interaction=><InteractionCard key={interaction.id} interaction={interaction} onRespond={onInteraction}/>)}<ArtifactCollection items={artifacts} onOpen={onArtifact}/>
+ return <section className="turn" >{userMessages.map(item=>{const inputStatus=item.payload?.input_status||(item.status==='failed'?'failed':item.status==='completed'?'applied':'pending'),laterFailure=inputStatus==='applied'&&item.payload?.input_id&&turn?.state==='FAILED',label=inputStatus==='failed'?'未能确认处理，请核对后重试':inputStatus==='unknown'?'送达状态待确认，请稍后检查':inputStatus==='pending'?'消息已记录，等待处理':laterFailure?(turn?.error_code==='model_rate_limited'?'消息已处理，但本轮后续执行因限流失败':'消息已处理，但本轮后续执行失败'):'';return <React.Fragment key={item.id}>
+  <SentFiles message={item} onOpen={onArtifact}/>
+  <div className="user-message">{item.summary}{label&&<small className={`input-status ${laterFailure?'applied-warning':inputStatus}`}>{label}</small>}</div></React.Fragment>})}{agentMessages.map((item,index)=><div className={`agent-message ${item.status==='in_progress'?'streaming':''}`} key={item.id}>{index===0?<div className="agent-avatar"><HarnessIcon harness={turn?.harness}/></div>:<div className="agent-avatar-spacer" aria-hidden="true"/>}<TranscriptMarkdown streaming={Boolean(!readingHistory&&active&&item.status==='in_progress')} text={item.summary} artifacts={artifacts} files={projectFiles||[]} onPreview={onArtifact}/></div>)}{!inDock&&<JobWaitSteps waits={turnWaits}/>}{turnInteractions.map(interaction=><InteractionCard key={interaction.id} interaction={interaction} onRespond={onInteraction}/>)}<ArtifactCollection items={artifacts} onOpen={onArtifact}/>
   {!inDock&&!active&&activity.length>0&&<div className="run-panel history-record">
    <Activity items={activity} active={false} endedAt={turn?.updated_at} completed={turn?.state==='COMPLETED'}/>
   </div>}

@@ -437,7 +437,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         if "/user-skills/" in path and ("/draft/files/" in path
                 or path.endswith("/draft/import")) and method in {"POST","PUT"}:return "upload"
         if path.endswith("/install-user-skill") and method=="POST":return "upload"
-        if method=="GET" and ("/artifacts/" in path or path.startswith("/api/project-files/")):return "download"
+        if method=="GET" and ("/artifacts/" in path or "/attachments/" in path or path.startswith("/api/project-files/")):return "download"
         if method=="POST" and (path.endswith(("/uploads","/project-files")) or "/uploads/" in path):return "upload"
         if path in {"/api/tasks","/internal/v1/tasks"} and method=="POST":return "create"
         if method=="DELETE" or any(token in path for token in (
@@ -2315,6 +2315,23 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             start=start, end=end), status_code=206 if selected else 200,
             media_type=media_type, headers=headers)
 
+    @app.get("/api/threads/{thread_id}/items/{item_id}/attachments/{position}")
+    async def message_attachment(thread_id: str, item_id: str, position: int, request: Request,
+                                 inline: bool = False, preview: bool = False):
+        owner = request.state.owner_id
+        if not await store.get_visible_thread(thread_id, owner):
+            raise HTTPException(404, "Attachment not found")
+        value = await store.message_attachment(thread_id, item_id, position, owner)
+        if not value:
+            raise HTTPException(404, "Attachment not found")
+        maximum = settings.max_attachment_bytes
+        mime = MimeRegistry.normalize(value.mime)
+        value.mime = mime if re.fullmatch(r"[a-z0-9.+_-]+/[a-z0-9.+_-]+", mime) else "application/octet-stream"
+        if preview:
+            return await presentation_response(value, value.name, maximum, "attachment", item_id)
+        return await immutable_object_response(value, maximum=maximum, request=request,
+                                               filename=value.name, inline=inline)
+
     @app.get("/api/artifacts/{artifact_id}")
     async def artifact(artifact_id: str, request: Request, inline: bool = False):
         value = await store.get_artifact_for_owner(artifact_id, request.state.owner_id)
@@ -2438,6 +2455,9 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             raise HTTPException(404, "Preview source not found")
         if not value:
             raise HTTPException(404, "Preview file not found")
+        return await presentation_response(value, filename, maximum, source, file_id)
+
+    async def presentation_response(value, filename, maximum, source, file_id):
         if not is_presentation(filename, value.mime):
             raise HTTPException(415, "Preview format is not supported by this endpoint")
         data = await asyncio.to_thread(objects.get, value.object_ref, maximum=maximum)

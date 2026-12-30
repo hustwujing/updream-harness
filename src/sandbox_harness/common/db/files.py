@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import (AsyncSession)
 from sqlalchemy.dialects.postgresql import (insert as postgresql_insert)
 from sqlalchemy.dialects.sqlite import (insert as sqlite_insert)
 from sandbox_harness.common.observability.observability import (observed)
-from sandbox_harness.common.contracts.domain import (Artifact, ItemType, ProjectFile, TurnProjectFileSnapshot, identifier, now)
+from sandbox_harness.common.contracts.domain import (Artifact, Attachment, ItemType, ProjectFile, TurnProjectFileSnapshot, identifier, now)
 from sandbox_harness.common.contracts.job_contracts import (JobRequest, OutputDisposition)
 from .models import (ArtifactRow, ItemRow, JobArtifactRow, JobRow, ProjectFileRow, ThreadRow, TurnInputRow, TurnProjectFileRow, TurnRow, UploadRow, valid_project_file_path)
 
@@ -555,6 +555,28 @@ class FilesTransactions:
             row = await db.get(ArtifactRow, artifact_id)
         return Artifact.model_validate({key: getattr(row, key) for key in Artifact.model_fields}) if row else None
 
+
+    async def message_attachment(self, thread_id: str, item_id: str, position: int,
+                                 owner_id: str) -> Attachment | None:
+        """Resolve the exact upload frozen on a visible chat message, including pending inputs."""
+        if position < 0:
+            return None
+        async with self.connections() as db:
+            encoded = await db.scalar(select(ItemRow.payload_json).join(
+                ThreadRow, ThreadRow.id == ItemRow.thread_id).where(
+                ItemRow.id == item_id, ItemRow.thread_id == thread_id,
+                ItemRow.type == ItemType.USER_MESSAGE.value, ThreadRow.owner_id == owner_id))
+            if not encoded:
+                return None
+            payload = json.loads(encoded)
+            files = payload.get("attachments") or []
+            if payload.get("internal") or position >= len(files):
+                return None
+            value = Attachment.model_validate(files[position])
+            upload = await db.get(UploadRow, self.upload_identity(owner_id, value.object_ref))
+            if not upload or upload.sha256 != value.sha256 or upload.size != value.size:
+                return None
+            return value
 
     async def get_artifact_for_owner(self, artifact_id: str, owner_id: str) -> Artifact | None:
         async with self.connections() as db:

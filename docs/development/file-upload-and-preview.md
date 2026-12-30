@@ -33,6 +33,14 @@ inline previews and document conversion. The source entries are
   updates, so the UI distinguishes browser upload from sandbox preparation.
   Progress reporting is capped per Turn and does not add polling or one
   PostgreSQL write per network chunk.
+- Chat uses [the message attachment route](../api.md#uploads-artifacts-and-project-files)
+  for persisted user messages. Look up the exact message and original attachment
+  position under the current owner. Validate the upload receipt and thread
+  visibility before returning bytes. Never reconstruct an attachment from the
+  latest file of the same name. Keep the position stable across gallery grouping.
+  Uploaded HTML opens as text and uploaded Skill archives have no install action.
+  The initial view shows up to eight files per message. Expanding the remaining
+  cards must not submit the draft or create a new upload.
 - Preview detection uses both MIME and filename extension. Download remains
   available for every format and is the fallback after a preview error.
 - Image, video, PDF, PPT/PPTX, DOCX and XLS/XLSX artifacts use the thumbnail
@@ -66,6 +74,12 @@ it before selecting a release; `tests/test_document_preview.py` verifies the
 conversion and project-owned cache contract.
 
 ## Completion checks
+
+After building, run [the message API tests](../../tests/test_message_attachments.py)
+and `PYTHONPATH=src .venv/bin/python tests/run_browser_approval_race.py`.
+The isolated [sent files journey](../../tests/browser_sent_files.cjs) uses real
+local HTTP and file storage with model scheduling disabled. Check desktop and
+phone grids, reload, same-name uploads, download and pending appends.
 
 Run the frontend production build, `tests/test_document_preview.py`,
 `tests/browser_document_previews.cjs` and `tests/browser_media_gallery.cjs`.

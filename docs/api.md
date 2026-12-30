@@ -147,6 +147,7 @@ Runtime-supervised processes belonging to the active execution.
 
 ```text
 POST   /api/uploads?name=&mime=
+GET    /api/threads/{thread_id}/items/{item_id}/attachments/{position}?inline=&preview=
 GET    /api/artifacts/{artifact_id}?inline=
 GET    /api/threads/{thread_id}/project-files
 POST   /api/threads/{thread_id}/project-files?path=&mime=
@@ -162,6 +163,12 @@ DELETE /api/project-files/{file_id}
 Uploads and downloads enforce ownership, safe names/paths, byte limits and
 content-addressed integrity. Inline rendering is limited to approved media/text
 types and uses a sandboxing Content-Security-Policy.
+
+The chat attachment route uses the zero-based position in the user message's
+`payload.attachments` array. It works for original and appended messages before
+sandbox execution. The default response downloads the original. Use `inline=true`
+for an inline stream or `preview=true` for a presentation converted to PDF.
+Unknown, internal or foreign messages and invalid positions return 404.
 
 ## Media generation and reference uploads
 
