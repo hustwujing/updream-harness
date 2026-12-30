@@ -29,6 +29,20 @@ export function turnExchanges(items){
  return exchanges;
 }
 
+// Keep the current speaker while a follow-up arrives during streamed output.
+export function runningExchangeIndex(exchanges,turn){
+ if(!['QUEUED','RESTORING','STARTING','RUNNING','DRAINING_INPUTS'].includes(turn?.state)||
+    (turn.state==='QUEUED'&&turn.queue_reason==='previous_turn'))return -1;
+ const latest=exchanges.at(-1);
+ if(!latest)return -1;
+ if(latest.replies.length)return exchanges.length-1;
+ const previous=exchanges.findLastIndex(exchange=>exchange.replies.length>0);
+ const user=latest.user;
+ if(!user||user.status==='failed'||['failed','unknown'].includes(user.payload?.input_status)||
+    exchanges[previous]?.replies.at(-1)?.status==='in_progress')return previous;
+ return exchanges.length-1;
+}
+
 export function recordLiveTranscript(overlays,value){
  if(!value||typeof value.execution_id!=='string'||!Array.isArray(value.parts))return overlays;
  const target=value.item_id?`item:${value.item_id}`:`execution:${value.execution_id}`;

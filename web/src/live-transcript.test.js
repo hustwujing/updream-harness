@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 
-import {jobWaitCounts,groupTranscriptItems,turnExchanges,applyModelCharacterProgress,mergeLiveTranscript,mergeModelCharacterProgress,
+import {jobWaitCounts,groupTranscriptItems,turnExchanges,runningExchangeIndex,applyModelCharacterProgress,mergeLiveTranscript,mergeModelCharacterProgress,
  recordLiveTranscript,recordModelCharacterProgress} from './live-transcript';
 
 
@@ -115,5 +115,23 @@ describe('chronological replies inside a turn',()=>{
   const merged=turnExchanges(mergeLiveTranscript(rows,live).items);
   expect(merged.map(x=>x.user?.id)).toEqual([undefined,'a','b']);
   expect(merged.map(x=>x.replies.map(r=>r.summary))).toEqual([['first!'],[],['last!']]);
+ });
+});
+
+describe('running assistant avatar',()=>{
+ const user={type:'user_message',id:'u',status:'completed',summary:'测试'};
+ const exchanges=turnExchanges([user]);
+ it('starts before model output and stops on waiting or completion',()=>{
+  for(const state of ['QUEUED','RESTORING','STARTING','RUNNING'])expect(runningExchangeIndex(exchanges,{state})).toBe(0);
+  for(const state of ['WAITING_USER','AWAITING_USER','FAILED','COMPLETED','CANCELLED','PAUSED'])
+   expect(runningExchangeIndex(exchanges,{state})).toBe(-1);
+  expect(runningExchangeIndex(exchanges,{state:'QUEUED',queue_reason:'previous_turn'})).toBe(-1);
+ });
+ it('keeps a streaming reply active until the follow-up can take over',()=>{
+  const rows=turnExchanges([user,{type:'agent_message',id:'a',status:'in_progress'},
+   {...user,id:'next',payload:{input_status:'delivered'}}]);
+  expect(runningExchangeIndex(rows,{state:'RUNNING'})).toBe(0);
+  rows[0].replies[0].status='completed';
+  expect(runningExchangeIndex(rows,{state:'RUNNING'})).toBe(1);
  });
 });
