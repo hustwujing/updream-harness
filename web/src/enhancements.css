@@ -467,7 +467,7 @@ body[data-network-access="restricted"] .topbar>div:nth-child(2)>span::after{cont
 
 .input-status {display:block;font-size:12px;margin-top:6px;color:#7b8493}
 .message-loading{color:#93948e;font-size:var(--label)}
-.transcript-inner>.turn{content-visibility:auto;contain-intrinsic-size:auto 320px}
+.transcript-inner>.turn{content-visibility:auto;contain-intrinsic-size:auto 320px;padding:10px 0 0 14px;margin-top:-10px;margin-left:-14px}
 .input-status.failed {color:#bd4545}
 .input-status.applied-warning {color:#9a5b16}
 .input-status.unknown {color:#8a6a2f}

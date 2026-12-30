@@ -40,9 +40,11 @@ const assert=require('node:assert/strict');
    await page.waitForFunction(()=>window.stream?.events.model_character_progress);
    const avatar=page.locator('.agent-avatar[data-running]');
    await avatar.waitFor();
-   assert.equal(await avatar.evaluate(el=>getComputedStyle(el).animationName),'avatar-breathe');
+   assert.equal(await avatar.evaluate(el=>getComputedStyle(el,'::before').animationName),'avatar-orbit, avatar-breathe');
    assert.equal(await page.locator('.agent-message.streaming .agent-copy').first()
     .evaluate(el=>getComputedStyle(el,'::after').content),'none');
+   const haloSpace=await avatar.evaluate(el=>el.getBoundingClientRect().left-el.closest('.turn').getBoundingClientRect().left);
+   assert.ok(haloSpace>=6,'turn must leave room for the avatar halo');
    const progress=page.getByLabel('查看执行进度',{exact:true});
    if(await progress.getAttribute('aria-expanded')!=='true')await progress.click();
    await page.waitForTimeout(750);
@@ -78,7 +80,7 @@ const assert=require('node:assert/strict');
    thread.latest_turn_state=turns.at(-1).state=width<700?"AWAITING_USER":"COMPLETED";
    await page.evaluate(()=>window.stream.events.state({lastEventId:"9999"}));
    await avatar.waitFor({state:"detached",timeout:6000});
-   assert.equal(await page.locator(".agent-avatar").last().evaluate(el=>getComputedStyle(el).animationName),"none");
+   assert.equal(await page.locator(".agent-avatar").last().evaluate(el=>getComputedStyle(el,'::before').animationName),"none");
    assert.deepEqual(errors,[]);
    await page.close();
   }
