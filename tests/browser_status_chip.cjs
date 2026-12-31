@@ -113,6 +113,10 @@ const assert=require('node:assert/strict');
    })}));
    await chip.locator('[data-response-character-count="42466"][data-character-count="3288"]').waitFor();
    assert.equal(await counter.textContent(),'已接收 42,466 · 正文 3,288');
+   for(const digits of await counter.locator(".output-digits").all()){
+    const boxes=await digits.locator("i").evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect()));
+    assert.ok(boxes.at(-1).left-boxes.at(-2).right>=1,"last two rolling digits need a visible gap");
+   }
    assert.deepEqual(await measureChip(),before);
    assert.ok(await counter.evaluate(el=>el.scrollWidth<=el.clientWidth));
 
