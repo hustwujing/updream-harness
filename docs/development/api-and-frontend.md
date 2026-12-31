@@ -131,6 +131,13 @@ must not depend on Redis.
   count for the same identity. Never use estimated or billed tokens for
   character display. Verify delayed frames, rapid updates, tab resume and
   reduced motion with `tests/browser_character_progress.cjs`.
+- During primary public output the chat status chip rolls the Turn's cumulative
+  `output_characters`. Preserve the counter across tools, hide it during other
+  stages, and exclude child jobs and response-only characters. For a full latest
+  compact page, `items_after` supplies the current request's earlier Turn total
+  in `_prior_output_characters`. Use that baseline plus the current request or
+  the visible total, whichever is larger, to avoid double-counting history.
+  Verify carry, stage changes and stable geometry with `tests/browser_status_chip.cjs`.
 - Gateway model-round progress publishes content-free response and public-text
   character totals to the
   owner-scoped Redis live stream at the configured live interval. Execution

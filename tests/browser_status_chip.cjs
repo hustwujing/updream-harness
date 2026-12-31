@@ -30,12 +30,16 @@ const assert=require('node:assert/strict');
   const thread={id:'chip',title:'执行状态切换',harness:'codex',model:'gpt-6',reasoning_level:'standard',
    updated_at:now,latest_turn_id:'one',latest_turn_state:'RUNNING'};
   const turn={id:'one',thread_id:'chip',state:'RUNNING',execution_stage:'harness',admitted_at:now,updated_at:now};
+  const request=(id,sequence)=>({id,sequence,thread_id:thread.id,turn_id:turn.id,type:'plan',
+   status:'in_progress',summary:'模型输出',created_at:now,updated_at:now,
+   payload:{model_request_id:id,phase:'streaming',output_characters:0,response_characters:0}});
+  let rounds=[];
   await page.route('**/api/**',route=>{
    const path=new URL(route.request().url()).pathname.split('/api/').pop();
    const routes={'session':{ready:true},threads:[thread],'threads/chip/turns':[turn],
     'catalog/harnesses':[{id:'codex',label:'Codex',models:[{id:'gpt-6',label:'GPT-6',reasoning:[{id:'standard',label:'标准'}]}]}],
     'threads/chip/items':[{id:'m',type:'user_message',status:'completed',summary:'测试',thread_id:'chip',
-     turn_id:'one',sequence:1,created_at:now,updated_at:now,payload:{}}]};
+     turn_id:'one',sequence:1,created_at:now,updated_at:now,payload:{}},...rounds]};
    return route.fulfill({json:routes[path]||[]});
   });
   const url=(process.env.TEST_BASE_URL||'http://127.0.0.1:24985/')+'?thread=chip';
@@ -63,6 +67,7 @@ const assert=require('node:assert/strict');
   for(const [width,end] of [[1440,'COMPLETED'],[390,'FAILED']]){
    await page.setViewportSize({width,height:850});
    thread.latest_turn_state=turn.state='RUNNING';
+   rounds=[request('first',2)];
    await page.goto(url);
    const [a,b,c]=await measure(0);
    assert.ok(a<b&&b<c);
@@ -77,6 +82,31 @@ const assert=require('node:assert/strict');
     });
    });
    const before=await measureChip();
+   const counter=chip.locator('.turn-output');
+   const send=(id,count)=>page.evaluate(([id,count])=>window.events.model_character_progress({
+    data:JSON.stringify({model_request_id:id,output_characters:count,response_characters:count+500})
+   }),[id,count]);
+   assert.equal(await counter.count(),0);
+   await send('first',800);
+   await chip.locator('[data-character-count="800"]').waitFor();
+   Object.assign(rounds[0],{status:'completed',payload:{...rounds[0].payload,phase:'completed',output_characters:800}});
+   rounds.push(request('second',3));
+   await page.evaluate(()=>window.events['item.created']({}));
+   await counter.waitFor({state:'detached'});
+   await send('second',200);
+   await page.waitForFunction(()=>{
+    const node=document.querySelector('.turn-output');
+    if(!node)return false;
+    const value=Number(node.dataset.characterCount);
+    return value>800&&value<1000&&[...node.querySelectorAll('i')].some(d=>d.style.transform!=='translateY(0%)');
+   },null,{timeout:2500});
+   await chip.locator('[data-character-count="1000"]').waitFor();
+   await send('second',10);
+   await page.waitForTimeout(150);
+   assert.equal(await counter.textContent(),'已输出 1,000 字符');
+   assert.deepEqual(await measureChip(),before);
+   assert.ok(await counter.evaluate(el=>el.scrollWidth<=el.clientWidth));
+
    for(const [i,phase] of ['saving_outputs','saving_checkpoint','verifying_checkpoint'].entries()){
     const data={state:'CHECKPOINTING',environment_phase:phase,
      environment_bytes_current:123456789,environment_bytes_total:2345678901};

@@ -184,3 +184,13 @@
  .composer .send-mode{gap:3px;padding:0 5px}
  .composer-bar:has(.send-mode) .attach-button span{display:none}
 }
+
+.status-chip .output-digits {
+ display:inline-flex;overflow:hidden;height:1.25em;line-height:1.25;
+ font-variant-numeric:tabular-nums;vertical-align:middle;
+}
+.output-digits i {display:block;width:1ch;font-style:normal;text-align:center}
+.output-digits i::after {content:attr(data-next);display:block}
+@container conversation (max-width:600px){
+ .topbar .status-chip:has(.turn-output) time {display:none}
+}

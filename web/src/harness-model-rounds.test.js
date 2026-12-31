@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 
-import {indexModelActivityRounds,modelActivityTitle,modelCharacterTotals,modelRoundDuration,modelRoundPhaseLabel,
+import {indexModelActivityRounds,modelActivityTitle,modelCharacterTotals,turnOutputProgress,modelRoundDuration,modelRoundPhaseLabel,
  modelRoundSummary,modelRoundTokenTotal} from './harness-model-rounds';
 
 const now=Date.parse('2026-11-27T12:00:12Z');
@@ -56,5 +56,26 @@ describe('model round visibility',()=>{
    ['主任务',1],['子任务',1],['主任务',2],['子任务',2],['子任务',1]]);
   expect(modelActivityTitle(items[2],rounds.get('p2'))).toBe('主任务 · 第 2 轮 · gpt-5.6 正在输出');
   expect(modelActivityTitle(items[3],rounds.get('c2'))).toBe('子任务 · 第 2 轮 · 等待 gpt-5.6 响应');
+ });
+});
+
+describe('status chip public output',()=>{
+ it('accumulates public text through tool calls and excludes child jobs and other turns',()=>{
+  const row=(id,n,status='in_progress')=>({turn_id:'t',status,payload:{model_request_id:id,
+   phase:'streaming',output_characters:n,response_characters:n+500}});
+  const items=[{...row('old',700),turn_id:'prior'},row('first',800,'completed')];
+  expect(turnOutputProgress(items,'t')).toEqual({count:800,streaming:false});
+  const second=row('next',0);
+  items.push(second);
+  expect(turnOutputProgress(items,'t')).toEqual({count:800,streaming:false});
+  second.payload.output_characters=200;
+  const child=row('child',3000);child.payload.job_id='job';items.push(child);
+  expect(turnOutputProgress(items,'t')).toEqual({count:1000,streaming:true});
+  second.payload._prior_output_characters=800;
+  expect(turnOutputProgress([second],'t')).toEqual({count:1000,streaming:true});
+  expect(turnOutputProgress(items,'t')).toEqual({count:1000,streaming:true});
+  second.status='completed';
+  expect(turnOutputProgress(items,'t')).toEqual({count:1000,streaming:false});
+  expect(turnOutputProgress(items,'new')).toEqual({count:0,streaming:false});
  });
 });

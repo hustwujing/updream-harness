@@ -21,13 +21,13 @@ import codexIcon from './assets/harness/codex.png';
 import claudeIcon from './assets/harness/claude.svg';
 import deepseekIcon from './assets/harness/deepseek.ico';
 import {activityTiming,formatDuration,timestamp} from './activity-time';
-import {indexModelActivityRounds,modelActivityTitle,modelCharacterTotals} from './harness-model-rounds';
+import {indexModelActivityRounds,modelActivityTitle,modelCharacterTotals,turnOutputProgress} from './harness-model-rounds';
 import {attachmentMime,mediaSource,previewKind,previewable} from './file-preview';
 import {visibleNetworkAccess} from './network-access';
 import {attachWJ} from './wj';
 import {coversTextDelta,jobWaitCounts,groupTranscriptItems,turnExchanges,runningExchangeIndex,mergeLiveTranscript,mergeModelCharacterProgress,recordLiveTranscript,recordModelCharacterProgress} from './live-transcript';
 import {withoutCitationMarkers} from './public-agent-text';
-import {ModelCharacterCount,unicodeCharacterCount} from './animated-number';
+import {ModelCharacterCount,TurnOutputLabel,unicodeCharacterCount} from './animated-number';
 import {environmentStageLabel,preModelStageLabel,queuedStageLabel} from './environment-stage';
 import {mergeTurnStateEvents,recordTurnStateEvent,shouldQueueNextTurn} from './turn-state';
 import {preserveEqualRows,reuseSnapshotRows} from './polling-state';
@@ -1452,14 +1452,19 @@ function App(){
  const progressOpen=inspector&&workspace.view==='progress';
  const openTab=tab=>{setSidebar(false);workspace.switchTo(tab)};
  const startTime=timestamp(currentTurn?.admitted_at);
- const progressLabel=activeTurn?(environmentStageLabel(activeTurn)||queuedStageLabel(activeTurn,activeTurn)||
+ const preparationLabel=activeTurn&&(environmentStageLabel(activeTurn)||queuedStageLabel(activeTurn,activeTurn));
+ const output=activeTurn&&turnOutputProgress(items,activeTurn.id);
+ const progressLabel=activeTurn?(preparationLabel||
   activeTurn.public_activity?.title||(activeTurn.state==='RUNNING'?
    (items.some(item=>item.turn_id===activeTurn.id&&item.type==='agent_message'&&item.summary)?'正在执行':'等待模型响应'):
    workLabel)):workLabel;
  const statusChip=thread&&currentTurn&&!opening&&<StatusChip key={'status-'+thread.id} running={workRunning} skipEntry={openedAt!=null&&deferPanelsUntil.current>openedAt}
    mobile={workspace.mobile} expanded={progressOpen} onToggle={()=>progressOpen?workspace.close():openTab('progress')}>
   <StatusSignal active={workRunning}/>
-  <span className={activeTurn&&!progressOpen?'agent-environment-progress':''} title={progressLabel}>{progressLabel}</span>
+  <TurnOutputLabel identity={currentTurn.id} count={output?.count}
+   streaming={activeTurn?.state==='RUNNING'&&!activeTurn.cancel_requested&&!preparationLabel&&output?.streaming}>
+   <span className={activeTurn&&!progressOpen?'agent-environment-progress':''} title={progressLabel}>{progressLabel}</span>
+  </TurnOutputLabel>
   {activeTurn&&Number.isFinite(startTime)&&<RunClock start={startTime} compact/>}
   <ChevronDown size={13}/>
  </StatusChip>;

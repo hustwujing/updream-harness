@@ -37,6 +37,17 @@ async def test_latest_transcript_pages_and_deferred_tools(tmp_path, postgres):
         assert not await store.items_after(thread.id,owner_id='other',latest=True,compact=True)
         full=await store.items_after(thread.id,238,1,'owner')
         assert full[0].payload==large and full[0].id==page[-3].id
+        async with store.connections.begin() as db:
+            for sequence,job,count in [(242,"",800),(243,"child",7000),(244,"",200)]:
+                db.add(ItemRow(id=identifier(),thread_id=thread.id,turn_id=turn.id,sequence=sequence,
+                    type=ItemType.PLAN.value,status="in_progress" if sequence==244 else "completed",
+                    summary="model",payload_json=json.dumps({"model_request_id":str(sequence),
+                        "job_id":job,"output_characters":count,"response_characters":9999}),
+                    created_at=now(),updated_at=now()))
+        compact=await store.items_after(thread.id,limit=2,owner_id="owner",latest=True,compact=True)
+        assert compact[-1].payload["_prior_output_characters"]==800
+        assert compact[-1].payload["output_characters"]==200
+        assert not await store.items_after(thread.id,limit=2,owner_id="other",latest=True,compact=True)
     finally:
         await store.close()
 

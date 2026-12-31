@@ -5,7 +5,7 @@ import re
 import unicodedata
 from .threads import automatic_title_candidate
 from datetime import datetime
-from sqlalchemy import (Text, case, func, select, text, update)
+from sqlalchemy import (BigInteger, Text, case, func, select, text, update)
 from sqlalchemy.orm import with_expression
 from sqlalchemy.ext.asyncio import (AsyncSession)
 from sandbox_harness.common.contracts.domain import (RuntimeEvent, Event, EventKind, Item, ItemType, TurnState, identifier, now)
@@ -534,6 +534,30 @@ class EventsTransactions:
             created_at=row.created_at, updated_at=row.updated_at)
 
 
+    @staticmethod
+    async def _include_prior_output(db, items, owner_id):
+        """Supply a Turn baseline when the newest transcript window omits earlier calls."""
+        current = next((item for item in reversed(items) if item.type == ItemType.PLAN
+                        and item.status == "in_progress" and item.payload.get("model_request_id")
+                        and not item.payload.get("job_id")), None)
+        if current is None:
+            return
+        def field(name):
+            if db.get_bind().dialect.name == "postgresql":
+                return func.jsonb_extract_path_text(ItemRow.payload_json, name)
+            return func.json_extract(ItemRow.payload_json, "$." + name)
+
+        # Project only public counts, never fetch tool arguments or transcript bodies.
+        count = field("output_characters").cast(Text)
+        valid = case((count.regexp_match(r"^[0-9]{1,15}$"), count.cast(BigInteger)), else_=0)
+        total = await db.scalar(select(func.sum(valid)).select_from(ItemRow)
+            .join(ThreadRow, ThreadRow.id == ItemRow.thread_id).where(
+                ThreadRow.owner_id == owner_id, ItemRow.thread_id == current.thread_id,
+                ItemRow.turn_id == current.turn_id, ItemRow.sequence < current.sequence,
+                ItemRow.type == ItemType.PLAN.value, field("model_request_id").is_not(None),
+                func.coalesce(field("job_id"), "") == ""))
+        current.payload["_prior_output_characters"] = int(total or 0)
+
     async def items_after(self, thread_id: str, sequence: int = 0, limit: int = 200, owner_id: str | None = None, *, latest=False, before: int | None = None, compact=False) -> list[Item]:
         async with self.connections() as db:
             query = select(ItemRow).join(ThreadRow, ThreadRow.id == ItemRow.thread_id).where(
@@ -556,16 +580,18 @@ class EventsTransactions:
             rows = (await db.execute(query.order_by(order).limit(limit))).scalars().all()
             if latest:
                 rows.reverse()
-        items = []
-        for row in rows:
-            payload = json.loads(row.payload_json)
-            summary = row.summary
-            if row.type == ItemType.ERROR.value:
-                payload = _public_payload(row.turn_id, EventKind.ERROR.value, payload)
-                summary = payload["detail"]
-            items.append(Item(id=row.id, thread_id=row.thread_id, turn_id=row.turn_id, sequence=row.sequence,
-                type=ItemType(row.type), status=row.status, summary=summary, payload=payload,
-                created_at=row.created_at, updated_at=row.updated_at))
+            items = []
+            for row in rows:
+                payload = json.loads(row.payload_json)
+                summary = row.summary
+                if row.type == ItemType.ERROR.value:
+                    payload = _public_payload(row.turn_id, EventKind.ERROR.value, payload)
+                    summary = payload["detail"]
+                items.append(Item(id=row.id, thread_id=row.thread_id, turn_id=row.turn_id, sequence=row.sequence,
+                    type=ItemType(row.type), status=row.status, summary=summary, payload=payload,
+                    created_at=row.created_at, updated_at=row.updated_at))
+            if latest and compact and owner_id and before is None and len(items) == limit:
+                await self._include_prior_output(db, items, owner_id)
         return items
 
 

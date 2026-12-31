@@ -19,6 +19,18 @@ export function modelCharacterTotals(items=[]){
  },{output:0,response:0});
 }
 
+// A model request can finish between two text bursts. Keep the whole Turn
+// baseline, but only replace the status label during public output.
+export function turnOutputProgress(items,turnId){
+ const rows=items.filter(item=>item.turn_id===turnId&&item.payload?.model_request_id&&!item.payload.job_id);
+ const current=rows.at(-1);
+ const streaming=current?.status==='in_progress'&&current.payload.phase==='streaming'&&
+  nonNegative(current.payload.output_characters)>0;
+ const baseline=nonNegative(current?.payload._prior_output_characters);
+ const count=Math.max(modelCharacterTotals(rows).output,baseline+nonNegative(current?.payload.output_characters));
+ return {count,streaming};
+}
+
 export function modelRoundDuration(round={},now=Date.now()){
  const stored=nonNegative(round.duration_ms);
  if(terminalStatuses.has(round.status))return stored;

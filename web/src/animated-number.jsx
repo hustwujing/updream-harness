@@ -72,3 +72,26 @@ export function ModelCharacterCount({identity,responseCount,outputCount,classNam
  return <small className={className} data-response-character-count={Math.round(receivedDisplay)}
   data-character-count={Math.round(outputDisplay)}>{metrics?<><span>已接收<strong>{Math.round(receivedDisplay).toLocaleString()}<em className="character-unit">字符</em></strong></span><span>正文<strong>{Math.round(outputDisplay).toLocaleString()}<em className="character-unit">字符</em></strong></span></>:<>{label} · 已接收 <strong>{Math.round(receivedDisplay).toLocaleString()}</strong> 字符 · 正文 <strong>{Math.round(outputDisplay).toLocaleString()}</strong> 字符</>}</small>
 }
+
+// Roll each place only on carry. The next glyph is clipped until its digit
+// moves, so screen readers and text selection see only the current number.
+function RollingDigits({value}){
+ const digits=String(Math.floor(value));
+ const fraction=value-Math.floor(value);
+ return <strong className="output-digits">{[...digits].map((digit,index)=>{
+  const place=digits.length-index-1;
+  const carry=place===0||digits.slice(index+1)==='9'.repeat(place);
+  return <React.Fragment key={place}>
+   {index>0&&place%3===2?',':null}
+   <i data-next={(Number(digit)+1)%10} style={{transform:`translateY(${carry?-100*fraction:0}%)`}}>{digit}</i>
+  </React.Fragment>;
+ })}</strong>;
+}
+
+export function TurnOutputLabel({identity,count,streaming,children}){
+ const display=useAnimatedNumber(identity,count,420,null,true);
+ if(!streaming||display<1)return children;
+ return <span className="turn-output" data-character-count={Math.floor(display)}>
+  已输出 <RollingDigits value={display}/> 字符
+ </span>;
+}
