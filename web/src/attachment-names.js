@@ -42,9 +42,14 @@ export function attachmentLimits(policy){
 }
 
 export function checkAttachments(files,limits){
- if(files.length>limits.count)return `每条消息最多添加 ${limits.count} 个附件，本次共选了 ${files.length} 个，请分批发送。`;
- if(files.reduce((total,f)=>total+f.size,0)>limits.bytes)
-  return `附件总大小不能超过 ${Math.round(limits.bytes/1048576*100)/100} MB，请分批发送。`;
+ if(files.length>limits.count)return `每条消息最多添加 ${limits.count} 个附件，合计 ${files.length} 个，请分批发送。`;
+ const bytes=files.reduce((total,f)=>total+f.size,0);
+ if(bytes>limits.bytes){
+  const mb=value=>Number((value/1048576).toFixed(2));
+  const size=mb(bytes)===mb(limits.bytes)?`${bytes.toLocaleString()} 字节，超过上限 ${limits.bytes.toLocaleString()} 字节`
+   :`${mb(bytes)} MB，超过上限 ${mb(limits.bytes)} MB`;
+  return `附件合计 ${size}。请减少文件或分批发送。`;
+ }
  return '';
 }
 

@@ -45,6 +45,21 @@ async function check(browser,mode){
  };
  await page.goto(base);
  await page.locator('.composer textarea').waitFor();
+ const draft=page.locator('.composer textarea');
+ await draft.fill('保留草稿');
+ await page.locator('.batch-picker input').setInputFiles([
+  {name:'large.jpg',mimeType:'image/jpeg',buffer:Buffer.alloc(11*1024*1024)}]);
+ const warning=page.getByRole('dialog',{name:'本批附件未添加'});
+ await warning.waitFor();
+ assert.match(await warning.innerText(),/11 MB，超过上限 10 MB/);
+ await page.keyboard.press('Escape');
+ await page.locator('.batch-rejected').waitFor();
+ assert.equal(await draft.inputValue(),'保留草稿');
+ assert.equal(await page.locator('.composer button.send').isDisabled(),true);
+ await draft.press('Enter');
+ assert.equal(await draft.inputValue(),'保留草稿');
+ assert.equal(uploads.length,0);
+ assert.equal(sent.length,0);
  if(mobile){
   await open();
   if(mode==='wechat'){
@@ -62,6 +77,7 @@ async function check(browser,mode){
  await page.waitForFunction(()=>document.querySelectorAll('.attachments small').length===18);
  assert.equal(await page.locator('.attach-button').isDisabled(),true);
  await page.waitForFunction(()=>Array.from(document.querySelectorAll('.attachments small')).every(e=>e.textContent.startsWith('已上传')));
+ assert.equal(await page.locator('.batch-rejected').count(),0);
  assert.equal(uploads.length,18);assert.equal(peak,2);
  const input=page.locator('.composer textarea');
  await input.fill('请检查附件');

@@ -118,6 +118,16 @@ const assert=require('node:assert/strict');
   await fileInput.setInputFiles([{name:'duplicate.png',mimeType:'image/png',buffer:Buffer.from('a')},
    {name:'duplicate.png',mimeType:'image/png',buffer:Buffer.from('b')}]);
   await page.locator('.task-attachment',{hasText:'duplicate (2).png'}).waitFor();
+  await page.getByLabel('任务要求',{exact:true}).fill('保留草稿');
+  await fileInput.setInputFiles(Array.from({length:65},(_,i)=>({
+   name:i+'.jpg',mimeType:'image/jpeg',buffer:Buffer.from('a')})));
+  await page.getByRole('button',{name:'返回草稿'}).click();
+  const submitTask=page.getByRole('button',{name:'提交任务'});
+  assert.equal(await submitTask.isDisabled(),true);
+  await submitTask.evaluate(button=>button.form.requestSubmit());
+  assert.equal(submits,0);
+  await page.getByRole('button',{name:'忽略本批'}).click();
+  assert.equal(await submitTask.isEnabled(),true);
   assert.equal(await page.locator('.task-attachment').count(),2);
   await page.locator('.task-attachment button').first().click();
   await page.locator('.task-attachment button').first().click();

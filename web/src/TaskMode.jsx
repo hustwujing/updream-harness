@@ -4,7 +4,7 @@ import brand from './assets/brand/vela-mark.svg?no-inline';
 import {formatDuration,timestamp} from './activity-time';
 import {failureText,errorPhaseLabels} from './failure-display';
 import {distinctAttachments,attachmentLimits,checkAttachments} from './attachment-names';
-import AttachmentPicker from './AttachmentPicker';
+import AttachmentPicker,{AttachmentRejection} from './AttachmentPicker';
 import React,{useEffect,useRef,useState} from 'react';
 import {ArrowLeft,BookOpen,CheckCircle2,Clock3,Layers,ClipboardList,Paperclip,Play} from 'lucide-react';
 import {api,apiUrl,ensureSession,getHarnessCatalog,upload} from './api';
@@ -356,6 +356,7 @@ export default function TaskMode(){
 
 function TaskWorkspace(){
  const [casesKey,setCasesKey]=useState(''),[title,setTitle]=useState(''),[message,setMessage]=useState(''),[files,setFiles]=useState([]);
+ const [rejection,setRejection]=useState(null);
  const [limits,setLimits]=useState(()=>attachmentLimits());
  const [catalog,setCatalog]=useState([]),[harness,setHarness]=useState(''),[operations,setOperations]=useState([]);
  const [priority,setPriority]=useState(1),[maxPriority,setMaxPriority]=useState(1);
@@ -532,7 +533,7 @@ function TaskWorkspace(){
  function loadCase(id){
   setPrevious(null);
   const entry=taskCases.find(value=>value.id===id);
-  setCasesKey(id);
+  setRejection(null);setCasesKey(id);
   if(entry){setTitle(entry.title);setMessage(entry.input);setFiles(distinctAttachments(caseFiles(entry)).map(fileEntry));request.current=null;}
   else{setTitle('');setFiles([]);request.current=null;}
   setFormError('');
@@ -557,6 +558,7 @@ function TaskWorkspace(){
  }
  async function submit(event){
   event.preventDefault();
+  if(rejection)return;
   setBusy(true);setError('');setFormError('');
   try{
    if(!request.current){
@@ -674,13 +676,15 @@ function TaskWorkspace(){
      <label>任务要求<textarea ref={input} rows={7} required value={message} disabled={busy}
       onChange={event=>{setMessage(event.target.value);request.current=null}}/></label>
      {previous&&<button type="button" className="vela-undo" disabled={busy} onClick={()=>{fillDraft(previous);setPrevious(null)}}>恢复原草稿</button>}
+     <AttachmentRejection failure={rejection} onDiscard={()=>setRejection(null)}/>
      <AttachmentPicker task limits={limits} disabled={busy} files={files} onFiles={selection=>{
        const failure=checkAttachments([...files.map(e=>e.file),...selection],limits);
-       if(failure){setFormError(failure);return}
+       if(failure){setRejection({reason:failure,count:selection.length});return}
+       setRejection(null);
        const selected=distinctAttachments(selection,files.map(entry=>entry.file.name));
        setFiles([...files,...selected.map(fileEntry)]);setFormError('');request.current=null;
      }}/>
-     {files.length>0&&<div className="batch-count">附件 {files.length} / {limits.count}</div>}
+     {files.length>0&&<div className="batch-count">附件 {files.length} / {limits.count}{busy&&<span>已上传 {files.filter(f=>f.status==='succeeded').length}/{files.length}</span>}</div>}
      {files.map((entry,index)=><div className={'task-attachment '+entry.status} key={entry.id}>
       <span>{entry.file.name}<small title={entry.error}>{entry.status==='uploading'?
        `上传中 ${entry.percent||0}% · ${formatBytes(entry.loaded)}/${formatBytes(entry.total)}`:
@@ -691,7 +695,7 @@ function TaskWorkspace(){
       }}>移除</button>
      </div>)}
      {formError&&<p className="task-form-error" role="alert">{formError}</p>}
-     <button className="task-primary" disabled={busy||!message.trim()||!harness}>
+     <button className="task-primary" disabled={!!rejection||busy||!message.trim()||!harness}>
       <Play size={15}/>{busy?(files.some(entry=>entry.status==='uploading')?'正在上传附件':'正在提交'):'提交任务'}
      </button>
     </form>}

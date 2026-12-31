@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {distinctAttachments} from './attachment-names';
+import {checkAttachments,distinctAttachments} from './attachment-names';
 
 const files=names=>names.map((name,index)=>new File([String(index)],name,{type:'image/png',lastModified:123}));
 const names=files=>files.map(file=>file.name);
@@ -27,4 +27,12 @@ describe('attachment filenames',()=>{
   expect(new TextEncoder().encode(result[1].name).length).toBeLessThanOrEqual(255);
   expect(result[1].name.endsWith(' (2).png')).toBe(true);
  });
+});
+
+it('accepts the exact batch limit and reports total size on overflow',()=>{
+ const limits={count:64,bytes:512*1048576};
+ const images=Array.from({length:60},()=>({size:8*1048576}));
+ expect(checkAttachments([...images,{size:32*1048576}],limits)).toBe('');
+ expect(checkAttachments([...images,{size:33*1048576}],limits)).toContain('513 MB，超过上限 512 MB');
+ expect(checkAttachments([...images,{size:32*1048576+1}],limits)).toContain('字节');
 });

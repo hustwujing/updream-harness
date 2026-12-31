@@ -1,4 +1,4 @@
-import React,{useRef,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Paperclip,Files,Images,FileArchive,X,ChevronDown} from 'lucide-react';
 import './attachment-picker.css';
@@ -56,5 +56,25 @@ export default function AttachmentPicker({task=false,limits,files,disabled,onFil
     <p>如果微信只能单选，可用 ZIP 一次导入，或点“继续添加”保留已选文件。</p>
    </section>
   </dialog>,document.body)}
+ </>;
+}
+
+export function AttachmentRejection({failure,onDiscard}){
+ const dialog=useRef(null);
+ useEffect(()=>{dialog.current?.showModal?.()},[failure]);
+ if(!failure)return null;
+ return <>
+  {createPortal(<dialog ref={dialog} className="batch-dialog" aria-label="本批附件未添加">
+   <section>
+    <header>本批 {failure.count} 个附件均未添加</header>
+    <p>{failure.reason}</p>
+    <p>已保留原草稿。请重新选择附件，或在草稿中选择忽略本批。</p>
+    <button type="button" className="batch-confirm" onClick={()=>dialog.current.close()}>返回草稿</button>
+   </section>
+  </dialog>,document.body)}
+  <div className="batch-rejected" role="alert">
+   <span>本批 {failure.count} 个附件未添加。{failure.reason}</span>
+   <button type="button" onClick={onDiscard}>忽略本批</button>
+  </div>
  </>;
 }

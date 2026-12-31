@@ -5,7 +5,7 @@ import {observeConversation,frameBatch,streamTiming} from './conversation-perfor
 import {failureHeading,failureText} from './failure-display';
 import {pendingChatWrites,writeSignature} from './pending-writes';
 import {distinctAttachments,attachmentLimits,checkAttachments,uploadQueue} from './attachment-names';
-import AttachmentPicker from './AttachmentPicker';
+import AttachmentPicker,{AttachmentRejection} from './AttachmentPicker';
 import ToolFailure, {laterSuccessfulCommands} from './ToolFailure';
 import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
@@ -498,6 +498,7 @@ function Composer({attachmentPolicy,modelControls,modelWarning,selectedModel,hom
  // Reserve names synchronously across paste events, including a pending send
  // whose files may return to the draft if submission fails.
  const reservedNames=useRef(new Map());
+ const [rejection,setRejection]=useState(null);
  const limits=attachmentLimits(attachmentPolicy);
  const [schedule]=useState(uploadQueue);
  const queue=item=>schedule(item,limits.parallel,entry=>reservedNames.current.has(entry.id),uploadOne);
@@ -505,8 +506,8 @@ function Composer({attachmentPolicy,modelControls,modelWarning,selectedModel,hom
   if(!selected.length)return;
   const existing=[...reservedNames.current.values()];
   const failure=checkAttachments([...existing,...selected],limits);
-  setError(failure);
-  if(failure)return;
+  if(failure){setRejection({reason:failure,count:selected.length});return}
+  setRejection(null);setError('');
   const entries=distinctAttachments(selected,existing.map(file=>file.name)).map(file=>({
    id:idempotencyKey(),file,remote:null,status:'pending',error:'',loaded:0,total:file.size,percent:0
   }));
@@ -523,7 +524,7 @@ function Composer({attachmentPolicy,modelControls,modelWarning,selectedModel,hom
   event.preventDefault();
   const blocked=composition.current||pointerStartedDuringComposition.current||performance.now()-compositionEndedAt.current<COMPOSITION_SEND_GUARD_MS;
   pointerStartedDuringComposition.current=false;
-  if(blocked||!text.trim()||uploading||submitting||files.some(item=>item.status!=='succeeded'))return;
+  if(rejection||blocked||!text.trim()||uploading||submitting||files.some(item=>item.status!=='succeeded'))return;
   const draftText=text.trim(),draftFiles=files,draftSkills=selectedSkills;
   setPrevious(null);setSubmitting(true);setError('');setText('');setFiles([]);setSelectedSkills([]);setWaitFor(null);
   try{
@@ -537,13 +538,23 @@ function Composer({attachmentPolicy,modelControls,modelWarning,selectedModel,hom
    setError(value.message||'消息未发送成功');
   }finally{setSubmitting(false)}
  };
- return <div className="composer-shell" onDrop={drop} onDragOver={e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault()}}>{error&&<div className="interaction-error" role="alert">{error}</div>}{files.length>0&&<div className="batch-count" role="status"><b>附件 {files.length} / {limits.count}</b>已上传 {files.filter(f=>f.status==='succeeded').length} 个 · {uploadBytes(files.reduce((n,f)=>n+f.file.size,0))}</div>}{files.length>0&&<div className="attachments">{files.map(item=><span className={item.status} key={item.id}><File size={13}/><i>{item.file.name}<small title={item.error||''}>{item.status==='succeeded'?`${item.reused?'已秒传':'已上传'} · ${uploadBytes(item.total)}`:item.status==='failed'?'上传失败':item.status==='pending'?'等待上传':`上传中 ${item.percent||0}% · ${uploadBytes(item.loaded)}/${uploadBytes(item.total)}`}</small>{item.status==='uploading'&&<em aria-hidden="true"><b style={{width:(item.percent||0)+'%'}}/></em>}</i>{item.status==='failed'&&<button type="button" onClick={()=>queue(item)}>重试</button>}<button type="button" aria-label={`移除 ${item.file.name}`} onClick={()=>{reservedNames.current.delete(item.id);setError('');setFiles(current=>current.filter(entry=>entry.id!==item.id))}}><X size={12}/></button></span>)}</div>}<form className="composer" onSubmit={submit}>{!harnessLocked&&modelWarning}<textarea autoFocus ref={draftInput} value={text} onChange={event=>setText(event.target.value)} onPaste={event=>{const pasted=[...(event.clipboardData?.files||[])];if(pasted.length){event.preventDefault();attach(pasted)}}} onCompositionStart={()=>{composition.current=true;setComposing(true)}} onCompositionEnd={()=>{composition.current=false;compositionEndedAt.current=performance.now();setComposing(false)}} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){if(event.nativeEvent.isComposing||composition.current||event.keyCode===229)return;if(performance.now()-compositionEndedAt.current<COMPOSITION_SEND_GUARD_MS){event.preventDefault();return}event.preventDefault();event.currentTarget.form.requestSubmit()}}} placeholder="输入消息，描述你要完成的任务…" disabled={disabled}/><div className="composer-bar"><AttachmentPicker limits={limits} files={files} onFiles={attach}/>{skills.length>0&&<ChatSkillPicker skills={skills} selectedSkills={selectedSkills} running={running}
+ const completed=files.filter(item=>item.status==='succeeded').length;
+ const failed=files.filter(item=>item.status==='failed').length;
+ const hint=failed?`${failed} 个上传失败，请重试或移除`:uploading?'上传完成后可发送':!text.trim()?'请输入消息后发送':'';
+ return <div className="composer-shell" onDrop={drop} onDragOver={e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault()}}>{error&&<div className="interaction-error" role="alert">{error}</div>}
+ <AttachmentRejection failure={rejection} onDiscard={()=>setRejection(null)}/>
+ {files.length>0&&<div className="batch-count" role="status">
+  <b>附件 {files.length} / {limits.count}</b>
+  <span>已上传 {completed}/{files.length} · {uploadBytes(files.reduce((n,f)=>n+f.file.size,0))}</span>
+  {hint&&<span>{hint}</span>}
+ </div>}
+ {files.length>0&&<div className="attachments">{files.map(item=><span className={item.status} key={item.id}><File size={13}/><i>{item.file.name}<small title={item.error||''}>{item.status==='succeeded'?`${item.reused?'已秒传':'已上传'} · ${uploadBytes(item.total)}`:item.status==='failed'?'上传失败':item.status==='pending'?'等待上传':`上传中 ${item.percent||0}% · ${uploadBytes(item.loaded)}/${uploadBytes(item.total)}`}</small>{item.status==='uploading'&&<em aria-hidden="true"><b style={{width:(item.percent||0)+'%'}}/></em>}</i>{item.status==='failed'&&<button type="button" onClick={()=>queue(item)}>重试</button>}<button type="button" aria-label={`移除 ${item.file.name}`} onClick={()=>{reservedNames.current.delete(item.id);setError('');setFiles(current=>current.filter(entry=>entry.id!==item.id))}}><X size={12}/></button></span>)}</div>}<form className="composer" onSubmit={submit}>{!harnessLocked&&modelWarning}<textarea autoFocus ref={draftInput} value={text} onChange={event=>setText(event.target.value)} onPaste={event=>{const pasted=[...(event.clipboardData?.files||[])];if(pasted.length){event.preventDefault();attach(pasted)}}} onCompositionStart={()=>{composition.current=true;setComposing(true)}} onCompositionEnd={()=>{composition.current=false;compositionEndedAt.current=performance.now();setComposing(false)}} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){if(event.nativeEvent.isComposing||composition.current||event.keyCode===229)return;if(performance.now()-compositionEndedAt.current<COMPOSITION_SEND_GUARD_MS){event.preventDefault();return}event.preventDefault();event.currentTarget.form.requestSubmit()}}} placeholder="输入消息，描述你要完成的任务…" disabled={disabled}/><div className="composer-bar"><AttachmentPicker limits={limits} files={files} onFiles={attach}/>{skills.length>0&&<ChatSkillPicker skills={skills} selectedSkills={selectedSkills} running={running}
   onToggle={(id,checked)=>setSelectedSkills(current=>checked?[...current,id]:current.filter(value=>value!==id))}
   onDeleted={skillDeleted}/>}{!harnessLocked&&<div className="composer-config">{modelControls}</div>}<span className="composer-spacer"/>
   <div className="send-controls">
    {activeTurnId&&!queueNext&&<SendMode wait={wait} disabled={disabled||submitting}
     onChange={enabled=>setWaitFor(enabled?activeTurnId:null)}/>}
-   {running&&<button type="button" className="send stop" disabled={stopping} onClick={async()=>{try{await onStop()}catch(err){setError(err.message||'暂停失败，请重试')}}} aria-label={stopping?'正在暂停':'暂停任务'}><Pause size={14}/></button>}<button className="send" onPointerDown={()=>{pointerStartedDuringComposition.current=composition.current}} disabled={disabled||composing||!text.trim()||uploading||submitting||files.some(item=>item.status!=='succeeded')||(!running&&selectedModel?.available===false)} aria-label={submitting?'正在发送':queueNext||wait?'发送到下一轮':activeTurnId?'追加消息':'发送'}>{submitting?<LoaderCircle className="job-wait-spinner" size={15}/>:<Send size={16}/>}</button>
+   {running&&<button type="button" className="send stop" disabled={stopping} onClick={async()=>{try{await onStop()}catch(err){setError(err.message||'暂停失败，请重试')}}} aria-label={stopping?'正在暂停':'暂停任务'}><Pause size={14}/></button>}<button className="send" onPointerDown={()=>{pointerStartedDuringComposition.current=composition.current}} disabled={!!rejection||disabled||composing||!text.trim()||uploading||submitting||files.some(item=>item.status!=='succeeded')||(!running&&selectedModel?.available===false)} aria-label={submitting?'正在发送':queueNext||wait?'发送到下一轮':activeTurnId?'追加消息':'发送'}>{submitting?<LoaderCircle className="job-wait-spinner" size={15}/>:<Send size={16}/>}</button>
   </div></div></form>
  {home&&<>
   {previous!==null&&<button className="vela-undo" type="button" onClick={()=>{fill(previous);setPrevious(null)}}>恢复原草稿</button>}

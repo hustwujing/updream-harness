@@ -23,3 +23,6 @@
  .batch-picker .batch-more{display:none}
 }
 .batch-dialog:not([open]){display:none}
+.batch-count{flex-wrap:wrap;row-gap:3px}
+.batch-rejected{display:flex;align-items:center;gap:10px;padding:10px 12px;margin:6px 0;border-radius:10px;background:#fff3e9;color:#87381e;font-size:13px;line-height:1.5}
+.batch-rejected button{flex:none;margin-left:auto;padding:6px 9px;border:1px solid currentColor;color:inherit;background:transparent;border-radius:8px;cursor:pointer}
