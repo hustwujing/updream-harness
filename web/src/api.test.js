@@ -59,9 +59,12 @@ describe('API boundary',()=>{
    send(file){this.file=file;this.upload.onprogress({lengthComputable:true,loaded:5,total:10});this.status=200;this.responseText=JSON.stringify({name:file.name,size:file.size});this.onload()}
   }
   globalThis.XMLHttpRequest=XHR;
+  globalThis.fetch=vi.fn(async()=>Response.json({fallback:true}));
   const file=new Blob(['0123456789'],{type:'application/octet-stream'});
   Object.defineProperty(file,'name',{value:'large.bin'});const progress=[];
   await expect(upload(file,value=>progress.push(value))).resolves.toMatchObject({name:'large.bin',size:10});
+  expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('/task-client/api/uploads/prepare?'),
+   expect.objectContaining({headers:expect.objectContaining({'X-Extern-User-Id':'browser-owner'})}));
   expect(current.method).toBe('POST');expect(current.url).toContain('/api/uploads?');
   expect(current.headers['X-Extern-User-Id']).toBe('browser-owner');
   expect(progress).toEqual([{loaded:5,total:10,percent:50},{loaded:10,total:10,percent:100}]);
