@@ -64,18 +64,19 @@ describe('status chip public output',()=>{
   const row=(id,n,status='in_progress')=>({turn_id:'t',status,payload:{model_request_id:id,
    phase:'streaming',output_characters:n,response_characters:n+500}});
   const items=[{...row('old',700),turn_id:'prior'},row('first',800,'completed')];
-  expect(turnOutputProgress(items,'t')).toEqual({count:800,streaming:false});
+  expect(turnOutputProgress(items,'t')).toEqual({count:800,response:1300,streaming:false});
   const second=row('next',0);
   items.push(second);
-  expect(turnOutputProgress(items,'t')).toEqual({count:800,streaming:false});
+  expect(turnOutputProgress(items,'t')).toEqual({count:800,response:1800,streaming:true});
   second.payload.output_characters=200;
   const child=row('child',3000);child.payload.job_id='job';items.push(child);
-  expect(turnOutputProgress(items,'t')).toEqual({count:1000,streaming:true});
+  expect(turnOutputProgress(items,'t')).toEqual({count:1000,response:1800,streaming:true});
   second.payload._prior_output_characters=800;
-  expect(turnOutputProgress([second],'t')).toEqual({count:1000,streaming:true});
-  expect(turnOutputProgress(items,'t')).toEqual({count:1000,streaming:true});
+  second.payload._prior_response_characters=1300;
+  expect(turnOutputProgress([second],'t')).toEqual({count:1000,response:1800,streaming:true});
+  expect(turnOutputProgress(items,'t')).toEqual({count:1000,response:1800,streaming:true});
   second.status='completed';
-  expect(turnOutputProgress(items,'t')).toEqual({count:1000,streaming:false});
-  expect(turnOutputProgress(items,'new')).toEqual({count:0,streaming:false});
+  expect(turnOutputProgress(items,'t')).toEqual({count:1000,response:1800,streaming:false});
+  expect(turnOutputProgress(items,'new')).toEqual({count:0,response:0,streaming:false});
  });
 });

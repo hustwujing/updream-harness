@@ -88,10 +88,15 @@ function RollingDigits({value}){
  })}</strong>;
 }
 
-export function TurnOutputLabel({identity,count,streaming,children}){
+export function TurnOutputLabel({identity,count,response,streaming,children}){
  const display=useAnimatedNumber(identity,count,420,null,true);
- if(!streaming||display<1)return children;
- return <span className="turn-output" data-character-count={Math.floor(display)}>
-  已输出 <RollingDigits value={display}/> 字符
+ const received=useAnimatedNumber(identity,response,420,null,true);
+ const total=Math.max(received,display);
+ if(!streaming||total<1)return children;
+ const mixed=response>count&&display>=1;
+ return <span className={mixed?'turn-output mixed':'turn-output'}
+  data-character-count={Math.floor(display)} data-response-character-count={Math.floor(total)}>
+  {response>count?'已接收 ':'已输出 '}<RollingDigits value={total}/>
+  {mixed?<>{' · 正文 '}<RollingDigits value={display}/></>:' 字符'}
  </span>;
 }

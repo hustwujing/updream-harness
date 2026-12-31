@@ -1461,7 +1461,7 @@ function App(){
  const statusChip=thread&&currentTurn&&!opening&&<StatusChip key={'status-'+thread.id} running={workRunning} skipEntry={openedAt!=null&&deferPanelsUntil.current>openedAt}
    mobile={workspace.mobile} expanded={progressOpen} onToggle={()=>progressOpen?workspace.close():openTab('progress')}>
   <StatusSignal active={workRunning}/>
-  <TurnOutputLabel identity={currentTurn.id} count={output?.count}
+  <TurnOutputLabel identity={currentTurn.id} count={output?.count} response={output?.response}
    streaming={activeTurn?.state==='RUNNING'&&!activeTurn.cancel_requested&&!preparationLabel&&output?.streaming}>
    <span className={activeTurn&&!progressOpen?'agent-environment-progress':''} title={progressLabel}>{progressLabel}</span>
   </TurnOutputLabel>

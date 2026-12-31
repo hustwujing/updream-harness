@@ -194,3 +194,4 @@
 @container conversation (max-width:600px){
  .topbar .status-chip:has(.turn-output) time {display:none}
 }
+.app .status-chip>.turn-output.mixed {font-size:11px}

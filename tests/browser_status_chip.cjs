@@ -27,17 +27,17 @@ const assert=require('node:assert/strict');
    };
   });
   const now=new Date().toISOString();
-  const thread={id:'chip',title:'执行状态切换',harness:'codex',model:'gpt-6',reasoning_level:'standard',
+  const thread={id:'chip',title:'执行状态切换',harness:'deepseek',model:'deepseek-v4.1-flash',reasoning_level:'standard',
    updated_at:now,latest_turn_id:'one',latest_turn_state:'RUNNING'};
   const turn={id:'one',thread_id:'chip',state:'RUNNING',execution_stage:'harness',admitted_at:now,updated_at:now};
   const request=(id,sequence)=>({id,sequence,thread_id:thread.id,turn_id:turn.id,type:'plan',
    status:'in_progress',summary:'模型输出',created_at:now,updated_at:now,
-   payload:{model_request_id:id,phase:'streaming',output_characters:0,response_characters:0}});
+   payload:{model_request_id:id,phase:'waiting',output_characters:0,response_characters:0}});
   let rounds=[];
   await page.route('**/api/**',route=>{
    const path=new URL(route.request().url()).pathname.split('/api/').pop();
    const routes={'session':{ready:true},threads:[thread],'threads/chip/turns':[turn],
-    'catalog/harnesses':[{id:'codex',label:'Codex',models:[{id:'gpt-6',label:'GPT-6',reasoning:[{id:'standard',label:'标准'}]}]}],
+    'catalog/harnesses':[{id:'deepseek',label:'DeepSeek',models:[{id:'deepseek-v4.1-flash',label:'DeepSeek',reasoning:[{id:'standard',label:'标准'}]}]}],
     'threads/chip/items':[{id:'m',type:'user_message',status:'completed',summary:'测试',thread_id:'chip',
      turn_id:'one',sequence:1,created_at:now,updated_at:now,payload:{}},...rounds]};
    return route.fulfill({json:routes[path]||[]});
@@ -87,9 +87,13 @@ const assert=require('node:assert/strict');
     data:JSON.stringify({model_request_id:id,output_characters:count,response_characters:count+500})
    }),[id,count]);
    assert.equal(await counter.count(),0);
+   // DeepSeek can emit response counters well before the first public delta.
+   await send('first',0);
+   await chip.locator('[data-response-character-count="500"]').waitFor();
+   assert.equal(await counter.textContent(),'已接收 500 字符');
    await send('first',800);
    await chip.locator('[data-character-count="800"]').waitFor();
-   Object.assign(rounds[0],{status:'completed',payload:{...rounds[0].payload,phase:'completed',output_characters:800}});
+   Object.assign(rounds[0],{status:'completed',payload:{...rounds[0].payload,phase:'completed',output_characters:800,response_characters:1300}});
    rounds.push(request('second',3));
    await page.evaluate(()=>window.events['item.created']({}));
    await counter.waitFor({state:'detached'});
@@ -103,7 +107,12 @@ const assert=require('node:assert/strict');
    await chip.locator('[data-character-count="1000"]').waitFor();
    await send('second',10);
    await page.waitForTimeout(150);
-   assert.equal(await counter.textContent(),'已输出 1,000 字符');
+   assert.equal(await counter.textContent(),'已接收 2,000 · 正文 1,000');
+   await page.evaluate(()=>window.events.model_character_progress({data:JSON.stringify({
+    model_request_id:'second',response_characters:41166,output_characters:2488
+   })}));
+   await chip.locator('[data-response-character-count="42466"][data-character-count="3288"]').waitFor();
+   assert.equal(await counter.textContent(),'已接收 42,466 · 正文 3,288');
    assert.deepEqual(await measureChip(),before);
    assert.ok(await counter.evaluate(el=>el.scrollWidth<=el.clientWidth));
 

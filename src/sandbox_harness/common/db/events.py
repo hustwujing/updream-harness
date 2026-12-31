@@ -548,15 +548,19 @@ class EventsTransactions:
             return func.json_extract(ItemRow.payload_json, "$." + name)
 
         # Project only public counts, never fetch tool arguments or transcript bodies.
-        count = field("output_characters").cast(Text)
-        valid = case((count.regexp_match(r"^[0-9]{1,15}$"), count.cast(BigInteger)), else_=0)
-        total = await db.scalar(select(func.sum(valid)).select_from(ItemRow)
+        def total(name):
+            count = field(name).cast(Text)
+            return func.sum(case((count.regexp_match(r"^[0-9]{1,15}$"), count.cast(BigInteger)), else_=0))
+
+        output, response = (await db.execute(select(total("output_characters"), total("response_characters"))
+            .select_from(ItemRow)
             .join(ThreadRow, ThreadRow.id == ItemRow.thread_id).where(
                 ThreadRow.owner_id == owner_id, ItemRow.thread_id == current.thread_id,
                 ItemRow.turn_id == current.turn_id, ItemRow.sequence < current.sequence,
                 ItemRow.type == ItemType.PLAN.value, field("model_request_id").is_not(None),
-                func.coalesce(field("job_id"), "") == ""))
-        current.payload["_prior_output_characters"] = int(total or 0)
+                func.coalesce(field("job_id"), "") == ""))).one()
+        current.payload["_prior_output_characters"] = int(output or 0)
+        current.payload["_prior_response_characters"] = int(response or 0)
 
     async def items_after(self, thread_id: str, sequence: int = 0, limit: int = 200, owner_id: str | None = None, *, latest=False, before: int | None = None, compact=False) -> list[Item]:
         async with self.connections() as db:

@@ -15,20 +15,20 @@ export function modelCharacterTotals(items=[]){
   if(!payload.model_request_id||payload.job_id)return totals;
   const output=nonNegative(payload.output_characters),response=Math.max(output,
    nonNegative(payload.response_characters));
-  totals.output+=output;totals.response+=response;return totals;
+  totals.output=Math.max(totals.output,nonNegative(payload._prior_output_characters))+output;
+  totals.response=Math.max(totals.response,nonNegative(payload._prior_response_characters))+response;
+  return totals;
  },{output:0,response:0});
 }
 
-// A model request can finish between two text bursts. Keep the whole Turn
-// baseline, but only replace the status label during public output.
+// Live counters can arrive before the durable phase changes from waiting.
 export function turnOutputProgress(items,turnId){
  const rows=items.filter(item=>item.turn_id===turnId&&item.payload?.model_request_id&&!item.payload.job_id);
  const current=rows.at(-1);
- const streaming=current?.status==='in_progress'&&current.payload.phase==='streaming'&&
-  nonNegative(current.payload.output_characters)>0;
- const baseline=nonNegative(current?.payload._prior_output_characters);
- const count=Math.max(modelCharacterTotals(rows).output,baseline+nonNegative(current?.payload.output_characters));
- return {count,streaming};
+ const streaming=current?.status==='in_progress'&&
+  (nonNegative(current.payload.response_characters)>0||nonNegative(current.payload.output_characters)>0);
+ const {output,response}=modelCharacterTotals(rows);
+ return {count:output,response:Math.max(response,output),streaming};
 }
 
 export function modelRoundDuration(round={},now=Date.now()){

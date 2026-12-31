@@ -46,6 +46,7 @@ async def test_latest_transcript_pages_and_deferred_tools(tmp_path, postgres):
                     created_at=now(),updated_at=now()))
         compact=await store.items_after(thread.id,limit=2,owner_id="owner",latest=True,compact=True)
         assert compact[-1].payload["_prior_output_characters"]==800
+        assert compact[-1].payload["_prior_response_characters"]==9999
         assert compact[-1].payload["output_characters"]==200
         assert not await store.items_after(thread.id,limit=2,owner_id="other",latest=True,compact=True)
     finally:
