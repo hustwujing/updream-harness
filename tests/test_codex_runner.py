@@ -21,7 +21,11 @@ for line in sys.stdin:
     elif method=='thread/start':send({'id':identity,'result':{'thread':{'id':'thread-1'}}})
     elif method=='thread/resume':send({'id':identity,'result':{'thread':{'id':value['params']['threadId']}}})
     elif method=='turn/start':
-        send({'id':identity,'result':{'turn':{'id':'turn-1'}}});threading.Thread(target=complete,daemon=True).start()
+        send({'method':'item/agentMessage/delta','params':{'threadId':'child','delta':'child-private'}})
+        send({'id':identity,'result':{'turn':{'id':'turn-1'}}})
+        send({'method':'turn/completed','params':{'threadId':'child','turn':{'id':'turn-1','status':'failed'}}})
+        send({'method':'item/completed','params':{'threadId':'thread-1','item':{'type':'collabAgentToolCall'}}})
+        threading.Thread(target=complete,daemon=True).start()
     elif method=='turn/steer':
         send({'id':identity,'result':{'turnId':'turn-1'}});send({'method':'fake/steered','params':{'text':value['params']['input'][0]['text']}})
 """)
@@ -35,6 +39,7 @@ for line in sys.stdin:
     process.stdin.write(json.dumps({"type":"input","id":"two","message":"second"}) + "\n"); process.stdin.close()
     output = process.stdout.read(); errors = process.stderr.read(); process.wait(timeout=5)
     assert process.returncode == 0, errors
+    assert "child-private" not in output and "collabAgentToolCall" in output
     rows = [json.loads(line) for line in output.splitlines()]
     assert any(row.get("method") == "fake/steered" and row["params"]["text"] == "second" for row in rows)
     completed = next(row for row in rows if row.get("type") == "harness.input.completed")

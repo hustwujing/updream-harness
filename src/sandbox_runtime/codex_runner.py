@@ -47,6 +47,7 @@ class Bridge:
     def __init__(self, interaction_responses, interaction_condition):
         self.process = subprocess.Popen(["codex", "app-server", "--listen", "stdio://"], stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1, env=os.environ)
+        self.primary_thread_id = None
         self.messages = queue.Queue(); self.forwarded = queue.Queue(); self.errors = deque(maxlen=50); self.sequence = 0
         threading.Thread(target=self._read, daemon=True).start()
         self.error_reader=threading.Thread(target=self._read_errors,daemon=True)
@@ -104,6 +105,12 @@ class Bridge:
     @staticmethod
     def emit(message): print(json.dumps(message, ensure_ascii=False, separators=(",", ":")), flush=True)
 
+    def is_primary_notification(self, message):
+        # The parent collaboration item already carries child lifecycle state.
+        # Never stream another thread's answer or completion as the parent.
+        thread = (message.get("params") or {}).get("threadId")
+        return not thread or thread == self.primary_thread_id
+
     def rpc(self, method, params):
         self.sequence += 1; identity = self.sequence; self.write({"id": identity, "method": method, "params": params})
         while True:
@@ -113,7 +120,7 @@ class Bridge:
                 if "error" in message:raise CodexRpcError(method,message.get('error'))
                 return message.get("result", {})
             if "id" in message and "method" in message: self.respond(message)
-            else:
+            elif self.is_primary_notification(message):
                 self.emit(message); self.forwarded.put(message)
 
     def close(self):
@@ -153,7 +160,8 @@ def main():
                 "sandbox":"danger-full-access","developerInstructions":runtime_instructions()}
             if thread_id:params["threadId"]=thread_id
             opened=value.rpc("thread/resume" if thread_id else "thread/start",params)
-            return value,opened["thread"]["id"]
+            value.primary_thread_id = opened["thread"]["id"]
+            return value,value.primary_thread_id
         except BaseException:
             value.close();raise
     accepted_input_ids=[]
@@ -192,6 +200,7 @@ def main():
                 except queue.Empty: continue
                 if message is None:raise bridge.exited()
                 if "id" in message and "method" in message: bridge.respond(message); continue
+                if not bridge.is_primary_notification(message):continue
                 bridge.emit(message)
                 if message.get("method") == "turn/completed" and message.get("params", {}).get("turn", {}).get("id") == turn_id:
                     completed_turn = message.get("params", {}).get("turn", {})

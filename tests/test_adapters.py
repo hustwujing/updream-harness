@@ -25,6 +25,7 @@ def test_codex_config_enables_native_compaction_without_overriding_other_harness
     config=(tmp_path/'workspace/state/codex/config.toml')
     if not config.exists():config=__import__('pathlib').Path(codex.environment['CODEX_HOME'])/'config.toml'
     text=config.read_text()
+    assert 'multi_agent = true' in text and 'multi_agent_v2 = true' in text
     assert 'model_auto_compact_token_limit = 100000' in text
     assert 'model_auto_compact_token_limit_scope = "total"' in text
     assert 'model_post_turn_compact_threshold_percent = 60' in text
