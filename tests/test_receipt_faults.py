@@ -114,10 +114,16 @@ async def test_tripo_terminal_reason_preserves_original_identity(provider,state,
 
 async def test_tripo_wait_budget_exhausted_on_explicit_limits(provider):
     value,client=provider
-    client.responses.extend(Response({},429) for _ in range(6))
-    result=await value._tripo(dict(job(),generation_mode="text_to_model",model="v3.1-20260211"))
+    # Each explicit refusal ends this claim. The scheduler owns the next attempt.
+    for generation in range(1,7):
+        client.responses.append(Response({},429))
+        result=await value._tripo(dict(job(),generation=generation,
+            generation_mode="text_to_model",model="v3.1-20260211"))
+        assert len(client.posts)==generation and not client.gets
+        if generation<6:
+            assert result.status=="pending" and result.error_code=="provider_rate_limited"
+            assert result.retry_after_seconds>0 and not result.provider_job_id
     assert result.status=="failed" and result.error_code=="provider_rate_limit_exhausted"
-    assert len(client.posts)==6 and not client.gets
 
 
 async def test_ark_expired_after_acceptance_never_resubmits(provider):

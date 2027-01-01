@@ -15,6 +15,7 @@ from sandbox_harness.common.configuration.databases import (DatabaseSettings)
 from sandbox_harness.common.sandbox.allocation_client import (AllocationClient)
 from sandbox_harness.common.contracts.domain import (Harness)
 from sandbox_harness.services.job_worker.harness_job import (HarnessJobAdapter, JobGrantFactory, SandboxChildBackend)
+from sandbox_harness.services.job_worker.reference_import import ReferenceImportAdapter, ResearchAdapter
 from sandbox_harness.services.job_worker.image_decompose_adapter import (ImageDecomposeAdapter)
 from sandbox_harness.common.execution.job_worker import (JobWorker)
 from sandbox_harness.common.catalog.job_catalog import (JobCatalog)
@@ -135,7 +136,12 @@ async def serve(settings: Settings, *, stop_event: asyncio.Event | None = None) 
                     model=settings.reviewer_model,rubric=("Review the frozen "+contract.artifact_role+
                         " collection against its declared output contract and deterministic validation evidence."),
                     idempotency_key=f"policy-review-{context.job.id}-{contract.artifact_role}"),trigger=trigger)
-    worker=JobWorker(store,{"child-harness":harness_adapter,
+    from sandbox_harness.common.configuration.reference_switch import ReferenceSwitch
+    optional_adapters={}
+    if ReferenceSwitch().reference_enabled:
+        optional_adapters["reference.import"]=ReferenceImportAdapter(settings,store,objects)
+        optional_adapters["reference.discover"]=ResearchAdapter(store)
+    worker=JobWorker(store,{**optional_adapters,"child-harness":harness_adapter,
         "reviewer-harness":ReviewerJobAdapter(harness_adapter,store),
         **{identity:media_adapter for identity in CAPABILITY_SCOPES},"media.render":render_adapter,
         "audio.process":render_adapter,"media.concat_sequence":render_adapter,

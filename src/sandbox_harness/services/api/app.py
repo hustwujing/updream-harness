@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from sandbox_harness.common.catalog.reference_client import ReferenceClient, ReferenceQuery, ReferenceUnavailable
+from sandbox_harness.common.catalog.reference_import import BrowserImport, import_catalog, prepare_import
+from sandbox_harness.common.catalog.reference_client import ReferenceClient, ReferenceQuery, MemberSelection, ReferenceSelection, ReferenceUnavailable
 from sandbox_harness.common.configuration.resources import resource_path
 
 import anyio
@@ -592,13 +593,52 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         return JSONResponse(payload,status_code=200 if ready else 503)
 
 
-    @app.post("/api/threads/{thread_id}/references/search")
-    async def reference_search(thread_id:str, value:ReferenceQuery, request:Request):
+    imports=JobCoordinator(store,import_catalog(),draft_ttl_seconds=settings.media_draft_ttl_seconds)
+
+    @app.post("/api/threads/{thread_id}/references/import")
+    async def reference_import(thread_id:str, value:BrowserImport, request:Request):
+        owner=request.state.owner_id
+        if not references.visible(owner) or not await store.get_visible_thread(thread_id,owner):
+            raise HTTPException(404,"reference_unavailable")
+        turn=await store.get_turn_for_owner(value.turn_id,owner)
+        if not turn or turn.thread_id!=thread_id:
+            raise HTTPException(404,"reference_unavailable")
+        try:
+            return await prepare_import(references,imports,owner,thread_id,value.turn_id,value,manual=True)
+        except ReferenceUnavailable:
+            raise HTTPException(409,"reference_unavailable") from None
+        except (ValueError,RuntimeError):
+            raise HTTPException(409,"request_conflict") from None
+
+    @app.post("/api/threads/{thread_id}/references/preview")
+    async def reference_preview(thread_id:str,value:MemberSelection,request:Request):
         owner=request.state.owner_id
         if not references.visible(owner) or not await store.get_visible_thread(thread_id,owner):
             raise HTTPException(404,"reference_unavailable")
         try:
-            return await references.search(owner,thread_id,value)
+            data=await references.preview(owner,thread_id,value)
+        except ReferenceUnavailable as exc:
+            if exc.args==("reference_cursor_stale",):
+                raise HTTPException(409,"reference_cursor_stale") from None
+            raise HTTPException(503,"reference_unavailable") from None
+        return Response(data,media_type="image/jpeg",
+                        headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
+
+    @app.post("/api/threads/{thread_id}/references/resolve")
+    async def reference_resolve(thread_id:str, value:ReferenceSelection, request:Request):
+        return await reference_read(thread_id,value,request)
+
+    @app.post("/api/threads/{thread_id}/references/search")
+    async def reference_search(thread_id:str, value:ReferenceQuery, request:Request):
+        return await reference_read(thread_id,value,request)
+
+    async def reference_read(thread_id, value, request):
+        owner=request.state.owner_id
+        if not references.visible(owner) or not await store.get_visible_thread(thread_id,owner):
+            raise HTTPException(404,"reference_unavailable")
+        try:
+            read=references.resolve if isinstance(value,ReferenceSelection) else references.search
+            return await read(owner,thread_id,value)
         except ReferenceUnavailable as exc:
             if exc.args==("reference_cursor_stale",):
                 raise HTTPException(409,"reference_cursor_stale") from None
@@ -677,7 +717,13 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     @app.post("/api/job-group-drafts/{draft_id}/confirm")
     async def confirm_job_group_draft(draft_id: str, request: Request):
         try:
-            return public_job_response(await job_coordinator.confirm_group(
+            coordinator=job_coordinator
+            frozen=await store.get_job_group_draft_request(draft_id,request.state.owner_id)
+            if frozen and any(job.adapter in {"reference.import","reference.discover"} for job in frozen.jobs):
+                if not references.visible(request.state.owner_id):
+                    raise HTTPException(409,"reference_unavailable")
+                coordinator=imports
+            return public_job_response(await coordinator.confirm_group(
                 draft_id, request.state.owner_id, expected_digest=confirmation_version(request)))
         except KeyError as exc:
             raise HTTPException(404, public_exception_code(exc,"resource_not_found")) from exc

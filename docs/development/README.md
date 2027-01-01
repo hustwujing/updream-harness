@@ -60,7 +60,7 @@ timeout contract are recorded in the
 [sandbox creation shutdown evidence](../test-evidence/ali-primary-sandbox-create-shutdown-drain.md).
 
 For the isolated Ali checkout, first verify the directory and branch described
-in [Getting started](getting-started.md). The runnable catalog contains 249
+in [Getting started](getting-started.md). The runnable catalog contains 264
 cases. The latest completed release baseline is the
 [235-case report](../test-evidence/ali-projectfs-range-235-case-report.md);
 the [234-case report](../test-evidence/ali-projectfs-recovery-234-case-report.md)

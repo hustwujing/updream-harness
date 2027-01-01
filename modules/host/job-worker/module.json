@@ -9,6 +9,7 @@
     "src/sandbox_harness/services/job_worker/media_render_adapter.py",
     "src/sandbox_harness/services/job_worker/media_job_adapter.py",
     "src/sandbox_harness/services/job_worker/image_decompose_adapter.py",
+    "src/sandbox_harness/services/job_worker/reference_import.py",
     "src/sandbox_harness/services/job_worker/reviewer.py"
   ],
   "source_roots": [],

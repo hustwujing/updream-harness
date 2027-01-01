@@ -495,3 +495,40 @@ async def test_direct_media_submit_preserves_safe_receipt_and_late_revision():
         keys=[c.args[1].idempotency_key for c in worker.broker.submit.await_args_list]
         assert keys[0]!=keys[1]==keys[2]
     await isolated(probe)
+
+
+async def test_rate_limited_submit_defers_across_worker_restart(tmp_path, monkeypatch):
+    from datetime import timedelta
+    from sqlalchemy import update
+    from sandbox_harness.common.contracts.domain import now
+    from sandbox_harness.common.db.media_repository import MediaRepository
+    from test_media_worker import worker,Client,Response
+    store=MediaRepository('sqlite+aiosqlite:///'+str(tmp_path/'deferred.db'),provider_inflight_limit=1)
+    client=Client([Response({'code':1007},429,{'Retry-After':'30'}),Response({},400),Response({},400)])
+    async def factory():return client
+    try:
+        await store.initialize()
+        for index in (1,2):
+            await store.accept_source_job(dict(source_payload(),dispatch_id='dispatch-'+str(index),
+                media_job_id='media-'+str(index),source_job_id='source-'+str(index),
+                model='v3.1-20260211',kind='model3d',provider='tripo',adapter='tripo_v3',
+                generation_mode='text_to_model',parameters={'prompt':'cube'}))
+        first=worker(store);monkeypatch.setattr(first,'_client',factory)
+        job,=await store.claim_media_jobs(first.owner,limit=1)
+        await first.process(job)
+        assert len(client.posts)==1
+        second=worker(store);monkeypatch.setattr(second,'_client',factory)
+        other,=await store.claim_media_jobs(second.owner,limit=1)
+        assert other['id']!=job['id']
+        await second.process(other)
+        assert len(client.posts)==2
+        assert await store.claim_media_jobs(second.owner,limit=1)==[]
+        async with store.transaction() as db:
+            await db.execute(update(MediaJobRow).where(MediaJobRow.id==job['id']).values(
+                lease_expires_at=now()-timedelta(seconds=1)))
+        retried,=await store.claim_media_jobs(second.owner,limit=1)
+        assert retried['id']==job['id'] and retried['generation']>job['generation']
+        await second.process(retried)
+        assert len(client.posts)==3
+    finally:
+        await store.close()

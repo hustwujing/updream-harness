@@ -1089,6 +1089,26 @@
     "src/sandbox_harness/common/catalog/reference_client.py": {
       "owner": "common/catalog",
       "target": "src/sandbox_harness/common/catalog/reference_client.py"
+    },
+    "src/sandbox_harness/services/reference_service/details.py": {
+      "owner": "Reference Service",
+      "target": "src/sandbox_harness/services/reference_service/details.py"
+    },
+    "src/sandbox_harness/common/catalog/reference_import.py": {
+      "owner": "common/catalog",
+      "target": "src/sandbox_harness/common/catalog/reference_import.py"
+    },
+    "src/sandbox_harness/services/job_worker/reference_import.py": {
+      "owner": "Job Worker",
+      "target": "src/sandbox_harness/services/job_worker/reference_import.py"
+    },
+    "src/sandbox_harness/services/reference_service/sources.py": {
+      "owner": "Reference Service",
+      "target": "src/sandbox_harness/services/reference_service/sources.py"
+    },
+    "src/sandbox_harness/services/reference_service/preflight.py": {
+      "owner": "Reference Service",
+      "target": "src/sandbox_harness/services/reference_service/preflight.py"
     }
   }
 }

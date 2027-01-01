@@ -198,11 +198,11 @@ COVERAGE_CASES=[
         coverage={"tier":"required","skills":["brand-guidelines","theme-factory","drawio-skill",
             "image-to-editable-ppt","pptx","codex-ppt"],"operations":[],"providers":[]}),
     protocol("K03","数据与Office Skill并行覆盖",
-        "并行完成数据质量审计、EDA、SQL检查、Excel、Word和PDF，再汇总为一致的分析交付包。",
-        {"child_harnesses":6,"parallel":True,"delivery_roles":["office_bundle","evidence"]},
+        "并行完成三平台商品比价、数据质量审计、EDA、SQL检查、Excel、Word和PDF，再汇总为分析交付包。",
+        {"child_harnesses":7,"parallel":True,"delivery_roles":["office_bundle","evidence"]},
         features=("skill_coverage","parallel","office","data"),
         coverage={"tier":"required","skills":["data-quality-audit","programmatic-eda",
-            "query-validation","xlsx","docx","pdf"],"operations":[],"providers":[]}),
+            "query-validation","xlsx","docx","pdf","cn-shopping"],"operations":[],"providers":[]}),
     protocol("K04","媒体与动画Skill并行覆盖",
         "并行完成媒体检查转码、Manim技术动画和聊天GIF，再汇总为媒体交付包。",
         {"child_harnesses":3,"parallel":True,"delivery_roles":["media_bundle","evidence"]},
@@ -594,6 +594,24 @@ AGENTICFS_CASES=[supplemental(f"AFS{index:02d}",title,expect,
 )]
 
 
+REFERENCE_CASES=[]
+for index,(title,feature) in enumerate([
+        (f"{harness} · {label}",feature)
+        for label,feature in [("可选工具与七份 Skill 开关隔离","reference_switch"),
+            ("局部视频抽帧与时间窗","reference_frames"),("同名图片两次顺序对照","reference_images")]
+        for harness in ("Codex","Claude","DeepSeek")]+[
+        ("素材缓存样本与独立 PostgreSQL 检索","reference_snapshot"),
+        ("授权查询、预览、选材与工作区登记","reference_http"),
+        ("慢错误响应不阻塞下一次 HTTP 调用","reference_capacity"),
+        ("拒绝、限流、超时状态与重定向后释放同来源名额","reference_rejections"),
+        ("首字节超时后释放同来源名额","reference_timeout"),
+        ("模板按镜头取件、剪辑与替换单镜","reference_cut")],1):
+    layer="isolated_aliyun_runtime" if index<=9 else "isolated_local_infrastructure"
+    row=supplemental(f"RF{index:02d}",title,{"verified":True,"cleanup":True},
+                     features=(feature,layer))
+    REFERENCE_CASES.append(dict(row,entry_mode=layer,provenance="reference-2027-01-01"))
+
+
 def inherited_adaptation(value):
     hook=value.get("dynamic_hook") or "artifact_contract"
     return ("Preserve the original "+value["id"]+" risk and assertions through the Parallel "
@@ -638,14 +656,14 @@ def main():
             "forbid_case_specific_product_fixes":True},
         "runnable_case_count":(len(business)+len(inherited)+len(PARALLEL_CASES)
             +len(COVERAGE_CASES)+len(CROSS_DATABASE_CASES)+len(EVOLUTION_CASES)
-            +len(SUPPLEMENTAL_CASES)+len(GPU_CASES)+len(AGENTICFS_CASES)),
+            +len(SUPPLEMENTAL_CASES)+len(GPU_CASES)+len(AGENTICFS_CASES)+len(REFERENCE_CASES)),
         "business_case_count":len(business),"inherited_protocol_case_count":len(inherited),
         "parallel_case_count":len(PARALLEL_CASES)+len(COVERAGE_CASES),
         "cross_database_case_count":len(CROSS_DATABASE_CASES),
         "evolution_case_count":len(EVOLUTION_CASES),
-        "supplemental_case_count":len(SUPPLEMENTAL_CASES)+len(GPU_CASES)+len(AGENTICFS_CASES),
+        "supplemental_case_count":len(SUPPLEMENTAL_CASES)+len(GPU_CASES)+len(AGENTICFS_CASES)+len(REFERENCE_CASES),
         "cases":[*business,*inherited,*PARALLEL_CASES,*COVERAGE_CASES,*CROSS_DATABASE_CASES,
-            *EVOLUTION_CASES,*SUPPLEMENTAL_CASES,*GPU_CASES,*AGENTICFS_CASES],
+            *EVOLUTION_CASES,*SUPPLEMENTAL_CASES,*GPU_CASES,*AGENTICFS_CASES,*REFERENCE_CASES],
         "superseded_cases":superseded}
     OUTPUT.write_text(json.dumps(result,ensure_ascii=False,indent=2)+"\n")
     print(json.dumps({"output":str(OUTPUT),"runnable":len(result["cases"]),

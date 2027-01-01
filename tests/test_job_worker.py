@@ -959,3 +959,42 @@ async def test_failed_cancel_notification_keeps_durable_flag(tmp_path):
         current=await store.get_job(job.id)
         assert current.cancel_requested and current.state==JobState.CANCELLING
     finally:await store.close()
+
+
+async def test_capacity_backoff_lends_local_slot_then_reacquires(tmp_path):
+    store,_,first=await setup(tmp_path,request('first'))
+    entered=asyncio.Event()
+    released=asyncio.Event()
+    second_running=asyncio.Event()
+    order=[]
+    class Adapter(FakeAdapter):
+        async def submit(self,context):
+            key=context.request.local_job_id
+            order.append((key,context.generation))
+            if len(order)==1:
+                entered.set()
+                raise PreAcceptFailure('busy',infrastructure=True,retry_after_seconds=1)
+            if key=='second':
+                second_running.set()
+                await released.wait()
+            return AdapterSubmission(context.job.id,{},completed=True)
+    worker=JobWorker(store,{'fake':Adapter([])},node_id='node',concurrency=1)
+    run=asyncio.create_task(worker.run())
+    try:
+        await asyncio.wait_for(entered.wait(),3)
+        await store.create_job_group('owner',JobGroupCreate(thread_id=first.thread_id,
+            origin_turn_id=first.origin_turn_id,idempotency_key='second-group',jobs=[request('second')]))
+        if worker.ready_queue.empty():worker.ready_queue.put_nowait(True)
+        await asyncio.wait_for(second_running.wait(),.8)
+        await asyncio.sleep(1.1)
+        assert order==[('first',1),('second',1)]
+        released.set()
+        async with asyncio.timeout(3):
+            while (await store.get_job(first.id)).state!=JobState.SUCCEEDED:
+                await asyncio.sleep(.01)
+        assert order==[('first',1),('second',1),('first',1)]
+    finally:
+        released.set()
+        worker.stop_event.set()
+        await run
+        await store.close()

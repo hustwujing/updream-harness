@@ -8,12 +8,11 @@ and [acceptance cases](../../../docs/superpowers/specs/2027-01-01-reference-serv
 For an operator-supplied v1 export, use
 `python -m sandbox_harness.services.reference_service.packages PATH`.
 The inspector reports aggregate counts only. It never writes to the input,
-publishes a catalog or executes archive contents. A selected export needs
-dependency validation against its base before activation.
+publishes a catalog or executes archive contents. Selected exports require an active base. Missing linked characters are reported as facts and do not prevent browsing.
 
 ## Runtime and rollout
 
-The implemented surface is private catalog search. The object directory must
+The service exposes signed search, details, previews, authorized member streaming and source discovery. The object directory must
 be service-owned and private. Use a dedicated PostgreSQL database. The migration
 role runs `python -m sandbox_harness.services.reference_service.sync migrate`
 with `SANDBOX_HARNESS_REFERENCE_MIGRATION_DATABASE_URL`. The importer uses
@@ -26,7 +25,7 @@ another service's database.
 
 Start the independent process with
 `python -m sandbox_harness.services.reference_service.main`. Provision only
-the read role, replay Redis URL and separate API and Gateway signing identities
+the read role, replay Redis URL and separate API, Gateway and Job Worker signing identities
 to this process. Callers get their respective signing identity only. Use the
 same operator-controlled switch path and exact owner list in each caller.
 Restrict the loopback listener to the host. An enabled instance uses up to
@@ -43,6 +42,50 @@ and emitted seven Skill digests together before enabling a scoped canary.
 Drain pending executions before changing the current bundle identities.
 Never treat an old package as the current protocol.
 
-The current release contains no autonomous provider calls or new billing
-authority. Registry search returns descriptions, not authorization to use
-a source as an input to generation.
+External discovery requires explicit enablement, a positive per-thread
+query limit, a confirmed Core Job and the approved service identity for the
+chosen source. Only the Job Worker may request original media bytes or run
+external discovery. Registry hits and preview images never authorize generation.
+
+## Isolated checks
+
+Run `PYTHONPATH=src:tests:. python tests/run_reference_checks.py` with the project
+Python environment and PostgreSQL and Redis binaries installed. The runner uses
+disposable local databases. No live upstream credentials are needed. Set TMPDIR
+under the checkout's .data directory. Browser coverage lives in
+`tests/browser_reference_catalog.cjs`. Browser fixtures use mocked API responses.
+`tests/test_reference_http.py` exercises real signed loopback HTTP, replay
+protection, SQL, a local Job Worker, file registration and media preflight.
+
+Do not issue production builds or deploy components until full acceptance.
+Check the seven optional Skill digests, both bundle identities and the disabled
+control path for all three Harnesses in isolation before the maintenance window.
+
+## Ali rollout inputs
+
+The private configuration directory is `.data/config/reference`. The directory belongs to root with mode 0700. Its files must be root-owned, private regular files without extra links. Use the `SANDBOX_HARNESS_REFERENCE_` prefix in every environment file. Do not put these values into platform.env.
+
+| File | Fields |
+|---|---|
+| common.env | ENABLED, SWITCH_FILE, OWNERS, PORT, SEARCH_LIMIT, CODE_DIGEST, CONTENT_DIGEST, SKILL_DIGESTS |
+| api.env | API_KEY |
+| gateway.env | GATEWAY_KEY |
+| job-worker.env | WORKER_KEY |
+| service.env | API_KEY, GATEWAY_KEY, WORKER_KEY, OBJECT_ROOT, DATABASE_URL, NONCE_REDIS_URL and optional SOURCE_CONCURRENCY |
+| sync.env | OBJECT_ROOT, IMPORT_DATABASE_URL |
+
+Use one line per field. Enclose the JSON map in single quotes. Use independent random service signing keys, each at least 32 characters. The same three values must be bound to the read service. Only this unit has the four named search credential mounts described in the configuration reference. The launcher validates role separation before enabling the feature. With a positive search budget the Ali activation check also requires all four mounts.
+
+Provision the dedicated sandbox_harness_ali_reference database on the Vela PostgreSQL instance with the _owner role as owner. The three login roles are sandbox_harness_ali_reference_owner, sandbox_harness_ali_reference_import and sandbox_harness_ali_reference. They have no cluster administration privileges. Revoke public database privileges, grant CONNECT to importer and reader, run migrate as owner and apply deploy/ali/reference_grants.sql as owner. Migration credentials stay outside service environments. Confirm the importer can run receive and the read service cannot insert or create tables. Keep the private object directory separate from platform objects and writable only by the service account. Configure absolute physical paths without symlinks.
+
+Use `python -B deploy/ali/reference_config.py check` as the deployment operator. The startup capacity check includes two read connections and one import connection. The first enablement requires creating new transient units with their EnvironmentFile settings. Restarting existing processes under old unit definitions does not attach new properties. Verify both API instances, both platform and job workers and the active Gateway replicas before enabling a canary owner. The service listens on loopback. The operator flag contains exactly on or off, optionally followed by a newline. Replace it atomically.
+
+## Delivery and withdrawal
+
+The scheduled receiver inspects the private `.data/reference-inbox` directory every minute. Provision that directory for the service account. Transfer a completed, approved export under a temporary name and atomically rename it to `<revision>-<lowercase-archive-sha256>.zip`. Never infer a catalog from process caches. Only named, verified deliveries are considered. New deliveries advance the revision, with a full initial export. A receiver invocation imports at most 32 archives. Retain or archive processed files through the operator workflow. An invalid delivery blocks progression until corrected. The current snapshot remains available on failure.
+
+The operator CLI uses the importer identity. Run `python -m sandbox_harness.services.reference_service.sync receive DIRECTORY` for one bounded pass. Use `python -m sandbox_harness.services.reference_service.sync revoke SOURCE_ID THROUGH_VERSION` for an explicit authorized source withdrawal. Withdrawals are monotone and include derived members. Newer versions require a new verified export. With the flag off, receive skips all work and revoke remains available. Withdrawal cannot remove an already delivered project file.
+
+## Isolated release checks
+
+From the repository root, run `tests/run_reference_release_probe.py --environment MANIFEST` and `tests/run_reference_systemd_probe.py --environment MANIFEST` with the project Python, PYTHONPATH including src, tests and the repository, and bytecode generation disabled. The first uses disposable PostgreSQL, Redis and object data and runs the candidate as the service account. The second uses temporary systemd units with synthetic credentials. Neither selects a production service. Keep the real release and frozen bundle checks separate.

@@ -1029,7 +1029,17 @@ def test_runtime_background_failure_exposes_name_exit_code_and_log_tail(tmp_path
     monkeypatch.setattr(runtime_app,"RUN",tmp_path/'run')
     monkeypatch.setattr(runtime_app,"WORKSPACE",tmp_path/'workspace')
     monkeypatch.setattr(runtime_app,"OUTPUTS",tmp_path/'workspace/outputs')
-    runner=tmp_path/'harness.py';runner.write_text("import json,sys,time\nv=json.loads(sys.stdin.readline());time.sleep(.15)\nprint(json.dumps({'type':'harness.input.completed','input_ids':[v['id']]}),flush=True)\n")
+    runner=tmp_path/'harness.py'
+    runner.write_text("""import json,sys,time
+from pathlib import Path
+v=json.loads(sys.stdin.readline())
+signal=Path(__file__).with_suffix('.release')
+Path(__file__).with_suffix('.ready').touch()
+deadline=time.monotonic()+10
+while not signal.exists() and time.monotonic()<deadline:
+    time.sleep(.01)
+print(json.dumps({'type':'harness.input.completed','input_ids':[v['id']]}),flush=True)
+""")
     monkeypatch.setattr(runtime_app,"command",lambda *args,**kwargs:HarnessCommand(
         [sys.executable,str(runner)],{},streaming_input=True,control_input=True,batched_completion=True))
     app=runtime_app.create_app();result={}
@@ -1039,13 +1049,18 @@ def test_runtime_background_failure_exposes_name_exit_code_and_log_tail(tmp_path
         thread=threading.Thread(target=lambda:result.setdefault('response',client.post('/v1/turns',
             json={'message':'first','execution_id':'background-failure','input_id':'input-one'})))
         thread.start()
-        for _ in range(100):
-            if app.state.execution:break
-            time.sleep(.01)
-        response=client.post('/v1/background-jobs',json={'name':'frontend-preview',
-            'argv':[sys.executable,'-c',"print('renderer exploded');raise SystemExit(7)"],
-            'cwd':str(tmp_path/'workspace/project')})
-        assert response.status_code==200;thread.join(timeout=5)
+        try:
+            deadline=time.monotonic()+5
+            while not runner.with_suffix('.ready').exists() and time.monotonic()<deadline:
+                time.sleep(.01)
+            assert runner.with_suffix('.ready').exists()
+            response=client.post('/v1/background-jobs',json={'name':'frontend-preview',
+                'argv':[sys.executable,'-c',"print('renderer exploded');raise SystemExit(7)"],
+                'cwd':str(tmp_path/'workspace/project')})
+            assert response.status_code==200
+        finally:
+            runner.with_suffix('.release').touch()
+            thread.join(timeout=5)
     terminal=json.loads(result['response'].text.splitlines()[-1])['result']
     assert terminal['status']=='failed' and terminal['error_code']=='background_job_failed'
     detail=json.loads(terminal['error_detail'])['background_jobs'][0]

@@ -8,3 +8,4 @@
 .reference-catalog article{padding:12px 4px;border-top:1px solid #deeaef;overflow-wrap:anywhere}
 .reference-catalog small{display:block;margin-top:4px;color:#456070}
 .reference-catalog section>button{margin-top:10px;width:100%}
+.reference-catalog article img{display:block;max-width:100%;max-height:240px;object-fit:contain;border-radius:8px;margin:8px 0}

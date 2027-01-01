@@ -70,7 +70,7 @@ boundary, rerun that case and the affected previously-passing cases, then resume
 the remaining matrix. Do not add case-name branches or prompt keywords to make a
 real case green. For the Ali campaign, the user-authorized workflow preserves
 unaffected successes and reruns only failed/affected cases plus unrun cases.
-Record that assessment before resuming. Complete all 235 catalog cases and any
+Record that assessment before resuming. Complete all current catalog cases (see tests/real_cases/cases.json) and any
 separately requested resource cases, with each result's actual revision. This is
 `composite_verified`; run the whole matrix on one revision only when a
 `clean_run` claim or a newly agreed release requirement needs it.
@@ -395,3 +395,19 @@ different real sandbox after confirmed absence. AP09 holds a real delete while
 the cleanup claim expires; neither rebind nor the stale cleanup generation may
 commit, and a new claim completes the deletion. AP07-AP09 use one isolated
 provider namespace and Core database per case and assert final provider absence.
+
+## Reference campaign
+
+RF01–RF09 cover three isolated Ali primary images, each with a signed package
+toggle, a real video excerpt and a still image contact sheet. RF10–RF15 exercise
+the local material cache snapshot, isolated service import and live loopback
+HTTP failures, and a two-version FFmpeg cut from the sample catalog. See the [RF acceptance matrix](../superpowers/specs/2027-01-01-reference-service-cases.md).
+These are not real billable model tests. Keep them separate from signed upstream
+search and generated output evidence. Use repeated --case flags to select this
+feature matrix without running unrelated live cases.
+
+The 2027-01-02 Reference checks extend that matrix. See the [live window tests](../superpowers/specs/2027-01-02-eight-hour-live-cases.md)
+and the [catalog and deployment cases](../superpowers/specs/2027-01-01-reference-service-cases.md).
+Run the private database and systemd checks via the [Reference module guide](../../modules/host/reference-service/README.md).
+A positive search acceptance requires a result from the declared source via the regular signed and confirmed Job path.
+Credential absence, clean startup, private Skill tests and mocked HTTP do not establish a positive result.

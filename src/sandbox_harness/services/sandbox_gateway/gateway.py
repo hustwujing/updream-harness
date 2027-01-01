@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from sandbox_harness.common.catalog.reference_client import ReferenceClient, ReferenceQuery, ReferenceUnavailable
+from sandbox_harness.common.catalog.reference_import import import_catalog, prepare_import, prepare_research
+from sandbox_harness.common.catalog.reference_client import ResearchQuery, MemberSelection, ReferenceClient, ReferenceQuery, ReferenceSelection, ReferenceUnavailable
 from sandbox_harness.common.configuration.resources import resource_path
 from sandbox_harness.common.contracts.public_errors import public_job_view, public_cleanup
 from sandbox_harness.common.contracts.errors import public_exception_code
@@ -923,20 +924,48 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
         except RuntimeError as exc:
             raise HTTPException(409, public_exception_code(exc,"request_conflict")) from exc
 
-    @app.post("/v1/references/search")
-    async def reference_search(request:Request):
-        claims=await authorize_runtime_request(request,"/v1/references/search")
+    imports=JobCoordinator(activity_store,import_catalog(),draft_ttl_seconds=settings.media_draft_ttl_seconds)
+
+    @app.post("/v1/references/discover")
+    @app.post("/v1/references/import")
+    async def reference_import(request:Request):
+        research=request.scope["path"]=="/v1/references/discover"
+        claims=await authorize_runtime_request(request,"/v1/references/discover" if research else "/v1/references/import")
         if claims.scope!="turn":
             raise HTTPException(403,"reference_unavailable")
         owner=await activity_store.owner_id_for_thread(claims.thread_id)
         if not references.visible(owner):
             raise HTTPException(404,"reference_unavailable")
         try:
-            value=ReferenceQuery.model_validate_json(await request.body())
+            if research:
+                query=ResearchQuery.model_validate_json(await request.body())
+                return prepared_receipt(await prepare_research(activity_store,references,imports,
+                    owner,claims.thread_id,claims.turn_id,query))
+            value=MemberSelection.model_validate_json(await request.body())
+            result=await prepare_import(references,imports,owner,claims.thread_id,claims.turn_id,value,manual=False)
+            return prepared_receipt(result)
+        except ReferenceUnavailable:
+            raise HTTPException(409,"reference_unavailable") from None
+        except (ValueError,RuntimeError):
+            raise HTTPException(422,"reference_invalid_request") from None
+
+    @app.post("/v1/references/resolve")
+    @app.post("/v1/references/search")
+    async def reference_search(request:Request):
+        resolve=request.scope["path"]=="/v1/references/resolve"
+        claims=await authorize_runtime_request(request,"/v1/references/resolve" if resolve else "/v1/references/search")
+        if claims.scope!="turn":
+            raise HTTPException(403,"reference_unavailable")
+        owner=await activity_store.owner_id_for_thread(claims.thread_id)
+        if not references.visible(owner):
+            raise HTTPException(404,"reference_unavailable")
+        try:
+            value=(ReferenceSelection if resolve else ReferenceQuery).model_validate_json(await request.body())
         except ValueError:
             raise HTTPException(422,"reference_invalid_request") from None
         try:
-            return await references.search(owner,claims.thread_id,value)
+            read=references.resolve if resolve else references.search
+            return await read(owner,claims.thread_id,value)
         except ReferenceUnavailable as exc:
             if exc.args==("reference_cursor_stale",):
                 raise HTTPException(409,"reference_cursor_stale") from None

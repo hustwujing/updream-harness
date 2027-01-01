@@ -1,5 +1,6 @@
 """Scoped, signed loopback client for read-only shared material metadata."""
 import asyncio
+from contextlib import asynccontextmanager
 import hashlib
 import json
 import os
@@ -13,7 +14,11 @@ from sandbox_harness.common.configuration.reference_switch import ReferenceSwitc
 from sandbox_harness.common.security.internal_task_signing import sign_internal_task_request
 
 PATH='/internal/v1/catalog/search'
-Kind=Literal['character','blueprint','squad']
+RESOLVE='/internal/v1/catalog/resolve'
+DISCOVER='/internal/v1/research/discover'
+PREVIEW='/internal/v1/catalog/preview'
+EXPORT='/internal/v1/materials/export'
+Kind=Literal['character','blueprint','squad','style','preset','subtitle','sound']
 
 
 class ReferenceUnavailable(Exception):
@@ -23,9 +28,103 @@ class ReferenceUnavailable(Exception):
 class ReferenceQuery(BaseModel):
     model_config=ConfigDict(extra='forbid',strict=True)
     query: str = Field(max_length=200)
-    types: list[Kind] = Field(default_factory=lambda:['character','blueprint','squad'],min_length=1,max_length=3)
+    types: list[Kind] = Field(default_factory=lambda:['character','blueprint','squad','style','preset','subtitle','sound'],min_length=1,max_length=7)
     limit: int = Field(5,ge=1,le=20)
     cursor: str | None = Field(None,max_length=128)
+
+
+class ReferenceSelection(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    snapshot_id: str = Field(pattern=r'^[a-f0-9]{64}$')
+    item_id: str = Field(pattern=r'^[a-f0-9]{32}$')
+    version: int = Field(ge=1,lt=2**63)
+
+
+class Lookup(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True,str_strip_whitespace=True)
+    source: Literal['web','bilibili','moegirl','bwiki','images','bilibili_opus']
+    query: str=Field(min_length=1,max_length=200)
+    limit: int=Field(default=5,ge=1,le=20)
+
+
+class ResearchQuery(Lookup):
+    request_id: str=Field(pattern=r'^[a-f0-9]{32}$')
+
+
+class ResearchRequest(ResearchQuery):
+    owner_id: str=Field(min_length=1,max_length=160)
+    thread_id: str=Field(min_length=1,max_length=160)
+    job_id: str=Field(pattern=r'^[a-f0-9]{32}$')
+    generation: int=Field(ge=1)
+
+
+class Citation(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    title: str=Field(max_length=256)
+    url: str=Field(max_length=2048,pattern=r'^https://')
+
+
+class ResearchResult(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    sources: list[Citation]=Field(max_length=20)
+
+
+class MemberSelection(ReferenceSelection):
+    member_id: str = Field(pattern=r'^[a-f0-9]{64}$')
+
+
+class ExportRequest(MemberSelection):
+    owner_id: str = Field(min_length=1,max_length=160)
+    thread_id: str = Field(min_length=1,max_length=160)
+    job_id: str = Field(pattern=r'^[a-f0-9]{32}$')
+    generation: int = Field(ge=1)
+
+
+class Shot(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    id: str
+    title: str
+    duration_ms: int | None
+    slots: list[str]
+    media_id: str | None
+
+
+class Variant(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    id: str
+    title: str
+    duration_ms: int | None
+    segments: int
+    shots: list[Shot]
+
+
+class Slot(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    slot_id: str
+    role_name: str
+    layer_kind: str
+
+
+class Member(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    id: str = Field(pattern=r'^[a-f0-9]{64}$')
+    preview: bool = False
+    label: str = ""
+    format: str
+    size: int
+
+
+class MaterialDetail(ReferenceSelection):
+    title: str
+    kind: Kind
+    slots: list[Slot]
+    variants: list[Variant]
+    media: list[Member]
+    media_count: int
+    traits: list[str] = Field(default_factory=list)
+    appearances: list[str]
+    aspect: str
+    sound: str
 
 
 class CatalogRow(BaseModel):
@@ -47,7 +146,7 @@ class CatalogPage(BaseModel):
 
 class ReferenceClient:
     def __init__(self,switch,caller,key,*,transport=None):
-        if caller not in ('api','gateway'):
+        if caller not in ('api','gateway','job-worker'):
             raise ValueError('reference_caller_invalid')
         self.switch=switch
         self.caller=caller
@@ -57,39 +156,106 @@ class ReferenceClient:
     @classmethod
     def configured(cls,caller):
         switch=ReferenceSwitch()
-        key=os.getenv(f'SANDBOX_HARNESS_REFERENCE_{caller.upper()}_KEY','') if switch.reference_enabled else ''
+        key=os.getenv(f"SANDBOX_HARNESS_REFERENCE_{('worker' if caller=='job-worker' else caller).upper()}_KEY",'') if switch.reference_enabled else ''
         return cls(switch,caller,key)
 
     def visible(self,owner_id):
         return len(self.key.get_secret_value())>=32 and self.switch.visible(owner_id)
 
     async def search(self,owner_id,thread_id,query):
+        return await self._read(owner_id,thread_id,query,PATH,CatalogPage)
+
+    async def resolve(self,owner_id,thread_id,query):
+        result=await self._read(owner_id,thread_id,query,RESOLVE,MaterialDetail)
+        if any(result[k]!=v for k,v in query.model_dump().items()):
+            raise ReferenceUnavailable('reference_invalid_receipt')
+        return result
+
+    def _signed(self,owner_id,thread_id,query,path):
         if not self.visible(owner_id):
             raise ReferenceUnavailable('reference_disabled')
-        body=json.dumps(dict(**query.model_dump(),owner_id=owner_id,thread_id=thread_id),
+        body=json.dumps({**query.model_dump(),"owner_id":owner_id,"thread_id":thread_id},
                         ensure_ascii=False,separators=(',',':')).encode()
         stamp=str(int(time.time()))
         nonce=secrets.token_hex(16)
         digest=hashlib.sha256(body).hexdigest()
         signature=sign_internal_task_request(self.key.get_secret_value(),appid=self.caller,
-            timestamp=stamp,nonce=nonce,method='POST',path=PATH.encode(),query=b'',
+            timestamp=stamp,nonce=nonce,method='POST',path=path.encode(),query=b'',
             content_type='application/json',body_sha256=digest)
         headers={'appid':self.caller,'timestamp':stamp,'nonce':nonce,'sign':signature,
                  'content-type':'application/json','content-sha256':digest,'accept-encoding':'identity'}
-        url=f'http://127.0.0.1:{self.switch.reference_port}{PATH}'
+        url=f'http://127.0.0.1:{self.switch.reference_port}{path}'
+        return url,headers,body
+
+    @asynccontextmanager
+    async def export(self,request:ExportRequest,maximum:int):
+        if self.caller!='job-worker':
+            raise ReferenceUnavailable('reference_scope_denied')
+        url,headers,body=self._signed(request.owner_id,request.thread_id,request,EXPORT)
         try:
-            async with asyncio.timeout(2), httpx.AsyncClient(transport=self.transport,trust_env=False,
+            async with asyncio.timeout(120), httpx.AsyncClient(transport=self.transport,trust_env=False,
+                    timeout=30,follow_redirects=False) as client:
+                async with client.stream('POST',url,headers=headers,content=body) as response:
+                    response.raise_for_status()
+                    member=Member(id=response.headers['x-material-id'],format=response.headers['x-material-format'],
+                                  size=int(response.headers['content-length']))
+                    if (member.id!=request.member_id or not 0<member.size<=maximum
+                            or not member.format.isalnum() or len(member.format)>8):
+                        raise ReferenceUnavailable('reference_invalid_receipt')
+
+                    async def content():
+                        remaining=member.size
+                        async for chunk in response.aiter_bytes():
+                            if not self.visible(request.owner_id):
+                                raise ReferenceUnavailable('reference_disabled')
+                            remaining-=len(chunk)
+                            if remaining<0:
+                                raise ReferenceUnavailable('reference_invalid_receipt')
+                            yield chunk
+                        if remaining or not self.visible(request.owner_id):
+                            raise ReferenceUnavailable('reference_invalid_receipt')
+                    yield member,content()
+        except (TimeoutError,httpx.HTTPError,KeyError):
+            raise ReferenceUnavailable('reference_export_unavailable') from None
+
+    async def preview(self,owner,thread,selection):
+        if self.caller!='api':
+            raise ReferenceUnavailable('reference_scope_denied')
+        return await self._read(owner,thread,selection,PREVIEW,None)
+
+    async def research(self,request:ResearchRequest):
+        if self.caller!='job-worker' or not self.switch.reference_search_limit:
+            raise ReferenceUnavailable('reference_scope_denied')
+        result=await self._read(request.owner_id,request.thread_id,request,DISCOVER,ResearchResult,timeout=40)
+        return result['sources']
+
+    async def _read(self,owner_id,thread_id,query,path,model,*,timeout=2):
+        url,headers,body=self._signed(owner_id,thread_id,query,path)
+        try:
+            async with asyncio.timeout(timeout), httpx.AsyncClient(transport=self.transport,trust_env=False,timeout=timeout,
                                                              follow_redirects=False) as client:
                 async with client.stream('POST',url,headers=headers,content=body) as response:
+                    if path==DISCOVER:
+                        rejected={401:'reference_source_rejected',403:'reference_source_rejected',
+                                  422:'reference_source_rejected',424:'reference_source_not_connected',
+                                  429:'reference_source_limited'}.get(response.status_code)
+                        if rejected:
+                            raise ReferenceUnavailable(rejected)
                     if response.status_code==409:
                         raise ReferenceUnavailable('reference_cursor_stale')
                     response.raise_for_status()
                     data=bytearray()
                     async for chunk in response.aiter_bytes():
-                        if len(data)+len(chunk)>65536:
+                        if len(data)+len(chunk)>(262144 if path in (RESOLVE,PREVIEW) else 65536):
                             raise ReferenceUnavailable('reference_invalid_receipt')
                         data.extend(chunk)
-                result=CatalogPage.model_validate_json(data)
+                if path==PREVIEW:
+                    if not self.visible(owner_id) or not data.startswith(b'\xff\xd8\xff'):
+                        raise ReferenceUnavailable('reference_invalid_receipt')
+                    return bytes(data)
+                result=model.model_validate_json(data)
+        except (httpx.ConnectTimeout,httpx.ConnectError,httpx.PoolTimeout):
+            raise ReferenceUnavailable('reference_source_not_connected') from None
         except (TimeoutError,httpx.HTTPError,ValueError):
             raise ReferenceUnavailable('reference_catalog_unavailable') from None
         if not self.visible(owner_id):

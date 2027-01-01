@@ -164,12 +164,42 @@ process and authority. SQLite does not use these overrides.
 
 All settings below have prefix `SANDBOX_HARNESS_REFERENCE_`. Discovery is off
 by default. `ENABLED=true`, the local `SWITCH_FILE` containing `on`, and an
-exact match in comma-separated `OWNERS` are required. The read-only listener
-defaults to loopback `PORT=24831`. API and Gateway use distinct `API_KEY`
-and `GATEWAY_KEY` bindings. Only the reference service receives both, its
+exact match in comma-separated `OWNERS` are required. The internal listener
+defaults to loopback `PORT=24831`. API, Gateway and Job Worker use distinct `API_KEY`,
+`GATEWAY_KEY` and `WORKER_KEY` bindings. Only Reference receives all three, its
 `DATABASE_URL` and `NONCE_REDIS_URL`. Do not put service-specific secrets
 into the global launcher environment. `CODE_DIGEST`, `CONTENT_DIGEST` and
 `SKILL_DIGESTS` (JSON object) are a single release configuration for the
 primary Turn creation and execution processes. See the
 [reference module](../modules/host/reference-service/README.md) for the
 separate operator-only migration and import environment.
+
+The optional service reads original and preview objects from `OBJECT_ROOT`.
+`SEARCH_LIMIT` defaults to zero external search attempts per Thread. A positive
+value applies to the Job group budget, separately from provider accounting.
+`SOURCE_CONCURRENCY` limits local calls per provider pool per process (default
+4). Web research requires `WEB_KEY`. The approved Bilibili route uses
+`BILI_KEY`, `BILI_SECRET` and `BILI_SOURCE`. These are service-only settings.
+Unconfigured sources must not silently select a different service.
+
+### Reference search credential mount
+
+The standalone Reference process accepts a service-scoped systemd credential
+directory. Bind the following four names only to the intended service. Use a
+service identity provisioned for Vela, or an approved shared search identity.
+The values must not be included in the platform-wide environment or sandbox
+configuration. Each file must be a regular owner-only file with no extra links,
+at most 8192 bytes and exactly one printable line. These mounts have precedence
+over per-service environment values. The deployment flag must be enabled before
+the mount is loaded. The runtime admission file independently controls requests.
+
+| Credential name | Use |
+|---|---|
+| SANDBOX_HARNESS_REFERENCE_WEB_KEY | Responses search authorization |
+| SANDBOX_HARNESS_REFERENCE_BILI_KEY | Bilibili application identity |
+| SANDBOX_HARNESS_REFERENCE_BILI_SECRET | Bilibili search request signing |
+| SANDBOX_HARNESS_REFERENCE_BILI_SOURCE | Allocated search source |
+
+Run the service's preflight under the scoped service environment. It reports
+only presence and readiness flags. It never authorizes work or establishes
+that an upstream request will succeed.

@@ -936,12 +936,32 @@ async def test_tripo_submit_429_honors_retry_after_without_losing_request(monkey
     async def no_sleep(seconds): sleeps.append(seconds)
     monkeypatch.setattr(value, "_client", client_factory)
     monkeypatch.setattr("sandbox_harness.services.media_worker.media_worker.asyncio.sleep", no_sleep)
-    result = await value._tripo({"id": "job", "generation": 1, "model": "v3.1-20260211",
-        "provider_job_id": "", "generation_mode": "text_to_model",
-        "parameters": {"prompt": "cube"}})
-    assert result.status == "success" and len(client.posts) == 2
-    assert sleeps[:2] == [7.0, 1.0]
-    assert any(update[2].get("phase") == "provider_rate_limited" for update in value.store.updates)
+    job={"id":"job","generation":1,"model":"v3.1-20260211","provider":"tripo",
+        "kind":"model3d","adapter":"tripo_v3","status":"created","phase":"created","references":[],
+        "provider_job_id":"","generation_mode":"text_to_model","parameters":{"prompt":"cube"}}
+    await value._process_claimed(job)
+    assert len(client.posts)==1 and not sleeps
+    release=value.store.releases[-1][2]
+    assert release["retry_after_seconds"]==7 and release["error_code"]=="provider_rate_limited"
+    result=await value._tripo({**job,"generation":2,"phase":release["phase"]})
+    assert result.status=="success" and len(client.posts)==2 and sleeps==[1.0]
+
+
+@pytest.mark.parametrize('status',[429,500,503])
+async def test_tripo_poll_failure_yields_slot_preserving_handle(monkeypatch,status):
+    value=worker()
+    client=Client([Response({},status,{"Retry-After":"7"})])
+    async def factory():return client
+    waits=[]
+    async def sleep(seconds):waits.append(seconds)
+    monkeypatch.setattr(value,"_client",factory)
+    monkeypatch.setattr("sandbox_harness.services.media_worker.media_worker.asyncio.sleep",sleep)
+    result=await value._tripo(dict(id='job',generation=2,model='v3.1-20260211',
+        provider_job_id='accepted',generation_mode='text_to_model',parameters={}))
+    assert result.status=='pending' and result.provider_job_id=='accepted'
+    assert len(client.gets)==1 and not client.posts
+    assert waits==[1.0]
+    if status==429:assert result.retry_after_seconds==7
 
 
 @pytest.mark.asyncio

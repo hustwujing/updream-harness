@@ -5,7 +5,7 @@ from .cross_domain import CrossDomainCommands
 CORE_METHODS = frozenset({
     "authorize_capability", "invalid_stream_capabilities", "revoke_capability", "reserve_model_tokens", "finalize_model_tokens",
     "get_artifact", "get_reviewed_job_artifact_for_thread", "get_job", "get_job_cleanup",
-    "get_job_group", "get_job_group_draft", "list_jobs_for_group", "owner_id_for_thread",
+    "get_job_group", "get_job_group_draft", "list_jobs_for_group", "owner_id_for_thread", "reference_query_budget",
     "turn_input_artifacts", "resolve_project_file_reference", "bind_job_artifact",
     "confirm_job_group_draft", "create_job_group", "create_job_group_draft",
     "get_job_authorization_context", "get_job_group_draft_request", "get_turn_for_owner",

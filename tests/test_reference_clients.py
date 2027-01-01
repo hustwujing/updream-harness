@@ -43,7 +43,7 @@ def test_no_scope_without_opt_in(tmp_path):
     assert not switch.visible('owner')
     assert switch.routes('owner')==()
     opts=ReferenceSwitch(reference_enabled=True,reference_switch_file=flag,reference_owners='owner')
-    assert opts.routes('owner')==('/v1/references/search',)
+    assert opts.routes('owner')==('/v1/references/search','/v1/references/resolve','/v1/references/import')
     assert not opts.routes('other')
     flag.write_text('off')
     assert not opts.routes('owner')
@@ -65,7 +65,14 @@ def test_browser_reference_read_owner(tmp_path,monkeypatch):
         assert browser.post(path,json={'query':'x','owner_id':'other'}).status_code==422
         assert browser.post(path,json={'query':'x'}).status_code==200
         assert fake.call_args.args[1]==thread
+        detail=AsyncMock(return_value={'title':'sample'})
+        monkeypatch.setattr(ReferenceClient,'resolve',detail)
+        target=path.replace('/search','/resolve')
+        body={'snapshot_id':'a'*64,'item_id':'b'*32,'version':1}
+        assert browser.post(target,json=body).json()=={'title':'sample'}
         browser.cookies.clear()
+        assert browser.post(target,json=body).status_code==404
+        detail.assert_awaited_once()
         assert browser.post(path,json={'query':'x'}).status_code==404
         fake.assert_awaited_once()
 
@@ -104,3 +111,24 @@ async def test_gateway_reference_rechecks_after_grant(tmp_path,monkeypatch):
     monkeypatch.setattr(ReferenceClient,'visible',lambda self,owner: bool(owner))
     assert await invoke()=={'items':[]}
     assert mock.call_args.args[:2]==('owner','thread')
+
+
+async def test_detail_receipt_is_bound_to_selected_version(tmp_path):
+    from sandbox_harness.common.catalog.reference_client import ReferenceSelection
+    flag=tmp_path/'gate'
+    flag.write_text('on')
+    cfg=ReferenceSwitch(reference_enabled=True,reference_switch_file=flag,reference_owners='owner')
+    selected=ReferenceSelection(snapshot_id='f'*64,item_id='a'*32,version=2)
+    changed=False
+    async def handle(request):
+        assert request.url.path.endswith('/resolve')
+        payload=selected.model_dump()
+        if changed:
+            payload['version']=3
+        return httpx.Response(200,json=dict(**payload,title='示例',kind='blueprint',slots=[],variants=[],
+            media_count=0,media=[],appearances=[],aspect='',sound=''))
+    client=ReferenceClient(cfg,'api','s'*32,transport=httpx.MockTransport(handle))
+    assert (await client.resolve('owner','thread',selected))['version']==2
+    changed=True
+    with pytest.raises(ReferenceUnavailable):
+        await client.resolve('owner','thread',selected)

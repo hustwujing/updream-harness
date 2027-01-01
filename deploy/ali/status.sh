@@ -11,6 +11,8 @@ fi
 source "$root/.data/config/platform.env"
 printf 'selected sandbox backend: %s\n' "${SANDBOX_HARNESS_BACKEND:-unset}"
 units=(
+  sandbox-harness-parallel-ali-reference-service
+  sandbox-harness-parallel-ali-reference-sync
   sandbox-harness-parallel-ali-postgresql
   sandbox-harness-parallel-ali-network
   sandbox-harness-parallel-ali-sandbox-gateway-opensandbox-1

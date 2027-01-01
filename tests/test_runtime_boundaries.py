@@ -737,6 +737,9 @@ async def test_private_skill_materialization_is_digest_frozen_and_emits_usage(tm
     configured=await endpoint(app,'/v1/user-skills/configure')(
         runtime_app.UserSkillConfigure(config_id=config_id,skills=[skill]))
     assert configured["skill_count"]==1
+    instruction=app.state.user_skill_change_frame['instruction']
+    assert 'required' in instruction and 'sandbox-skill use SKILL_ID' in instruction
+    assert 'skill_md' in instruction and 'auto' in instruction
     link=tmp_path/'workspace/state/codex/skills/user--private-skill'
     assert link.is_symlink() and (link/'SKILL.md').read_bytes()==content
     await endpoint(app,'/v1/turns')(runtime_app.TurnRequest(message='use skill'))

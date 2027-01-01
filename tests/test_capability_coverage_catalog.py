@@ -53,3 +53,14 @@ def test_complex_coverage_cases_cover_every_provider_adapter_mode_and_capability
     assert covered_capabilities=={row.id for row in job_catalog.payload.capabilities}
     assert {row['coverage']['tier'] for row in cases}=={'required','expensive'}
     assert {row['id'] for row in cases if row['coverage']['tier']=='expensive'}=={'K10','K11'}
+
+
+def test_real_skill_dispatch_uses_declared_coverage_and_child_count():
+    import run_real_parallel_protocol as runner
+    groups={row['id']:row for row in coverage_cases() if 'skill_coverage' in row['required_features']}
+    assert set(groups)==set(runner.SKILL_COVERAGE)
+    for identity,row in groups.items():
+        skills=tuple(row['coverage']['skills'])
+        assert skills==runner.SKILL_COVERAGE[identity]
+        assert len(set(skills))==len(skills)==row['expect']['child_harnesses']
+    assert 'cn-shopping' in runner.SKILL_COVERAGE['K03']

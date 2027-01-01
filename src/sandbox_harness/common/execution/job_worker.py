@@ -37,6 +37,9 @@ class JobWorker:
         self.claim_poll_seconds=max(1,float(claim_poll_seconds))
         self.stop_event = asyncio.Event()
         self.ready_queue=asyncio.Queue(maxsize=1)
+        self._execution_slots=asyncio.BoundedSemaphore(concurrency)
+        self._holding_slot=set()
+        self._parked=set()
         self._wakeups={}
         self.ready_task=None
         self.review_dispatcher = review_dispatcher
@@ -110,7 +113,11 @@ class JobWorker:
                         adapters=set(self.adapters),accepted_only=True)
                     recoveries.update(asyncio.create_task(self._process_isolated(attempt,
                         continuous=True,recovery_only=True),name='job-recovery-'+attempt.job_id) for attempt in recovered)
-                capacity=max(0,self.concurrency-len(tasks));attempts=[]
+                # Parked attempts keep their lease but do not occupy execution slots.
+                # Bound live leases even under persistent provider saturation.
+                active_count=len(tasks)-len(tasks & self._parked)
+                capacity=max(0,min(self.concurrency-active_count,2*self.concurrency-len(tasks)))
+                attempts=[]
                 if capacity:
                     attempts=await self.store.claim_available_jobs(
                         self.worker_id,self.node_id,self.lease_seconds,limit=capacity,
@@ -205,12 +212,18 @@ class JobWorker:
         signals=self._wakeups.setdefault(attempt.job_id,{})
         signals[attempt.generation]=asyncio.Event()
         try:
+            if continuous and not recovery_only:
+                await self._execution_slots.acquire()
+                self._holding_slot.add(owner)
             await self._process_claimed(attempt,continuous=continuous,recovery_only=recovery_only)
         except asyncio.CancelledError:
             if not lost.is_set():raise
             event("job.worker.lease_lost",level=30,job_id=attempt.job_id,
                 generation=attempt.generation)
         finally:
+            if owner in self._holding_slot:
+                self._holding_slot.remove(owner)
+                self._execution_slots.release()
             signals.pop(attempt.generation,None)
             if not signals:self._wakeups.pop(attempt.job_id,None)
             task.cancel();await asyncio.gather(task,return_exceptions=True)
@@ -224,6 +237,32 @@ class JobWorker:
                     event("job.worker.sandbox_detach_failed",level=40,
                         job_id=attempt.job_id,generation=attempt.generation,exc=exc)
         await self.run_cleanup_once(limit=1)
+
+    async def _backoff(self, seconds, deadline):
+        task=asyncio.current_task()
+        if task not in self._holding_slot:
+            await self._before_deadline(asyncio.sleep(seconds),deadline)
+            return
+        self._holding_slot.remove(task)
+        self._execution_slots.release()
+        self._parked.add(task)
+        if self.ready_queue.empty():
+            self.ready_queue.put_nowait(True)
+        try:
+            await self._before_deadline(asyncio.sleep(seconds),deadline)
+            # Keep acquisition on the owner task so lease loss cannot strand a token
+            # between a separately scheduled acquire() and recording its owner.
+            remaining=(deadline-datetime.now(timezone.utc)).total_seconds()
+            if remaining<=0:
+                raise JobDeadlineExceeded("job_timeout")
+            try:
+                async with asyncio.timeout(remaining):
+                    await self._execution_slots.acquire()
+                    self._holding_slot.add(task)
+            except TimeoutError as exc:
+                raise JobDeadlineExceeded("job_timeout") from exc
+        finally:
+            self._parked.discard(task)
 
     @staticmethod
     async def _before_deadline(awaitable,deadline):
@@ -388,8 +427,7 @@ class JobWorker:
                                     retry_seconds=exc.retry_after_seconds or 0)
                                 if exc.retry_after_seconds:
                                     wait_started=time.monotonic()
-                                    await self._before_deadline(
-                                        asyncio.sleep(exc.retry_after_seconds),deadline)
+                                    await self._backoff(exc.retry_after_seconds,deadline)
                                     business_metric('updream.sandbox.capacity_wait.duration',
                                         (time.monotonic()-wait_started)*1000,
                                         provider=job.adapter[:64],outcome='resumed')
@@ -401,8 +439,7 @@ class JobWorker:
                                         state_before='INFRASTRUCTURE_WAIT',state_after='SUBMITTING')
                                     continue
                             elif retry and exc.retry_after_seconds:
-                                await self._before_deadline(
-                                    asyncio.sleep(exc.retry_after_seconds),deadline)
+                                await self._backoff(exc.retry_after_seconds,deadline)
                             await self.store.finish_pre_accept_attempt(job.id,self.worker_id,
                                 attempt.generation,retry=retry,error_code=(
                                     "infrastructure_capacity_wait" if exc.infrastructure

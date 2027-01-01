@@ -8,7 +8,9 @@ if [[ "$root" -ef /data/wujing02/sandbox-harness-platform-parallel-ali ]]; then
 fi
 [[ "$root" == /data/wujing02/sandbox-harness-platform-parallel-ali ]] || {
   echo "unexpected_project_root:$root" >&2; exit 1; }
+systemctl stop sandbox-harness-parallel-ali-reference-sync.timer 2>/dev/null || true
 stop_units=(
+  sandbox-harness-parallel-ali-reference-sync
   sandbox-harness-parallel-ali-api
   sandbox-harness-parallel-ali-task-client
   sandbox-harness-parallel-ali-api-0
@@ -37,6 +39,7 @@ stop_units=(
   sandbox-harness-parallel-ali-sandbox-gateway-aliyun
   sandbox-harness-parallel-ali-sandbox-gateway-opensandbox-1
   sandbox-harness-parallel-ali-sandbox-gateway-opensandbox
+  sandbox-harness-parallel-ali-reference-service
   sandbox-harness-parallel-ali-network
   sandbox-harness-parallel-ali-postgresql
 )

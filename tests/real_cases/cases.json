@@ -14,13 +14,13 @@
     "evidence_root": ".data/evidence/real-campaign",
     "forbid_case_specific_product_fixes": true
   },
-  "runnable_case_count": 249,
+  "runnable_case_count": 264,
   "business_case_count": 78,
   "inherited_protocol_case_count": 51,
   "parallel_case_count": 48,
   "cross_database_case_count": 7,
   "evolution_case_count": 23,
-  "supplemental_case_count": 42,
+  "supplemental_case_count": 57,
   "cases": [
     {
       "id": "S01",
@@ -7397,9 +7397,9 @@
       "title": "数据与Office Skill并行覆盖",
       "complexity": "parallel_protocol",
       "assets": [],
-      "prompt": "并行完成数据质量审计、EDA、SQL检查、Excel、Word和PDF，再汇总为一致的分析交付包。",
+      "prompt": "并行完成三平台商品比价、数据质量审计、EDA、SQL检查、Excel、Word和PDF，再汇总为分析交付包。",
       "expect": {
-        "child_harnesses": 6,
+        "child_harnesses": 7,
         "parallel": true,
         "delivery_roles": [
           "office_bundle",
@@ -7427,7 +7427,8 @@
           "query-validation",
           "xlsx",
           "docx",
-          "pdf"
+          "pdf",
+          "cn-shopping"
         ],
         "operations": [],
         "providers": []
@@ -9909,6 +9910,336 @@
         "agenticfs"
       ],
       "provenance": "supplemental-gates-2026-11-30"
+    },
+    {
+      "id": "RF01",
+      "title": "Codex · 可选工具与七份 Skill 开关隔离",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：Codex · 可选工具与七份 Skill 开关隔离",
+      "expect": {
+        "verified": true,
+        "cleanup": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "isolated_aliyun_runtime",
+      "executor": "supplemental",
+      "required_features": [
+        "reference_switch",
+        "isolated_aliyun_runtime"
+      ],
+      "provenance": "reference-2027-01-01"
+    },
+    {
+      "id": "RF02",
+      "title": "Claude · 可选工具与七份 Skill 开关隔离",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：Claude · 可选工具与七份 Skill 开关隔离",
+      "expect": {
+        "verified": true,
+        "cleanup": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "isolated_aliyun_runtime",
+      "executor": "supplemental",
+      "required_features": [
+        "reference_switch",
+        "isolated_aliyun_runtime"
+      ],
+      "provenance": "reference-2027-01-01"
+    },
+    {
+      "id": "RF03",
+      "title": "DeepSeek · 可选工具与七份 Skill 开关隔离",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：DeepSeek · 可选工具与七份 Skill 开关隔离",
+      "expect": {
+        "verified": true,
+        "cleanup": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "isolated_aliyun_runtime",
+      "executor": "supplemental",
+      "required_features": [
+        "reference_switch",
+        "isolated_aliyun_runtime"
+      ],
+      "provenance": "reference-2027-01-01"
+    },
+    {
+      "id": "RF04",
+      "title": "Codex · 局部视频抽帧与时间窗",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：Codex · 局部视频抽帧与时间窗",
+      "expect": {
+        "verified": true,
+        "cleanup": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "isolated_aliyun_runtime",
+      "executor": "supplemental",
+      "required_features": [
+        "reference_frames",
+        "isolated_aliyun_runtime"
+      ],
+      "provenance": "reference-2027-01-01"
+    },
+    {
+      "id": "RF05",
+      "title": "Claude · 局部视频抽帧与时间窗",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：Claude · 局部视频抽帧与时间窗",
+      "expect": {
+        "verified": true,
+        "cleanup": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "isolated_aliyun_runtime",
+      "executor": "supplemental",
+      "required_features": [
+        "reference_frames",
+        "isolated_aliyun_runtime"
+      ],
+      "provenance": "reference-2027-01-01"
+    },
+    {
+      "id": "RF06",
+      "title": "DeepSeek · 局部视频抽帧与时间窗",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：DeepSeek · 局部视频抽帧与时间窗",
+      "expect": {
+        "verified": true,
+        "cleanup": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "isolated_aliyun_runtime",
+      "executor": "supplemental",
+      "required_features": [
+        "reference_frames",
+        "isolated_aliyun_runtime"
+      ],
+      "provenance": "reference-2027-01-01"
+    },
+    {
+      "id": "RF07",
+      "title": "Codex · 同名图片两次顺序对照",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：Codex · 同名图片两次顺序对照",
+      "expect": {
+        "verified": true,
+        "cleanup": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "isolated_aliyun_runtime",
+      "executor": "supplemental",
+      "required_features": [
+        "reference_images",
+        "isolated_aliyun_runtime"
+      ],
+      "provenance": "reference-2027-01-01"
+    },
+    {
+      "id": "RF08",
+      "title": "Claude · 同名图片两次顺序对照",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：Claude · 同名图片两次顺序对照",
+      "expect": {
+        "verified": true,
+        "cleanup": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "isolated_aliyun_runtime",
+      "executor": "supplemental",
+      "required_features": [
+        "reference_images",
+        "isolated_aliyun_runtime"
+      ],
+      "provenance": "reference-2027-01-01"
+    },
+    {
+      "id": "RF09",
+      "title": "DeepSeek · 同名图片两次顺序对照",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：DeepSeek · 同名图片两次顺序对照",
+      "expect": {
+        "verified": true,
+        "cleanup": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "isolated_aliyun_runtime",
+      "executor": "supplemental",
+      "required_features": [
+        "reference_images",
+        "isolated_aliyun_runtime"
+      ],
+      "provenance": "reference-2027-01-01"
+    },
+    {
+      "id": "RF10",
+      "title": "素材缓存样本与独立 PostgreSQL 检索",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：素材缓存样本与独立 PostgreSQL 检索",
+      "expect": {
+        "verified": true,
+        "cleanup": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "isolated_local_infrastructure",
+      "executor": "supplemental",
+      "required_features": [
+        "reference_snapshot",
+        "isolated_local_infrastructure"
+      ],
+      "provenance": "reference-2027-01-01"
+    },
+    {
+      "id": "RF11",
+      "title": "授权查询、预览、选材与工作区登记",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：授权查询、预览、选材与工作区登记",
+      "expect": {
+        "verified": true,
+        "cleanup": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "isolated_local_infrastructure",
+      "executor": "supplemental",
+      "required_features": [
+        "reference_http",
+        "isolated_local_infrastructure"
+      ],
+      "provenance": "reference-2027-01-01"
+    },
+    {
+      "id": "RF12",
+      "title": "慢错误响应不阻塞下一次 HTTP 调用",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：慢错误响应不阻塞下一次 HTTP 调用",
+      "expect": {
+        "verified": true,
+        "cleanup": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "isolated_local_infrastructure",
+      "executor": "supplemental",
+      "required_features": [
+        "reference_capacity",
+        "isolated_local_infrastructure"
+      ],
+      "provenance": "reference-2027-01-01"
+    },
+    {
+      "id": "RF13",
+      "title": "拒绝、限流、超时状态与重定向后释放同来源名额",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：拒绝、限流、超时状态与重定向后释放同来源名额",
+      "expect": {
+        "verified": true,
+        "cleanup": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "isolated_local_infrastructure",
+      "executor": "supplemental",
+      "required_features": [
+        "reference_rejections",
+        "isolated_local_infrastructure"
+      ],
+      "provenance": "reference-2027-01-01"
+    },
+    {
+      "id": "RF14",
+      "title": "首字节超时后释放同来源名额",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：首字节超时后释放同来源名额",
+      "expect": {
+        "verified": true,
+        "cleanup": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "isolated_local_infrastructure",
+      "executor": "supplemental",
+      "required_features": [
+        "reference_timeout",
+        "isolated_local_infrastructure"
+      ],
+      "provenance": "reference-2027-01-01"
+    },
+    {
+      "id": "RF15",
+      "title": "模板按镜头取件、剪辑与替换单镜",
+      "complexity": "supplemental_real_gate",
+      "assets": [],
+      "prompt": "验证独立真机合同：模板按镜头取件、剪辑与替换单镜",
+      "expect": {
+        "verified": true,
+        "cleanup": true
+      },
+      "content_checks": [],
+      "hook": null,
+      "status": "not_run",
+      "attempts": [],
+      "entry_mode": "isolated_local_infrastructure",
+      "executor": "supplemental",
+      "required_features": [
+        "reference_cut",
+        "isolated_local_infrastructure"
+      ],
+      "provenance": "reference-2027-01-01"
     }
   ],
   "superseded_cases": []

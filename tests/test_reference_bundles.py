@@ -33,6 +33,8 @@ def test_tool_and_skill_only_in_opt_in(variants):
             with tarfile.open(variants[code,enabled]['path']) as archive:
                 path='site-packages/sandbox_runtime/reference_cli.py' if code else 'skills/vela-reference/SKILL.md'
                 assert (path in archive.getnames())==enabled
+                if code:
+                    assert ('site-packages/sandbox_runtime/reference_frames.py' in archive.getnames())==enabled
                 if not code:
                     assert (b'vela-reference' in archive.extractfile('instructions.txt').read())==enabled
                     assert (b'vela-reference' in archive.extractfile('runtime_guidance.txt').read())==enabled
@@ -112,3 +114,48 @@ def test_optional_cli_from_activated_code(variants,tmp_path,monkeypatch):
         finally:
             server.shutdown()
             thread.join(5)
+
+
+@pytest.mark.parametrize('harness',['codex','claude','deepseek'])
+async def test_turn_switch_does_not_resume_optional_context(tmp_path,variants,monkeypatch,harness):
+    import asyncio
+    from test_broker import (Runtime,Store,Broker,Settings,ObjectStore,FakeSandboxBackend,SandboxPool,
+        HarnessCatalog,Harness,ThreadCreate,TurnCreate,TurnState)
+    flag=tmp_path/'reference-switch'
+    cfg={'ENABLED':'true','SWITCH_FILE':str(flag),'OWNERS':'a'*64,
+         'CODE_DIGEST':variants[True,True]['sha256'],'CONTENT_DIGEST':variants[False,True]['sha256'],
+         'SKILL_DIGESTS':json.dumps(variants[False,True]['reference_skill_digests'])}
+    for name,value in cfg.items():
+        monkeypatch.setenv('SANDBOX_HARNESS_REFERENCE_'+name,value)
+    seen=[]
+    injected=[]
+    class Observed(Runtime):
+        async def inject(self,sandbox,**kwargs):
+            injected.append(set(kwargs['skill_ids']) & SKILLS)
+        async def run(self,*args,**kwargs):
+            seen.append(kwargs['native_thread_id'])
+            async for event in super().run(*args,**kwargs):
+                yield event
+    settings=Settings(data_root=tmp_path,database_url='sqlite+aiosqlite:///'+str(tmp_path/'jobs.db'),
+        backend='fake',gateway_signing_key='k'*32,gateway_url='http://127.0.0.1:9',session_keepalive_seconds=0)
+    store=Store(settings.database_url)
+    await store.initialize()
+    catalog=HarnessCatalog()
+    pool=SandboxPool(FakeSandboxBackend(),{h:'' for h in Harness},{h:0 for h in Harness})
+    broker=Broker(settings,store,ObjectStore(tmp_path/'objects'),pool,Observed(),catalog)
+    try:
+        profile=catalog.resolve(harness,None,'standard')
+        thread=await store.create_thread(ThreadCreate(harness=Harness(harness),model=profile.model,
+            reasoning_level='standard',title='Test'),profile,'a'*64)
+        for i,state in enumerate(['on','on','off','off']):
+            flag.write_text(state)
+            turn=await broker.submit(thread.id,TurnCreate(message='test',idempotency_key=f'switch-test-{i}'))
+            async with asyncio.timeout(10):
+                while turn.id in broker.tasks:
+                    await asyncio.sleep(.02)
+            assert (await store.get_turn(turn.id)).state==TurnState.COMPLETED
+        assert injected==[SKILLS,SKILLS,set(),set()]
+        assert seen==['','native-1','','native-1']
+    finally:
+        await broker.close()
+        await store.close()

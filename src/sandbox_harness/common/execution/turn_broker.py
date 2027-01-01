@@ -1952,6 +1952,18 @@ class Broker:
                 self.active_sandboxes[turn.id] = sandbox
                 message = turn.runtime_message or turn.message
                 attachments, native_thread_id = turn.attachments, thread.native_thread_id
+                content=self.reference_switch.reference_content_digest
+                if (content and not turn.runtime_execution_id and native_thread_id and thread.checkpoint_ref
+                        and turn.runtime_bundle_digest!=content
+                        and await self.store.checkpoint_used_content(thread.id,thread.owner_id,
+                            thread.checkpoint_ref,native_thread_id,content)):
+                    # Keep the restored files and public transcript. Do not send old tool history
+                    # into a newly started, unprivileged process.
+                    native_thread_id=""
+                    await self.store.append_event(turn.id,EventKind.WARNING,{
+                        "code":"native_context_changed",
+                        "text":"运行环境已改变，本轮使用新的模型会话，保留聊天记录和项目文件。"},
+                        lease_owner=self.instance_id,recovery_generation=generation)
                 execution_id = turn.runtime_execution_id
                 result, current_input_id = None, None
                 while True:

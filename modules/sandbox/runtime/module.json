@@ -40,6 +40,7 @@
     "src/sandbox_runtime/projectfs_manager.py",
     "src/sandbox_runtime/projectfs_publish.py",
     "runtime/build_runtime_code_bundle.py",
+    "runtime/reference/reference_frames.py",
     "runtime/reference/reference_cli.py"
   ],
   "source_roots": [],

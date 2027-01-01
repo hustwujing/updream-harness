@@ -33,6 +33,7 @@ def build(output_dir: Path, signing_key: Path, *, with_reference: bool = False) 
     if with_reference:
         files["site-packages/sandbox_runtime/reference_cli.py"] = (
             ROOT / "runtime/reference/reference_cli.py").read_bytes()
+        files["site-packages/sandbox_runtime/reference_frames.py"] = (ROOT / "runtime/reference/reference_frames.py").read_bytes()
     shared = set(SHARED_MODULES)
     for name in SHARED_MODULES:
         shared.update(str(parent / "__init__.py") for parent in Path(name).parents)

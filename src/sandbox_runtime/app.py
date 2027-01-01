@@ -41,7 +41,7 @@ from .instructions import RUNTIME_GUIDANCE, input_guidance
 from .runtime_bundle import (MAX_BUNDLE_BYTES,activate_runtime_bundle,
     decode_runtime_bundle_transport,verify_runtime_bundle_signature)
 from .pty_service import PtyManager
-from .skills import (clear_materialized_skills,clear_materialized_user_skills,
+from .skills import (PRIVATE_SKILL_GUIDANCE,clear_materialized_skills,clear_materialized_user_skills,
     materialize_skills,materialize_user_skills)
 from .state import runtime_state_dir
 from .project_uploads import ProjectUploads, CHUNK_BYTES
@@ -2608,7 +2608,7 @@ def create_app() -> FastAPI:
             "revoked_private_skill_versions":[{"skill_id":key,"version_id":item["version_id"],
                 "digest":item["digest"]} for key,item in sorted(previous.items())
                 if key not in app.state.user_skills or app.state.user_skills[key]["digest"]!=item["digest"]],
-            "instruction":"Use only these frozen private Skill versions for this Turn; do not rely on remembered content from superseded versions."}
+            "instruction":PRIVATE_SKILL_GUIDANCE}
         return {"configured":True,"config_id":value.config_id,**materialized}
 
     @app.get("/v1/user-skills")

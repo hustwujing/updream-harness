@@ -66,7 +66,11 @@ start_transient() {
     *-postgresql) stop_timeout=60 ;;
     *-sandbox-gateway-*) stop_timeout=15 ;;
   esac
-  systemd-run --unit="$unit" --collect --uid="$user" \
+  local reference_config
+  local -a reference_args=()
+  reference_config=$("$root/.venv/bin/python" -B "$root/deploy/ali/reference_config.py" "${unit#sandbox-harness-parallel-ali-}")
+  if [[ -n "$reference_config" ]]; then mapfile -t reference_args <<<"$reference_config"; fi
+  systemd-run --unit="$unit" --collect --uid="$user" "${reference_args[@]}" \
     --property=WorkingDirectory="$root" --property=Restart=on-failure \
     --property=RestartSec=3 --property=KillMode=control-group \
     --property=TimeoutStopSec="$stop_timeout" "$@"
@@ -75,7 +79,21 @@ start_transient() {
 start_transient sandbox-harness-parallel-ali-postgresql sandbox-harness-db \
   "$root/deploy/ali/postgresql-start.sh"
 wait_port 127.0.0.1 28433
-"$root/.venv/bin/python" "$root/deploy/ali/database_capacity.py"
+reference_config=$("$root/.venv/bin/python" -B "$root/deploy/ali/reference_config.py" check)
+if [[ "$reference_config" == enabled ]]; then
+  "$root/.venv/bin/python" -B "$root/deploy/ali/database_capacity.py" --reference
+  sync_config=$("$root/.venv/bin/python" -B "$root/deploy/ali/reference_config.py" reference-sync)
+  mapfile -t sync_args <<<"$sync_config"
+  start_transient sandbox-harness-parallel-ali-reference-service sandbox-harness \
+    "$root/deploy/ali/run-reference.sh" serve
+  if ! systemctl is-active --quiet sandbox-harness-parallel-ali-reference-sync.timer; then
+    systemd-run --unit=sandbox-harness-parallel-ali-reference-sync --uid=sandbox-harness \
+      --on-active=30s --on-unit-inactive=60s --timer-property=AccuracySec=5s \
+      --property=WorkingDirectory="$root" "${sync_args[@]}" "$root/deploy/ali/run-reference.sh" receive
+  fi
+else
+  "$root/.venv/bin/python" "$root/deploy/ali/database_capacity.py"
+fi
 
 if ! systemctl is-active --quiet sandbox-harness-parallel-ali-network.service; then
   systemd-run --unit=sandbox-harness-parallel-ali-network --collect \

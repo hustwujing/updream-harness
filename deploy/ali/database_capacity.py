@@ -133,9 +133,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--extra", action="append", choices=SERVICES, default=[],
                         help="additional concurrent service group, repeat for multiple groups")
+    parser.add_argument('--reference',action='store_true',help='include the catalog pool and single importer')
     args = parser.parse_args()
     env = dotenv_values(ROOT/".data/config/platform.env", interpolate=False)
     totals = inventory(env, args.extra)
+    if args.reference or running('reference-service') is not None:
+        totals['reference-service']=2
+        totals['reference-sync']=1
     limits = asyncio.run(database_limits(env[PREFIX+"CORE_DATABASE_URL"]))
     result = assess(totals, **limits, reserve=int(env.get(PREFIX+"DATABASE_DEPLOY_RESERVE",
                     Settings.model_fields["database_deploy_reserve"].default)))

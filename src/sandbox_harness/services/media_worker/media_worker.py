@@ -188,10 +188,13 @@ class MediaWorker:
                         exclude_adapters={"tripo_v3", "minimax_t2a"},lease_seconds=self.lease_seconds)
                     for job in jobs:
                         active.add(asyncio.create_task(self.process(job), name="media-job-" + job["id"]))
+                # Refill a freed slot immediately. Keep a periodic scan for new work.
+                stop_wait=asyncio.create_task(self.stop_event.wait())
                 try:
-                    await asyncio.wait_for(self.stop_event.wait(), timeout=0.5)
-                except asyncio.TimeoutError:
-                    pass
+                    await asyncio.wait(active | {stop_wait},timeout=.5,return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    stop_wait.cancel()
+                    await asyncio.gather(stop_wait,return_exceptions=True)
         finally:
             for task in active:
                 task.cancel()
@@ -290,7 +293,8 @@ class MediaWorker:
                         and error_code=='provider_result_unresolved' else 0)
                 return
             if (result.status == "pending" and result.error_code == "provider_rate_limited"
-                    and not result.provider_job_id and not original_id and job["generation"] >= 6):
+                    and not result.provider_job_id and not original_id and result.retry_after_seconds is None
+                    and job["generation"] >= 6):
                 await self.store.update_media_job(job["id"], self.owner, job["generation"],
                     status="failed", phase="terminal", error_code="provider_rate_limit_exhausted")
                 return
@@ -302,7 +306,8 @@ class MediaWorker:
                     error_code='provider_result_unresolved' if job['status']=='unknown'
                         else result.error_code or "provider_poll_deferred",
                     error_detail=result.error[:2000],retry_after_seconds=(
-                        self.reconciliation_interval if job['status']=='unknown' else 15))
+                        self.reconciliation_interval if job['status']=='unknown'
+                        else result.retry_after_seconds if result.retry_after_seconds is not None else 15))
                 return
             if result.status != "success":
                 await self.store.update_media_job(job["id"], self.owner, job["generation"], status="failed", phase="terminal",
@@ -1060,14 +1065,13 @@ class MediaWorker:
                     phase="requesting"):
                 return ProviderResult("failed", error="media_job_lease_lost")
             maximum_retries = int(getattr(self.settings, "tripo_submit_max_retries", 5))
-            for attempt in range(maximum_retries + 1):
-                try:
-                    async with await self._client() as client:
-                        response = await client.post(urljoin(base, endpoint), headers=headers, json=payload)
-                except (httpx.TimeoutException, httpx.TransportError):
-                    return ProviderResult("unknown", error="tripo_submit_transport_error")
-                if response.status_code != 429:
-                    break
+            attempt = max(0,job["generation"]-1)
+            try:
+                async with await self._client() as client:
+                    response = await client.post(urljoin(base, endpoint), headers=headers, json=payload)
+            except (httpx.TimeoutException, httpx.TransportError):
+                return ProviderResult("unknown", error="tripo_submit_transport_error")
+            if response.status_code == 429:
                 data = _receipt(response).get("data")
                 if isinstance(data, dict) and "task_id" in data:
                     return _unresolved(_handle(data["task_id"]))
@@ -1075,11 +1079,10 @@ class MediaWorker:
                     return ProviderResult("failed", error="tripo_submit_rate_limited",
                         error_code="provider_rate_limit_exhausted")
                 delay = self._tripo_retry_delay(response, attempt)
-                await self.store.update_media_job(job["id"], self.owner, job["generation"], status="running",
-                    phase="provider_rate_limited")
                 event("media.provider.rate_limited", level=30, job_id=job["id"], provider="tripo",
                     retry_seconds=delay, retry_attempt=attempt + 1)
-                await asyncio.sleep(delay)
+                return ProviderResult("pending",error_code="provider_rate_limited",
+                    retry_after_seconds=delay)
             try:
                 raw = response.json()
             except ValueError:
@@ -1113,16 +1116,16 @@ class MediaWorker:
                     if last:
                         return _unresolved(task_id)
                     delay = self._tripo_retry_delay(response, 0)
-                    await self.store.update_media_job(job["id"], self.owner, job["generation"], status="running",
-                        phase="provider_rate_limited", provider_job_id=task_id)
-                    await asyncio.sleep(delay)
-                    continue
+                    return ProviderResult("pending",provider_job_id=task_id,
+                        error_code="provider_rate_limited",retry_after_seconds=delay)
+                if not response.is_success:
+                    return _unresolved(task_id) if last else ProviderResult("pending",provider_job_id=task_id)
                 body = response.json()
             except (httpx.TimeoutException, httpx.TransportError, ValueError):
-                continue
+                return _unresolved(task_id) if last else ProviderResult("pending",provider_job_id=task_id)
             data = body.get("data") if isinstance(body, dict) else None
-            if not response.is_success or not isinstance(data, dict):
-                continue
+            if not isinstance(data, dict):
+                return _unresolved(task_id) if last else ProviderResult("pending",provider_job_id=task_id)
             if _mismatched(data, task_id, "task_id"):
                 return _unresolved(task_id)
             status = str(data.get("status") or "").lower()

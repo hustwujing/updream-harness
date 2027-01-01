@@ -151,6 +151,17 @@ class CheckpointTransactions:
                     CheckpointVersionRow.id.in_([value.id for value in stale])))
                 return self.checkpoint_version_view(row)
 
+    async def checkpoint_used_content(self, thread_id: str, owner_id: str, checkpoint_ref: str,
+                                      native_thread_id: str, content_digest: str) -> bool:
+        """Use the activated checkpoint lineage, including rollback, never the latest attempted Turn."""
+        async with self.connections() as db:
+            return bool(await db.scalar(select(CheckpointVersionRow.id).join(
+                TurnRow, TurnRow.id == CheckpointVersionRow.source_turn_id).where(
+                CheckpointVersionRow.thread_id == thread_id, CheckpointVersionRow.owner_id == owner_id,
+                CheckpointVersionRow.state == "ACTIVE", CheckpointVersionRow.object_ref == checkpoint_ref,
+                CheckpointVersionRow.native_thread_id == native_thread_id, TurnRow.thread_id == thread_id,
+                TurnRow.runtime_bundle_digest == content_digest).limit(1)))
+
     async def list_checkpoint_versions(self,thread_id:str,owner_id:str|None=None)->list[dict]:
         async with self.connections() as db:
             query=select(CheckpointVersionRow).where(

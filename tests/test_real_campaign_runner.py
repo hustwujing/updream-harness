@@ -29,9 +29,9 @@ def test_campaign_runner_has_bounded_parallel_stop_and_resume_protocol():
 
 def test_real_case_catalog_includes_every_inherited_d_case_with_provenance():
     catalog=__import__('json').loads((ROOT/'tests/real_cases/cases.json').read_text())
-    groups={prefix:[] for prefix in ('S','C','R','D','P','K','XDB','EVO','ER','USK','AT','PF','PV','PI','QW','MC','GPU','AFS')}
+    groups={prefix:[] for prefix in ('S','C','R','D','P','K','XDB','EVO','ER','USK','AT','PF','PV','PI','QW','MC','GPU','AFS','RF')}
     for case in catalog['cases']:
-        prefix=('XDB' if case['id'].startswith('XDB') else 'USK'
+        prefix=('RF' if case['id'].startswith('RF') else 'XDB' if case['id'].startswith('XDB') else 'USK'
             if case['id'].startswith('USK') else 'AFS'
             if case['id'].startswith('AFS') else 'GPU'
             if case['id'].startswith('GPU') else 'EVO'
@@ -43,15 +43,15 @@ def test_real_case_catalog_includes_every_inherited_d_case_with_provenance():
         groups[prefix].append(case)
     assert {key:len(value) for key,value in groups.items()}=={
         'S':31,'C':30,'R':17,'D':51,'P':31,'K':17,'XDB':7,'EVO':23,'ER':1,'USK':4,'AT':1,'PF':9,
-        'PV':3,'PI':3,'QW':1,'MC':2,'GPU':6,'AFS':12}
-    assert len(catalog['cases'])==249 and catalog['runnable_case_count']==249
+        'PV':3,'PI':3,'QW':1,'MC':2,'GPU':6,'AFS':12,'RF':15}
+    assert len(catalog['cases'])==264 and catalog['runnable_case_count']==264
     assert not catalog['superseded_cases']
     assert [case['id'] for case in groups['XDB']]==[
         f'XDB{index:02d}' for index in range(1,8)]
     assert all(case['executor']=='cross_database' for case in groups['XDB'])
     assert all(case['executor']=='evolution' for case in groups['EVO'])
     assert all(case['executor']=='supplemental' for case in [*groups['ER'],*groups['AT'],*groups['PF'],
-        *groups['PI'],*groups['QW'],*groups['MC'],*groups['GPU'],*groups['AFS']])
+        *groups['PI'],*groups['QW'],*groups['MC'],*groups['GPU'],*groups['AFS'],*groups['RF']])
     assert [case['id'] for case in groups['D']]==[f'D{index:02d}' for index in range(1,52)]
     assert all(case['executor']=='inherited_protocol' for case in groups['D'])
     assert all(case['provenance']==f"sandbox-harness-platform-plus:{case['id']}"
@@ -97,7 +97,8 @@ def test_parallel_protocol_runner_never_fakes_unimplemented_success():
             'run_real_projectfs_fallback.py','run_real_projectfs_publish_recovery.py'):
         assert 'load_platform_settings()' in (ROOT/'tests'/name).read_text()
     assert source.count("_,continuations=await wait_continuations(client,thread['id'],maximum=1)")==5
-    assert all(f"'K{index:02d}'" in source for index in range(1,18))
+    import run_real_parallel_protocol as runner
+    assert all(callable(runner.HANDLERS[f'K{index:02d}']) for index in range(1,18))
     assert 'case_skill_coverage' in source and all(
         f'case_k{index:02d}' in source for index in range(7,12))
     assert "SERIAL_CASES={'P13','P19','P21','P27','P28','P29','P31','K08','AS01'}" in source
@@ -161,7 +162,7 @@ def test_campaign_routes_supplemental_cases_to_real_runners():
     assert '"QW01"' in campaign
     assert 'GPU_RUNNER="run_real_gpu_scheduler.py"' in campaign
     assert 'AGENTICFS_RUNNER="run_real_agenticfs_workspace.py"' in campaign
-    assert 'case["id"].startswith(("GPU","AFS","PI","USK"))' in campaign
+    assert 'case["id"].startswith(("GPU","AFS","PI","USK","RF"))' in campaign
     assert '"MC02"' in campaign and 'run_real_media_continuation_operations.py' in campaign
 
 
@@ -384,6 +385,31 @@ def test_campaign_report_distinguishes_clean_run_from_composite_reruns(tmp_path)
             'K09':{'classification':'success','run_revision':'new'},
             'K10':{'classification':'success','run_revision':'new'}})
     assert __import__('json').loads(target.read_text())['verification_scope']=='clean_run'
+
+
+@pytest.mark.parametrize('base,candidate',[('old','a'),('new','b')])
+def test_campaign_preserves_independent_case_provenance(tmp_path,base,candidate):
+    module=campaign_module()
+    target=tmp_path/'report.json'
+    module.write_report_checkpoint(target,revision='new',catalog=tmp_path/'catalog.json',
+        selected_count=2,started_count=2,stopped_for_defect=False,results={
+            'RF01':dict(classification='success',run_revision='new',base_revision='new',candidate='a'),
+            'RF02':dict(classification='success',run_revision='new',base_revision=base,candidate=candidate)})
+    report=__import__('json').loads(target.read_text())
+    assert report['verification_scope']=='composite_verified'
+    assert report['results']['RF02']['run_revision']==base
+
+
+def test_pending_retest_does_not_count_the_previous_success(tmp_path):
+    module=campaign_module()
+    target=tmp_path/'report.json'
+    previous={'RF01':dict(classification='success',run_revision='new'),
+              'RF02':dict(classification='success',run_revision='new')}
+    module.write_report_checkpoint(target,revision='new',catalog=tmp_path/'catalog.json',
+        selected_count=2,started_count=1,stopped_for_defect=False,results=previous,
+        pending={'RF02'})
+    assert __import__('json').loads(target.read_text())['verification_scope']=='incomplete'
+    assert module.load_prior_results(target,[])=={'RF01':previous['RF01']}
 
 
 def test_campaign_resume_overlays_targeted_retest_reports(tmp_path):

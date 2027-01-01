@@ -6,6 +6,14 @@ import shutil
 from pathlib import Path
 
 
+PRIVATE_SKILL_GUIDANCE = (
+    "Use only this Turn's frozen private Skill versions. For each required binding, "
+    "run sandbox-skill use SKILL_ID with its skill_id before starting the task. "
+    "Check success and read the returned skill_md path. Opening the file directly "
+    "does not record activation. Activate an auto binding only when needed."
+)
+
+
 def bundle_root() -> Path:
     runtime_bundle = os.environ.get("SANDBOX_RUNTIME_BUNDLE_ROOT")
     if runtime_bundle and (Path(runtime_bundle) / "skills").is_dir():

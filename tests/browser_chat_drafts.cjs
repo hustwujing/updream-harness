@@ -17,7 +17,7 @@ async function check(browser,width){
  await page.route('**/api/**',async route=>{
   const req=route.request(),url=new URL(req.url()),path=url.pathname;
   const json=(value,status=200)=>route.fulfill({status,json:value});
-  if(path.endsWith('/session'))return json({ready:true,authenticated:false});
+  if(path.endsWith('/session'))return json({ready:true,authenticated:true,user:{id:'qa',username:'qa'}});
   if(path.endsWith('/catalog/harnesses'))return json([{id:'codex',label:'Codex',available:true,default_model:common.model,
    models:[{id:common.model,label:'GPT',available:true,reasoning:[{id:'standard',label:'standard'}]}]}]);
   if(path.endsWith('/threads')&&req.method()==='POST'){

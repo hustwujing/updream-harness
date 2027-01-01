@@ -4,6 +4,7 @@ from collections import Counter
 from dataclasses import dataclass
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import stat
@@ -175,11 +176,15 @@ def inspect_stream(source, limits, on_verified):
 
 def inspect_export(path: Path, *, limits=Limits(), on_verified=None):
     try:
-        require(stat.S_ISREG(path.lstat().st_mode))
-        with path.open("rb") as source:
+        before=path.lstat()
+        require(stat.S_ISREG(before.st_mode))
+        with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),"rb") as source:
+            opened=os.fstat(source.fileno())
+            require(os.path.samestat(before,opened) and stat.S_ISREG(opened.st_mode),"reference_source_changed")
             result=inspect_stream(source, limits, on_verified)
             source.seek(0)
-            require(hashlib.file_digest(source, "sha256").hexdigest()==result["sha256"], "reference_source_changed")
+            require(os.path.samestat(opened,path.lstat()) and
+                    hashlib.file_digest(source, "sha256").hexdigest()==result["sha256"], "reference_source_changed")
             return result
     except InvalidPackage:
         raise

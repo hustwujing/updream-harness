@@ -15,12 +15,12 @@ from sandbox_harness.services.reference_service.repository import Catalog, migra
 ROUTE = '/internal/v1/catalog/search'
 
 
-def signed(client,body,key):
+def signed(client,body,key,route=ROUTE):
     stamp=str(int(time.time()))
     nonce=uuid.uuid4().hex
     digest=hashlib.sha256(body).hexdigest()
     sign=sign_internal_task_request(key,appid=client,timestamp=stamp,nonce=nonce,method='POST',
-        path=ROUTE.encode(),query=b'',content_type='application/json',body_sha256=digest)
+        path=route.encode(),query=b'',content_type='application/json',body_sha256=digest)
     return dict(appid=client,timestamp=stamp,nonce=nonce,sign=sign,
                 **{'content-sha256':digest,'content-type':'application/json'})
 
@@ -61,14 +61,18 @@ async def test_snapshot_publication_and_replay():
         assert not await repo.ready()
         from functools import partial
         activate=partial(repo.activate,permit=lambda: True)
-        items=[dict(item_id=str(i)*32,version=1,kind='character',title='样例'+str(i),
-                    aliases=['小白'],sha256=str(i)*64,entity_id='person'+str(i),dependencies=[]) for i in (1,2)]
+        items=[dict(source_item_id=str(i)*32,item_id=str(i)*32,version=1,kind='character',title='样例'+str(i),
+                    aliases=['小白'],sha256=str(i)*64,entity_id='person'+str(i),dependencies=[],details={},previews={}) for i in (1,2)]
         assert await activate('a'*64,1,'all',items)
         assert not await activate('a'*64,1,'all',items)
         assert await repo.ready()
         q=dict(query='小白',types=['character'],limit=1,owner_id='demo',thread_id='1'*32)
         first=await repo.search(**q)
         assert len(first['items'])==1 and first['next_cursor']
+        exact=dict(snapshot_id=first['snapshot_id'],item_id=first['items'][0]['item_id'],version=1)
+        assert (await repo.resolve(**exact))['kind']=='character'
+        with pytest.raises(ValueError):
+            await repo.resolve(**{**exact,'version':2})
         second=await repo.search(**q,cursor=first['next_cursor'])
         assert second['items'][0]['item_id']!=first['items'][0]['item_id']
         with pytest.raises(ValueError):
@@ -78,6 +82,8 @@ async def test_snapshot_publication_and_replay():
         assert await activate('c'*64,2,'selected',[{**items[0],'version':2,'sha256':'4'*64}])
         with pytest.raises(ValueError):
             await repo.search(**q,cursor=first['next_cursor'])
+        with pytest.raises(ValueError):
+            await repo.resolve(**exact)
         assert len((await repo.search(**{**q,'limit':20}))['items'])==2
         assert await activate('d'*64,3,'all',items[1:])
         assert len((await repo.search(**{**q,'limit':20}))['items'])==1
@@ -87,6 +93,14 @@ async def test_snapshot_publication_and_replay():
         assert await activate('e'*64,4,'selected',[partial_team])
         team=await repo.search(**{**q,'limit':20,'types':['squad']})
         assert team['items'][0]['missing_members']==1
+        style=dict(items[0],source_item_id='a'*32,item_id='b'*32,entity_id='blue',kind='style',title='蓝')
+        sound=dict(style,item_id='c'*32,kind='sound',entity_id='q',title='轻敲')
+        assert await activate('1'*64,5,'selected',[style,sound])
+        filters=dict(query='',types=['style','sound'],owner_id='demo',thread_id='1'*32,limit=20)
+        assert len((await repo.search(**filters))['items'])==2
+        assert await activate('2'*64,6,'selected',[dict(sound,version=2,sha256='2'*64)])
+        assert [r['kind'] for r in (await repo.search(**filters))['items']]==['sound']
+        assert len((await repo.search(**q))['items'])==1
     finally:
         await conn.close()
 
@@ -106,7 +120,7 @@ def test_disabled_service_never_creates_pool(monkeypatch):
 @pytest.mark.skipif(not os.getenv('REFERENCE_TEST_DSN'),reason='isolated PostgreSQL only')
 def test_signed_snapshot_to_catalog_then_disable(tmp_path,monkeypatch):
     import asyncio
-    from test_reference_packages import export,material
+    from reference_packages_fixture import export,material
     from sandbox_harness.services.reference_service.sync import execute
     from sandbox_harness.services.reference_service.main import ServiceSettings
     path=tmp_path/'enabled'
@@ -124,7 +138,7 @@ def test_signed_snapshot_to_catalog_then_disable(tmp_path,monkeypatch):
     assert asyncio.run(execute('publish',archive))['activated']
     assert not asyncio.run(execute('publish',archive))['activated']
     nonces=AsyncMock()
-    nonces.claim_internal_task_nonce.side_effect=[True,False]
+    nonces.claim_internal_task_nonce.side_effect=[True,False,True,True]
     with TestClient(create_app(settings,keys={'gateway':key},nonces=nonces)) as http:
         assert http.get('/ready').status_code==200
         body=json.dumps({'owner_id':'owner','thread_id':'1'*32,'query':'别名'}).encode()
@@ -132,6 +146,12 @@ def test_signed_snapshot_to_catalog_then_disable(tmp_path,monkeypatch):
         response=http.post(ROUTE,content=body,headers=headers)
         assert response.status_code==200 and response.json()['items'][0]['title']=='角色一'
         assert http.post(ROUTE,content=body,headers=headers).status_code==401
+        route='/internal/v1/catalog/resolve'
+        for version,status in [(1,200),(2,409)]:
+            payload=json.dumps({'owner_id':'owner','thread_id':'1'*32,'version':version,
+                'snapshot_id':response.json()['snapshot_id'],'item_id':response.json()['items'][0]['item_id']}).encode()
+            detail=http.post(route,content=payload,headers=signed('gateway',payload,key,route))
+            assert detail.status_code==status
         path.write_text('off')
         assert http.post(ROUTE,content=body,headers=signed('gateway',body,key)).status_code==503
         assert http.get('/health').json()=={'status':'ok','enabled':False}
@@ -168,3 +188,20 @@ def test_replay_rejected_across_instances(tmp_path):
         with TestClient(create_app(settings,catalog,{'api':key})) as http:
             assert http.post(ROUTE,content=body,headers=headers).status_code==expected
     catalog.search.assert_awaited_once()
+
+
+@pytest.mark.parametrize('source',['web','bilibili','bilibili_opus','images','bwiki','moegirl'])
+def test_unconfigured_source_is_missing_dependency_not_provider_refusal(tmp_path,source):
+    from sandbox_harness.services.reference_service.main import ServiceSettings,DISCOVER
+    flag=tmp_path/'enabled'
+    flag.write_text('on')
+    switch=ServiceSettings(reference_enabled=True,reference_switch_file=flag,reference_owners='owner',
+        reference_web_key=None,reference_bili_key=None,reference_bili_source='',reference_bili_secret=None,
+        reference_search_limit=1,reference_object_root=None)
+    key=uuid.uuid4().hex
+    body=json.dumps(dict(owner_id='owner',thread_id='a'*32,query='test',source=source,job_id='b'*32,
+                         request_id='c'*32,generation=1)).encode()
+    with TestClient(create_app(switch,AsyncMock(),{'job-worker':key},nonces=AsyncMock())) as http:
+        result=http.post(DISCOVER,content=body,headers=signed('job-worker',body,key,DISCOVER))
+        assert result.json()=={'code':'reference_source_unconfigured'}
+        assert result.status_code==424

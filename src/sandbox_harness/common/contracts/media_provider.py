@@ -16,6 +16,7 @@ class ProviderResult:
     error_code: str = ""
     outputs: list[dict[str, str]] | None = None
     credits_consumed: float | None = None
+    retry_after_seconds: float | None = None
 
 
 @dataclass

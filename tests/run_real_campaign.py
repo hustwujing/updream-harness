@@ -675,14 +675,20 @@ AGENTICFS_RUNNER="run_real_agenticfs_workspace.py"
 async def supplemental_case(case,args,running):
     report=Path(args.report).parent/(case["id"]+".json")
     report.unlink(missing_ok=True)
-    script=(GPU_RUNNER if case["id"].startswith("GPU") else AGENTICFS_RUNNER
-        if case["id"].startswith("AFS") else SUPPLEMENTAL_RUNNERS[case["id"]])
+    if case["id"].startswith("RF"):
+        script="run_real_reference.py"
+    elif case["id"].startswith("GPU"):
+        script=GPU_RUNNER
+    elif case["id"].startswith("AFS"):
+        script=AGENTICFS_RUNNER
+    else:
+        script=SUPPLEMENTAL_RUNNERS[case["id"]]
     command=[str(ROOT/".venv/bin/python"),str(ROOT/"tests"/script),"--report",str(report)]
-    if case["id"].startswith(("GPU","AFS","PI","USK")):command.extend(["--case",case["id"]])
+    if case["id"].startswith(("GPU","AFS","PI","USK","RF")):command.extend(["--case",case["id"]])
     if case["id"]=="PF08":command.extend(["--platform-worker-unit",args.platform_worker_unit])
     if case["id"]=="USK02":command.extend(["--platform-worker-unit",args.platform_worker_unit])
     if case["id"].startswith("AFS"):command.extend(["--base-url",args.base_url])
-    elif not case["id"].startswith("GPU") and case["id"]!="PF01":
+    elif not case["id"].startswith(("GPU","RF")) and case["id"]!="PF01":
         command.extend(["--base-url",args.base_url])
     process=await asyncio.create_subprocess_exec(*command)
     running[case["id"]]["state"]="SUPPLEMENTAL_RUNNING"
@@ -712,15 +718,22 @@ async def progress(total,running,results,started_count,stop,interval):
 
 
 def write_report_checkpoint(target:Path,*,revision:str,catalog:Path,selected_count:int,
-                            started_count:int,stopped_for_defect:bool,results:dict)->None:
+                            started_count:int,stopped_for_defect:bool,results:dict,
+                            pending: set[str] | None=None)->None:
+    # A standalone runner can observe a newer checkout than its parent process.
+    results={key:dict(row,run_revision=row['base_revision']) if row.get('base_revision')
+             else row for key,row in results.items()}
     successful=[row for row in results.values() if row.get('classification')=='success']
-    verification_scope=('clean_run' if successful and all(
-        row.get('run_revision')==revision for row in successful) else 'composite_verified'
-        if successful else 'incomplete')
+    candidates={row['candidate'] for row in successful if row.get('candidate')}
+    complete=(successful and not pending and not stopped_for_defect and len(results)>=selected_count
+              and len(successful)==len(results))
+    verification_scope=('incomplete' if not complete else 'clean_run'
+        if len(candidates)<=1 and all(row.get('run_revision')==revision for row in successful)
+        else 'composite_verified')
     report={"revision":revision,"finished_at":now(),"catalog":str(catalog),
         "selected_count":selected_count,"started_count":started_count,
         "stopped_for_defect":stopped_for_defect,"verification_scope":verification_scope,
-        "results":results}
+        "pending":sorted(pending or ()),"results":results}
     target.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.NamedTemporaryFile(mode="w",dir=target.parent,delete=False) as stream:
         temporary=Path(stream.name)
@@ -733,7 +746,11 @@ def write_report_checkpoint(target:Path,*,revision:str,catalog:Path,selected_cou
 def load_prior_results(resume_report:Path|None,merge_reports:list[Path])->dict:
     results={}
     for report in ([resume_report] if resume_report else [])+list(merge_reports):
-        if report.is_file():results.update(json.loads(report.read_text()).get("results",{}))
+        if report.is_file():
+            checkpoint=json.loads(report.read_text())
+            results.update(checkpoint["results"])
+            for identity in checkpoint.get("pending",[]):
+                results.pop(identity,None)
     return results
 
 
@@ -770,6 +787,8 @@ async def main():
         else (args.catalog.parent/configured_root).resolve())
     if not args.asset_root.is_dir():raise ValueError('campaign_asset_root_missing:'+str(args.asset_root))
     selected=[row for row in catalog["cases"] if not explicit or row["id"] in explicit]
+    if explicit-{row['id'] for row in selected}:
+        parser.error("unknown campaign case")
     prior=load_prior_results(args.resume_report,args.merge_report)
     if prior:
         selected=[row for row in selected if (row["id"] in set(args.affected_case)
@@ -780,9 +799,15 @@ async def main():
     revision=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
     target=Path(args.report);report_lock=asyncio.Lock()
     queue=asyncio.Queue()
+    pending={case["id"] for case in selected}
     for case in selected:queue.put_nowait(case)
+    if pending and prior:
+        write_report_checkpoint(target,revision=revision,catalog=args.catalog,
+            selected_count=len(selected),started_count=0,stopped_for_defect=False,
+            results=results,pending=pending)
     async with ResilientAsyncClient(base_url=args.base_url,timeout=None,trust_env=False) as client:
-        session=await client.get("api/session");session.raise_for_status()
+        if any(not row["id"].startswith("RF") for row in selected):
+            session=await client.get("api/session");session.raise_for_status()
         async def run_evolution(case):
             async with evolution_lock:return await evolution_case(case,args,running)
         async def run_supplemental(case):
@@ -806,13 +831,14 @@ async def main():
                 except Exception as exc:
                     value={"classification":"program_failure","reason":type(exc).__name__+":"+str(exc)[:500]}
                 value.update(case_id=identity,title=case["title"],elapsed_seconds=round(time.monotonic()-started,3),
-                    finished_at=now(),run_revision=revision);results[identity]=value
+                    finished_at=now(),run_revision=value.get('base_revision') or revision);results[identity]=value
+                pending.discard(identity)
                 running.pop(identity,None);queue.task_done()
                 async with report_lock:
                     await asyncio.to_thread(write_report_checkpoint,target,revision=revision,
                         catalog=args.catalog,selected_count=len(selected),started_count=started_count[0],
                         stopped_for_defect=defect.is_set() or value["classification"] in DEFECT_CLASSES,
-                        results=dict(results))
+                        results=dict(results),pending=pending.copy())
                 print(json.dumps({"case_finished":identity,**value},ensure_ascii=False),flush=True)
                 if value["classification"] in DEFECT_CLASSES:defect.set()
         reporter=asyncio.create_task(progress(len(selected),running,results,started_count,stop,args.progress_interval))
@@ -820,7 +846,7 @@ async def main():
         stop.set();await reporter
     await asyncio.to_thread(write_report_checkpoint,target,revision=revision,catalog=args.catalog,
         selected_count=len(selected),started_count=started_count[0],
-        stopped_for_defect=defect.is_set(),results=dict(results))
+        stopped_for_defect=defect.is_set(),results=dict(results),pending=pending.copy())
     print(json.dumps({"report":str(target),"total":len(selected),"started":started_count[0],
         "success":sum(row.get("classification")=="success" for row in results.values()),
         "program_failure":sum(row.get("classification")=="program_failure" for row in results.values()),

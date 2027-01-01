@@ -537,14 +537,9 @@ async def wait_provider_coverage(client,jobs,timeout):
 
 
 SKILL_COVERAGE={
-    'K01':('algorithmic-art','anatomy','canvas-design','diagram-design','frontend-design',
-        'web-artifacts-builder','webapp-testing'),
-    'K02':('brand-guidelines','theme-factory','drawio-skill','image-to-editable-ppt','pptx','codex-ppt'),
-    'K03':('data-quality-audit','programmatic-eda','query-validation','xlsx','docx','pdf'),
-    'K04':('media-processing','manim-video','slack-gif-creator'),
-    'K05':('academy-guide','doc-and-modernize','doc-coauthoring','internal-comms','discernment-nudge'),
-    'K06':('brainstorming','writing-plans','systematic-debugging','verification-before-completion',
-        'skill-creator','mcp-builder','claude-api'),
+    row['id']:tuple(row['coverage']['skills'])
+    for row in json.loads((ROOT/'tests/real_cases/cases.json').read_text())['cases']
+    if row['executor']=='parallel_protocol' and 'skill_coverage' in row['required_features'] and row.get('coverage',{}).get('skills')
 }
 
 
@@ -552,7 +547,10 @@ def skill_coverage_objective(skill_id:str,test_case:str)->str:
     return (f'Read and follow the injected {skill_id} Skill. Actually execute its declared '
         f'coverage objective: {test_case}. Use frozen inputs when relevant. Perform the real local '
         'commands and checks in /workspace/project or scratch; do not merely describe them and do '
-        'not call an external Provider. Any preview server or other background process must exit '
+        'not submit Provider jobs. If the objective requires a public read-only lookup, use '
+        'only the declared Skill client with public test terms. Never buy anything or follow '
+        'promotional redirects. Report unavailable sources without inventing results. '
+        'Any preview server or other background process must exit '
         'successfully through a bounded command or self-termination; do not cancel a registered '
         'background job, because cancellation is a failed execution boundary. Then write the evidence file '
         f'/workspace/outputs/{skill_id}-coverage.json as JSON with skill_id exactly "{skill_id}", '
@@ -568,11 +566,13 @@ def skill_coverage_objective(skill_id:str,test_case:str)->str:
 
 async def case_skill_coverage(client,args,identity:str):
     thread,turn=await origin(client,args,identity)
-    declared=SKILL_COVERAGE[identity]
     manifest={row['id']:row for row in json.loads(
         (ROOT/'runtime/skills/manifest.json').read_text())['skills']}
     catalog_case=next(row for row in json.loads(
         (ROOT/'tests/real_cases/cases.json').read_text())['cases'] if row['id']==identity)
+    declared=SKILL_COVERAGE[identity]
+    if len(declared)!=catalog_case['expect']['child_harnesses'] or len(set(declared))!=len(declared):
+        raise ValueError('skill_coverage_count_mismatch')
     artifacts=[]
     for name in catalog_case.get('assets',[]):
         artifacts.append(await register_case_asset(thread['id'],turn['id'],

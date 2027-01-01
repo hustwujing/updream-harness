@@ -6,12 +6,13 @@
   "sources": [],
   "source_roots": ["src/sandbox_harness/services/reference_service"],
   "entry_points": {"reference-service": "sandbox_harness.services.reference_service.main:run"},
-  "common_modules": ["common/catalog", "common/configuration", "common/observability", "common/security", "common/storage"],
+  "common_modules": ["common/catalog", "common/configuration", "common/execution", "common/observability", "common/security", "common/storage"],
   "python_dependencies": [
     "asyncpg>=0.30,<1",
     "httpx>=0.28,<1",
     "redis>=5,<7",
     "fastapi>=0.115,<1",
+    "pillow>=11,<13",
     "pydantic>=2.10,<3",
     "pydantic-settings>=2.7,<3",
     "uvicorn[standard]>=0.34,<1"

@@ -17,6 +17,8 @@ class ReferenceSwitch(BaseSettings):
     reference_owners: str = Field("",repr=False,description="允许读取共享素材的精确 owner ID 列表，逗号分隔，默认不开放。")
     reference_port: int = Field(24831,ge=1024,le=65535,description="本机素材服务端口。")
 
+    reference_search_limit: int = Field(0,ge=0,le=10000,description="每个会话可使用的外部查询次数，零表示禁止外部查询。")
+
     reference_code_digest: str = Field("",pattern=r"^$|^[a-f0-9]{64}$",description="可选检索代码包的签名版本摘要。")
     reference_content_digest: str = Field("",pattern=r"^$|^[a-f0-9]{64}$",description="配套的可选检索内容包摘要。")
     reference_skill_digests: dict[str,str] = Field(default_factory=dict,
@@ -53,7 +55,10 @@ class ReferenceSwitch(BaseSettings):
         return bool(owner_id and self.enabled() and owner_id in self.reference_owners.split(","))
 
     def routes(self, owner_id: str) -> tuple[str, ...]:
-        return ("/v1/references/search",) if self.visible(owner_id) else ()
+        if not self.visible(owner_id):
+            return ()
+        base=("/v1/references/search","/v1/references/resolve","/v1/references/import")
+        return (*base,"/v1/references/discover") if self.reference_search_limit else base
 
     @field_validator("reference_enabled", mode="before")
     @classmethod

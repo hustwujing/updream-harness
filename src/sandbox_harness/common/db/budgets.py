@@ -7,6 +7,11 @@ from .models import (BudgetAccountRow, BudgetLedgerRow, BudgetReservationRow, ca
 
 
 class BudgetsTransactions:
+    async def reference_query_budget(self, owner_id: str, thread_id: str, *, limit: int) -> BudgetAccountView:
+        if not owner_id or await self.owner_id_for_thread(thread_id) != owner_id:
+            raise ValueError("reference_owner_mismatch")
+        return await self.configure_budget(owner_id, thread_id, "reference_queries", limit=limit)
+
     async def configure_budget(self, owner_id: str, thread_id: str, budget_key: str,
                                *, limit: int) -> BudgetAccountView:
         if limit < 0:
