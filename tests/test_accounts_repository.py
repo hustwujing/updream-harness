@@ -175,3 +175,30 @@ async def test_prepared_account_aborts_after_remote_refusal_and_lost_receipts(tm
     finally:
         for database in [accounts, *domains.values()]:
             await database.close()
+
+
+async def test_guest_binding_rolls_back_and_respects_pending_registration(tmp_path):
+    from sqlalchemy.exc import IntegrityError
+    from sandbox_harness.common.db.accounts import AccountsRepository
+    accounts = AccountsRepository("sqlite+aiosqlite:///" + str(tmp_path / "binding.db"))
+    try:
+        await accounts.initialize()
+        expires = now() + timedelta(hours=1)
+        params = dict(session_token_hash="session", session_expires_at=expires)
+        await accounts.begin_registration("old", "other", "pending.user", "hash",
+                                          owner_generation=0, **params)
+        for owner, name, code in [("other", "another.user", "registration_in_progress"),
+                                  ("guest", "pending.user", "username_taken")]:
+            with pytest.raises(RuntimeError, match=code):
+                await accounts.register_guest("new", owner, name, "hash", **params)
+        existing = await accounts.create_user("existing.user", "hash")
+        await accounts.create_auth_session("session", existing.id, expires)
+        with pytest.raises(IntegrityError):
+            await accounts.register_guest("new", "guest", "fresh.user", "hash", **params)
+        assert await accounts.guest_owner_available("guest")
+        assert await accounts.get_user_by_username("fresh.user") is None
+        with pytest.raises(KeyError):
+            await accounts.registration_result("new", "guest")
+        assert (await accounts.resolve_auth_session("session")).id == existing.id
+    finally:
+        await accounts.close()

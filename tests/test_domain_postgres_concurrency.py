@@ -322,3 +322,27 @@ async def test_media_permit_dispatch_and_worker_claim_have_one_winner():
         assert await repository.media_cancel_requested(row["id"], owner, row["generation"])
     finally:
         await asyncio.gather(*(repository.close() for repository in repositories))
+
+
+@pytest.mark.parametrize("same_owner", [True, False])
+async def test_live_guest_binding_has_one_winner(same_owner):
+    from datetime import timedelta
+    from sandbox_harness.common.db.accounts import AccountsRepository
+    accounts = AccountsRepository(URLS["accounts"])
+    prefix = uuid4().hex
+    owners = [prefix, prefix if same_owner else uuid4().hex]
+    names = ["reg." + prefix, "reg." + (uuid4().hex if same_owner else prefix)]
+    async def bind(i):
+        return await accounts.register_guest(prefix + str(i), owners[i], names[i], "hash",
+            session_token_hash=prefix + str(i), session_expires_at=now() + timedelta(hours=1))
+    try:
+        results = await asyncio.gather(bind(0), bind(1), return_exceptions=True)
+        winners = [i for i, r in enumerate(results) if isinstance(r, dict)]
+        assert len(winners) == 1
+        index = winners[0]
+        assert str(results[1-index]) == ("principal_already_claimed" if same_owner else "username_taken")
+        assert (await accounts.resolve_auth_session(prefix + str(index))).owner_id == owners[index]
+        assert await accounts.resolve_auth_session(prefix + str(1-index)) is None
+        assert not await accounts.guest_owner_available(owners[index])
+    finally:
+        await accounts.close()
