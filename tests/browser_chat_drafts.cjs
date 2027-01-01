@@ -7,6 +7,7 @@ const gate=()=>{let release;const wait=new Promise(resolve=>{release=resolve});r
 async function check(browser,width){
  const page=await browser.newPage({viewport:{width,height:850}});
  page.setDefaultTimeout(6500);
+ let skillReads=0;
  const errors=[],sent=[],upload=gate(),started=gate(),failure=gate(),sending=gate();
  page.on('pageerror',error=>errors.push(error.message));
  const creating=gate(),created=gate(),accepted=gate(),fresh='d'.repeat(32);
@@ -52,7 +53,7 @@ async function check(browser,width){
    }
    return json([{...common,id,thread_id:id,state:'COMPLETED'}]);
   }
-  if(path.endsWith('/user-skills'))return json({items:[]});
+  if(path.endsWith('/user-skills')){skillReads++;return json({items:[]})}
   if(path.includes('/events'))return route.fulfill({contentType:'text/event-stream',body:''});
   return json([]);
  });
@@ -94,6 +95,7 @@ async function check(browser,width){
  assert.equal(new URL(page.url()).searchParams.get('thread'),b);
  await switchTo('Chat D');assert.equal(await input.inputValue(),'D second');
  assert.deepEqual(sent.at(-1),[fresh,'D first',[]]);
+ assert.equal(skillReads,1,'thread navigation must not reload the account catalog');
  assert.deepEqual(errors,[]);await page.close();
  console.log('isolated chat drafts',width);
 }
