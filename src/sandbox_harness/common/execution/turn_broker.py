@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from sandbox_harness.common.configuration.reference_switch import ReferenceSwitch
 from sandbox_harness.common.observability.observability import (observed, event, enrich, carrier, add_link, business_metric, telemetry, failure_origin)
 from sandbox_harness.common.observability.http import (observed_async_client)
 
@@ -112,6 +113,7 @@ def checkpoint_restore_error(exc:httpx.HTTPError)->CheckpointRestoreError:
 class Broker:
     def __init__(self, settings: Settings, store, objects: ObjectStore, pool: SandboxPool,
                  runtime: RuntimeClient, catalog: HarnessCatalog, *, execution_enabled: bool = True):
+        self.reference_switch = ReferenceSwitch()
         self.settings = settings
         self.store = store
         self.objects = objects
@@ -720,11 +722,12 @@ class Broker:
             raise ValueError("Harness is fixed for this conversation; create a new conversation to switch Harness")
         resolved = self.catalog.resolve(thread.harness, value.model or thread.model,
             value.reasoning_level or thread.reasoning_level)
+        code_digest, content_digest = self.reference_switch.select(thread.owner_id,
+            self.settings.runtime_code_bundle_digest, self.settings.runtime_bundle_digest)
         turn, created, start_now = await self.store.create_turn(thread_id, value, resolved, thread.owner_id,
             traceparent=carrier().get("traceparent", ""), network_access=network_access, internal=internal,
             runtime_image_digest=self.pool.images[resolved.harness],
-            runtime_code_bundle_digest=self.settings.runtime_code_bundle_digest,
-            runtime_bundle_digest=self.settings.runtime_bundle_digest)
+            runtime_code_bundle_digest=code_digest, runtime_bundle_digest=content_digest)
         if created and not internal:
             attached=await self.store.attach_suppressed_job_context(turn.id)
             attached+=await self.store.attach_undelivered_internal_context(turn.id)
@@ -1844,6 +1847,8 @@ class Broker:
                         await self._state(turn.id, TurnState.RESTORING)
                     sandbox = await self._acquire_for_turn(thread,turn,workspace)
                     workspace=self._sandbox_workspace(sandbox,workspace)
+                    optional_skills = self.reference_switch.grant(
+                        thread.owner_id, turn.runtime_code_bundle_digest, turn.runtime_bundle_digest)
                     token, claims = self.codec.issue(
                         thread_id=thread.id,
                         turn_id=turn.id,
@@ -1851,6 +1856,7 @@ class Broker:
                         harness=turn.harness,
                         model=turn.model,
                         routes=[*ROUTES[turn.harness],"/v1/telemetry",
+                            *(self.reference_switch.routes(thread.owner_id) if optional_skills else ()),
                             *(["/v1/project-files"] if self._projectfs_capable() else [])],
                         network_access=turn.network_access,
                         ttl_seconds=self.settings.capability_ttl_seconds,
@@ -1880,7 +1886,7 @@ class Broker:
                         runtime_bundle_digest=turn.runtime_bundle_digest or self.settings.runtime_bundle_digest,
                         runtime_code_bundle_digest=(turn.runtime_code_bundle_digest
                             or self.settings.runtime_code_bundle_digest),
-                        runtime_profile_id="primary-full-cpu", skill_ids=primary_skills,
+                        runtime_profile_id="primary-full-cpu", skill_ids=sorted([*primary_skills, *optional_skills]),
                         task_mode=turn.task_mode,
                         telemetry_metrics_enabled=self.settings.runtime_metrics_enabled,
                         stderr_log_max_bytes=getattr(self.settings,'runtime_stderr_log_max_bytes',1024),
@@ -1889,7 +1895,7 @@ class Broker:
                             self.workspace_policy.gc.superseded_generations
                             if self.workspace_policy else 2),
                         skill_digests={identity:self.catalog.profile_resolver.skills[identity].digest
-                            for identity in primary_skills} if self.catalog.profile_resolver else {},
+                            for identity in primary_skills} | optional_skills,
                     )
                     await self._configure_user_skills(sandbox,turn)
                     if thread.checkpoint_ref and not sandbox.reused:
@@ -1937,6 +1943,8 @@ class Broker:
                     project_file_preparation=await self._prepare_turn_project_files(
                         sandbox,project_files,turn_id=turn.id,generation=generation)
                     await self._materialize_attachments(sandbox,turn.attachments,turn.id)
+                    self.reference_switch.grant(thread.owner_id, turn.runtime_code_bundle_digest,
+                                                turn.runtime_bundle_digest)
                     await self._environment_phase(turn.id,"starting_harness")
                     await self._state(turn.id, TurnState.RUNNING, sandbox_id=sandbox.id,
                         sandbox_handle_json=self._handle_json(sandbox))

@@ -1,0 +1,170 @@
+import hashlib
+import json
+import os
+import time
+from unittest.mock import AsyncMock
+import uuid
+
+import pytest
+from fastapi.testclient import TestClient
+from sandbox_harness.common.configuration.reference_switch import ReferenceSwitch
+from sandbox_harness.common.security.internal_task_signing import sign_internal_task_request
+from sandbox_harness.services.reference_service.main import create_app
+from sandbox_harness.services.reference_service.repository import Catalog, migrate
+
+ROUTE = '/internal/v1/catalog/search'
+
+
+def signed(client,body,key):
+    stamp=str(int(time.time()))
+    nonce=uuid.uuid4().hex
+    digest=hashlib.sha256(body).hexdigest()
+    sign=sign_internal_task_request(key,appid=client,timestamp=stamp,nonce=nonce,method='POST',
+        path=ROUTE.encode(),query=b'',content_type='application/json',body_sha256=digest)
+    return dict(appid=client,timestamp=stamp,nonce=nonce,sign=sign,
+                **{'content-sha256':digest,'content-type':'application/json'})
+
+
+def test_service_off_then_live_switch(tmp_path):
+    path=tmp_path/'enabled'
+    switch=ReferenceSwitch(reference_enabled=True,reference_switch_file=path,reference_owners='owner')
+    catalog=AsyncMock()
+    catalog.search.return_value={'snapshot_id':'a'*64,'items':[],'next_cursor':None}
+    key=uuid.uuid4().hex
+    body=json.dumps({'owner_id':'owner','thread_id':'1'*32,'query':'角色'}).encode()
+    headers=signed('api',body,key)
+    nonces=AsyncMock()
+    with TestClient(create_app(switch,catalog,{'api':key},nonces=nonces)) as http:
+        assert http.get('/health').status_code==200
+        assert http.post(ROUTE,content=body,headers=headers).status_code==503
+        catalog.search.assert_not_awaited()
+        nonces.claim_internal_task_nonce.assert_not_awaited()
+        path.write_text('on')
+        assert http.post(ROUTE,content=body+b' ',headers=headers).status_code==401
+        assert http.post(ROUTE,content=body).status_code==401
+        assert http.post(ROUTE,content=body,headers=signed('worker',body,key)).status_code==401
+        assert http.post(ROUTE,content=body,headers=headers).status_code==200
+        path.write_text('off')
+        assert http.post(ROUTE,content=body,headers=headers).status_code==503
+        catalog.search.assert_awaited_once()
+
+
+@pytest.mark.skipif(not os.getenv('REFERENCE_TEST_DSN'),reason='isolated PostgreSQL only')
+async def test_snapshot_publication_and_replay():
+    import asyncpg
+    dsn=os.environ['REFERENCE_TEST_DSN']
+    conn=await asyncpg.connect(dsn)
+    try:
+        await migrate(conn)
+        await migrate(conn)
+        repo=Catalog(conn)
+        assert not await repo.ready()
+        from functools import partial
+        activate=partial(repo.activate,permit=lambda: True)
+        items=[dict(item_id=str(i)*32,version=1,kind='character',title='样例'+str(i),
+                    aliases=['小白'],sha256=str(i)*64,entity_id='person'+str(i),dependencies=[]) for i in (1,2)]
+        assert await activate('a'*64,1,'all',items)
+        assert not await activate('a'*64,1,'all',items)
+        assert await repo.ready()
+        q=dict(query='小白',types=['character'],limit=1,owner_id='demo',thread_id='1'*32)
+        first=await repo.search(**q)
+        assert len(first['items'])==1 and first['next_cursor']
+        second=await repo.search(**q,cursor=first['next_cursor'])
+        assert second['items'][0]['item_id']!=first['items'][0]['item_id']
+        with pytest.raises(ValueError):
+            await repo.search(**{**q,'owner_id':'other'},cursor=first['next_cursor'])
+        with pytest.raises(ValueError):
+            await activate('b'*64,2,'selected',[{**items[0],'sha256':'3'*64}])
+        assert await activate('c'*64,2,'selected',[{**items[0],'version':2,'sha256':'4'*64}])
+        with pytest.raises(ValueError):
+            await repo.search(**q,cursor=first['next_cursor'])
+        assert len((await repo.search(**{**q,'limit':20}))['items'])==2
+        assert await activate('d'*64,3,'all',items[1:])
+        assert len((await repo.search(**{**q,'limit':20}))['items'])==1
+        with pytest.raises(ValueError):
+            await activate('f'*64,1,'all',items)
+        partial_team=dict(items[0],kind='squad',version=3,dependencies=['missing'])
+        assert await activate('e'*64,4,'selected',[partial_team])
+        team=await repo.search(**{**q,'limit':20,'types':['squad']})
+        assert team['items'][0]['missing_members']==1
+    finally:
+        await conn.close()
+
+
+def test_disabled_service_never_creates_pool(monkeypatch):
+    from sandbox_harness.services.reference_service.main import ServiceSettings
+    def forbidden(*args,**kwargs):
+        raise AssertionError('unexpected pool access')
+    monkeypatch.setattr('asyncpg.create_pool',forbidden)
+    settings=ServiceSettings(reference_enabled=False,reference_database_url='postgresql://unreachable')
+    with TestClient(create_app(settings,keys={'api':'a'*32})) as http:
+        assert http.get('/health').json()['enabled'] is False
+        assert http.get('/ready').status_code==503
+        assert http.post(ROUTE,json={}).json()=={'code':'reference_disabled'}
+
+
+@pytest.mark.skipif(not os.getenv('REFERENCE_TEST_DSN'),reason='isolated PostgreSQL only')
+def test_signed_snapshot_to_catalog_then_disable(tmp_path,monkeypatch):
+    import asyncio
+    from test_reference_packages import export,material
+    from sandbox_harness.services.reference_service.sync import execute
+    from sandbox_harness.services.reference_service.main import ServiceSettings
+    path=tmp_path/'enabled'
+    dsn=os.environ['REFERENCE_TEST_DSN']
+    for field,value in [('ENABLED','true'),('OWNERS','owner'),('SWITCH_FILE',str(path)),('OBJECT_ROOT',str(tmp_path/'storage')),
+                        ('MIGRATION_DATABASE_URL',dsn),('IMPORT_DATABASE_URL',dsn),('DATABASE_URL',dsn)]:
+        monkeypatch.setenv('SANDBOX_HARNESS_REFERENCE_'+field,value)
+    archive=export(tmp_path,[('character',material()),('blueprint',material('blueprint'))])
+    key=uuid.uuid4().hex
+    settings=ServiceSettings()
+    asyncio.run(execute('migrate',None))
+    with pytest.raises(ValueError,match='reference_disabled'):
+        asyncio.run(execute('publish',archive))
+    path.write_text('on')
+    assert asyncio.run(execute('publish',archive))['activated']
+    assert not asyncio.run(execute('publish',archive))['activated']
+    nonces=AsyncMock()
+    nonces.claim_internal_task_nonce.side_effect=[True,False]
+    with TestClient(create_app(settings,keys={'gateway':key},nonces=nonces)) as http:
+        assert http.get('/ready').status_code==200
+        body=json.dumps({'owner_id':'owner','thread_id':'1'*32,'query':'别名'}).encode()
+        headers=signed('gateway',body,key)
+        response=http.post(ROUTE,content=body,headers=headers)
+        assert response.status_code==200 and response.json()['items'][0]['title']=='角色一'
+        assert http.post(ROUTE,content=body,headers=headers).status_code==401
+        path.write_text('off')
+        assert http.post(ROUTE,content=body,headers=signed('gateway',body,key)).status_code==503
+        assert http.get('/health').json()=={'status':'ok','enabled':False}
+
+
+def test_reference_nonce_backend_failure(tmp_path):
+    from sandbox_harness.common.security.internal_task_nonce import InternalTaskNonceUnavailable
+    path=tmp_path/'enabled'
+    path.write_text('on')
+    switch=ReferenceSwitch(reference_enabled=True,reference_switch_file=path,reference_owners='owner')
+    catalog,nonces=AsyncMock(),AsyncMock()
+    nonces.claim_internal_task_nonce.side_effect=InternalTaskNonceUnavailable()
+    key=uuid.uuid4().hex
+    body=json.dumps({'owner_id':'owner','thread_id':'1'*32,'query':'a'}).encode()
+    with TestClient(create_app(switch,catalog,{'api':key},nonces=nonces)) as http:
+        result=http.post(ROUTE,content=body,headers=signed('api',body,key))
+        assert result.status_code==503
+        catalog.search.assert_not_awaited()
+
+
+@pytest.mark.skipif(not os.getenv('REFERENCE_TEST_REDIS'),reason='isolated Redis only')
+def test_replay_rejected_across_instances(tmp_path):
+    from sandbox_harness.services.reference_service.main import ServiceSettings
+    flag=tmp_path/'enabled'
+    flag.write_text('on')
+    settings=ServiceSettings(reference_enabled=True,reference_switch_file=flag,
+        reference_nonce_redis_url=os.environ['REFERENCE_TEST_REDIS'],reference_owners='owner')
+    key=uuid.uuid4().hex
+    body=json.dumps({'owner_id':'owner','thread_id':'1'*32,'query':'test'}).encode()
+    headers=signed('api',body,key)
+    catalog=AsyncMock()
+    catalog.search.return_value={'snapshot_id':'a'*64,'items':[],'next_cursor':None}
+    for expected in (200,401):
+        with TestClient(create_app(settings,catalog,{'api':key})) as http:
+            assert http.post(ROUTE,content=body,headers=headers).status_code==expected
+    catalog.search.assert_awaited_once()

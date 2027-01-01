@@ -1,0 +1,56 @@
+import os
+from sandbox_harness.common.configuration.reference_switch import ReferenceSwitch
+
+
+def test_default_and_live_disable(tmp_path, monkeypatch):
+    path = tmp_path/'reference.enabled'
+    monkeypatch.delenv('SANDBOX_HARNESS_REFERENCE_ENABLED',raising=False)
+    monkeypatch.setenv('SANDBOX_HARNESS_REFERENCE_SWITCH_FILE',str(path))
+    path.write_text('on\n')
+    assert not ReferenceSwitch().enabled()
+    monkeypatch.setenv('SANDBOX_HARNESS_REFERENCE_ENABLED','true')
+    switch = ReferenceSwitch()
+    assert switch.enabled()
+    replacement=tmp_path/'next'
+    replacement.write_text('off\n')
+    replacement.replace(path)
+    assert not switch.enabled()
+    path.write_text('on\n')
+    assert switch.enabled()
+    assert not switch.permits('unknown')
+    assert switch.permits('new')
+    path.unlink()
+    assert not switch.permits('new')
+    assert not switch.permits('collect')
+    for action in ('status','reconcile','cancel','collect','cleanup'):
+        assert switch.permits(action,accepted=True)
+    assert not switch.permits('submit',accepted=True)
+
+
+def test_untrusted_operational_override(tmp_path):
+    path=tmp_path/'flag'
+    switch=ReferenceSwitch(reference_enabled=True,reference_switch_file=path)
+    path.write_text('on\nextra')
+    assert not switch.enabled()
+    path.write_text('on\n')
+    path.chmod(0o666)
+    assert not switch.enabled()
+    path.chmod(0o600)
+    assert switch.enabled()
+    path.rename(tmp_path/'real')
+    path.symlink_to(tmp_path/'real')
+    assert not switch.enabled()
+    path.unlink()
+    os.mkfifo(path)
+    assert not switch.enabled()
+
+
+def test_opt_in_never_degrades_to_another_pair(tmp_path):
+    import pytest
+    flag=tmp_path/'flag'
+    flag.write_text('on')
+    switch=ReferenceSwitch(reference_switch_file=flag,reference_enabled=True,reference_owners='owner',
+                           reference_code_digest='f'*64)
+    with pytest.raises(ValueError,match='reference_bundle_unavailable'):
+        switch.select('owner','a'*64,'b'*64)
+    assert switch.select('other','a'*64,'b'*64)==('a'*64,'b'*64)

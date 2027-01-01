@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from sandbox_harness.common.catalog.reference_client import ReferenceClient, ReferenceQuery, ReferenceUnavailable
 from sandbox_harness.common.configuration.resources import resource_path
 from sandbox_harness.common.contracts.public_errors import public_job_view, public_cleanup
 from sandbox_harness.common.contracts.errors import public_exception_code
@@ -534,6 +535,7 @@ async def watch_streams(store,active,tunnels):
 def create_gateway(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
     validate_service_settings(settings)
+    references=ReferenceClient.configured("gateway")
     public_policy = DestinationPolicy(settings.public_proxy_allowlist, settings.public_proxy_denylist)
     unrestricted_public_policy = DestinationPolicy([], settings.public_proxy_denylist)
     codec = CapabilityCodec.from_settings(settings)
@@ -920,6 +922,25 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
             return job_validation_error(exc)
         except RuntimeError as exc:
             raise HTTPException(409, public_exception_code(exc,"request_conflict")) from exc
+
+    @app.post("/v1/references/search")
+    async def reference_search(request:Request):
+        claims=await authorize_runtime_request(request,"/v1/references/search")
+        if claims.scope!="turn":
+            raise HTTPException(403,"reference_unavailable")
+        owner=await activity_store.owner_id_for_thread(claims.thread_id)
+        if not references.visible(owner):
+            raise HTTPException(404,"reference_unavailable")
+        try:
+            value=ReferenceQuery.model_validate_json(await request.body())
+        except ValueError:
+            raise HTTPException(422,"reference_invalid_request") from None
+        try:
+            return await references.search(owner,claims.thread_id,value)
+        except ReferenceUnavailable as exc:
+            if exc.args==("reference_cursor_stale",):
+                raise HTTPException(409,"reference_cursor_stale") from None
+            raise HTTPException(503,"reference_unavailable") from None
 
     @app.get("/v1/execution/catalog")
     async def runtime_execution_catalog(request:Request):

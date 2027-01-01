@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "id": "reference-service",
+  "kind": "service",
+  "location": "host",
+  "sources": [],
+  "source_roots": ["src/sandbox_harness/services/reference_service"],
+  "entry_points": {"reference-service": "sandbox_harness.services.reference_service.main:run"},
+  "common_modules": ["common/catalog", "common/configuration", "common/observability", "common/security", "common/storage"],
+  "python_dependencies": [
+    "asyncpg>=0.30,<1",
+    "httpx>=0.28,<1",
+    "redis>=5,<7",
+    "fastapi>=0.115,<1",
+    "pydantic>=2.10,<3",
+    "pydantic-settings>=2.7,<3",
+    "uvicorn[standard]>=0.34,<1"
+  ],
+  "native_requirements": [],
+  "external_inputs": [],
+  "resources": [],
+  "host_credentials_allowed": true,
+  "verification": ["default-off isolation", "snapshot integrity", "signed catalog reads", "atomic activation"],
+  "compatibility": {"wire_protocol":"reference-v1","schema":"reference-v1","baseline":"3616f28"},
+  "migration_stage": "isolated"
+}

@@ -1,0 +1,10 @@
+.reference-catalog{width:min(540px,94vw);padding:20px;color:#183648;background:#fff;border:0;border-radius:16px;max-height:85dvh;box-shadow:0 15px 60px #04223132}
+.reference-catalog::backdrop{background:#0e253f66}
+.reference-catalog :is(header,form){display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px}
+.reference-catalog input{min-width:0;flex:1}
+.reference-catalog :is(input,select,button){font:inherit;padding:8px;border:1px solid #c7d8df;border-radius:8px;background:white;color:inherit}
+.reference-catalog button{cursor:pointer;white-space:nowrap}
+.reference-catalog form button{background:#086f74;color:white}
+.reference-catalog article{padding:12px 4px;border-top:1px solid #deeaef;overflow-wrap:anywhere}
+.reference-catalog small{display:block;margin-top:4px;color:#456070}
+.reference-catalog section>button{margin-top:10px;width:100%}

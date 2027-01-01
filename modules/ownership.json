@@ -1061,6 +1061,34 @@
     "src/sandbox_runtime/state.py": {
       "owner": "sandbox-runtime",
       "target": "src/sandbox_runtime/state.py"
+    },
+    "src/sandbox_harness/services/reference_service/packages.py": {
+      "owner": "Reference Service",
+      "target": "src/sandbox_harness/services/reference_service/packages.py"
+    },
+    "src/sandbox_harness/common/configuration/reference_switch.py": {
+      "owner": "common/configuration",
+      "target": "src/sandbox_harness/common/configuration/reference_switch.py"
+    },
+    "src/sandbox_harness/services/reference_service/repository.py": {
+      "owner": "Reference Service",
+      "target": "src/sandbox_harness/services/reference_service/repository.py"
+    },
+    "src/sandbox_harness/services/reference_service/main.py": {
+      "owner": "Reference Service",
+      "target": "src/sandbox_harness/services/reference_service/main.py"
+    },
+    "src/sandbox_harness/services/reference_service/__init__.py": {
+      "owner": "Reference Service",
+      "target": "src/sandbox_harness/services/reference_service/__init__.py"
+    },
+    "src/sandbox_harness/services/reference_service/sync.py": {
+      "owner": "Reference Service",
+      "target": "src/sandbox_harness/services/reference_service/sync.py"
+    },
+    "src/sandbox_harness/common/catalog/reference_client.py": {
+      "owner": "common/catalog",
+      "target": "src/sandbox_harness/common/catalog/reference_client.py"
     }
   }
 }

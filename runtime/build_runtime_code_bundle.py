@@ -26,10 +26,13 @@ def add_file(archive: tarfile.TarFile, path: str, data: bytes) -> None:
     archive.addfile(info, io.BytesIO(data))
 
 
-def build(output_dir: Path, signing_key: Path) -> tuple[Path, Path, str, dict]:
+def build(output_dir: Path, signing_key: Path, *, with_reference: bool = False) -> tuple[Path, Path, str, dict]:
     files: dict[str, bytes] = {}
     for source in sorted((ROOT / "src/sandbox_runtime").rglob("*.py")):
         files["site-packages/sandbox_runtime/" + source.relative_to(ROOT / "src/sandbox_runtime").as_posix()] = source.read_bytes()
+    if with_reference:
+        files["site-packages/sandbox_runtime/reference_cli.py"] = (
+            ROOT / "runtime/reference/reference_cli.py").read_bytes()
     shared = set(SHARED_MODULES)
     for name in SHARED_MODULES:
         shared.update(str(parent / "__init__.py") for parent in Path(name).parents)
@@ -75,8 +78,9 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path, default=ROOT / ".data/runtime-code-bundles")
     parser.add_argument("--signing-key", type=Path,
         default=ROOT / ".data/config/runtime-bundle-signing.pem")
+    parser.add_argument("--with-reference", action="store_true", help="Build the optional Reference variant")
     args = parser.parse_args()
-    path, signature, digest, manifest = build(args.output_dir, args.signing_key)
+    path, signature, digest, manifest = build(args.output_dir, args.signing_key, with_reference=args.with_reference)
     print(json.dumps({"path": str(path), "signature_path": str(signature), "sha256": digest,
         "files": len(manifest["files"]), "dependency_lock_digest": manifest["dependency_lock_digest"]},
         sort_keys=True))

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from sandbox_harness.common.catalog.reference_client import ReferenceClient, ReferenceQuery, ReferenceUnavailable
 from sandbox_harness.common.configuration.resources import resource_path
 
 import anyio
@@ -354,6 +355,7 @@ def components(settings: Settings):
 def create_app(settings: Settings | None = None, *, task_projection_cache_override=None) -> FastAPI:
     settings = settings or load_settings()
     validate_service_settings(settings)
+    references=ReferenceClient.configured("api")
     store, objects, pool, catalog, discovery, media_catalog, broker = components(settings)
     workspace_policy=load_persistent_workspace_policy(settings)
     job_catalog_raw = settings.job_catalog_path.read_text()
@@ -589,6 +591,18 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
                    "model_catalog": discovery.status(),"observability":telemetry().status() if telemetry() else {"enabled":False}}
         return JSONResponse(payload,status_code=200 if ready else 503)
 
+
+    @app.post("/api/threads/{thread_id}/references/search")
+    async def reference_search(thread_id:str, value:ReferenceQuery, request:Request):
+        owner=request.state.owner_id
+        if not references.visible(owner) or not await store.get_visible_thread(thread_id,owner):
+            raise HTTPException(404,"reference_unavailable")
+        try:
+            return await references.search(owner,thread_id,value)
+        except ReferenceUnavailable as exc:
+            if exc.args==("reference_cursor_stale",):
+                raise HTTPException(409,"reference_cursor_stale") from None
+            raise HTTPException(503,"reference_unavailable") from None
 
     @app.get("/api/catalog/harnesses")
     async def harness_catalog():
@@ -1044,6 +1058,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     async def session_ready(request: Request):
         account = request.state.account
         return {"ready": True, "ingress": request.state.ingress,"attachment_limits":attachment_limits,
+            **({"reference_catalog":True} if references.visible(request.state.owner_id) else {}),
             "authentication_required": request.state.ingress == "wj" and not account,
             "authenticated": bool(account),
             "user": account.model_dump(mode="json") if account else None}

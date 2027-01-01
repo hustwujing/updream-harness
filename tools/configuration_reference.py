@@ -7,6 +7,7 @@ from sandbox_harness.common.configuration.config import Settings
 from sandbox_harness.common.configuration.databases import DatabaseSettings
 from sandbox_harness.common.configuration.reference import model_configuration
 from updream_task_client.app import ClientSettings
+from sandbox_harness.services.reference_service.main import ServiceSettings as ReferenceSettings
 
 
 def main():
@@ -14,7 +15,7 @@ def main():
     args=parser.parse_args()
     rows=[]
     for scope,model in (("platform",Settings),("database",DatabaseSettings),
-                        ("task-client",ClientSettings)):
+                        ("reference-service",ReferenceSettings),("task-client",ClientSettings)):
         rows.extend({"scope":scope,**row} for row in model_configuration(model))
     if args.json:
         print(json.dumps(rows,ensure_ascii=False,indent=2,default=str));return

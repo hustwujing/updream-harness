@@ -1,0 +1,106 @@
+import json
+import httpx
+import pytest
+from pydantic import ValidationError
+from sandbox_harness.common.catalog.reference_client import (
+    ReferenceClient, ReferenceQuery, ReferenceUnavailable)
+from sandbox_harness.common.configuration.reference_switch import ReferenceSwitch
+
+
+@pytest.mark.parametrize('caller',['api','gateway'])
+async def test_client_access_and_disable(tmp_path,caller):
+    flag=tmp_path/'gate'
+    cfg=ReferenceSwitch(reference_enabled=True,reference_switch_file=flag,reference_owners='owner')
+    calls=[]
+    async def handle(request):
+        calls.append(request)
+        data=json.loads(request.content)
+        assert data['owner_id']=='owner' and data['thread_id']=='thread'
+        assert request.headers['appid']==caller and 'sign' in request.headers
+        if len(calls)==2:
+            flag.write_text('off')
+        return httpx.Response(200,json=dict(snapshot_id='a'*64,items=[],next_cursor=None))
+    client=ReferenceClient(cfg,caller,'s'*32,transport=httpx.MockTransport(handle))
+    query=ReferenceQuery(query='test')
+    with pytest.raises(ValidationError):
+        ReferenceQuery(query='x',owner_id='faked')
+    with pytest.raises(ReferenceUnavailable):
+        await client.search('owner','thread',query)
+    flag.write_text('on')
+    with pytest.raises(ReferenceUnavailable):
+        await client.search('other','thread',query)
+    assert not calls
+    assert (await client.search('owner','thread',query))['items']==[]
+    with pytest.raises(ReferenceUnavailable):
+        await client.search('owner','thread',query)
+    assert len(calls)==2
+
+
+def test_no_scope_without_opt_in(tmp_path):
+    flag=tmp_path/'gate'
+    flag.write_text('on')
+    switch=ReferenceSwitch(reference_enabled=True,reference_switch_file=flag)
+    assert not switch.visible('owner')
+    assert switch.routes('owner')==()
+    opts=ReferenceSwitch(reference_enabled=True,reference_switch_file=flag,reference_owners='owner')
+    assert opts.routes('owner')==('/v1/references/search',)
+    assert not opts.routes('other')
+    flag.write_text('off')
+    assert not opts.routes('owner')
+
+
+def test_browser_reference_read_owner(tmp_path,monkeypatch):
+    from fastapi.testclient import TestClient
+    from test_job_api import create_app,settings
+    from unittest.mock import AsyncMock
+    app=create_app(settings(tmp_path))
+    with TestClient(app) as browser:
+        thread=browser.post('/api/threads',json={'harness':'codex','model':'gpt-5.6',
+            'reasoning_level':'standard','title':'Test'}).json()['id']
+        path='/api/threads/'+thread+'/references/search'
+        assert browser.post(path,json={'query':'x'}).status_code==404
+        monkeypatch.setattr(ReferenceClient,'visible',lambda self,owner: bool(owner))
+        fake=AsyncMock(return_value={'items':[]})
+        monkeypatch.setattr(ReferenceClient,'search',fake)
+        assert browser.post(path,json={'query':'x','owner_id':'other'}).status_code==422
+        assert browser.post(path,json={'query':'x'}).status_code==200
+        assert fake.call_args.args[1]==thread
+        browser.cookies.clear()
+        assert browser.post(path,json={'query':'x'}).status_code==404
+        fake.assert_awaited_once()
+
+
+async def test_gateway_reference_rechecks_after_grant(tmp_path,monkeypatch):
+    from test_job_api import settings
+    from sandbox_harness.services.sandbox_gateway.gateway import create_gateway
+    from sandbox_harness.common.security.capability import CapabilityCodec
+    from sandbox_harness.common.contracts.domain import Harness
+    from unittest.mock import AsyncMock
+    from starlette.requests import Request
+    cfg=settings(tmp_path).model_copy(update={'redis_url':'redis://localhost:6379'})
+    for harness in Harness:
+        monkeypatch.setenv('SANDBOX_HARNESS_UPSTREAM_'+harness.value.upper()+'_KEY','test-key')
+    app=create_gateway(cfg)
+    path='/v1/references/search'
+    endpoint=next(route.endpoint for route in app.routes if getattr(route,'path',None)==path)
+    monkeypatch.setattr(app.state.store,'authorize_capability',AsyncMock(return_value={}))
+    monkeypatch.setattr(app.state.store,'owner_id_for_thread',AsyncMock(return_value='owner'))
+    mock=AsyncMock(return_value={'items':[]})
+    monkeypatch.setattr(ReferenceClient,'search',mock)
+    token,_=CapabilityCodec(cfg.gateway_signing_key).issue(thread_id='thread',turn_id='turn',
+        sandbox_id='sandbox',harness=Harness.CODEX,model='gpt-5.6',routes=[path],
+        ttl_seconds=60,max_requests=10,max_public_requests=1,token_budget=100)
+    async def invoke():
+        async def receive():
+            return {'type':'http.request','body':b'{"query":"x"}','more_body':False}
+        req=Request({'type':'http','method':'POST','path':path,'query_string':b'',
+            'headers':[(b'authorization',('Bearer '+token).encode())]},receive)
+        return await endpoint(req)
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as exc:
+        await invoke()
+    assert exc.value.status_code==404
+    mock.assert_not_awaited()
+    monkeypatch.setattr(ReferenceClient,'visible',lambda self,owner: bool(owner))
+    assert await invoke()=={'items':[]}
+    assert mock.call_args.args[:2]==('owner','thread')

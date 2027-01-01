@@ -159,3 +159,17 @@ process and authority. SQLite does not use these overrides.
 - `SANDBOX_HARNESS_DATABASE_DEPLOY_RESERVE` keeps 8 ordinary slots available
   by default in addition to PostgreSQL's own reserved slots. See the
   [Ali release check](development/deployment-and-collaboration.md).
+
+## Optional shared material catalog
+
+All settings below have prefix `SANDBOX_HARNESS_REFERENCE_`. Discovery is off
+by default. `ENABLED=true`, the local `SWITCH_FILE` containing `on`, and an
+exact match in comma-separated `OWNERS` are required. The read-only listener
+defaults to loopback `PORT=24831`. API and Gateway use distinct `API_KEY`
+and `GATEWAY_KEY` bindings. Only the reference service receives both, its
+`DATABASE_URL` and `NONCE_REDIS_URL`. Do not put service-specific secrets
+into the global launcher environment. `CODE_DIGEST`, `CONTENT_DIGEST` and
+`SKILL_DIGESTS` (JSON object) are a single release configuration for the
+primary Turn creation and execution processes. See the
+[reference module](../modules/host/reference-service/README.md) for the
+separate operator-only migration and import environment.

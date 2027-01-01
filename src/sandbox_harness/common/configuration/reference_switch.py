@@ -1,0 +1,84 @@
+"""Host-only admission boundary. Recovery callers must also validate the original receipt."""
+import os
+import re
+from pathlib import Path
+import stat
+
+from pydantic import Field, StrictBool, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class ReferenceSwitch(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="SANDBOX_HARNESS_", env_file=None,
+                                      extra="ignore", hide_input_in_errors=True)
+    reference_enabled: StrictBool = Field(False, description="允许此部署启用素材检索，缺省关闭。")
+    reference_switch_file: Path | None = Field(None, description="每次新请求检查的本机只读运维开关。")
+
+    reference_owners: str = Field("",repr=False,description="允许读取共享素材的精确 owner ID 列表，逗号分隔，默认不开放。")
+    reference_port: int = Field(24831,ge=1024,le=65535,description="本机素材服务端口。")
+
+    reference_code_digest: str = Field("",pattern=r"^$|^[a-f0-9]{64}$",description="可选检索代码包的签名版本摘要。")
+    reference_content_digest: str = Field("",pattern=r"^$|^[a-f0-9]{64}$",description="配套的可选检索内容包摘要。")
+    reference_skill_digests: dict[str,str] = Field(default_factory=dict,
+        description="随检索内容包发布的系统 Skill 摘要集合，缺项不启用。")
+
+    def select(self, owner_id, code, content):
+        """Freeze one complete pair at admission. The default pair stays clean."""
+        if ((code and code == self.reference_code_digest) or
+                (content and content == self.reference_content_digest)):
+            raise ValueError("reference_bundle_default_conflict")
+        if self.visible(owner_id):
+            if not self.complete():
+                raise ValueError("reference_bundle_unavailable")
+            return self.reference_code_digest, self.reference_content_digest
+        return code, content
+
+    def complete(self):
+        return (bool(self.reference_code_digest and self.reference_content_digest)
+                and set(self.reference_skill_digests) == {
+                    "vela-reference", "vela-template", "vela-cast", "vela-research",
+                    "vela-shot-plan", "vela-screenwriting", "vela-cut-review"}
+                and all(re.fullmatch("[a-f0-9]{64}", d) for d in self.reference_skill_digests.values()))
+
+    def grant(self, owner_id, code, content):
+        code_matches = bool(code and code == self.reference_code_digest)
+        content_matches = bool(content and content == self.reference_content_digest)
+        if not code_matches and not content_matches:
+            return {}
+        if not (code_matches and content_matches and self.complete() and self.visible(owner_id)):
+            raise ValueError("reference_bundle_unavailable")
+        return dict(self.reference_skill_digests)
+
+    def visible(self, owner_id: str) -> bool:
+        return bool(owner_id and self.enabled() and owner_id in self.reference_owners.split(","))
+
+    def routes(self, owner_id: str) -> tuple[str, ...]:
+        return ("/v1/references/search",) if self.visible(owner_id) else ()
+
+    @field_validator("reference_enabled", mode="before")
+    @classmethod
+    def explicit_opt_in(cls, value):
+        return value is True or value == "true"
+
+    def enabled(self) -> bool:
+        path = self.reference_switch_file
+        if not self.reference_enabled or path is None or not path.is_absolute():
+            return False
+        try:
+            if path.resolve(strict=True) != path:
+                return False
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            try:
+                info = os.fstat(fd)
+                return (stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                        and info.st_uid in (0, os.geteuid()) and not info.st_mode & 0o022
+                        and os.read(fd, 4) in (b"on", b"on\n"))
+            finally:
+                os.close(fd)
+        except (OSError, RuntimeError, ValueError):
+            return False
+
+    def permits(self, action: str, *, accepted: bool = False) -> bool:
+        if action in {"status", "reconcile", "cancel", "collect", "cleanup"}:
+            return accepted
+        return action in {"new", "submit", "activate"} and self.enabled()

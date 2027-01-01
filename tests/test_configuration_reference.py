@@ -2,10 +2,11 @@ from sandbox_harness.common.configuration.config import Settings
 from sandbox_harness.common.configuration.databases import DatabaseSettings
 from sandbox_harness.common.configuration.reference import model_configuration
 from updream_task_client.app import ClientSettings
+from sandbox_harness.services.reference_service.main import ServiceSettings as ReferenceSettings
 
 
 def test_every_loaded_configuration_has_a_renderable_purpose():
-    for model in (Settings,DatabaseSettings,ClientSettings):
+    for model in (Settings,DatabaseSettings,ClientSettings,ReferenceSettings):
         rows=model_configuration(model)
         assert len(rows)==len(model.model_fields)
         assert all(row["environment"].startswith("SANDBOX_HARNESS_") for row in rows)

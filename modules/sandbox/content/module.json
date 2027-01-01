@@ -9,7 +9,8 @@
     "src/sandbox_runtime/instructions.py"
   ],
   "source_roots": [
-    "runtime/skills"
+    "runtime/skills",
+    "runtime/reference/skills"
   ],
   "entry_points": {},
   "common_modules": [],
