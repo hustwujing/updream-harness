@@ -200,3 +200,38 @@ def test_native_agent_lifecycle_drops_private_content():
     deepseek['event']['method'] = 'subagent.finished'
     end = normalize('deepseek', json.dumps(deepseek))
     assert start['payload']['tool_use_id'] != end['payload']['tool_use_id']
+
+
+def test_codex_v2_activity_kind_not_item_completion_drives_agent_state():
+    for kind, expected in [('started','running'), ('interacted','running'),
+                           ('completed','completed'), ('interrupted','cancelled')]:
+        item = {'type': 'subAgentActivity', 'agentThreadId': 'child', 'kind': kind,
+                'agentPath': '/private-name', 'completedAtMs': 123}
+        event = normalize('codex', json.dumps({'method':'item/completed', 'params':{'item':item}}))
+        assert event['payload']['event']['native_agents'] == [{'id':'child','state':expected}]
+        assert 'private-name' not in json.dumps(event)
+
+
+def test_claude_child_messages_do_not_enter_parent_transcript():
+    from sandbox_runtime.adapters import normalize_many, starts_assistant_message
+    state = {'assistant_message_id':'parent'}
+    for child in [{'type':'stream_event','event':{'type':'message_start','message':{'id':'child'}}},
+                  {'type':'assistant','message':{'content':[{'type':'text','text':'child'}]}},
+                  {'type':'user','message':{'content':[{'type':'tool_result','content':'child'}]*2}}]:
+        child['parent_tool_use_id'] = 'tool'
+        assert not starts_assistant_message('claude', child, state)
+        assert normalize_many('claude', json.dumps(child), state) == []
+    assert state == {'assistant_message_id':'parent'}
+
+
+def test_claude_agent_tool_and_task_use_same_branch():
+    from sandbox_runtime.adapters import normalize_many
+    state = {}
+    def convert(event):
+        return normalize_many('claude', json.dumps(event), state)[-1]['payload']['event']
+    start = convert({'type':'tool_started','id':'tool1','name':'Agent'})
+    notification = convert({'type':'system','subtype':'task_started','task_type':'local_agent',
+                            'tool_use_id':'tool1','task_id':'task1'})
+    finish = convert({'type':'user','message':{'content':[{'type':'tool_result','tool_use_id':'tool1'}]}})
+    assert start['task_id'] == notification['task_id'] == finish['task_id'] == 'tool1'
+    assert start['status'] == 'running' and finish['status'] == 'completed'

@@ -138,7 +138,6 @@ def command(harness: str, model: str, native_thread_id: str = "") -> HarnessComm
         argv = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                 "--include-partial-messages", "--replay-user-messages",
                 "--permission-mode", "bypassPermissions", "--append-system-prompt", runtime_instructions(),
-                "--disallowedTools", "Agent,Task",
                 "--model", model]
         if native_thread_id:
             argv += ["--resume", native_thread_id]
@@ -185,15 +184,47 @@ def normalize_many(harness, line, state=None, *, native=None):
         if native is None:
             try:native=json.loads(line)
             except (TypeError,ValueError):native=None
+        if isinstance(native, dict) and native.get("parent_tool_use_id") and native.get("type") != "system":
+            return []
         if isinstance(native,dict) and native.get("type")=="user":
             results=[part for part in (native.get("message") or {}).get("content",[])
                      if isinstance(part,dict) and part.get("type")=="tool_result"]
             if len(results)>1:
-                return [{"kind":"tool_finished","payload":{"name":"tool",
+                events = [{"kind":"tool_finished","payload":{"name":"tool",
                     "tool_use_id":part.get("tool_use_id",""),"result":part.get("content",""),
                     "is_error":bool(part.get("is_error"))}} for part in results]
+                return _claude_agent_events(events, state)
     event=normalize(harness,line,state)
-    return [event] if event is not None else []
+    events = [event] if event is not None else []
+    return _claude_agent_events(events, state) if harness == "claude" else events
+
+
+def _claude_agent_events(events, state):
+    # Direct Agent calls may finish synchronously without a task notification.
+    if state is None:
+        return events
+    active = state.setdefault("claude_agents", {})
+    output = []
+    for event in events:
+        output.append(event)
+        payload = event["payload"]
+        key = payload.get("tool_use_id")
+        if not isinstance(key, str) or not 0 < len(key) <= 160:
+            continue
+        if event["kind"] == "tool_started" and payload.get("name") in ("Agent", "Task"):
+            detail = payload.get("detail") or {}
+            active[key] = isinstance(detail, dict) and detail.get("run_in_background") is True
+            status = "running"
+        elif event["kind"] == "tool_finished" and key in active:
+            background = active.pop(key)
+            if background and not payload.get("is_error"):
+                continue
+            status = "failed" if payload.get("is_error") else "completed"
+        else:
+            continue
+        output.append(_agent_event({"type":"system", "task_id":key,
+                                    "task_type":"local_agent", "status":status}))
+    return output
 
 
 def starts_assistant_message(harness: str, native: dict, state: dict) -> bool:
@@ -214,7 +245,7 @@ def starts_assistant_message(harness: str, native: dict, state: dict) -> bool:
             item = native.get("item") or {}
             if item.get("type") == "agent_message":
                 identity = item.get("id")
-    elif harness == "claude" and native.get("type") == "stream_event":
+    elif harness == "claude" and native.get("type") == "stream_event" and not native.get("parent_tool_use_id"):
         event = native.get("event") or {}
         if event.get("type") == "message_start":
             identity = (event.get("message") or {}).get("id")
@@ -293,12 +324,29 @@ def normalize(harness: str, line: str, state: dict | None = None) -> dict:
     if harness == "codex" and (method in ("item/started", "item/completed")
                                or kind in ("item.started", "item.completed")):
         item = (params if method else value).get("item") or {}
+        if item.get("type") == "subAgentActivity":
+            child = item.get("agentThreadId")
+            if not isinstance(child, str) or not 0 < len(child) <= 160:
+                return None
+            # Completion of a spawn call only means the child was started.
+            status = {"started": "running", "interacted": "running",
+                      "interrupted": "cancelled", "completed": "completed"}.get(item.get("kind"))
+            if status:
+                return _agent_event({"native_agents": [{"id": child, "state": status}]})
+            return None
         if item.get("type") in ("collabAgentToolCall", "collab_tool_call"):
             return _codex_agents(item)
     if harness == "claude" and kind == "system" and value.get("subtype") in (
             "task_started", "task_progress", "task_notification"):
         event = {k: value[k] for k in ("type", "subtype", "task_id", "task_type", "status")
                  if isinstance(value.get(k), str) and len(value[k]) <= 160}
+        if state is not None and event.get("task_type") == "local_agent" and event.get("task_id"):
+            tool_id = value.get("tool_use_id")
+            if isinstance(tool_id, str) and tool_id in state.get("claude_agents", {}):
+                state.setdefault("claude_task_tools", {})[event["task_id"]] = tool_id
+        if state is not None and event.get("task_id"):
+            task = event["task_id"]
+            event["task_id"] = state.get("claude_task_tools", {}).get(task, task)
         for field in ("workflow_agent_tool_calls", "workflow_progress"):
             rows = value.get(field)
             if isinstance(rows, list):
@@ -358,7 +406,11 @@ def normalize(harness: str, line: str, state: dict | None = None) -> dict:
                 return None
             status = "running"
             if notification["method"] == "subagent.finished":
-                status = payload.get("status", "unknown")
+                status = payload.get("status") or payload.get("outcome") or "unknown"
+                if status in ("success", "succeeded", "done"):
+                    status = "completed"
+                if payload.get("error") or status in ("error", "errored"):
+                    status = "failed"
                 if status not in ("completed", "failed", "cancelled"):
                     status = "unknown"
             return _agent_event({"native_agents": [{"id": child, "state": status}]})
