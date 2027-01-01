@@ -120,3 +120,25 @@ async def test_ephemeral_breakpoint_does_not_hide_history_changes(claude, change
     assert next_ticket.matched is matched
     if matched:
         assert next_ticket.candidate == 5250 + 512 + 100 + 64
+
+
+@pytest.mark.parametrize("route,full,candidate,visual,expected", [
+    ("codex/gpt-6", 99118, 49745, 28672, 78417),
+    ("codex/gpt-6", 23403, 22771, 0, 23403),
+    ("codex/gpt-6.3-astra", 80000, 45000, 0, 45000),
+    ("codex/gpt-6.3-astra", 80000, 75000, 8000, 80000),
+    ("deepseek/deepseek-v4.1-flash", 160000, 90000, 0, 90000),
+])
+def test_calibration_guards_and_exact_rollout(route, full, candidate, visual, expected):
+    from types import SimpleNamespace
+    from sandbox_harness.common.configuration.config import Settings
+    from sandbox_harness.common.contracts.domain import Harness
+    from sandbox_harness.services.sandbox_gateway.gateway import _calibrated_input
+    harness = Harness(route.split("/")[0])
+    routes = Settings.model_fields["model_input_calibration_routes"].default_factory() + ["codex/gpt-6"]
+    assert route in routes and "deepseek/deepseek-v4.1-flash-local" not in routes
+    ticket = SimpleNamespace(matched=True, candidate=candidate)
+    meter = dict(context_meter_valid=True, visual_input_estimate=visual)
+    assert _calibrated_input(harness, ticket, meter, full) == expected
+    meter["context_meter_valid"] = False
+    assert _calibrated_input(harness, ticket, meter, full) == full

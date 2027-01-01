@@ -92,3 +92,27 @@ class DeepSeekHarness:
         'thread_id':next(row['thread_id'] for row in rows if row.get('type')=='thread.started'),
         'status':'failed','error_code':'harness_failed',
         'error_detail':'DeepSeek Harness finished with error'}
+
+
+def test_flash_compaction_patch_is_session_local_and_model_scoped(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    import importlib
+    monkeypatch.setitem(sys.modules, "deepseek_harness", SimpleNamespace(DeepSeekHarness=object))
+    runner = importlib.import_module("sandbox_runtime.deepseek_runner")
+    seen = []
+    def capture(args, patches):
+        if args.model.endswith("-local"):
+            assert patches == ()
+            return
+        assert len(patches) == 1
+        path = Path(patches[0])
+        seen.append(path)
+        assert json.loads(path.read_text()) == [{"id": "compaction-basic", "config": {
+            "modelPolicies": [{"provider": "deepseek-official", "model": args.model,
+                               "thresholdRatio": 0.16, "retainTokens": 48000}]}}]
+    monkeypatch.setattr(runner, "run_session", capture)
+    for model, session in [("deepseek-v4.1-flash", ""), ("deepseek-v4.1-flash", "saved"),
+                           ("deepseek-v4.1-flash-local", "")]:
+        monkeypatch.setattr(sys, "argv", ["runner", "--model", model, "--session-id", session])
+        runner.main()
+    assert len(seen) == 2 and all(not path.exists() for path in seen)

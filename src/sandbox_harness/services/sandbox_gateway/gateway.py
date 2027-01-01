@@ -362,6 +362,19 @@ async def send_with_start_timeout(client, request, timeout_seconds: float):
         raise HTTPException(504, "Model upstream did not start responding before the timeout") from exc
 
 
+def _calibrated_input(harness, ticket, breakdown, full):
+    if not ticket or not ticket.matched or not breakdown.get("context_meter_valid"):
+        return full
+    candidate = ticket.candidate
+    if harness == Harness.CODEX:
+        # Image accounting may change even on the same prefix. Keep one visual
+        # estimate as headroom and ignore savings within the calibration margin.
+        candidate += breakdown["visual_input_estimate"]
+        if candidate * 105 >= full * 100:
+            return full
+    return min(full, candidate)
+
+
 def _claude_budget_exhausted():
     # Claude Code retries generic 400s even with x-should-retry=false.
     code = "model_token_budget_exhausted"
@@ -370,7 +383,7 @@ def _claude_budget_exhausted():
                         status_code=400, headers={"x-should-retry": "false"})
 
 
-async def _late_claude_receipt(response, settings):
+async def _late_model_receipt(response, settings, harness):
     """Consume only a bounded terminal receipt from the original timed-out call."""
     if response.status_code != 200:
         return None
@@ -387,7 +400,14 @@ async def _late_claude_receipt(response, settings):
         if stream and probe.completed:
             break
     probe.finish()
-    if (probe.failed or (stream and not (probe.completed and probe.claude_output_reported))
+    if harness == Harness.CODEX:
+        # An earlier partial usage event must never supply missing terminal counts.
+        receipt = probe.completed_usage
+        if probe.failed or receipt is None:
+            return None
+        return receipt.budget_charge(settings.model_cache_read_budget_percent,
+                                     settings.model_cache_write_budget_percent)
+    if (probe.failed or (stream and not (probe.completed and probe.messages_output_reported))
             or probe.input_tokens is None
             or probe.output_tokens is None or probe.input_tokens <= 0):
         return None
@@ -395,7 +415,7 @@ async def _late_claude_receipt(response, settings):
                                            settings.model_cache_write_budget_percent)
 
 
-async def _send_claude(client, upstream, settings, deadline, timing, pending, store, claims, request_id):
+async def _send_model(client, upstream, settings, deadline, timing, pending, store, claims, request_id):
     """Transfer an already dispatched request to bounded receipt collection on timeout."""
     loop = asyncio.get_running_loop()
     start = settings.gateway_model_start_timeout_seconds
@@ -412,7 +432,7 @@ async def _send_claude(client, upstream, settings, deadline, timing, pending, st
                     response = None
                     return
                 await store.authorize_capability(claims, "check")
-                usage = await _late_claude_receipt(response, settings)
+                usage = await _late_model_receipt(response, settings, claims.harness)
                 if usage is not None:
                     await store.finalize_model_tokens(request_id, usage)
         except Exception as exc:
@@ -1305,9 +1325,8 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                             protocol=(suffix,request.url.query,request.headers.get("anthropic-beta",""),
                                       request.headers.get("anthropic-version","")))
                 matched = bool(ticket and ticket.matched)
-                candidate = ticket.candidate if matched else full_input
-                apply = (matched and f"{harness.value}/{claims.model}" in calibrated_routes
-                         and candidate < full_input)
+                candidate = _calibrated_input(harness, ticket, breakdown, full_input)
+                apply = (candidate < full_input and f"{harness.value}/{claims.model}" in calibrated_routes)
                 estimated_input = candidate if apply else full_input
                 requested_output = model_token_reservation(payload,suffix,endpoint_kind,
                     int(security["token_remaining"]),estimated_input,
@@ -1363,8 +1382,8 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
             if deadline <= loop.time():
                 raise TimeoutError
             async with asyncio.timeout_at(deadline):
-                if reservation_id and harness == Harness.CLAUDE:
-                    response = await _send_claude(client, upstream, settings, deadline, timing,
+                if reservation_id:
+                    response = await _send_model(client, upstream, settings, deadline, timing,
                         revocable_tasks, activity_store, claims, reservation_id)
                 else:
                     response = await send_with_start_timeout(client, upstream, settings.gateway_model_start_timeout_seconds)

@@ -12,8 +12,9 @@ prevents an undocumented field from disappearing from the inventory.
 per new Turn. Existing signed grants keep their original ceiling.
 
 `SANDBOX_HARNESS_MODEL_INPUT_CALIBRATION_ROUTES` is a JSON list of exact
-`harness/model` names. The default is `["claude/claude-opus-5-6"]`. An explicit list replaces the default.
-Use `["codex/gpt-6","claude/claude-opus-5-6"]` to apply a lower candidate
+`harness/model` names. The default enables `claude/claude-opus-5-6`, `codex/gpt-6.3-astra`
+and `deepseek/deepseek-v4.1-flash`. An explicit list replaces the default.
+Use `["codex/gpt-6","claude/claude-opus-5-6","codex/gpt-6.3-astra","deepseek/deepseek-v4.1-flash"]` to apply a lower candidate
 only to matching append-only generations on those routes. Unlisted routes keep
 the full estimate. Reload Gateway after changing the list. Empty it to roll back.
 The token limit, cached-input weights and maximum output policy stay independent.

@@ -68,7 +68,8 @@ class OutputProbe:
         self.input_tokens = None
         self.output_tokens = None
         self.token_usage=ModelTokenUsage()
-        self.claude_output_reported = False
+        self.messages_output_reported = False
+        self.completed_usage: ModelTokenUsage | None = None
         self.output_characters=0
         self.response_characters=0
 
@@ -90,7 +91,7 @@ class OutputProbe:
             self.rejection=facts
 
     @classmethod
-    def _verified_failure_usage(cls,response):
+    def _verified_responses_usage(cls,response):
         """Only the terminal Responses receipt may replace a conservative charge."""
         if not isinstance(response,dict):
             return None
@@ -122,10 +123,10 @@ class OutputProbe:
         details=response.get('incomplete_details') if isinstance(response,dict) else None
         if isinstance(details,dict) and details.get('reason')=='content_filter':
             self.reported_code = 'content_filter'
-            self.failure_usage=self._verified_failure_usage(response)
+            self.failure_usage=self._verified_responses_usage(response)
         if isinstance(details,dict) and details.get('reason')=='max_output_tokens':
             self.output_limit_reached=True
-            self.output_limit_usage=self._verified_failure_usage(response)
+            self.output_limit_usage=self._verified_responses_usage(response)
 
     def _usage(self,usage:dict)->None:
         output=self._count(usage.get('output_tokens',usage.get('completion_tokens')))
@@ -192,8 +193,12 @@ class OutputProbe:
             kind = value.get('type', '')
             if not isinstance(kind, str):
                 continue
+            if kind == "response.completed":
+                response = value.get("response")
+                if isinstance(response, dict) and response.get("status") == "completed":
+                    self.completed_usage = self._verified_responses_usage(response)
             if kind == "message_delta" and isinstance(value.get("usage"), dict):
-                self.claude_output_reported = self._count(value["usage"].get("output_tokens")) is not None
+                self.messages_output_reported = self._count(value["usage"].get("output_tokens")) is not None
             if kind in {'error','response.failed'} or (not kind and isinstance(value.get('error'),dict)):
                 self._failure(value)
                 self._failure(value.get('response'))
@@ -202,7 +207,7 @@ class OutputProbe:
             if kind=="response.failed":
                 response=value.get("response")
                 if isinstance(response,dict) and response.get("status")=="failed":
-                    self.failure_usage=self._verified_failure_usage(response)
+                    self.failure_usage=self._verified_responses_usage(response)
             if kind=='response.incomplete':self._incomplete(value.get('response'))
             self.completed |= kind in {'response.completed', 'message_stop'}
             text='';response_text=''
@@ -262,8 +267,10 @@ class OutputProbe:
             return
         if not isinstance(value, dict):
             return
+        if value.get("status") == "completed":
+            self.completed_usage = self._verified_responses_usage(value)
         if value.get("status")=="failed":
-            self.failure_usage=self._verified_failure_usage(value)
+            self.failure_usage=self._verified_responses_usage(value)
         if value.get('status')=='incomplete':self._incomplete(value)
         if value.get('status') == 'failed' or isinstance(value.get('error'),dict):
             self._failure(value)

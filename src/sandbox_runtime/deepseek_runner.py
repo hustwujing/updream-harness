@@ -5,6 +5,7 @@ import dataclasses
 import json
 import os
 import sys
+import tempfile
 import uuid
 
 from .instructions import runtime_instructions, deepseek_followup_instructions
@@ -31,11 +32,26 @@ def main() -> None:
     parser.add_argument("--model", required=True)
     parser.add_argument("--session-id", default="")
     args = parser.parse_args()
+    if args.model != "deepseek-v4.1-flash":
+        return run_session(args, ())
+    # Use the SDK's native summarizer on both fresh and resumed sessions.
+    # An invocation overlay never changes the persisted user profile.
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".patch.yml") as patch:
+        json.dump([{"id": "compaction-basic", "config": {"modelPolicies": [{
+            "provider": "deepseek-official", "model": args.model,
+            "thresholdRatio": 0.16, "retainTokens": 48000,
+        }]}}], patch)
+        patch.flush()
+        return run_session(args, (patch.name,))
+
+
+def run_session(args, patches):
     session_id = args.session_id or "session-" + uuid.uuid4().hex
     harness = DeepSeekHarness(
         dsh_home=os.environ["DSH_HOME"],
         cwd="/workspace/project",
         provider="deepseek-official",
+        patches=patches,
         model=args.model,
         reasoning_effort=os.environ.get("DEEPSEEK_REASONING_EFFORT", "high"),
         max_tokens=32000,

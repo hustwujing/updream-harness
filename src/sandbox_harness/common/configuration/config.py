@@ -372,8 +372,9 @@ class Settings(ConnectionPoolSettings):
     ] = Field(default_factory=dict, max_length=256,
         description="按 harness/model 精确匹配的单次生成默认输出 token 数。仅在请求未指定输出上限时使用，未配置的路由默认 8192，实际预留受剩余预算约束。")
     model_input_calibration_routes: list[str] = Field(
-        default_factory=lambda: ["claude/claude-opus-5-6"], max_length=256,
-        description="允许按上次实际输入和新增内容预留的 harness/model 精确列表。默认启用 Claude Opus 5.6，空列表只记录对比。按模型验证后启用，任一请求不满足历史前缀检查时使用全量估算。")
+        default_factory=lambda: ["claude/claude-opus-5-6", "codex/gpt-6.3-astra",
+                                 "deepseek/deepseek-v4.1-flash"], max_length=256,
+        description="允许按上次实际输入和新增内容预留的 harness/model 精确列表。空列表只记录对比。按模型验证后启用，任一请求不满足历史前缀检查时使用全量估算。")
     model_cache_read_budget_percent: int = Field(default=10,ge=0,le=100)
     model_cache_write_budget_percent: int = Field(default=125,ge=0,le=500)
     gateway_request_max_bytes: int = Field(default=16 * 1024 * 1024, ge=1024, le=64 * 1024 * 1024)

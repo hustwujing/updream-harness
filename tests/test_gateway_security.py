@@ -783,7 +783,8 @@ async def test_failed_response_requires_standalone_consistent_usage(tmp_path,mon
 
 
 @pytest.mark.parametrize("outcome", ["late", "incomplete", "revoked", "not_sent", "initial_only"])
-async def test_claude_timeout_collects_only_original_complete_receipt(outcome):
+@pytest.mark.parametrize("harness", [Harness.CLAUDE, Harness.DEEPSEEK, Harness.CODEX])
+async def test_model_timeout_collects_only_original_complete_receipt(outcome, harness):
     from collections import defaultdict
     from types import SimpleNamespace
     import httpx
@@ -806,6 +807,14 @@ async def test_claude_timeout_collects_only_original_complete_receipt(outcome):
                 data = b'data: {"type":"message_start","message":{"usage":{"input_tokens":20,"output_tokens":1}}}\n\n'
             if outcome in {"late", "initial_only"}:
                 data += b'data: {"type":"message_stop"}\n\n'
+            if harness == Harness.CODEX:
+                data = b'data: {"type":"response.created","response":{"usage":{"input_tokens":120,"output_tokens":1}}}\n\n'
+                if outcome != "incomplete":
+                    usage = {"input_tokens": 120, "input_tokens_details": {"cached_tokens": 100}}
+                    if outcome == "late":
+                        usage["output_tokens"] = 5
+                    terminal = {"type": "response.completed", "response": {"status": "completed", "usage": usage}}
+                    data += b"data: " + json.dumps(terminal).encode() + b"\n\n"
             return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=data)
 
     pending = defaultdict(set)
@@ -816,8 +825,8 @@ async def test_claude_timeout_collects_only_original_complete_receipt(outcome):
         model_cache_read_budget_percent=10, model_cache_write_budget_percent=125)
     timing = SimpleNamespace(sending=None if outcome == "not_sent" else 1)
     with pytest.raises(gateway.HTTPException) as error:
-        await gateway._send_claude(client, None, settings, asyncio.get_running_loop().time()+3,
-            timing, pending, Store(), SimpleNamespace(nonce="scope"), "original")
+        await gateway._send_model(client, None, settings, asyncio.get_running_loop().time()+3,
+            timing, pending, Store(), SimpleNamespace(nonce="scope", harness=harness), "original")
     assert error.value.status_code == 504 and not settled
     if outcome == "revoked":
         await gateway.close_local_streams({"scope"}, {}, pending)

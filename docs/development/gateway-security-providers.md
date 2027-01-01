@@ -96,6 +96,8 @@ their encoded byte size to the estimate to avoid masking new content.
 Claude may move a plain ephemeral cache breakpoint across message content
 blocks. Ignore only that exact marker for prefix comparison, adding 64 tokens
 per old marker as headroom. Keep TTLs, nested tool input and content strict.
+Codex adds one visual estimate to the candidate as headroom and keeps the full
+estimate if the adjusted candidate plus 5% reaches it. An invalid context meter disables calibration.
 Record only a bounded reason code for a miss, never a digest or payload. A process
 keeps up to 4096 digest records for 15 minutes. The records contain counts and
 keyed digests only. Compaction, changed history, missing usage, overlapping
@@ -121,12 +123,13 @@ amount against both ledgers and clamp available tokens to zero. Further
 admission remains fenced. No background request to a model is made to
 reconstruct missing usage.
 
-A confirmed pre-dispatch connection or pool failure settles at zero. On Claude
+A confirmed pre-dispatch connection or pool failure settles at zero. On model
 header timeout the Gateway still returns 504 immediately. A dispatched request
 may finish on its original connection for up to 15 additional seconds within
 the existing total deadline and grant lifetime. Recheck authority, observe
-revocation and accept at most 1 MiB of response for late settlement. SSE needs
-terminal completion and output usage in a message delta. Only the original
+revocation and accept at most 1 MiB of response for late settlement. Claude and DeepSeek SSE
+require terminal completion and output usage in a message delta. Codex requires
+a completed Responses receipt with consistent input and output counters. Only the original
 reservation is reconciled. Failed or missing confirmation keeps the estimate.
 
 For implicit generation output limits, select the exact signed Harness/model
@@ -154,7 +157,10 @@ compaction with a 160,000-token window and a 75% threshold. This is a
 context threshold, independent of remaining weighted Turn credit. A permanent
 local budget refusal uses the Claude billing_error envelope and the stable
 model_token_budget_exhausted code so the CLI stops retrying. Temporary
-contention remains HTTP 429. DeepSeek owns its Session state and must not receive unsupported
+contention remains HTTP 429. For `deepseek-v4.1-flash` only, the SDK invocation
+sets the native compaction threshold to 16% of the context window (about 160k)
+and retains a 48k token tail. Fresh and resumed sessions use the same temporary
+profile patch. DeepSeek owns its Session state and must not receive unsupported
 Responses `context_management` fields.
 
 Model ingress uses `gateway_model_request_max_bytes` (64 MiB default/maximum)
