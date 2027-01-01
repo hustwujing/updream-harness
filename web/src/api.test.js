@@ -26,6 +26,15 @@ describe('API boundary',()=>{
    status:422,headers:{'x-request-id':'request-1'}}));
   await expect(api('auth/profile')).rejects.toMatchObject({code,message:message+'（排查编号：request-1）'});
  });
+ it.each([false,true])('explains a blocked registration after polling=%s',async pending=>{
+  globalThis.document={baseURI:'https://example.test/app/'};
+  const code='pending_media_batches_prevent_lifecycle';
+  globalThis.fetch=vi.fn(async url=>new Response(JSON.stringify(!pending?{detail:code}:
+   url.endsWith('auth/register')?{state:'pending',operation_id:'op'}:{state:'refused',error_code:code}),
+   {status:pending?200:409}));
+  await expect(registerAccount({})).rejects.toMatchObject({code,message:expect.stringContaining('取消待处理草稿')});
+  expect(globalThis.fetch).toHaveBeenCalledTimes(pending?2:1);
+ });
  it('finishes foreground deletion as soon as the server commits the decision',async()=>{
   globalThis.document={baseURI:'https://example.test/app/'};
   const committed={state:'pending',operation_id:'delete-op',deletion_committed:true};
