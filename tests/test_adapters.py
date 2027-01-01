@@ -179,3 +179,23 @@ def test_conversation_title_stream_splits_at_every_boundary():
     parser=ConversationTitle()
     assert parser.split("<v")==("", "")
     assert parser.split("ideo>")==("", "<video>")
+
+
+def test_native_agent_lifecycle_drops_private_content():
+    claude = {'type': 'system', 'subtype': 'task_progress', 'task_id': 'w',
+              'workflow_progress': [{'type': 'workflow_agent', 'index': 1,
+                                     'state': 'done', 'promptPreview': 'private'}]}
+    codex = {'method': 'item/completed', 'params': {'item': {'type': 'collabAgentToolCall',
+             'tool': 'wait', 'receiverThreadIds': ['child'], 'agentsStates': {
+                 'child': {'status': 'completed', 'message': 'private'}}}}}
+    deepseek = {'type': 'deepseek.notification', 'event': {'method': 'subagent.started',
+                'payload': {'childSessionId': 'child', 'prompt': 'private'}}}
+    for harness, raw in [('claude', claude), ('codex', codex), ('deepseek', deepseek)]:
+        event = normalize(harness, json.dumps(raw))
+        assert event['kind'] == 'tool_output' and 'private' not in json.dumps(event)
+        assert event['payload']['tool_use_id']
+    assert normalize('codex', json.dumps(codex))['payload']['event']['native_agents'][0]['state'] == 'completed'
+    start = normalize('deepseek', json.dumps(deepseek))
+    deepseek['event']['method'] = 'subagent.finished'
+    end = normalize('deepseek', json.dumps(deepseek))
+    assert start['payload']['tool_use_id'] != end['payload']['tool_use_id']

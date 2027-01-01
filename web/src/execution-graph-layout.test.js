@@ -122,3 +122,14 @@ describe('large execution graphs',()=>{
   }
  });
 });
+
+it('keeps native branches visible alongside platform jobs without collapsing the primary',()=>{
+ const children=Array.from({length:8},(_,i)=>node('native'+i,'native_agent','turn'));
+ const graph={nodes:[node('primary','primary_harness','turn'),...children,node('job','job','turn')],
+  edges:[...children.map(n=>edge('primary',n.id,'submitted_by')),edge('primary','job','submitted_by')]};
+ const collapsedGroups=defaultCollapsedGroups(graph,'turn');
+ expect(collapsedGroups.has('primary')).toBe(false);
+ const view=executionGraphView(graph,{turnId:'turn',collapsedGroups});
+ expect(view.nodes.filter(n=>n.type==='native_agent')).toHaveLength(8);
+ expect(view.edges).toHaveLength(9);
+});

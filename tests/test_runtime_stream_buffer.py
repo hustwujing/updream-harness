@@ -231,3 +231,22 @@ def test_stream_metrics_are_numeric_and_slow_events_have_only_bounded_fields(mon
     assert len(slow)==len(metrics.STAGES)
     assert all(name=='stream.stage.slow' and set(fields)=={'phase','duration_ms','outcome','model_request_id'}
         for name,fields in slow)
+
+
+async def test_native_workflow_sparse_updates_survive_one_flush_interval():
+    import json
+    from sandbox_runtime.adapters import normalize
+
+    persisted = []
+
+    async def persist(value):
+        persisted.append(value.payload['event']['workflow_agent_tool_calls'][0]['index'])
+
+    buffer = RuntimeStreamBuffer(execution_id='execution', persist_event=persist,
+                                 persist_seconds=5, live_seconds=5)
+    for index in (1, 2):
+        event = normalize('claude', json.dumps({'type': 'system', 'subtype': 'task_progress',
+            'task_id': 'workflow', 'workflow_agent_tool_calls': [{'index': index, 'toolCalls': 1}]}))
+        await buffer.add(RuntimeEvent(**event, runtime_sequence=index))
+    await buffer.close()
+    assert persisted == [1, 2]

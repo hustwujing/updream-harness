@@ -113,6 +113,7 @@ const typeLabels = {
   user_turn: "用户输入",
   continuation: "任务续接",
   primary_harness: "主执行",
+  native_agent: "原生子 Agent",
   job_group_draft: "任务确认",
   job_group: "并行任务组",
   wait_barrier: "子任务等待",
@@ -149,6 +150,11 @@ const roleFamilies={user:'user',continuation:'user',primary_harness:'harness',ch
  job_confirmation:'coordination',job_group:'coordination',wait_barrier:'coordination',
  reviewer:'review',review_gate:'review',external_capability:'external',media_generation:'external',
  worker:'execution',media_group:'execution',media_confirmation:'execution',user_decision:'user'};
+
+function nodeStateLabel(node) {
+  if (node.type === "native_agent" && node.state === "UNKNOWN") return "结果未上报";
+  return stateLabels[node.state] || node.state;
+}
 
 function elapsed(node, now) {
   if (node.ended_at) return node.duration_ms || 0;
@@ -453,7 +459,7 @@ export default function ExecutionGraph({thread,triggerRef,items=[],loadGraph=get
   const activeCount = graph.nodes.filter(
     (node) => !terminal.has(node.state),
   ).length;
-  const primaryActivities = selected?.turn_id
+  const primaryActivities = selected?.turn_id && selected.type !== "native_agent"
       ? items.filter(
           (item) =>
             item.turn_id === selected.turn_id && activityTypes.has(item.type),
@@ -576,7 +582,7 @@ export default function ExecutionGraph({thread,triggerRef,items=[],loadGraph=get
           <dt>类型</dt>
           <dd>{typeLabels[selected.type] || selected.type}</dd>
           <dt>状态</dt>
-          <dd>{stateLabels[selected.state] || selected.state}</dd>
+          <dd>{nodeStateLabel(selected)}</dd>
           <dt>执行位置</dt>
           <dd>{selected.location_label}</dd>
           {typeof selected.progress === "number" && (
@@ -688,7 +694,7 @@ export default function ExecutionGraph({thread,triggerRef,items=[],loadGraph=get
             </article>
           ))
         ) : (
-          <p>暂无活动记录</p>
+          <p>{selected.type === "native_agent" ? "该分支仅展示已上报的执行状态和统计。" : "暂无活动记录"}</p>
         )}
         {selected.partial_artifact_count>0&&<p className="retained-artifacts">已保留 {selected.partial_artifact_count} 个待核验成果，未作为完整结果交付。</p>}
         {selected.artifacts?.length > 0 && (
@@ -950,7 +956,7 @@ export default function ExecutionGraph({thread,triggerRef,items=[],loadGraph=get
                         <strong>{node.role}</strong>
                         <em>{node.title}</em>
                         <small>
-                          {stateLabels[node.state] || node.state} ·{" "}
+                          {nodeStateLabel(node)} ·{" "}
                           <Clock3 size={10} />
                           {formatDuration(elapsed(node, now))}
                           {node.type==='media_job'&&node.status_check_count?` · 查询 ${node.status_check_count}`:''}

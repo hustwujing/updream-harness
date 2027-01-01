@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -238,6 +239,31 @@ def _tool_failed(item):
         item.get("exitCode",item.get("exit_code")) not in (None,0))
 
 
+def _agent_event(event):
+    # Structured observations must not coalesce with unrelated tool text.
+    identity = hashlib.sha256(json.dumps(event, sort_keys=True).encode()).hexdigest()
+    return {"kind": "tool_output", "payload": {"tool_use_id": "native-" + identity,
+            "event": event, "text": ""}}
+
+
+def _codex_agents(item):
+    receivers = item.get("receiverThreadIds", item.get("receiver_thread_ids", []))
+    states = item.get("agentsStates", item.get("agents_states", {}))
+    if not isinstance(receivers, list) or not isinstance(states, dict):
+        return None
+    agents = []
+    for key in dict.fromkeys(k for k in receivers[:128] + list(states)[:128]
+                             if isinstance(k, str) and 0 < len(k) <= 160):
+        entry = states.get(key)
+        status = entry.get("status") if isinstance(entry, dict) else None
+        if status not in ("pendingInit", "running", "completed", "errored", "shutdown", "notFound"):
+            if item.get("tool") not in ("spawnAgent", "spawn_agent") or item.get("status") == "failed":
+                continue
+            status = "running"
+        agents.append({"id": key, "state": status})
+    return _agent_event({"native_agents": agents}) if agents else None
+
+
 def normalize(harness: str, line: str, state: dict | None = None) -> dict:
     try:
         value = json.loads(line)
@@ -263,6 +289,23 @@ def normalize(harness: str, line: str, state: dict | None = None) -> dict:
         return {"kind":"step_finished","payload":{
             "name":"Interaction applied","interaction_applied":True,
             "interaction_id":str(value.get("id", ""))}}
+    if harness == "codex" and (method in ("item/started", "item/completed")
+                               or kind in ("item.started", "item.completed")):
+        item = (params if method else value).get("item") or {}
+        if item.get("type") in ("collabAgentToolCall", "collab_tool_call"):
+            return _codex_agents(item)
+    if harness == "claude" and kind == "system" and value.get("subtype") in (
+            "task_started", "task_progress", "task_notification"):
+        event = {k: value[k] for k in ("type", "subtype", "task_id", "task_type", "status")
+                 if isinstance(value.get(k), str) and len(value[k]) <= 160}
+        for field in ("workflow_agent_tool_calls", "workflow_progress"):
+            rows = value.get(field)
+            if isinstance(rows, list):
+                event[field] = [{k: row[k] for k in ("type", "index", "state", "toolCalls",
+                                "startedAt", "durationMs") if k in row and
+                                (type(row[k]) is int or isinstance(row[k], str) and len(row[k]) <= 32)}
+                                for row in rows[:256] if isinstance(row, dict)]
+        return _agent_event(event)
     if harness == "codex" and method == "item/agentMessage/delta":
         return {"kind": "text_delta", "payload": {"text": params.get("delta", "")}}
     if harness == "codex" and method in {"item/started", "item/completed"}:
@@ -307,6 +350,17 @@ def normalize(harness: str, line: str, state: dict | None = None) -> dict:
         return {"kind": "step_finished", "payload": {"name": "DeepSeek session", "thread_id": value.get("thread_id", "")}}
     if harness == "deepseek" and kind == "deepseek.notification":
         notification = value.get("event") or {}
+        if notification.get("method") in ("subagent.started", "subagent.finished"):
+            payload = notification.get("payload") or {}
+            child = payload.get("childSessionId")
+            if not isinstance(child, str) or not 0 < len(child) <= 160:
+                return None
+            status = "running"
+            if notification["method"] == "subagent.finished":
+                status = payload.get("status", "unknown")
+                if status not in ("completed", "failed", "cancelled"):
+                    status = "unknown"
+            return _agent_event({"native_agents": [{"id": child, "state": status}]})
         event = (notification.get("payload") or {}).get("event") or {}
         event_type = event.get("type", "")
         data = event.get("data") or {}

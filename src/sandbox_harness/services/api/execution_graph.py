@@ -5,9 +5,9 @@ import asyncio
 import hashlib
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import case,func,or_,select
+from sqlalchemy import JSON, case, func, or_, select, type_coerce
 
 from sandbox_harness.common.contracts.domain import (TERMINAL, TurnState)
 from sandbox_harness.common.contracts.job_errors import (JOB_ERROR_CONTRACTS)
@@ -29,6 +29,109 @@ TOKEN_USAGE_FIELDS=('ordinary_input_tokens','cache_read_input_tokens',
 
 
 def iso(value):return utc_datetime(value).isoformat() if value else None
+
+
+MAX_AGENT_EVENTS = 512
+AGENT_STATES = {
+    "done": "SUCCEEDED", "completed": "SUCCEEDED", "failed": "FAILED",
+    "error": "FAILED", "errored": "FAILED", "cancelled": "CANCELLED",
+    "stopped": "CANCELLED", "shutdown": "UNKNOWN", "notFound": "UNKNOWN",
+    "unknown": "UNKNOWN", "queued": "QUEUED", "pendingInit": "QUEUED",
+}
+
+
+def native_agent_query(turn_ids):
+    # Legacy Claude progress is nested in tool output. Filter before fetching
+    # large output bodies and retain the latest bounded window across turns.
+    event = type_coerce(EventRow.payload_json, JSON)["event"].as_string()
+    return (select(EventRow.turn_id, EventRow.created_at, event, EventRow.sequence)
+            .where(EventRow.turn_id.in_(turn_ids), EventRow.kind == "tool_output",
+                   func.length(event) <= 65536,
+                   or_(event.like('%"native_agents"%'), event.like('%"task_id"%')))
+            .order_by(EventRow.created_at.desc(), EventRow.turn_id, EventRow.sequence.desc())
+            .limit(MAX_AGENT_EVENTS + 1))
+
+
+def native_agent_nodes(turns, rows):
+    """Replay sparse counters and snapshots without exposing native content."""
+    by_turn = {turn.id: turn for turn in turns}
+    agents = {}
+    finished = {}
+    for turn_id, timestamp, raw, _ in sorted(rows, key=lambda row: (row[0], row[3])):
+        try:
+            event = json.loads(raw)
+        except (ValueError, TypeError, RecursionError):
+            continue
+        if not isinstance(event, dict) or turn_id not in by_turn:
+            continue
+        turn = by_turn[turn_id]
+        updates = []
+        if turn.harness == "claude":
+            task = event.get("task_id")
+            if not isinstance(task, str) or not 0 < len(task) <= 160 or event.get("type") != "system":
+                continue
+            if event.get("subtype") == "task_notification":
+                finished[turn_id, task] = (timestamp, event.get("status"))
+            if event.get("task_type") == "local_agent":
+                updates.append((task, 0, {"state": event.get("status")}))
+            for field in ("workflow_agent_tool_calls", "workflow_progress"):
+                entries = event.get(field)
+                if not isinstance(entries, list):
+                    continue
+                for row in entries[:256]:
+                    if not isinstance(row, dict) or (field == "workflow_progress"
+                                                    and row.get("type") != "workflow_agent"):
+                        continue
+                    index = row.get("index")
+                    if type(index) is int and 0 < index <= 1000000:
+                        updates.append((task, index, row))
+        elif isinstance(event.get("native_agents"), list):
+            for row in event["native_agents"][:256]:
+                if isinstance(row, dict) and isinstance(row.get("id"), str) and 0 < len(row["id"]) <= 160:
+                    updates.append((row["id"], 0, row))
+        for task, index, row in updates:
+            key = (turn_id, task, index)
+            if key not in agents and len(agents) > MAX_NODES:
+                continue
+            agent = agents.setdefault(key, {"start": timestamp, "end": None, "calls": None,
+                                             "state": "RUNNING"})
+            calls = row.get("toolCalls")
+            if type(calls) is int and 0 <= calls <= 10**9:
+                agent["calls"] = max(agent["calls"] or 0, calls)
+            start = row.get("startedAt")
+            if type(start) is int and 0 < start <= utc_datetime(timestamp).timestamp() * 1000:
+                actual = datetime.fromtimestamp(start / 1000, timezone.utc)
+                if actual >= utc_datetime(turn.created_at):
+                    agent["start"] = actual
+            state = row.get("state")
+            if agent["end"] or not isinstance(state, str):
+                continue
+            agent["state"] = AGENT_STATES.get(state, "RUNNING")
+            if agent["state"] in TERMINAL_JOB_STATES:
+                agent["end"] = timestamp
+                elapsed = row.get("durationMs")
+                if type(elapsed) is int and 0 <= elapsed <= duration_ms(agent["start"], timestamp):
+                    agent["end"] = agent["start"] + timedelta(milliseconds=elapsed)
+
+    for (turn_id, task, index), agent in agents.items():
+        turn = by_turn[turn_id]
+        if not agent["end"] and (turn_id, task) in finished:
+            agent["end"], status = finished[turn_id, task]
+            agent["state"] = AGENT_STATES.get(str(status), "UNKNOWN") if not index else "UNKNOWN"
+        if not agent["end"] and TurnState(turn.state) in TERMINAL:
+            agent.update(end=turn.updated_at, state="UNKNOWN")
+        digest = hashlib.sha256(task.encode()).hexdigest()[:16]
+        calls = agent["calls"]
+        title = f"子 Agent {index or digest[:6]}"
+        if calls is not None:
+            title += f" · {calls} 次工具调用"
+        yield {"id": f"native:{turn_id}:{digest}:{index}", "type": "native_agent",
+               "role": f"{turn.harness} 原生子任务", "visual_role": "child_harness",
+               "title": title, "state": agent["state"], "turn_id": turn_id,
+               "location": "sandbox", "location_label": "主任务沙箱",
+               "started_at": iso(agent["start"]), "ended_at": iso(agent["end"]),
+               "duration_ms": duration_ms(agent["start"], agent["end"]) if agent["end"] else 0,
+               "retries": 0, "activity_count": calls or 0}
 
 
 def media_continuation_origin(key):
@@ -345,6 +448,7 @@ class ExecutionGraphProjector:
                 .where(EventRow.turn_id.in_(turn_ids or {''}),EventRow.kind=='state')
                 .order_by(EventRow.created_at.desc(),EventRow.turn_id,EventRow.sequence.desc())
                 .limit(MAX_STAGE_EVENTS+1))).all()
+            agent_rows = (await db.execute(native_agent_query(turn_ids))).all()
             stage_times=aggregate_stage_times(turns,reversed(stage_rows[:MAX_STAGE_EVENTS]))
             model_usage_rows=list((await db.execute(select(ItemRow).where(
                 ItemRow.turn_id.in_(turn_ids or {''}),ItemRow.type=='plan',
@@ -485,6 +589,9 @@ class ExecutionGraphProjector:
                 'model_request_count':len(activity['model_rounds']),
                 'activity_count':0,'turn_id':turn.id})
             edges.append({'from':user_id,'to':primary_id,'kind':'submitted_by'})
+        for agent in native_agent_nodes(turns, agent_rows[:MAX_AGENT_EVENTS]):
+            nodes.append(agent)
+            edges.append({"from": f"turn:{agent['turn_id']}:primary", "to": agent["id"], "kind": "submitted_by"})
         for draft in drafts:
             identity='draft:'+draft.id
             draft_state=('EXPIRED' if draft.state in {'DRAFT','AWAITING_CONFIRMATION'}
@@ -661,7 +768,7 @@ class ExecutionGraphProjector:
             edges.append({'from':f'turn:{interaction.turn_id}:primary','to':identity,'kind':'requested_interaction'})
         original_nodes=len(nodes);original_edges=len(edges)
         active_states=RUNNING_JOB_STATES|{'COMMITTED','DRAFT','AWAITING_CONFIRMATION','pending','responding','PENDING','REVIEW_BLOCKED','OPTIONAL_WARNING','REQUIRED_UNAVAILABLE'}
-        type_priority={'interaction':0,'review_gate':1,'job':2,'job_group':3,
+        type_priority={'interaction':0,'review_gate':1,'native_agent':2,'job':2,'job_group':3,
             'media_job':2,'job_group_draft':4,'media_draft':4,'media_batch':3,
             'wait_barrier':1,'primary_harness':5,'user_turn':6,'continuation':6}
         node_by_id={node['id']:node for node in nodes};parents={}
@@ -681,7 +788,7 @@ class ExecutionGraphProjector:
         nodes=[node for node in nodes if node['id'] in selected_ids]
         node_ids={node['id'] for node in nodes}
         edges=[edge for edge in edges if edge['from'] in node_ids and edge['to'] in node_ids][:MAX_EDGES]
-        metadata={'truncated':original_nodes>len(nodes) or original_edges>len(edges),
+        metadata={'truncated':len(agent_rows)>MAX_AGENT_EVENTS or original_nodes>len(nodes) or original_edges>len(edges),
             'node_limit':MAX_NODES,'edge_limit':MAX_EDGES,
             'artifact_summary_limit':MAX_ARTIFACT_SUMMARIES,
             'media_job_limit':MAX_MEDIA_JOBS,

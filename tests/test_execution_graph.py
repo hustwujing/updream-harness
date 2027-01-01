@@ -547,3 +547,62 @@ async def test_history_before_pages_are_stable_and_nonoverlapping(tmp_path):
         assert all(live<=values for values in turn_sets)
         assert pages[-1]['metadata']['next_history_before'] is None
     finally:await store.close()
+
+
+async def test_native_workflow_sparse_progress_replay_and_terminal(tmp_path):
+    store = await graph_store(tmp_path, 'native')
+    try:
+        profile = HarnessCatalog().resolve('claude', None, 'standard')
+        thread = await store.create_thread(ThreadCreate(harness=Harness.CLAUDE, model=profile.model,
+            reasoning_level='standard', title='Graph'), profile, 'owner')
+        turn, _, _ = await store.create_turn(thread.id, TurnCreate(message='parallel work',
+            idempotency_key='graph-native'), profile, 'owner')
+        projector = ExecutionGraphProjector(store)
+
+        async def record(**fields):
+            await store.append_event(turn.id, EventKind.TOOL_OUTPUT, {'event': {
+                'type': 'system', 'subtype': 'task_progress', 'task_id': 'private-id', **fields}})
+            graph = await projector.snapshot(thread.id, 'owner')
+            assert 'private-' not in json.dumps(graph)
+            children = [n for n in graph['nodes'] if n['type'] == 'native_agent']
+            assert all(any(e['from'] == f'turn:{turn.id}:primary' and e['to'] == child['id']
+                           for e in graph['edges']) for child in children)
+            return children
+
+        first, = await record(workflow_agent_tool_calls=[{'index': 1, 'toolCalls': 1}])
+        assert first['state'] == 'RUNNING'
+        assert len(await record(workflow_agent_tool_calls=[{'index': 2, 'toolCalls': 3}])) == 2
+        a, b = await record(workflow_progress=[
+            {'type': 'workflow_phase', 'index': 1},
+            {'type': 'workflow_agent', 'index': 1, 'state': 'progress', 'toolCalls': 2},
+            {'type': 'workflow_agent', 'index': 2, 'state': 'done', 'toolCalls': 5,
+             'promptPreview': 'private-input', 'resultPreview': 'private-result'}])
+        assert a['id'] == first['id'] and a['activity_count'] == 2
+        assert b['state'] == 'SUCCEEDED' and b['activity_count'] == 5
+        await store.set_turn_state(turn.id, TurnState.COMPLETED)
+        graph = await ExecutionGraphProjector(store).snapshot(thread.id, 'owner')
+        assert [n['state'] for n in graph['nodes'] if n['type'] == 'native_agent'] == ['UNKNOWN', 'SUCCEEDED']
+        assert not (await projector.snapshot(thread.id, 'owner', cursor=graph['cursor']))['reset']
+    finally:
+        await store.close()
+
+
+@pytest.mark.parametrize('harness', ['codex', 'deepseek'])
+def test_native_agent_replay_uses_sequence_and_scopes_identity(harness):
+    from sandbox_harness.services.api.execution_graph import native_agent_nodes
+
+    start = now()
+    turns = [SimpleNamespace(id=key, harness=harness, created_at=start, state='RUNNING')
+             for key in ('turn1', 'turn2')]
+
+    def event(turn, sequence, state):
+        return (turn, start + timedelta(seconds=sequence), json.dumps({'native_agents': [
+            {'id': 'private-child', 'state': state, 'message': 'private-result'}]}), sequence)
+
+    nodes = list(native_agent_nodes(turns, [
+        event('turn1', 4, 'running'), event('turn1', 3, 'failed'),
+        event('turn1', 2, 'running'), event('turn2', 1, 'running'),
+        event('turn1', 2, 'running')]))
+    assert [node['state'] for node in nodes] == ['FAILED', 'RUNNING']
+    assert nodes[0]['duration_ms'] == 1000 and nodes[0]['id'] != nodes[1]['id']
+    assert 'private-' not in json.dumps(nodes)
