@@ -142,6 +142,9 @@ def command(harness: str, model: str, native_thread_id: str = "") -> HarnessComm
         if native_thread_id:
             argv += ["--resume", native_thread_id]
         return HarnessCommand(argv, {**common, "CLAUDE_CONFIG_DIR": "/workspace/state/claude",
+            # Leave room for native summarization before a long tool round.
+            "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "160000",
+            "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "75",
             "ANTHROPIC_BASE_URL": gateway + "/v1/models/claude",
             "ANTHROPIC_API_KEY": capability_token}, streaming_input=True, replay_user_messages=True)
     if harness == "deepseek":

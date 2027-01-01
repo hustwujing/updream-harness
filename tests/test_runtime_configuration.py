@@ -497,6 +497,8 @@ def test_harness_commands_preload_the_playwright_proxy_bridge(monkeypatch, tmp_p
         assert '--require=/usr/local/lib/sandbox-playwright-proxy.cjs' in configured.environment['NODE_OPTIONS']
         if harness=='claude':
             assert configured.environment['CLAUDE_CONFIG_DIR']=='/workspace/state/claude'
+            assert configured.environment['CLAUDE_AUTOCOMPACT_PCT_OVERRIDE']=='75'
+            assert configured.environment['CLAUDE_CODE_AUTO_COMPACT_WINDOW']=='160000'
             assert '--disallowedTools' not in configured.argv
 
 

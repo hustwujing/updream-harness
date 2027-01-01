@@ -97,3 +97,26 @@ async def test_runtime_prompt_prefix_and_mode_isolation(field, monkeypatch):
     payload[field].append({'role':'user','content':'continue'})
     changed = await cache.begin(scope,payload,22000,47000)
     assert not changed.matched
+
+
+@pytest.mark.parametrize("claude,change,matched", [
+    (True, "move", True), (False, "move", False), (True, "rewrite", False),
+    (True, "ttl", False), (True, "nested", False)])
+async def test_ephemeral_breakpoint_does_not_hide_history_changes(claude, change, matched):
+    cache = InputCalibration()
+    block = {"type": "text", "text": "unchanged"}
+    first = {"role": "user", "content": [{**block, "cache_control": {"type": "ephemeral"}}]}
+    ticket = await cache.begin("grant", {"messages": [first]}, 8000, 16000, claude=claude)
+    cache.finish(ticket, 5000)
+    if change == "rewrite":
+        block["text"] = "changed"
+    elif change == "ttl":
+        block["cache_control"] = {"type": "ephemeral", "ttl": "1h"}
+    elif change == "nested":
+        block["input"] = {"cache_control": {"type": "ephemeral"}}
+    next_ticket = await cache.begin("grant", {"messages": [
+        {"role": "user", "content": [block]}, {"role": "assistant", "content": "ok"}]},
+        8100, 16200, claude=claude)
+    assert next_ticket.matched is matched
+    if matched:
+        assert next_ticket.candidate == 5250 + 512 + 100 + 64

@@ -8,10 +8,13 @@ prevents an undocumented field from disappearing from the inventory.
 
 ## Model input calibration
 
+`SANDBOX_HARNESS_MODEL_TOKEN_BUDGET` defaults to 20,000,000 weighted tokens
+per new Turn. Existing signed grants keep their original ceiling.
+
 `SANDBOX_HARNESS_MODEL_INPUT_CALIBRATION_ROUTES` is a JSON list of exact
-`harness/model` names. The default `[]` measures candidate estimates without
-changing reservations. For example, `["codex/gpt-6"]` applies a lower candidate
-only to matching append-only generations on that route. Unlisted routes keep
+`harness/model` names. The default is `["claude/claude-opus-5-6"]`. An explicit list replaces the default.
+Use `["codex/gpt-6","claude/claude-opus-5-6"]` to apply a lower candidate
+only to matching append-only generations on those routes. Unlisted routes keep
 the full estimate. Reload Gateway after changing the list. Empty it to roll back.
 The token limit, cached-input weights and maximum output policy stay independent.
 

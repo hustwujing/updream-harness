@@ -50,7 +50,7 @@ from sandbox_harness.common.storage.directories import (ensure_private_directory
 from sandbox_harness.common.configuration.databases import (DatabaseSettings)
 from sandbox_harness.common.contracts.domain import (Harness, MediaDraftCreate, now)
 from sandbox_harness.common.models.model_routes import (ModelRoutes)
-from sandbox_harness.common.models.model_activity import (ModelActivity)
+from sandbox_harness.common.models.model_activity import (ModelActivity, OutputProbe)
 from sandbox_harness.common.models.model_errors import request_reference
 from sandbox_harness.common.events.stream_timing import record_stage
 from sandbox_harness.common.catalog.media_catalog import (MediaCatalog)
@@ -362,6 +362,95 @@ async def send_with_start_timeout(client, request, timeout_seconds: float):
         raise HTTPException(504, "Model upstream did not start responding before the timeout") from exc
 
 
+def _claude_budget_exhausted():
+    # Claude Code retries generic 400s even with x-should-retry=false.
+    code = "model_token_budget_exhausted"
+    return JSONResponse({"type": "error", "detail": code,
+                         "error": {"type": "billing_error", "message": code}},
+                        status_code=400, headers={"x-should-retry": "false"})
+
+
+async def _late_claude_receipt(response, settings):
+    """Consume only a bounded terminal receipt from the original timed-out call."""
+    if response.status_code != 200:
+        return None
+    stream = "text/event-stream" in response.headers.get("content-type", "")
+    probe = OutputProbe()
+    size = 0
+    async for chunk in response.aiter_bytes():
+        size += len(chunk)
+        if size > 1024 * 1024:
+            return None
+        probe.feed(chunk)
+        if probe.failed or probe.json_overflow or probe.discard_line:
+            return None
+        if stream and probe.completed:
+            break
+    probe.finish()
+    if (probe.failed or (stream and not (probe.completed and probe.claude_output_reported))
+            or probe.input_tokens is None
+            or probe.output_tokens is None or probe.input_tokens <= 0):
+        return None
+    return probe.token_usage.budget_charge(settings.model_cache_read_budget_percent,
+                                           settings.model_cache_write_budget_percent)
+
+
+async def _send_claude(client, upstream, settings, deadline, timing, pending, store, claims, request_id):
+    """Transfer an already dispatched request to bounded receipt collection on timeout."""
+    loop = asyncio.get_running_loop()
+    start = settings.gateway_model_start_timeout_seconds
+    late_deadline = min(deadline, loop.time() + start + 15)
+    future = loop.create_future()
+
+    async def send():
+        response = None
+        try:
+            async with asyncio.timeout_at(late_deadline):
+                response = await send_with_start_timeout(client, upstream, late_deadline - loop.time())
+                if not future.done():
+                    future.set_result(response)
+                    response = None
+                    return
+                await store.authorize_capability(claims, "check")
+                usage = await _late_claude_receipt(response, settings)
+                if usage is not None:
+                    await store.finalize_model_tokens(request_id, usage)
+        except Exception as exc:
+            if not future.done():
+                future.set_exception(exc)
+            else:
+                event("model.receipt.unconfirmed", level=logging.WARNING, model_request_id=request_id)
+        finally:
+            if response is not None:
+                await response.aclose()
+            if not future.done():
+                future.cancel()
+
+    task = asyncio.create_task(send())
+    def done(completed):
+        group = pending.get(claims.nonce)
+        if group is not None:
+            group.discard(completed)
+            if not group:
+                pending.pop(claims.nonce, None)
+        if not completed.cancelled():
+            completed.exception()
+    task.add_done_callback(done)
+    try:
+        return await asyncio.wait_for(future, start)
+    except TimeoutError as exc:
+        if timing.sending is not None and not task.done():
+            pending[claims.nonce].add(task)
+        else:
+            task.cancel()
+        raise HTTPException(504, "model_start_timeout") from exc
+    except BaseException:
+        task.cancel()
+        if future.done() and not future.cancelled() and future.exception() is None:
+            await future.result().aclose()
+        raise
+
+
 async def bytes_with_idle_timeout(response, timeout_seconds: float):
     iterator = response.aiter_bytes().__aiter__()
     while True:
@@ -431,7 +520,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
     grant_authority = GrantAuthority.from_settings(settings)
     redis = Redis.from_url(settings.redis_url, decode_responses=True)
     active: dict[str, set[httpx.Response]] = defaultdict(set)
-    public_connections: dict[str, set[asyncio.Task]] = defaultdict(set)
+    revocable_tasks: dict[str, set[asyncio.Task]] = defaultdict(set)
     timing_finalizers: set[asyncio.Task] = set()
     clients: dict[str, httpx.AsyncClient] = {}
     calibration = InputCalibration()
@@ -496,14 +585,14 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
             return claims
 
         proxy = await start_proxy(settings.gateway_bind_host, settings.gateway_proxy_port, authorize_public,
-            connections=public_connections, policy=public_policy, reuse_port=settings.service_instance_count>1,
+            connections=revocable_tasks, policy=public_policy, reuse_port=settings.service_instance_count>1,
             policy_selector=lambda claims: unrestricted_public_policy
                 if claims.network_access == "public" else public_policy,
             maximum_body=settings.public_proxy_request_max_bytes,
             connect_timeout=settings.public_proxy_connect_timeout_seconds,
             body_idle_timeout=settings.public_proxy_body_idle_timeout_seconds,
             body_total_timeout=settings.public_proxy_body_total_timeout_seconds)
-        watcher=asyncio.create_task(watch_streams(activity_store,active,public_connections),
+        watcher=asyncio.create_task(watch_streams(activity_store,active,revocable_tasks),
             name="capability-stream-watch")
         try:
             yield
@@ -512,6 +601,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
             await asyncio.gather(watcher,return_exceptions=True)
             proxy.close()
             await proxy.wait_closed()
+            await close_local_streams(set(revocable_tasks) | set(active), active, revocable_tasks)
             await redis.aclose()
             if timing_finalizers:
                 await asyncio.gather(*timing_finalizers, return_exceptions=True)
@@ -564,7 +654,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                 "1",ex=settings.capability_ttl_seconds)
         except Exception as exc:
             event("capability.revocation_cache_failed",level=logging.WARNING,exc=exc)
-        closed=await close_local_streams({nonce},active,public_connections)
+        closed=await close_local_streams({nonce},active,revocable_tasks)
         event("capability.revoked",count=closed)
         return {"revoked": True}
 
@@ -1211,6 +1301,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                             (claims.nonce, claims.turn_id, harness.value, claims.model,
                              model_routes.health_context(harness, claims.model)),
                             payload, full_input, len(body), generation=endpoint_kind=="generation",
+                            claude=harness == Harness.CLAUDE,
                             protocol=(suffix,request.url.query,request.headers.get("anthropic-beta",""),
                                       request.headers.get("anthropic-version","")))
                 matched = bool(ticket and ticket.matched)
@@ -1225,6 +1316,8 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                         f"{harness.value}/{claims.model}",8192))
             except HTTPException as exc:
                 if activity:await activity.finish(exc.status_code,error_code=str(exc.detail))
+                if harness == Harness.CLAUDE and exc.detail == "model_token_budget_exhausted":
+                    return _claude_budget_exhausted()
                 raise
             if activity:
                 reservation_id=activity.request_id
@@ -1238,6 +1331,8 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                             "model_token_reservation_invalid","model_token_reservation_conflict"}:status=409
                     else:status=503;code="capability_authority_unavailable"
                     await activity.finish(status,error_code=code)
+                    if harness == Harness.CLAUDE and code == "model_token_budget_exhausted":
+                        return _claude_budget_exhausted()
                     raise HTTPException(status,code) from exc
                 except Exception as exc:
                     await activity.finish(503,error_code="capability_authority_unavailable")
@@ -1268,7 +1363,11 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
             if deadline <= loop.time():
                 raise TimeoutError
             async with asyncio.timeout_at(deadline):
-                response = await send_with_start_timeout(client, upstream, settings.gateway_model_start_timeout_seconds)
+                if reservation_id and harness == Harness.CLAUDE:
+                    response = await _send_claude(client, upstream, settings, deadline, timing,
+                        revocable_tasks, activity_store, claims, reservation_id)
+                else:
+                    response = await send_with_start_timeout(client, upstream, settings.gateway_model_start_timeout_seconds)
         except TimeoutError as exc:
             if activity:
                 await activity.finish(error_code="model_request_total_timeout")
@@ -1281,7 +1380,12 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                         and exc.status_code == 504 else type(exc).__name__)
                 await activity.finish(error_code=code)
             if reservation_id:
-                await activity_store.finalize_model_tokens(reservation_id,None)
+                # A failed connection or pool acquisition never sent the request.
+                unsent = timing.sending is None and (
+                    isinstance(exc, (httpx.ConnectTimeout, httpx.PoolTimeout, httpx.ConnectError))
+                    or (isinstance(exc, HTTPException) and exc.status_code == 504
+                        and timing.connect_started is not None and timing.connected is None))
+                await activity_store.finalize_model_tokens(reservation_id, 0 if unsent else None)
             raise
         upstream_id=request_reference(response.headers.get("x-request-id")) or request_reference(
             response.headers.get("request-id"))

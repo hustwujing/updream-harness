@@ -24,6 +24,20 @@ class Estimate:
     metadata_size: int = 0
 
 
+def _claude_history_item(item):
+    """Ignore only a movable, empty-cost native ephemeral cache breakpoint."""
+    if not isinstance(item, dict) or not isinstance(item.get("content"), list):
+        return item, 0
+    blocks = []
+    removed = 0
+    for block in item["content"]:
+        if isinstance(block, dict) and block.get("cache_control") == {"type": "ephemeral"}:
+            block = {k: v for k, v in block.items() if k != "cache_control"}
+            removed += 1
+        blocks.append(block)
+    return {**item, "content": blocks}, removed
+
+
 class InputCalibration:
     """One last successful request per grant. A later start fences older replies."""
 
@@ -39,8 +53,8 @@ class InputCalibration:
                           allow_nan=False).encode()
         return hashlib.blake2b(data, key=self._secret, digest_size=32).digest()
 
-    async def begin(self, scope, payload, full, size, *, generation=True, protocol=()):
-        key = self._hash(scope)
+    async def begin(self, scope, payload, full, size, *, generation=True, protocol=(), claude=False):
+        key = self._hash((scope, claude))
         now = time.monotonic()
         while self._entries and now - next(iter(self._entries.values()))[0].started >= self.ttl:
             self._entries.popitem(last=False)
@@ -62,20 +76,20 @@ class InputCalibration:
             await self._slots.acquire()
             try:
                 future = asyncio.get_running_loop().run_in_executor(
-                    None, self._compute, pending, prior, payload, field, protocol)
+                    None, self._compute, pending, prior, payload, field, protocol, claude)
             except BaseException:
                 self._slots.release()
                 raise
             future.add_done_callback(lambda _: self._slots.release())
             ticket = await asyncio.shield(future)
         else:
-            ticket = self._compute(pending, prior, payload, field, protocol)
+            ticket = self._compute(pending, prior, payload, field, protocol, claude)
         if self._entries.get(key, (None,))[0] is not pending:
             return None
         self._entries[key] = (ticket, None)
         return ticket
 
-    def _compute(self, pending, prior, payload, field, protocol):
+    def _compute(self, pending, prior, payload, field, protocol, claude):
         history = payload[field]
         full = pending.full
         # Frame each item with a fixed-size digest. This bounds scratch space to
@@ -91,7 +105,12 @@ class InputCalibration:
         matched = False
         candidate = full
         reason = "cold" if not prior else "no_receipt" if not prior[1] else "not_appended"
+        marker_bytes = 0
         for index, item in enumerate(history, start=1):
+            if claude and field == "messages":
+                item, removed = _claude_history_item(item)
+                # Bound drift even when the old marker disappears entirely.
+                marker_bytes += 64 * removed
             digest = hashlib.blake2b(digest + self._hash(item), digest_size=32).digest()
             if prior and index == prior[0].count and index < len(history):
                 previous, actual = prior
@@ -109,7 +128,7 @@ class InputCalibration:
                     matched = True
                     reason = "append"
         return Estimate(pending.scope, digest, len(history), full, candidate, matched, pending.started,
-                        reason, options, metadata_size)
+                        reason, options, metadata_size + marker_bytes)
 
     def finish(self, ticket, actual):
         entry = self._entries.get(ticket.scope)

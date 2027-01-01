@@ -93,6 +93,9 @@ with new items, identical context-bearing options and the same grant, route
 and model. Normalize JSON object key order. Only top-level `metadata` and
 `client_metadata` may vary, up to 4096 bytes combined. Add any decrease in
 their encoded byte size to the estimate to avoid masking new content.
+Claude may move a plain ephemeral cache breakpoint across message content
+blocks. Ignore only that exact marker for prefix comparison, adding 64 tokens
+per old marker as headroom. Keep TTLs, nested tool input and content strict.
 Record only a bounded reason code for a miss, never a digest or payload. A process
 keeps up to 4096 digest records for 15 minutes. The records contain counts and
 keyed digests only. Compaction, changed history, missing usage, overlapping
@@ -118,6 +121,14 @@ amount against both ledgers and clamp available tokens to zero. Further
 admission remains fenced. No background request to a model is made to
 reconstruct missing usage.
 
+A confirmed pre-dispatch connection or pool failure settles at zero. On Claude
+header timeout the Gateway still returns 504 immediately. A dispatched request
+may finish on its original connection for up to 15 additional seconds within
+the existing total deadline and grant lifetime. Recheck authority, observe
+revocation and accept at most 1 MiB of response for late settlement. SSE needs
+terminal completion and output usage in a message delta. Only the original
+reservation is reconciled. Failed or missing confirmation keeps the estimate.
+
 For implicit generation output limits, select the exact signed Harness/model
 from `SANDBOX_HARNESS_MODEL_DEFAULT_OUTPUT_TOKENS`. Check the forwarded limit
 against the reserved output amount. Preserve explicit limits and leave
@@ -139,7 +150,11 @@ estimated input, reserved output and their sum without retaining model content.
 Compaction remains Harness-native. Codex freezes an explicit local auto-compact
 threshold and marks remote compaction unsupported because the current upstream
 returns 502 for `/responses/compact`. Claude Code owns its automatic
-compaction. DeepSeek owns its Session state and must not receive unsupported
+compaction with a 160,000-token window and a 75% threshold. This is a
+context threshold, independent of remaining weighted Turn credit. A permanent
+local budget refusal uses the Claude billing_error envelope and the stable
+model_token_budget_exhausted code so the CLI stops retrying. Temporary
+contention remains HTTP 429. DeepSeek owns its Session state and must not receive unsupported
 Responses `context_management` fields.
 
 Model ingress uses `gateway_model_request_max_bytes` (64 MiB default/maximum)

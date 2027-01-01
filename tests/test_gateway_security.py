@@ -154,7 +154,7 @@ async def test_native_auxiliary_model_routes_preserve_payload_and_budget_semanti
     monkeypatch.setattr(gateway,"send_with_start_timeout",respond)
     settings=Settings(backend="fake",data_root=tmp_path,
         database_url="sqlite+aiosqlite:///"+str(tmp_path/"native-routes.db"),
-        model_input_calibration_routes=["codex/selected-model"] if enabled else [],
+        model_input_calibration_routes=["codex/selected-model","claude/selected-model"] if enabled else [],
         model_default_output_tokens={"codex/selected-model":16384,"codex/ignored":16385},
         upstream_codex="http://codex",upstream_claude="http://claude")
     app=gateway.create_gateway(settings)
@@ -176,6 +176,8 @@ async def test_native_auxiliary_model_routes_preserve_payload_and_budget_semanti
         request=Request({"type":"http","method":"POST","path":path,"query_string":query,
             "headers":[(b"authorization",("Bearer "+token).encode())]},receive)
         response=await endpoint(path.removeprefix("/"),request)
+        if response.status_code == 400:
+            return response
         received=b"".join([chunk async for chunk in response.body_iterator])
         return json.loads(received)
 
@@ -228,6 +230,24 @@ async def test_native_auxiliary_model_routes_preserve_payload_and_budget_semanti
     await invoke(Harness.CODEX,"/responses",{"input":[],"max_output_tokens":256})
     assert json.loads(requests[-1].content)["max_output_tokens"]==256
     assert reservations[-1]["reserved_output_tokens"]==256
+
+    marker = {"cache_control": {"type": "ephemeral"}}
+    block = {"type": "text", "text": "synthetic " * 500}
+    await invoke(Harness.CLAUDE, "/messages",
+                 {"messages": [{"role": "user", "content": [{**block, **marker}]}]})
+    await invoke(Harness.CLAUDE, "/messages", {"messages": [
+        {"role": "user", "content": [block]},
+        {"role": "assistant", "content": [{"type": "text", "text": "ok", **marker}]}]})
+    assert reservations[-1]["prefix_matched"]
+    assert reservations[-1]["calibration_applied"] is enabled
+    assert reservations[-1]["calibrated_input_estimate"] >= 512 + 13
+    assert store.finalized[-1][1] == 6
+    assert json.loads(requests[-1].content)["messages"][-1]["content"][0]["cache_control"] == marker["cache_control"]
+    rejected = await invoke(Harness.CLAUDE, "/messages", {"messages": [], "max_tokens": 100001})
+    assert rejected.status_code == 400 and rejected.headers["x-should-retry"] == "false"
+    assert json.loads(rejected.body)["error"] == {
+        "type": "billing_error", "message": "model_token_budget_exhausted"}
+    assert len(requests) == 10
 
 
 @pytest.mark.parametrize("code,status", [("model_token_budget_exhausted",400),("model_token_budget_busy",429)])
@@ -508,9 +528,14 @@ async def test_excessive_native_model_request_never_reaches_upstream(
         "path":f"/v1/models/{name}/{suffix}","query_string":b"",
         "headers":[(b"authorization",("Bearer "+token).encode())]},receive)
     endpoint=next(route.endpoint for route in app.routes if getattr(route,"path",None)=="/{path:path}")
-    with pytest.raises(Exception) as captured:
-        await endpoint(f"v1/models/{name}/{suffix}",request)
-    assert captured.value.status_code==400 and calls==[]
+    if harness == Harness.CLAUDE:
+        rejected = await endpoint(f"v1/models/{name}/{suffix}", request)
+        assert json.loads(rejected.body)["detail"] == "model_token_budget_exhausted"
+    else:
+        with pytest.raises(gateway.HTTPException) as captured:
+            await endpoint(f"v1/models/{name}/{suffix}", request)
+        rejected = captured.value
+    assert rejected.status_code == 400 and calls == []
 
 
 async def model_gateway_fixture(tmp_path,monkeypatch,stream,content_type, *, total=1200, idle=.01):
@@ -755,3 +780,50 @@ async def test_failed_response_requires_standalone_consistent_usage(tmp_path,mon
     response=await endpoint("v1/models/codex/responses",request)
     assert [part async for part in response.body_iterator]
     assert store.finalized==[("idle-request",charge)]
+
+
+@pytest.mark.parametrize("outcome", ["late", "incomplete", "revoked", "not_sent", "initial_only"])
+async def test_claude_timeout_collects_only_original_complete_receipt(outcome):
+    from collections import defaultdict
+    from types import SimpleNamespace
+    import httpx
+    from sandbox_harness.services.sandbox_gateway import gateway
+
+    class Store:
+        async def authorize_capability(self, claims, operation):
+            assert operation == "check"
+        async def finalize_model_tokens(self, request_id, usage):
+            settled.append((request_id, usage))
+
+    class Client:
+        calls = 0
+        async def send(self, request, stream):
+            self.calls += 1
+            await release.wait()
+            data = b'data: {"type":"message_start","message":{"usage":{"input_tokens":20,"cache_read_input_tokens":100}}}\n\n'
+            data += b'data: {"type":"message_delta","usage":{"output_tokens":5}}\n\n'
+            if outcome == "initial_only":
+                data = b'data: {"type":"message_start","message":{"usage":{"input_tokens":20,"output_tokens":1}}}\n\n'
+            if outcome in {"late", "initial_only"}:
+                data += b'data: {"type":"message_stop"}\n\n'
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=data)
+
+    pending = defaultdict(set)
+    settled = []
+    client = Client()
+    release = asyncio.Event()
+    settings = SimpleNamespace(gateway_model_start_timeout_seconds=.02,
+        model_cache_read_budget_percent=10, model_cache_write_budget_percent=125)
+    timing = SimpleNamespace(sending=None if outcome == "not_sent" else 1)
+    with pytest.raises(gateway.HTTPException) as error:
+        await gateway._send_claude(client, None, settings, asyncio.get_running_loop().time()+3,
+            timing, pending, Store(), SimpleNamespace(nonce="scope"), "original")
+    assert error.value.status_code == 504 and not settled
+    if outcome == "revoked":
+        await gateway.close_local_streams({"scope"}, {}, pending)
+    elif outcome != "not_sent":
+        release.set()
+        await asyncio.gather(*pending["scope"])
+    await asyncio.sleep(0)
+    assert not pending and client.calls == 1
+    assert settled == ([("original", 35)] if outcome == "late" else [])

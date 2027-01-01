@@ -68,6 +68,7 @@ class OutputProbe:
         self.input_tokens = None
         self.output_tokens = None
         self.token_usage=ModelTokenUsage()
+        self.claude_output_reported = False
         self.output_characters=0
         self.response_characters=0
 
@@ -191,6 +192,8 @@ class OutputProbe:
             kind = value.get('type', '')
             if not isinstance(kind, str):
                 continue
+            if kind == "message_delta" and isinstance(value.get("usage"), dict):
+                self.claude_output_reported = self._count(value["usage"].get("output_tokens")) is not None
             if kind in {'error','response.failed'} or (not kind and isinstance(value.get('error'),dict)):
                 self._failure(value)
                 self._failure(value.get('response'))
