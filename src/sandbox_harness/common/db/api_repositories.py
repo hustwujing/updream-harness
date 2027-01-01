@@ -209,9 +209,5 @@ class ApiRepositories:
 
     async def begin_registration(self, operation_id, owner_id, username, password_hash, *,
                                  session_token_hash, session_expires_at):
-        version = await self.core.lifecycle_version(owner_id, "")
-        await self.accounts.begin_registration(operation_id, owner_id, username, password_hash,
-            session_token_hash=session_token_hash, session_expires_at=session_expires_at,
-            owner_generation=version.owner_generation)
-        await self.drive_lifecycle(operation_id)
-        return await self.accounts.registration_result(operation_id, owner_id)
+        return await self.accounts.register_guest(operation_id, owner_id, username, password_hash,
+            session_token_hash=session_token_hash, session_expires_at=session_expires_at)

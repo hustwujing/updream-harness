@@ -1150,8 +1150,11 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     @app.get("/api/auth/registrations/{operation_id}")
     async def registration_status(operation_id: str, request: Request):
         try:
-            await store.drive_lifecycle(operation_id)
-            return await store.accounts.registration_result(operation_id, request.state.owner_id)
+            result = await store.accounts.registration_result(operation_id, request.state.owner_id)
+            if result["state"] == "pending":
+                await store.drive_lifecycle(operation_id)
+                result = await store.accounts.registration_result(operation_id, request.state.owner_id)
+            return result
         except KeyError:
             raise HTTPException(404, "registration_not_found")
 

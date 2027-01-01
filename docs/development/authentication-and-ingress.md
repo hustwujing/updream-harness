@@ -59,12 +59,17 @@ Use `sandbox-harness-user create|list|rename|reset-password|disable|enable` for
 administration. Direct-ingress users may also register from the browser account
 panel. WJ users may log in, log out and change passwords, but cannot register
 or change profile identity/avatar; both UI and API enforce this boundary.
-Passwords must contain 8-256 characters. Direct registration binds the account to the existing
-anonymous owner through the cross-domain lifecycle. Accounts creates the user,
-first session and replay intent together. A successful synchronous response
-clears the anonymous Cookie. Registration is rejected
-while that owner has an active Turn, generic Job, pending reference upload,
-Sandbox takeover, pause/resume saga, media Job, pending media batch or site deployment.
+Passwords must contain 8-256 characters. New direct registrations bind the
+account to the signed anonymous owner in one Accounts transaction. It reserves
+the username and owner under the same locks as legacy requests and creates the
+user, first session, completed registration and replay intent together. The
+browser exchanges its anonymous cookie for the new session. Later anonymous
+requests cannot access the claimed owner.
+
+No execution scope is frozen or advanced. Running Turns, Jobs, uploads, paused
+media batches and site deployments keep their original owner and generation.
+Registration never confirms a draft or resumes a thread. Already pending
+cross-domain registrations finish via the original coordinator.
 A new registration submission after a final refusal starts a fresh operation
 for that owner and username. Pending and completed attempts keep their identity.
 Polling an old operation never reopens the decision. Replaying the

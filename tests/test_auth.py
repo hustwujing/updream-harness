@@ -315,7 +315,7 @@ def test_registration_intent_is_bound_to_one_anonymous_owner(tmp_path):
         assert [value['id'] for value in second.get('/api/threads').json()]==[thread['id']]
 
 
-def test_direct_registration_waits_for_active_anonymous_work(tmp_path):
+def test_direct_registration_preserves_active_anonymous_work(tmp_path):
     database='sqlite+aiosqlite:///'+str(tmp_path/'register-active.db')
     settings=Settings(data_root=tmp_path,database_url=database,redis_url='',backend='fake',object_backend='local',
         model_catalog_discovery=False,session_signing_key='register-active-secret')
@@ -327,9 +327,24 @@ def test_direct_registration_waits_for_active_anonymous_work(tmp_path):
         turn=client.post(f"/api/threads/{thread['id']}/turns",json={
             'message':'still running','idempotency_key':'active-registration-turn'})
         assert turn.status_code==200
-        blocked=client.post('/api/auth/register',json={
-            'username':'blocked.user','password':'new account password'})
-        assert blocked.status_code==409 and blocked.json()['detail']=='active_work_prevents_registration'
+        store = client.app.state.store
+        owner = client.portal.call(store.core.get_thread, thread['id']).owner_id
+        async def start():
+            claimed = await store.core.claim_turn(turn.json()['id'], 'worker', 60)
+            await store.core.set_turn_state(claimed.id, TurnState.RUNNING, lease_owner='worker',
+                                            recovery_generation=claimed.recovery_generation)
+            return claimed
+        claimed = client.portal.call(start)
+        before = client.portal.call(store.core.lifecycle_version, owner, thread['id'])
+        registered = client.post('/api/auth/register', json={
+            'username':'active.user','password':'new account password'})
+        assert registered.status_code == 200
+        assert client.portal.call(store.core.lifecycle_version, owner, thread['id']) == before
+        assert client.get('/api/turns/' + claimed.id).json()['state'] == 'RUNNING'
+        assert client.portal.call(store.core.renew_turn_lease, claimed.id, 'worker', claimed.recovery_generation, 60)
+        client.portal.call(store.core.update_runtime_sequence, claimed.id, 1, 'worker', claimed.recovery_generation)
+        assert client.portal.call(store.core.get_thread, thread['id']).owner_id == owner
+        assert not client.portal.call(store.accounts.guest_owner_available, owner)
 
 
 def test_initialize_does_not_migrate_missing_avatar_fields(tmp_path):
@@ -443,7 +458,7 @@ def test_vela_session_migration_preserves_owner_and_login_without_root_cookie(tm
         assert not [cookie for cookie in client.cookies.jar if cookie.name==AUTH_COOKIE]
 
 
-def test_registration_retries_after_media_batch_refusal_without_reopening_it(tmp_path):
+def test_registration_retries_legacy_refusal_while_media_batch_stays_sealed(tmp_path):
     from sandbox_harness.common.db.models import MediaBatchRow, ThreadRow
     settings = Settings(data_root=tmp_path, database_url='sqlite+aiosqlite:///'+str(tmp_path/'retry.db'),
         redis_url='', backend='fake', object_backend='local', model_catalog_discovery=False,
@@ -461,22 +476,25 @@ def test_registration_retries_after_media_batch_refusal_without_reopening_it(tmp
                 db.add(MediaBatchRow(turn_id='batch', owner_id=owner, thread_id=thread['id'],
                     status='sealed', origin_finished=True, created_at=now(), updated_at=now()))
             return owner
-        async def finish():
-            async with store.media.transaction() as db:
-                (await db.get(MediaBatchRow, 'batch')).status = 'continued'
         owner = client.portal.call(seed)
         body = {'username':'retry.user','password':'new account password'}
         def attempt():
             return client.portal.call(store.accounts.registration_attempt, owner, body['username'])
         first = attempt()
-        rejected = client.post('/api/auth/register', json=body)
-        assert rejected.status_code == 409 and rejected.json()['detail'] == 'pending_media_batches_prevent_lifecycle'
-        assert client.cookies.get(COOKIE) == cookie
+        async def legacy_attempt():
+            await store.accounts.begin_registration(first, owner, body['username'], 'old-hash',
+                session_token_hash='old-session', session_expires_at=now()+timedelta(hours=1),
+                owner_generation=0)
+            await store.drive_lifecycle(first)
+        client.portal.call(legacy_attempt)
+        prior = client.portal.call(store.accounts.registration_result, first, owner)
+        assert prior['error_code'] == 'pending_media_batches_prevent_lifecycle'
         second = attempt()
         assert second != first
-        client.portal.call(finish)
         assert client.post('/api/auth/register', json=body).status_code == 200
         assert attempt() == second
+        assert client.get('/api/auth/registrations/'+second).json()['state'] == 'completed'
+        assert client.portal.call(store.media.media_batch_status, 'batch', owner)['status'] == 'sealed'
         assert client.portal.call(store.accounts.registration_result, first, owner)['state'] == 'refused'
         assert [row['id'] for row in client.get('/api/threads').json()] == [thread['id']]
         client.cookies.clear()

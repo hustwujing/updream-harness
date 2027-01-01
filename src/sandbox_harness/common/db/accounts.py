@@ -216,6 +216,41 @@ class AccountsRepository(DomainDatabase, AccountMethods):
         async with self.connections() as session:
             return await session.scalar(select(UserRow.id).where(UserRow.owner_id == owner_id)) is None
 
+    async def _reserve_guest(self, session, operation_id, owner_id, username):
+        await self._username_reservation(session, username, operation_id=operation_id)
+        await self.handoff._identity_lock(session, "account-owner", owner_id)
+        if await session.scalar(select(UserRow.id).where(UserRow.username == username)):
+            raise RuntimeError("username_taken")
+        if await session.scalar(select(UserRow.id).where(UserRow.owner_id == owner_id)):
+            raise RuntimeError("principal_already_claimed")
+        if await session.scalar(select(AccountRegistration.id).where(
+                AccountRegistration.owner_id == owner_id,
+                AccountRegistration.state.in_(["waiting", "committed"])).limit(1)):
+            raise RuntimeError("registration_in_progress")
+
+    async def register_guest(self, operation_id, owner_id, username, password_hash, *,
+                             session_token_hash, session_expires_at):
+        """Bind the existing principal without changing any execution scope."""
+        if not owner_id or not username or not password_hash or not session_token_hash:
+            raise ValueError("registration_credentials_invalid")
+        async with self.transaction() as session:
+            await self.handoff._identity_lock(session, "account-registration", operation_id)
+            if await session.get(AccountRegistration, operation_id):
+                # Only the authenticated replay path may issue another session.
+                raise RuntimeError("registration_in_progress")
+            await self._reserve_guest(session, operation_id, owner_id, username)
+            if utc_datetime(session_expires_at) <= now():
+                raise ValueError("registration_credentials_invalid")
+            row = AccountRegistration(id=operation_id, owner_id=owner_id, username=username,
+                user_id=identifier(), password_hash=password_hash, session_token_hash=session_token_hash,
+                session_expires_at=session_expires_at, state="completed", error_code="", created_at=now(),
+                request_digest=canonical_digest(["account-binding", operation_id, owner_id, username]))
+            self._bind_account(session, row)
+            row.password_hash, row.session_token_hash = "", ""
+            session.add(row)
+        return {"operation_id": operation_id, "state": "completed", "error_code": "",
+                "user_id": row.user_id}
+
     async def begin_registration(self, operation_id, owner_id, username, password_hash, *,
                                  session_token_hash, session_expires_at, owner_generation):
         proposal = LifecycleProposal(operation_id, owner_id, "", owner_generation, "register", "open",
@@ -235,16 +270,7 @@ class AccountsRepository(DomainDatabase, AccountMethods):
                 return existing.id
             if utc_datetime(session_expires_at) <= now():
                 raise ValueError("registration_credentials_invalid")
-            await self._username_reservation(session, username, operation_id=operation_id)
-            await self.handoff._identity_lock(session, "account-owner", owner_id)
-            if await session.scalar(select(UserRow.id).where(UserRow.username == username)):
-                raise RuntimeError("username_taken")
-            if await session.scalar(select(UserRow.id).where(UserRow.owner_id == owner_id)):
-                raise RuntimeError("principal_already_claimed")
-            if await session.scalar(select(AccountRegistration.id).where(
-                    AccountRegistration.owner_id == owner_id,
-                    AccountRegistration.state.in_(["waiting", "committed"])).limit(1)):
-                raise RuntimeError("registration_in_progress")
+            await self._reserve_guest(session, operation_id, owner_id, username)
             session.add(AccountRegistration(id=operation_id, owner_id=owner_id, username=username,
                 user_id=identifier(), password_hash=password_hash, session_token_hash=session_token_hash,
                 session_expires_at=session_expires_at, request_digest=digest, state="waiting",
@@ -271,6 +297,11 @@ class AccountsRepository(DomainDatabase, AccountMethods):
         row = await session.get(AccountRegistration, proposal.operation_id, with_for_update=True)
         if row is None or row.owner_id != proposal.owner_id or row.state != "waiting":
             raise ValueError("registration_state_conflict")
+        self._bind_account(session, row)
+        row.state = "committed"
+
+    @staticmethod
+    def _bind_account(session, row):
         timestamp = now()
         session.add(UserRow(id=row.user_id, owner_id=row.owner_id, username=row.username,
             password_hash=row.password_hash, created_at=timestamp, updated_at=timestamp))
@@ -278,7 +309,6 @@ class AccountsRepository(DomainDatabase, AccountMethods):
             expires_at=row.session_expires_at, created_at=timestamp, last_seen_at=timestamp))
         session.add(RegistrationIntentRow(source_owner_id=row.owner_id, username=row.username,
             user_id=row.user_id, expires_at=timestamp + timedelta(hours=24), created_at=timestamp))
-        row.state = "committed"
 
     async def _registration_abort(self, session, proposal):
         row = await session.get(AccountRegistration, proposal.operation_id, with_for_update=True)
