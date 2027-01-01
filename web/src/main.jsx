@@ -3,8 +3,9 @@ import ModelPicker from './ModelPicker';
 import AgentMarkdown,{preloadMarkdown} from './ViewportMarkdown';
 import {observeConversation,frameBatch,streamTiming} from './conversation-performance';
 import {failureHeading,failureText} from './failure-display';
+import {createChatDrafts} from './chat-drafts';
 import {pendingChatWrites,writeSignature} from './pending-writes';
-import {distinctAttachments,attachmentLimits,checkAttachments,uploadQueue} from './attachment-names';
+import {distinctAttachments,attachmentLimits,checkAttachments} from './attachment-names';
 import AttachmentPicker,{AttachmentRejection} from './AttachmentPicker';
 import ToolFailure, {laterSuccessfulCommands} from './ToolFailure';
 import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
@@ -457,17 +458,18 @@ function SendMode({wait,onChange,disabled}){
  </label>;
 }
 
-function Composer({attachmentPolicy,modelControls,modelWarning,selectedModel,home,disabled,running,activeTurnId,queueNext,harnessLocked,onSend,onStop,stopping}){
- const [waitFor,setWaitFor]=useState(null);
+function Composer({draft,attachmentPolicy,modelControls,modelWarning,selectedModel,home,disabled,running,activeTurnId,queueNext,harnessLocked,onSend,onStop,stopping}){
+ const {text,files,selectedSkills,submitting,error,rejection,waitFor}=React.useSyncExternalStore(draft.subscribe,draft.read);
+ const {setText,setFiles,setSelectedSkills,setSubmitting,setError,setRejection,setWaitFor,reservedNames,schedule}=draft;
  const wait=Boolean(activeTurnId&&waitFor===activeTurnId);
- useEffect(()=>setWaitFor(null),[activeTurnId]);
+ useEffect(()=>{if(waitFor&&waitFor!==activeTurnId)setWaitFor(null)},[activeTurnId,waitFor,setWaitFor]);
  const draftInput=useRef(null),[previous,setPrevious]=useState(null);
  useEffect(()=>{if(!home)setPrevious(null)},[home]);
  function fill(value){
   setText(value);
   requestAnimationFrame(()=>draftInput.current?.focus());
  }
- const [text,setText]=useState(''),[files,setFiles]=useState([]),[selectedSkills,setSelectedSkills]=useState([]),[submitting,setSubmitting]=useState(false),[error,setError]=useState(''),[composing,setComposing]=useState(false);const composition=useRef(false),compositionEndedAt=useRef(-Infinity),pointerStartedDuringComposition=useRef(false),uploading=files.some(item=>item.status==='uploading'||item.status==='pending');
+ const [composing,setComposing]=useState(false);const composition=useRef(false),compositionEndedAt=useRef(-Infinity),pointerStartedDuringComposition=useRef(false),uploading=files.some(item=>item.status==='uploading'||item.status==='pending');
  const [skills,setSkills]=useState(()=>Array.isArray(cachedUserSkills)?cachedUserSkills:[]);
  useEffect(()=>{
   let active=true;
@@ -497,21 +499,18 @@ function Composer({attachmentPolicy,modelControls,modelWarning,selectedModel,hom
  const uploadOne=async item=>{setFiles(current=>current.map(value=>value.id===item.id?{...value,status:'uploading',error:'',loaded:0,total:item.file.size,percent:0}:value));try{const remote=await upload(item.file,progress=>setFiles(current=>current.map(value=>value.id===item.id?{...value,...progress}:value)));setFiles(current=>current.map(value=>value.id===item.id?{...value,remote,status:'succeeded',loaded:item.file.size,total:item.file.size,percent:100}:value))}catch(value){setFiles(current=>current.map(entry=>entry.id===item.id?{...entry,status:'failed',error:value.message||'上传失败'}:entry))}};
  // Reserve names synchronously across paste events, including a pending send
  // whose files may return to the draft if submission fails.
- const reservedNames=useRef(new Map());
- const [rejection,setRejection]=useState(null);
  const limits=attachmentLimits(attachmentPolicy);
- const [schedule]=useState(uploadQueue);
- const queue=item=>schedule(item,limits.parallel,entry=>reservedNames.current.has(entry.id),uploadOne);
+ const queue=item=>schedule(item,limits.parallel,entry=>reservedNames.has(entry.id),uploadOne);
  function attach(selected){
-  if(!selected.length)return;
-  const existing=[...reservedNames.current.values()];
+  if(disabled||!selected.length)return;
+  const existing=[...reservedNames.values()];
   const failure=checkAttachments([...existing,...selected],limits);
   if(failure){setRejection({reason:failure,count:selected.length});return}
   setRejection(null);setError('');
   const entries=distinctAttachments(selected,existing.map(file=>file.name)).map(file=>({
    id:idempotencyKey(),file,remote:null,status:'pending',error:'',loaded:0,total:file.size,percent:0
   }));
-  for(const entry of entries)reservedNames.current.set(entry.id,entry.file);
+  for(const entry of entries)reservedNames.set(entry.id,entry.file);
   setFiles(current=>[...current,...entries]);
   entries.forEach(queue);
  }
@@ -524,12 +523,12 @@ function Composer({attachmentPolicy,modelControls,modelWarning,selectedModel,hom
   event.preventDefault();
   const blocked=composition.current||pointerStartedDuringComposition.current||performance.now()-compositionEndedAt.current<COMPOSITION_SEND_GUARD_MS;
   pointerStartedDuringComposition.current=false;
-  if(rejection||blocked||!text.trim()||uploading||submitting||files.some(item=>item.status!=='succeeded'))return;
+  if(disabled||rejection||blocked||!text.trim()||uploading||draft.read().submitting||files.some(item=>item.status!=='succeeded'))return;
   const draftText=text.trim(),draftFiles=files,draftSkills=selectedSkills;
   setPrevious(null);setSubmitting(true);setError('');setText('');setFiles([]);setSelectedSkills([]);setWaitFor(null);
   try{
    await onSend(draftText,draftFiles.map(item=>item.remote).filter(Boolean),draftSkills,wait);
-   for(const entry of draftFiles)reservedNames.current.delete(entry.id);
+   for(const entry of draftFiles)reservedNames.delete(entry.id);
   }catch(value){
    if(wait)setWaitFor(activeTurnId);
    setText(current=>current.trim()?`${draftText}\n${current}`:draftText);
@@ -548,7 +547,7 @@ function Composer({attachmentPolicy,modelControls,modelWarning,selectedModel,hom
   <span>已上传 {completed}/{files.length} · {uploadBytes(files.reduce((n,f)=>n+f.file.size,0))}</span>
   {hint&&<span>{hint}</span>}
  </div>}
- {files.length>0&&<div className="attachments">{files.map(item=><span className={item.status} key={item.id}><File size={13}/><i>{item.file.name}<small title={item.error||''}>{item.status==='succeeded'?`${item.reused?'已秒传':'已上传'} · ${uploadBytes(item.total)}`:item.status==='failed'?'上传失败':item.status==='pending'?'等待上传':`上传中 ${item.percent||0}% · ${uploadBytes(item.loaded)}/${uploadBytes(item.total)}`}</small>{item.status==='uploading'&&<em aria-hidden="true"><b style={{width:(item.percent||0)+'%'}}/></em>}</i>{item.status==='failed'&&<button type="button" onClick={()=>queue(item)}>重试</button>}<button type="button" aria-label={`移除 ${item.file.name}`} onClick={()=>{reservedNames.current.delete(item.id);setError('');setFiles(current=>current.filter(entry=>entry.id!==item.id))}}><X size={12}/></button></span>)}</div>}<form className="composer" onSubmit={submit}>{!harnessLocked&&modelWarning}<textarea autoFocus ref={draftInput} value={text} onChange={event=>setText(event.target.value)} onPaste={event=>{const pasted=[...(event.clipboardData?.files||[])];if(pasted.length){event.preventDefault();attach(pasted)}}} onCompositionStart={()=>{composition.current=true;setComposing(true)}} onCompositionEnd={()=>{composition.current=false;compositionEndedAt.current=performance.now();setComposing(false)}} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){if(event.nativeEvent.isComposing||composition.current||event.keyCode===229)return;if(performance.now()-compositionEndedAt.current<COMPOSITION_SEND_GUARD_MS){event.preventDefault();return}event.preventDefault();event.currentTarget.form.requestSubmit()}}} placeholder="输入消息，描述你要完成的任务…" disabled={disabled}/><div className="composer-bar"><AttachmentPicker limits={limits} files={files} onFiles={attach}/>{skills.length>0&&<ChatSkillPicker skills={skills} selectedSkills={selectedSkills} running={running}
+ {files.length>0&&<div className="attachments">{files.map(item=><span className={item.status} key={item.id}><File size={13}/><i>{item.file.name}<small title={item.error||''}>{item.status==='succeeded'?`${item.reused?'已秒传':'已上传'} · ${uploadBytes(item.total)}`:item.status==='failed'?'上传失败':item.status==='pending'?'等待上传':`上传中 ${item.percent||0}% · ${uploadBytes(item.loaded)}/${uploadBytes(item.total)}`}</small>{item.status==='uploading'&&<em aria-hidden="true"><b style={{width:(item.percent||0)+'%'}}/></em>}</i>{item.status==='failed'&&<button type="button" onClick={()=>queue(item)}>重试</button>}<button type="button" aria-label={`移除 ${item.file.name}`} onClick={()=>{reservedNames.delete(item.id);setError('');setFiles(current=>current.filter(entry=>entry.id!==item.id))}}><X size={12}/></button></span>)}</div>}<form className="composer" onSubmit={submit}>{!harnessLocked&&modelWarning}<textarea autoFocus ref={draftInput} value={text} onChange={event=>setText(event.target.value)} onPaste={event=>{const pasted=[...(event.clipboardData?.files||[])];if(pasted.length){event.preventDefault();attach(pasted)}}} onCompositionStart={()=>{composition.current=true;setComposing(true)}} onCompositionEnd={()=>{composition.current=false;compositionEndedAt.current=performance.now();setComposing(false)}} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){if(event.nativeEvent.isComposing||composition.current||event.keyCode===229)return;if(performance.now()-compositionEndedAt.current<COMPOSITION_SEND_GUARD_MS){event.preventDefault();return}event.preventDefault();event.currentTarget.form.requestSubmit()}}} placeholder="输入消息，描述你要完成的任务…" disabled={disabled}/><div className="composer-bar"><AttachmentPicker disabled={disabled} limits={limits} files={files} onFiles={attach}/>{skills.length>0&&<ChatSkillPicker skills={skills} selectedSkills={selectedSkills} running={running}
   onToggle={(id,checked)=>setSelectedSkills(current=>checked?[...current,id]:current.filter(value=>value!==id))}
   onDeleted={skillDeleted}/>}{!harnessLocked&&<div className="composer-config">{modelControls}</div>}<span className="composer-spacer"/>
   <div className="send-controls">
@@ -966,6 +965,8 @@ function App(){
  const [session,setSession]=useState(null),[startup,setStartup]=useState({state:'loading',stage:'session',error:''}),[startupRetry,setStartupRetry]=useState(0),[authOpen,setAuthOpen]=useState(false),[threads,setThreads]=useState([]),[catalog,setCatalog]=useState([]),[thread,setThread]=useState(null),[threadControl,setThreadControl]=useState(null),[turns,setTurns]=useState([]),[items,setItems]=useState([]),[interactions,setInteractions]=useState([]),[projectFiles,setProjectFiles]=useState([]),[jobGroupDrafts,setJobGroupDrafts]=useState([]),[jobWaits,setJobWaits]=useState([]),[mediaDrafts,setMediaDrafts]=useState([]),[mediaJobs,setMediaJobs]=useState([]),[siteDrafts,setSiteDrafts]=useState([]),[siteJobs,setSiteJobs]=useState([]),[siteProjects,setSiteProjects]=useState([]),[sandboxControlled,setSandboxControlled]=useState(false),[archiveMode,setArchiveMode]=useState(false),[sidebar,setSidebar]=useState(false),[preview,setPreview]=useState(null),[settings,setSettings]=useState({harness:'claude',model:'',reasoning_level:''}),[refreshState,setRefreshState]=useState({stale:false,blocking:false,error:'',slices:[],lastSuccess:null}),[sidebarAction,setSidebarAction]=useState({busy:'',error:''});const source=useRef(null),refreshTimer=useRef(null),selectedThread=useRef(null),selectedRevision=useRef(''),viewEpoch=useRef(0),streamTurn=useRef(null),refreshing=useRef(false),refreshPending=useRef(false),readTurns=useRef(new Map()),reading=useRef(new Set()),sidebarBusy=useRef(''),liveTranscript=useRef(new Map()),modelProgress=useRef(new Map()),turnStateEvents=useRef(new Map());
  const setAvailableSkills=rows=>{cachedUserSkills=Array.isArray(rows)?rows:[];userSkillsLoaded=true};
  const deletedThreadIds=useRef(new Set());
+ const [drafts]=useState(createChatDrafts);
+ const draft=drafts.get(thread?.id);
  const [opening,setOpening]=useState(null),[hasOlder,setHasOlder]=useState(false),[loadingOlder,setLoadingOlder]=useState(false);
  const [openedAt,setOpenedAt]=useState(null);
  const lastSelection=useRef(-Infinity),deferPanelsUntil=useRef(0);
@@ -1366,21 +1367,31 @@ function App(){
  useAutomaticRecovery({enabled:startup.state==='ready'&&!session?.authentication_required,retrying:catalogRefresh.stale,request:refreshCatalogNow});
  const newThread=(historyMode='push')=>{historyRequest.current?.abort();historyRequest.current=null;readController.current?.abort();transcriptBase.current=null;setOpening(null);setHasOlder(false);setLoadingOlder(false);historyCount.current=HISTORY_PAGE;viewEpoch.current+=1;liveTranscript.current=new Map();turnStateEvents.current=new Map();selectedThread.current=null;selectedRevision.current='';clearTimeout(refreshTimer.current);refreshTimer.current=null;closeStream();setOpenedAt(null);setThread(null);setThreadControl(null);setTurns([]);setItems([]);setInteractions([]);setProjectFiles([]);setBackgroundSnapshot(null);setJobGroupDrafts([]);setJobWaits([]);setMediaDrafts([]);setMediaJobs([]);setSiteDrafts([]);setSiteJobs([]);setSiteProjects([]);setRefreshState({stale:false,blocking:false,error:'',slices:[],lastSuccess:null});setSidebar(false);if(historyMode!=='none')writeThreadUrl('',historyMode);if(catalog.length)setSettings(loadModelChoice('draft')||defaultSettings(catalog))};
  useEffect(()=>{const navigate=()=>{const target=threads.find(value=>value.id===urlThread());if(target&&target.id!==selectedThread.current)select(target,'none');else if(!target&&selectedThread.current)newThread('none')};addEventListener('popstate',navigate);return()=>removeEventListener('popstate',navigate)},[threads,catalog]);
- const removeThread=async value=>{if(!confirm(`删除会话“${value.title}”？`))return;await runSidebar(`delete-${value.id}`,async()=>{await deleteThread(value.id);deletedThreadIds.current.add(value.id);setThreads(current=>current.filter(item=>item.id!==value.id));if(value.id===selectedThread.current)newThread('replace')})};
+ const removeThread=async value=>{if(!confirm(`删除会话“${value.title}”？`))return;await runSidebar(`delete-${value.id}`,async()=>{await deleteThread(value.id);deletedThreadIds.current.add(value.id);drafts.remove(value.id);setThreads(current=>current.filter(item=>item.id!==value.id));if(value.id===selectedThread.current)newThread('replace')})};
  const toggleArchive=async()=>{await runSidebar('toggle-archive',async()=>{const next=!archiveMode,rows=await listThreads(next);newThread('replace');setArchiveMode(next);setThreads(rows);setSidebar(true)})};
- const beginNew=async()=>{const pending=String(sidebarBusy.current||'');if(pending&&!pending.startsWith('select-'))return;const fromArchive=archiveMode;sidebarBusy.current='';setSidebarAction({busy:'',error:''});newThread();if(!fromArchive)return;const busyId='new-thread';sidebarBusy.current=busyId;setSidebarAction({busy:busyId,error:''});setArchiveMode(false);setThreads([]);try{const rows=await listThreads(false);if(sidebarBusy.current===busyId)setThreads(rows)}catch(value){if(sidebarBusy.current===busyId)setSidebarAction({busy:'',error:sidebarMessage(value)})}finally{if(sidebarBusy.current===busyId){sidebarBusy.current='';setSidebarAction(current=>({...current,busy:''}))}}};
+ const beginNew=async()=>{const pending=String(sidebarBusy.current||'');if(pending&&!pending.startsWith('select-'))return;const fromArchive=archiveMode;sidebarBusy.current='';setSidebarAction({busy:'',error:''});drafts.newConversation();newThread();if(!fromArchive)return;const busyId='new-thread';sidebarBusy.current=busyId;setSidebarAction({busy:busyId,error:''});setArchiveMode(false);setThreads([]);try{const rows=await listThreads(false);if(sidebarBusy.current===busyId)setThreads(rows)}catch(value){if(sidebarBusy.current===busyId)setSidebarAction({busy:'',error:sidebarMessage(value)})}finally{if(sidebarBusy.current===busyId){sidebarBusy.current='';setSidebarAction(current=>({...current,busy:''}))}}};
  const changeArchive=async value=>{await runSidebar(`archive-${value.id}`,async()=>{await setThreadArchived(value.id,!archiveMode);setThreads(current=>current.filter(item=>item.id!==value.id));if(value.id===selectedThread.current)newThread('replace')})};
  const [pendingWrites]=useState(pendingChatWrites);
  const send=async(message,attachments,userSkillIds=[],wait=false)=>{
+  if(opening||selectedThread.current!==(thread?.id??null)||drafts.get(thread?.id)!==draft||
+     (activeTurn?.thread_id&&activeTurn.thread_id!==thread?.id))throw new Error('会话正在切换，请核对后重试');
   let selected=thread;
+  const epoch=viewEpoch.current;
   if(!selected){
    // A short fallback remains usable offline or when the assistant omits metadata.
    selected=await createThread({...settings,title:Array.from(message).slice(0,24).join('')});
-   viewEpoch.current+=1;selectedThread.current=selected.id;
-   setThreads(current=>[selected,...current]);setThread(selected);writeThreadUrl(selected.id);
+   drafts.bind(draft,selected.id);
+   setThreads(current=>[selected,...current.filter(item=>item.id!==selected.id)]);
+   if(viewEpoch.current===epoch&&selectedThread.current===null){
+    viewEpoch.current+=1;selectedThread.current=selected.id;
+    setThread(selected);writeThreadUrl(selected.id);
+   }
   }
   if(threadControl?.state==='PAUSING'||threadControl?.state==='RESUMING')throw new Error('暂停状态正在切换，请稍后发送');
-  if(threadControl?.state==='PAUSED')setThreadControl(await resumeThread(selected.id));
+  if(threadControl?.state==='PAUSED'){
+   const control=await resumeThread(selected.id);
+   if(selectedThread.current===selected.id)setThreadControl(control);
+  }
   const signature=writeSignature(selected.id,message,attachments,userSkillIds,settings);
   const pending=pendingWrites;
   const previous=pending.get(signature);
@@ -1484,9 +1495,9 @@ function App(){
   {modelControls}
  </ThreadSettings>}
  {thread&&latest&&!opening&&<ExecutionGraph triggerRef={graphButton} key={thread.id} thread={thread} items={items} active={workRunning||mediaJobs.some(job=>!terminalMediaStatuses.has(job.status))||siteJobs.some(job=>!terminalSiteStatuses.has(job.status))}/>}{thread&&<button className="icon-button" disabled={controlAction.busy||refreshState.blocking||threadControl?.state==='PAUSING'||threadControl?.state==='RESUMING'} onClick={togglePause} title={threadControl?.state==='PAUSED'?'继续任务':'暂停任务'}>{threadControl?.state==='PAUSED'?<Play size={15}/>:<Pause size={15}/>}</button>}<button className="icon-button account-button" onClick={()=>setAuthOpen(true)} title={session.authenticated?session.user.username:'登录'}><UserRound size={17}/></button>{thread&&<button className="icon-button focus-trigger" onClick={workspace.toggleFocus} title={workspace.focus?'退出专注':'专注阅读'}>{workspace.focus?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button>}
- <button className="icon-button" aria-controls="workspace" aria-expanded={inspector} onClick={()=>inspector&&workspace.view==='workspace'?workspace.close():openTab('workspace')} title="Workspace 与 Sandbox"><PanelRight size={18}/></button></div></header>{controlAction.error&&<div className="workspace-stale" role="alert"><span>{controlAction.error}</span></div>}{showWorkspaceWarning&&<div className="workspace-stale" role="alert"><span><b>数据连接不稳定</b><small>{workspaceRefreshError}{refreshState.lastSuccess?` · 上次更新 ${new Date(refreshState.lastSuccess).toLocaleTimeString()}`:''}</small></span><button onClick={retryWorkspace}><RotateCcw size={13}/>重试</button></div>}{showCatalogWarning&&<div className="workspace-stale catalog-stale" role="status"><span><b>模型目录使用缓存</b><small>{catalogRefresh.error}{catalogRefresh.lastSuccess?` · 上次成功 ${new Date(catalogRefresh.lastSuccess).toLocaleTimeString()}`:''}</small></span><button onClick={()=>void refreshCatalogNow()}><RotateCcw size={13}/>重试</button></div>}{showFailureTip&&<div className="turn-failure-tip" role="alert"><CircleAlert size={16}/><span><b>{failureHeading(latest?.error_phase)}</b><small>{failureText(failureMessage,failureAction)}{failureReference?`（排查编号：${failureReference}）`:''}</small></span><button type="button" aria-label="关闭失败提示" onClick={()=>{try{localStorage.setItem(turnFailureTipKey(latest.id),'1')}catch{}setDismissedFailureTurn(latest.id)}}><X size={15}/></button></div>}{!home&&<Transcript dockedTurn={progressOpen?currentTurn?.id:null} clicked={thread?openedAt:null} hasOlder={hasOlder} loadOlder={loadOlder} loadingOlder={loadingOlder} key={thread?.id||"draft"} items={items} turns={turns} interactions={interactions} projectFiles={projectFiles} jobWaits={jobWaits} onInteraction={answerInteraction} onArtifact={setPreview}/>}<div className="conversation-controls">{home&&<div className="welcome"><Motion/></div>}<div className="control-stack">{thread&&modelWarning}{needsApproval&&<ApprovalToggle key={thread?.id} {...approvalCounts}/>}<JobGroupConfirmations drafts={jobGroupDrafts} onRefresh={()=>refresh(thread)}/><MediaConfirmations drafts={mediaDrafts} onRefresh={()=>refresh(thread)}/><SiteConfirmations drafts={siteDrafts} onRefresh={()=>refresh(thread)}/><MediaProgress jobs={mediaJobs} turnId={latest?.id}/><SiteProgress jobs={siteJobs} onRefresh={()=>refresh(thread)}/>{backgroundJobs.length>0&&<BackgroundJobs jobs={backgroundJobs} onCancel={cancelJob} threadId={thread?.id}/>}</div>{workspace.mobile&&statusChip}<Composer attachmentPolicy={session?.attachment_limits} modelControls={modelControls} modelWarning={modelWarning} selectedModel={selectedModel} home={home} activeTurnId={activeTurn?.id} queueNext={shouldQueueNextTurn(activeTurn)} stopping={threadControl?.state==='PAUSING'} disabled={!!opening||refreshState.blocking||archiveMode||sandboxControlled||!catalog.length||threadControl?.state==='PAUSING'||threadControl?.state==='RESUMING'} running={workRunning} harnessLocked={Boolean(thread)} onSend={send} onStop={stop}/></div></main>{inspector&&<WorkspaceDivider key={workspace.mobile?"sheet":"panel"} mobile={workspace.mobile}/>}
+ <button className="icon-button" aria-controls="workspace" aria-expanded={inspector} onClick={()=>inspector&&workspace.view==='workspace'?workspace.close():openTab('workspace')} title="Workspace 与 Sandbox"><PanelRight size={18}/></button></div></header>{controlAction.error&&<div className="workspace-stale" role="alert"><span>{controlAction.error}</span></div>}{showWorkspaceWarning&&<div className="workspace-stale" role="alert"><span><b>数据连接不稳定</b><small>{workspaceRefreshError}{refreshState.lastSuccess?` · 上次更新 ${new Date(refreshState.lastSuccess).toLocaleTimeString()}`:''}</small></span><button onClick={retryWorkspace}><RotateCcw size={13}/>重试</button></div>}{showCatalogWarning&&<div className="workspace-stale catalog-stale" role="status"><span><b>模型目录使用缓存</b><small>{catalogRefresh.error}{catalogRefresh.lastSuccess?` · 上次成功 ${new Date(catalogRefresh.lastSuccess).toLocaleTimeString()}`:''}</small></span><button onClick={()=>void refreshCatalogNow()}><RotateCcw size={13}/>重试</button></div>}{showFailureTip&&<div className="turn-failure-tip" role="alert"><CircleAlert size={16}/><span><b>{failureHeading(latest?.error_phase)}</b><small>{failureText(failureMessage,failureAction)}{failureReference?`（排查编号：${failureReference}）`:''}</small></span><button type="button" aria-label="关闭失败提示" onClick={()=>{try{localStorage.setItem(turnFailureTipKey(latest.id),'1')}catch{}setDismissedFailureTurn(latest.id)}}><X size={15}/></button></div>}{!home&&<Transcript dockedTurn={progressOpen?currentTurn?.id:null} clicked={thread?openedAt:null} hasOlder={hasOlder} loadOlder={loadOlder} loadingOlder={loadingOlder} key={thread?.id||"draft"} items={items} turns={turns} interactions={interactions} projectFiles={projectFiles} jobWaits={jobWaits} onInteraction={answerInteraction} onArtifact={setPreview}/>}<div className="conversation-controls">{home&&<div className="welcome"><Motion/></div>}<div className="control-stack">{thread&&modelWarning}{needsApproval&&<ApprovalToggle key={thread?.id} {...approvalCounts}/>}<JobGroupConfirmations drafts={jobGroupDrafts} onRefresh={()=>refresh(thread)}/><MediaConfirmations drafts={mediaDrafts} onRefresh={()=>refresh(thread)}/><SiteConfirmations drafts={siteDrafts} onRefresh={()=>refresh(thread)}/><MediaProgress jobs={mediaJobs} turnId={latest?.id}/><SiteProgress jobs={siteJobs} onRefresh={()=>refresh(thread)}/>{backgroundJobs.length>0&&<BackgroundJobs jobs={backgroundJobs} onCancel={cancelJob} threadId={thread?.id}/>}</div>{workspace.mobile&&statusChip}<Composer key={draft.key} draft={draft} attachmentPolicy={session?.attachment_limits} modelControls={modelControls} modelWarning={modelWarning} selectedModel={selectedModel} home={home} activeTurnId={activeTurn?.id} queueNext={shouldQueueNextTurn(activeTurn)} stopping={threadControl?.state==='PAUSING'} disabled={!!opening||refreshState.blocking||archiveMode||sandboxControlled||!catalog.length||threadControl?.state==='PAUSING'||threadControl?.state==='RESUMING'} running={workRunning} harnessLocked={Boolean(thread)} onSend={send} onStop={stop}/></div></main>{inspector&&<WorkspaceDivider key={workspace.mobile?"sheet":"panel"} mobile={workspace.mobile}/>}
  {inspector&&workspace.mobile&&<button type="button" aria-label="关闭工作区遮罩" className="workspace-scrim" onClick={workspace.close}/>}
- <Inspector open={inspector} onClose={workspace.close} view={opening?'progress':workspace.view} setView={openTab}
+ <Inspector key={thread?.id||"draft"} open={inspector} onClose={workspace.close} view={opening?'progress':workspace.view} setView={openTab}
   progress={progressOpen&&currentTurn&&!opening?<WorkspaceProgress key={currentTurn.id} turn={currentTurn} items={items} waits={jobWaits}
     files={projectFiles} preparation={activeTurn} graphButton={graphButton} onFiles={()=>openTab('workspace')}/>:<div className="workspace-empty">
      <ActivityIcon size={22}/><b>{opening?'正在加载对话…':'暂无执行记录'}</b>
