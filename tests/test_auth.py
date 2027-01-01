@@ -441,3 +441,44 @@ def test_vela_session_migration_preserves_owner_and_login_without_root_cookie(tm
         logout=send(new,"POST","/api/auth/logout")
         assert logout.status_code==200
         assert not [cookie for cookie in client.cookies.jar if cookie.name==AUTH_COOKIE]
+
+
+def test_registration_retries_after_media_batch_refusal_without_reopening_it(tmp_path):
+    from sandbox_harness.common.db.models import MediaBatchRow, ThreadRow
+    settings = Settings(data_root=tmp_path, database_url='sqlite+aiosqlite:///'+str(tmp_path/'retry.db'),
+        redis_url='', backend='fake', object_backend='local', model_catalog_discovery=False,
+        session_signing_key='register-retry-secret')
+    with TestClient(create_app(settings)) as client:
+        client.get('/api/session')
+        cookie = client.cookies.get(COOKIE)
+        thread = client.post('/api/threads', json={'harness':'codex','model':'gpt-5.6',
+            'reasoning_level':'standard','title':'Retry'}).json()
+        store = client.app.state.store
+        async def seed():
+            async with store.core.connections() as db:
+                owner = (await db.get(ThreadRow, thread['id'])).owner_id
+            async with store.media.transaction() as db:
+                db.add(MediaBatchRow(turn_id='batch', owner_id=owner, thread_id=thread['id'],
+                    status='sealed', origin_finished=True, created_at=now(), updated_at=now()))
+            return owner
+        async def finish():
+            async with store.media.transaction() as db:
+                (await db.get(MediaBatchRow, 'batch')).status = 'continued'
+        owner = client.portal.call(seed)
+        body = {'username':'retry.user','password':'new account password'}
+        def attempt():
+            return client.portal.call(store.accounts.registration_attempt, owner, body['username'])
+        first = attempt()
+        rejected = client.post('/api/auth/register', json=body)
+        assert rejected.status_code == 409 and rejected.json()['detail'] == 'pending_media_batches_prevent_lifecycle'
+        assert client.cookies.get(COOKIE) == cookie
+        second = attempt()
+        assert second != first
+        client.portal.call(finish)
+        assert client.post('/api/auth/register', json=body).status_code == 200
+        assert attempt() == second
+        assert client.portal.call(store.accounts.registration_result, first, owner)['state'] == 'refused'
+        assert [row['id'] for row in client.get('/api/threads').json()] == [thread['id']]
+        client.cookies.clear()
+        client.cookies.set(COOKIE, cookie)
+        assert client.post('/api/auth/register', json=body).status_code == 200

@@ -305,6 +305,19 @@ class AccountsRepository(DomainDatabase, AccountMethods):
         row.password_hash, row.session_token_hash = "", ""
         return {"recorded": True}
 
+    async def registration_attempt(self, owner_id: str, username: str) -> str:
+        """Reuse live or committed work. A refused decision is immutable."""
+        async with self.connections() as session:
+            previous = (await session.execute(select(AccountRegistration.id, AccountRegistration.state)
+                .where(AccountRegistration.owner_id == owner_id, AccountRegistration.username == username)
+                .order_by(AccountRegistration.created_at.desc(), AccountRegistration.id.desc())
+                .limit(1))).first()
+        if previous is None:
+            return hashlib.sha256(("registration\0" + owner_id + "\0" + username).encode()).hexdigest()
+        if previous.state == "refused":
+            return canonical_digest(["registration-retry", owner_id, username, previous.id])
+        return previous.id
+
     async def registration_result(self, operation_id, owner_id):
         async with self.connections() as session:
             row = await session.get(AccountRegistration, operation_id)

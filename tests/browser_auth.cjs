@@ -9,7 +9,7 @@ const assert=require('node:assert/strict');
  await page.route('**/api/**',async route=>{const path=new URL(route.request().url()).pathname,json=(value,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(value)});
   if(path.endsWith('/api/session'))return json({ready:true,ingress,authentication_required:ingress==='wj'&&!authenticated,authenticated,user:authenticated?user:null});
   if(path.endsWith('/api/auth/login')){const body=route.request().postDataJSON();if(body.username!=='wj.user'||body.password!=='initial account password')return json({detail:'invalid_credentials'},401);authenticated=true;return json({authenticated:true,user})}
-  if(path.endsWith('/api/auth/register')){registrations++;if(ingress==='wj')return json({detail:'registration_not_available'},403);const body=route.request().postDataJSON();authenticated=true;user={id:'user-2',username:body.username,disabled:false,avatar_version:0};return json({authenticated:true,user})}
+  if(path.endsWith('/api/auth/register')){registrations++;if(registrations===1)return json({detail:'pending_media_batches_prevent_lifecycle'},409);if(ingress==='wj')return json({detail:'registration_not_available'},403);const body=route.request().postDataJSON();authenticated=true;user={id:'user-2',username:body.username,disabled:false,avatar_version:0};return json({authenticated:true,user})}
   if(path.endsWith('/api/auth/turn-priority')){
    if(!authenticated)return json({detail:'authentication_required'},401);
    if(route.request().method()==='PUT')priorities.set(user.id,route.request().postDataJSON().priority);
@@ -64,7 +64,10 @@ const assert=require('node:assert/strict');
  await create.click();assert.equal(await page.locator('.field-error').count(),1);
  assert.equal(registrations,0);
  await page.setViewportSize({width:1280,height:800});
- await page.getByRole('textbox',{name:'账号',exact:true}).fill('new.direct');await page.getByLabel('密码',{exact:true}).fill('new direct password');await page.getByLabel('再次输入').fill('new direct password');await page.getByRole('button',{name:'创建账号'}).click();await page.getByTitle('new.direct').waitFor();assert.equal(registrations,1);assert.equal(await page.locator('.topbar>div:nth-child(2)>span').evaluate(node=>getComputedStyle(node,'::after').content),'" · 公网访问"');await page.getByTitle('new.direct').click();await page.locator('.account-settings input[type=file]').setInputFiles({name:'avatar.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')});await page.getByText('头像已更新',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>document.body.dataset.hasAvatar),'true');const profile=page.locator('.profile-form');
+ await page.getByRole('textbox',{name:'账号',exact:true}).fill('new.direct');await page.getByLabel('密码',{exact:true}).fill('new direct password');await page.getByLabel('再次输入').fill('new direct password');await page.getByRole('button',{name:'创建账号'}).click();await page.getByText(/取消待处理草稿/).waitFor();
+ assert.equal(registrations,1);
+ assert.equal(await page.getByLabel('账号',{exact:true}).inputValue(),'new.direct');
+ await create.click();await page.getByTitle('new.direct').waitFor();assert.equal(registrations,2);assert.equal(await page.locator('.topbar>div:nth-child(2)>span').evaluate(node=>getComputedStyle(node,'::after').content),'" · 公网访问"');await page.getByTitle('new.direct').click();await page.locator('.account-settings input[type=file]').setInputFiles({name:'avatar.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')});await page.getByText('头像已更新',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>document.body.dataset.hasAvatar),'true');const profile=page.locator('.profile-form');
  await profile.getByLabel('用户名').fill('bad@example.invalid');
  await profile.getByLabel('新密码',{exact:true}).fill('short');
  await profile.getByRole('button',{name:'保存更改'}).click();

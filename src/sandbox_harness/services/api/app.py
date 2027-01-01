@@ -1091,8 +1091,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         try:
             username = writable_username(value.username)
             password_hash = await account_auth.hash_password(value.password)
-            operation_id = hashlib.sha256(("registration\0" + request.state.owner_id
-                + "\0" + username).encode()).hexdigest()
+            operation_id = await store.accounts.registration_attempt(request.state.owner_id, username)
             try:
                 existing = await store.accounts.registration_result(
                     operation_id, request.state.owner_id)
