@@ -240,3 +240,50 @@ def test_only_verified_terminal_model_result_is_marked_incomplete(tmp_path,phase
         result=http.post(DISCOVER,content=body,headers=signed('job-worker',body,key,DISCOVER))
         assert result.status_code==502
         assert result.headers.get('X-Reference-Outcome')==(phase if phase in ('incomplete','upstream_failed') else None)
+
+
+def test_compact_catalog_terms_keep_originals_and_distinctive_symbols():
+    from sandbox_harness.services.reference_service.repository import terms
+
+    indexed=terms('大 学 生 能 飞 🚀', ['夜 · 航', 'Ａ－Ｂ', 'C++'])
+    assert indexed['大 学 生 能 飞 🚀']==100 and indexed['大学生能飞']==95
+    assert indexed['夜航']==indexed['ab']==75
+    assert indexed['生能']==2 and indexed['c++']==80 and indexed['c']==1
+
+
+@pytest.mark.skipif(not os.getenv('REFERENCE_TEST_DSN'),reason='isolated PostgreSQL only')
+async def test_compact_lookup_reindex_pagination_and_partial_alias():
+    import asyncpg
+    db=await asyncpg.connect(os.environ['REFERENCE_TEST_DSN'])
+    try:
+        await db.execute('CREATE SCHEMA search_fixture; SET search_path=search_fixture')
+        await migrate(db)
+        repo=Catalog(db)
+        items=[dict(source_item_id=str(i)*32,item_id=str(i)*32,version=1,kind='blueprint',
+                    title=title,aliases=['A · B','夜 航 别 名'],sha256=str(i)*64,
+                    entity_id='b'+str(i),dependencies=[],details={},previews={})
+               for i,title in enumerate(('大 学 生 能 飞 🚀','大学生能飞','夜航日记'),1)]
+        await repo.activate('b'*64,1,'all',items,permit=lambda:True)
+        async def find(text,**kw):
+            return await repo.search(query=text,types=['blueprint'],limit=1,owner_id='qa',thread_id='test',**kw)
+        first=await find('大学生能飞')
+        assert first['items'][0]['title']=='大学生能飞'
+        assert (await find('大学生能飞',cursor=first['next_cursor']))['items'][0]['title']==items[0]['title']
+        assert (await find('大 学 生 能 飞 🚀'))['items'][0]['title']==items[0]['title']
+        assert (await find('夜航别名'))['items'][0]['score']>=75
+        assert (await find('ＡＢ'))['items'][0]['score']>=75
+        assert (await find('生能'))['items']
+        assert not (await find('不存在'))['items']
+        assert (await find(''))['items'][0]['score']==0
+        assert (await find('🚀'))['items']
+        await db.execute("DELETE FROM reference_terms WHERE weight IN (95,75) OR term='生能'")
+        assert not (await find('夜航别名'))['items'][0]['score']>=75
+        with pytest.raises(ValueError,match='reference_disabled'):
+            await repo.index_names(permit=lambda:False)
+        assert await repo.index_names(permit=lambda:True)>0
+        assert await repo.index_names(permit=lambda:True)==0
+        assert (await find('夜航别名'))['items'][0]['score']>=75
+        await repo.revoke(items[0]['item_id'],1)
+        assert not (await find('🚀'))['items']
+    finally:
+        await db.close()

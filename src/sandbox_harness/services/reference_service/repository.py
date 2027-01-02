@@ -42,6 +42,28 @@ def normalize(text):
     return ' '.join(unicodedata.normalize('NFKC', text).casefold().split())
 
 
+def compact(text):
+    # Preserve short symbolic names such as C++ and avoid an empty lookup for punctuation.
+    joined = ''.join(ch for ch in text if ch.isalnum())
+    return joined if len(joined) >= 2 else text
+
+
+def bigrams(text):
+    return (text[i:i+2] for i in range(len(text)-1))
+
+
+def compact_terms(names):
+    result = {}
+    for text, weight in names:
+        joined = compact(text)
+        if joined == text:
+            continue
+        result[joined] = max(result.get(joined, 0), weight - 5)
+        for pair in bigrams(joined):
+            result.setdefault(pair, 2)
+    return result
+
+
 def terms(title, aliases):
     result = {'': 0}
     for text,weight in [(title,100), *((item,80) for item in aliases)]:
@@ -52,12 +74,42 @@ def terms(title, aliases):
         for i in range(len(text)):
             result.setdefault(text[i],1)
             result.setdefault(text[i:i+2],2)
+    names = [(term, weight) for term, weight in result.items() if weight >= 80]
+    for term, weight in compact_terms(names).items():
+        result.setdefault(term, weight)
     return result
 
 
 class Catalog:
     def __init__(self, db):
         self.db = db
+
+    async def index_names(self, *, permit):
+        """Importer maintenance only. Original title and alias terms remain authoritative."""
+        db = self.db
+        added = 0
+        async with db.transaction():
+            await db.execute('SELECT pg_advisory_xact_lock(67540411)')
+            if not permit():
+                raise ValueError('reference_disabled')
+            rows = db.cursor("""SELECT t.item_id,t.version,array_agg(t.term ORDER BY t.term) AS names,
+                    array_agg(t.weight ORDER BY t.term) AS weights
+                FROM reference_terms t JOIN reference_members m USING(item_id,version)
+                JOIN reference_snapshots s ON s.id=m.snapshot_id
+                WHERE s.active AND t.weight IN (100,80)
+                GROUP BY t.item_id,t.version""", prefetch=64)
+            async for row in rows:
+                extra = compact_terms(zip(row['names'], row['weights']))
+                if extra:
+                    added += await db.fetchval("""WITH inserted AS (
+                        INSERT INTO reference_terms(term,weight,item_id,version)
+                        SELECT term,weight,$3,$4 FROM unnest($1::text[],$2::smallint[]) AS t(term,weight)
+                        ON CONFLICT DO NOTHING RETURNING 1)
+                        SELECT count(*) FROM inserted""",
+                        list(extra),list(extra.values()),row['item_id'],row['version'])
+            if not permit():
+                raise ValueError('reference_disabled')
+        return added
 
     async def ready(self):
         return await self.db.fetchval('SELECT EXISTS(SELECT 1 FROM reference_snapshots WHERE active)')
@@ -165,9 +217,11 @@ class Catalog:
             if not match:
                 raise ValueError('reference_cursor_stale')
             score,after=int(match[1]),match[2]
-        keys=list(dict.fromkeys([query]+[query[i:i+2] for i in range(len(query)-1)]))
+        joined=compact(query)
+        keys=list(dict.fromkeys([query,joined,*bigrams(joined)]))
         rows=await self.db.fetch("""WITH matches AS (
-            SELECT v.item_id,v.version,v.title,v.kind,sum(t.weight) AS score
+            SELECT v.item_id,v.version,v.title,v.kind,
+                sum(CASE WHEN t.term=$7 OR t.term=$8 THEN t.weight ELSE least(t.weight,2) END) AS score
             FROM reference_terms t JOIN reference_members m USING(item_id,version)
             JOIN reference_versions v USING(item_id,version)
             WHERE m.snapshot_id=$1 AND t.term=ANY($2::text[]) AND NOT v.revoked
@@ -181,7 +235,7 @@ class Catalog:
                     WHERE m.snapshot_id=$1 AND NOT c.revoked AND c.kind='character'
                     AND c.entity_id=dep.id)) AS missing_members
             FROM page p JOIN reference_versions v USING(item_id,version)
-            ORDER BY score DESC,item_id""",snapshot,keys,types,score,after,limit+1)
+            ORDER BY score DESC,item_id""",snapshot,keys,types,score,after,limit+1,query,joined)
         if not await self.db.fetchval('SELECT active FROM reference_snapshots WHERE id=$1',snapshot):
             raise ValueError('reference_cursor_stale')
         next_cursor=None

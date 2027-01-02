@@ -238,3 +238,16 @@ def test_guest_grant_is_withdrawn_at_authenticated_boundary(variants, tmp_path):
     with pytest.raises(ValueError, match='reference_bundle_unavailable'):
         gate.grant('guest', code, content, restricted=True)
     assert set(gate.grant('member', code, content)) == SKILLS
+
+
+def test_creative_entry_routes_only_in_optional_bundle(variants):
+    with tarfile.open(variants[False, False]["path"]) as off, tarfile.open(variants[False, True]["path"]) as on:
+        for path in ("instructions.txt","runtime_guidance.txt"):
+            text=on.extractfile(path).read().decode()
+            for clue in ("拍某个作品","当前阶段","只有封面"):
+                assert clue in text
+                assert clue.encode() not in off.extractfile(path).read()
+        reference=on.extractfile("skills/vela-reference/SKILL.md").read().decode()
+        assert "同一轮" in reference and "只试拍" in reference
+        assert "--media video" in on.extractfile("skills/vela-research/SKILL.md").read().decode()
+        assert on.extractfile("security_instructions.txt").read()==off.extractfile("security_instructions.txt").read()

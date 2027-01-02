@@ -68,6 +68,11 @@ def add_reference_skills(files: dict[str, bytes]) -> dict[str, str]:
     catalog["bundle_version"] += ".reference"
     files["skills/manifest.json"] = json.dumps(catalog, ensure_ascii=False).encode()
     hint = ("Optional creative Skills available on demand. Read the relevant SKILL.md as needed.\n"
+            "For a named work, scene, dance or trend, use vela-reference to look up local templates "
+            "before inventing a script or asking for uploads, unless the user wants original work only. "
+            "Offer a concise choice if versions differ and selection is still open. "
+            "Carry forward the agreed scope and prepare independent selected inputs together. "
+            "Keep all platform confirmations.\n"
             "Distinguish catalog matches, imported files, your own generation limits and Provider decisions. "
             "If you cannot proceed, say so and state what was submitted. Attribute a refusal to the library "
             "or Provider only with an explicit receipt from that service for this request. "

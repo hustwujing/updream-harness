@@ -143,7 +143,7 @@ async def receive(db,inbox,root,*,permit):
 
 async def execute(command, archive, version=None):
     switch=ReferenceSwitch()
-    if command in ('publish','receive') and not switch.permits("activate"):
+    if command in ('publish','receive','index-names') and not switch.permits("activate"):
         if command=='receive':
             return {'disabled':True,'activated':0}
         raise InvalidPackage("reference_disabled")
@@ -161,6 +161,8 @@ async def execute(command, archive, version=None):
         if command=="migrate":
             await migrate(db)
             return {"schema":"reference-v1"}
+        if command=='index-names':
+            return {'added':await Catalog(db).index_names(permit=switch.enabled)}
         if command=='receive':
             return await receive(db,archive,root,permit=switch.enabled)
         if command=='revoke':
@@ -177,6 +179,7 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser()
     actions=parser.add_subparsers(dest='command',required=True)
     actions.add_parser('migrate')
+    actions.add_parser('index-names')
     for action in ('publish','receive'):
         actions.add_parser(action).add_argument('archive',type=Path)
     revoke=actions.add_parser('revoke')

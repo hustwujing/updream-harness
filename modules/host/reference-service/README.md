@@ -123,3 +123,14 @@ python -m sandbox_harness.services.reference_service.delivery BEFORE AFTER ORIGI
 The command seals a `vela.library-catalog/v1` delivery. Its item versions are public item release revisions. The service will not mix these with the internal versions used by `updream.material-export/v1` in a single schema. Run the explicit migration before switching to this release. Supply `--previous RECEIPT` with the prior complete receipt and its confirmed active `snapshot_id` for a changed release. Only changed archives are needed when no ID disappeared. Supply all files if any item disappeared. The receiver checks the base snapshot while holding the activation lock. Atomically deliver the resulting file to the existing private inbox after approval. The receiver watches the inbox, not the upstream user's account.
 
 Character views and speech references absent from a package require a pinned digest and a permitted HTTPS origin. Only the import process may retrieve them. It verifies bytes, format, dimensions or audio properties and stores each original in the private object store. Existing objects are reverified. A mismatch aborts the candidate. Public details contain only scoped member identifiers and user-facing labels. Supported shared descriptors without bytes remain descriptive entries. Template placeholders are labeled and team members resolve against the active snapshot.
+
+### Name index
+
+Search keeps NFKC and case-folded originals, and adds a compact form of names
+and aliases with separators. For existing catalogs run
+`python -m sandbox_harness.services.reference_service.sync index-names` once
+with the import role and the switch enabled. This additive, idempotent operation
+uses the publication lock and derives terms from active full names and aliases.
+New versions add these terms during staging. The reader never writes terms.
+Pre-change cursors are invalid after the ranking change. Restart pagination on
+a stale cursor. Rolling back the reader leaves the derived terms in place.
