@@ -15,6 +15,9 @@ def approved(platform,url):
     try:
         parsed=urlsplit(url)
         host=parsed.hostname or ''
+        if platform=='douyin' and host=='aweme.snssdk.com':
+            return (parsed.scheme=='https' and parsed.username is None and parsed.port in (None,443)
+                    and parsed.path=='/aweme/v1/playwm/' and bool(parsed.query))
         return (parsed.scheme=='https' and parsed.username is None and parsed.port in (None,443)
                 and any(host==suffix or host.endswith('.'+suffix) for suffix in CDN[platform]))
     except (ValueError,TypeError):
@@ -64,6 +67,21 @@ def addresses(value,depth=0):
                                     'contentUrl','play_addr','playAddr','stream','h264','h265'),depth+1)
 
 
+def initial_state(value):
+    # Work on complete JSON string tokens. Only bare undefined may stand for null.
+    pieces=[]
+    pos=0
+    while pos<len(value):
+        mark=value.find('"',pos)
+        end=mark if mark!=-1 else len(value)
+        pieces.append(re.sub(r'\bundefined\b','null',value[pos:end]))
+        if mark==-1:
+            break
+        _,pos=json.decoder.scanstring(value,mark+1)
+        pieces.append(value[mark:pos])
+    return json.loads(''.join(pieces))
+
+
 class Post(HTMLParser):
     def __init__(self,platform,identity):
         super().__init__()
@@ -98,10 +116,19 @@ class Post(HTMLParser):
         if not value.startswith(('{','[')):
             return
         try:
-            document=json.loads(value)
+            document=(initial_state(value) if self.platform=='xiaohongshu' and 'undefined' in value
+                      else json.loads(value))
         except (ValueError,RecursionError):
             return
-        for entry in objects(document):
+        entries=objects(document)
+        if self.platform=='xiaohongshu':
+            notes=fields(fields(document,'note'),'noteDetailMap')
+            if isinstance(notes,dict):
+                entry=fields(notes.get(self.identity),'note')
+                if not isinstance(entry,dict) or entry.get('noteId',self.identity)!=self.identity:
+                    return
+                entries=[dict(entry,noteId=self.identity)]
+        for entry in entries:
             structured=entry.get('@type') in ('VideoObject','ImageObject','SocialMediaPosting')
             if structured:
                 key=entry.get('identifier')

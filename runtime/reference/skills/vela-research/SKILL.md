@@ -9,7 +9,7 @@ description: 为创作寻找图像或视频来源，辨别原片版本，或从�
 
 比较多种来源时可读 [参考证据](references/sources.md)。
 
-外部检索前执行 `python -m sandbox_runtime.reference_cli --sources` 查看本轮可用来源，不会发起外部查询。站内 `bilibili` 与 `bilibili_opus` 分别查 B 站视频和图文。联网服务的 `bilibili_web`、`bilibili_opus_web`、`douyin` 只查相应站点的公开网页索引。小红书用 `xiaohongshu` 查公开笔记页，普通网页用 `web`，找图片线索用 `images`。用户指定站内搜索时不要把网页命中当成站内结果。抖音作品页和小红书笔记页只是检索线索。未取得可核验的媒体证据时，不宣称视频已播放、原片已获取或笔记一定包含视频。
+外部检索前执行 `python -m sandbox_runtime.reference_cli --sources` 查看本轮可用来源，不会发起外部查询。站内 `bilibili` 与 `bilibili_opus` 分别查 B 站视频和图文。联网服务的 `bilibili_web`、`bilibili_opus_web`、`douyin` 只查相应站点的公开网页索引。小红书用 `xiaohongshu` 查公开笔记页，普通网页用 `web`，找图片线索用 `images`。用户指定站内搜索时不要把网页命中当成站内结果。抖音作品页和小红书笔记页只是检索线索。用户要求找具体作品并允许查看公开页时，用 reference_links 核对候选标题、作者及主题。域名、空标题或搜索摘要不能证明作品相关。明确排除不匹配项，不凑数量。未取得可核验的媒体证据时，不宣称视频已播放、原片已获取或笔记一定包含视频。
 
 例如用 `python -m sandbox_runtime.reference_cli --research douyin --query "纸船折法" --limit 3 --request-id ID` 准备抖音视频网页检索。ID 为本次生成的 32 位小写十六进制标识，同一请求重试沿用。只提交完成任务所需的公开关键词。返回草稿时说明来源和查询范围，等待平台确认。提交状态未知时先核对原任务。当前来源不可用时说明限制，换来源需要新的确认。
 

@@ -30,7 +30,7 @@ MAX_PIXELS=16_777_216
 FORMATS='mov,matroska,webm,mp3,wav,flac,ogg,aac,avi,mpegts'
 INPUT_OPTIONS=['-v','error','-protocol_whitelist','file','-format_whitelist',FORMATS,'-threads','1']
 PLATFORMS={'douyin.com':'douyin','iesdouyin.com':'douyin','xiaohongshu.com':'xiaohongshu',
-           'xhslink.com':'xiaohongshu','bilibili.com':'bilibili','b23.tv':'bilibili'}
+           'xhslink.com':'xiaohongshu','xhslink.cn':'xiaohongshu','bilibili.com':'bilibili','b23.tv':'bilibili'}
 IDENTITIES={'douyin':r'/(?:share/)?(?:video|note)/([1-9][0-9]{0,18})/?',
             'xiaohongshu':r'/(?:explore|discovery/item)/([0-9a-fA-F]{24})/?',
             'bilibili':r'/(?:video|opus|read)/((?:av|cv)?[1-9][0-9]{0,18}|BV[0-9a-zA-Z]{10})/?'}
@@ -43,6 +43,13 @@ class LinkError(ValueError):
 def require(condition,code):
     if not condition:
         raise LinkError(code)
+
+
+def input_url(raw):
+    # Only the platform's own shared short URLs support an initial scheme upgrade.
+    if re.match(r'^http://(?:xhslink\.(?:com|cn)|v\.douyin\.com)/',raw,re.I):
+        raw='https://'+raw[7:]
+    return public_url(raw)
 
 
 def public_url(raw):
@@ -142,16 +149,43 @@ async def gzip_page(response,target,cap):
     raise LinkError('reference_download_incomplete')
 
 
+def share_request(url,platform,original):
+    parsed=urlsplit(url)
+    require(platform_of(url)==platform,'reference_redirect_invalid')
+    if parsed.path.split('/')[1] in ('login','passport'):
+        raise LinkError('reference_link_denied')
+    if parsed.path.split('/')[1] in ('error','404'):
+        raise LinkError('reference_post_unavailable')
+    work=identity(url)
+    if original and work and work!=original:
+        raise LinkError('reference_post_changed')
+    if platform=='douyin' and work and parsed.hostname in ('www.douyin.com','douyin.com','m.douyin.com'):
+        # Select the public mobile representation from the work ID alone.
+        kind='note' if '/note/' in parsed.path else 'video'
+        url=f'https://www.iesdouyin.com/share/{kind}/{work[1]}/'
+    return url,original or work
+
+
 async def fetch(url,target,client,*,selection=None,cdn=None):
     url=public_url(url)
     original=identity(url)
+    platform=platform_of(url)
+    social=not cdn and platform in ('douyin','xiaohongshu')
+    visited=set()
     async with asyncio.timeout(60):
         for redirects in range(4):
+            headers={'Accept-Encoding':'identity','User-Agent':'Vela/1.0'}
             if cdn:
                 require(approved(cdn,url),'reference_media_origin_denied')
+            elif social:
+                url,original=share_request(url,platform,original)
+                headers.update({'User-Agent':'Vela/1.0 (Mobile)','Sec-CH-UA-Mobile':'?1',
+                                'Accept':'text/html,application/xhtml+xml'})
             elif original and identity(url) and identity(url)!=original:
                 raise LinkError('reference_post_changed')
-            request=httpx.Request('GET',url,headers={'Accept-Encoding':'identity','User-Agent':'Vela/1.0'})
+            require(url not in visited,'reference_redirect_invalid')
+            visited.add(url)
+            request=httpx.Request('GET',url,headers=headers)
             request.extensions['timeout']=httpx.Timeout(15,connect=5).as_dict()
             response=await client.handle_async_request(request)
             try:
@@ -173,7 +207,7 @@ async def fetch(url,target,client,*,selection=None,cdn=None):
                 require(encoding=='identity' or (web and encoding=='gzip'),'reference_encoding_unavailable')
                 require(web or mime.startswith(('image/','video/','audio/')) or mime=='application/octet-stream',
                         'reference_format_unsupported')
-                cap=MAX_PAGE if web else MAX_BYTES
+                cap=(2*1024**2 if social else MAX_PAGE) if web else MAX_BYTES
                 declared=response.headers.get('content-length')
                 if declared is not None and not web:
                     require(declared.isdecimal() and 0<int(declared)<=cap,'reference_input_too_large')
@@ -324,7 +358,7 @@ async def obtain(url=None,*,reuse=None,sha256=None,start=None,end=None,transport
     cleanup=[]
     try:
         if url:
-            public_url(url)
+            url=input_url(url)
             if transport is None:
                 transport=httpx.AsyncHTTPTransport(proxy=proxy_url(),trust_env=False,retries=0)
         if reuse:

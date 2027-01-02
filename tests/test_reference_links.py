@@ -167,7 +167,7 @@ async def test_explicit_proxy_does_not_bypass_on_no_proxy(workspace,monkeypatch)
 async def test_page_title_has_no_private_url_or_token(workspace):
     body=b'<html><title>https://example.org/a?token=secret</title></html>'
     page=await links.obtain('https://www.douyin.com/video/12345?private=value',transport=transport(body,'text/html'))
-    assert page==dict(kind='page',media_verified=False,platform='douyin',host='www.douyin.com',
+    assert page==dict(kind='page',media_verified=False,platform='douyin',host='www.iesdouyin.com',
                       redirects=0,resource_id='12345')
 
 
@@ -300,3 +300,111 @@ async def test_public_video_to_verified_clip_and_reuse(workspace,platform):
     assert result['media_verified'] and result['duration_seconds']==pytest.approx(1,.05)
     reused=await links.obtain(reuse=Path(result['path']),sha256=result['sha256'])
     assert reused['reused'] and len(calls)==2
+
+
+async def test_mobile_douyin_keeps_watermarked_video_and_query_private(workspace):
+    video=workspace/'test.mp4'
+    subprocess.run(['ffmpeg','-nostdin','-v','error','-f','lavfi','-i','color=red:s=160x90:d=2',
+                    '-threads','1',str(video)],check=True,timeout=15)
+    activity=[]
+    async def reply(req):
+        activity.append(req.url.host)
+        assert 'cookie' not in req.headers and 'authorization' not in req.headers
+        if len(activity)==1:
+            assert str(req.url)=='https://www.iesdouyin.com/share/video/1234567/'
+            assert 'Mobile' in req.headers['user-agent']
+            data={'loaderData':{'video':{'videoInfoRes':{'item_list':[{
+                'aweme_id':'1234567','desc':'红色方块','author':{'nickname':'作者'},
+                'video':{'play_addr':{'url_list':['https://aweme.snssdk.com/aweme/v1/playwm/?video_id=opaque']}}
+                }]}}}}
+            return httpx.Response(200,headers={'content-type':'text/html'},
+                text='<script>window._ROUTER_DATA = '+json.dumps(data)+';</script>')
+        if len(activity)==2:
+            assert req.url.path=='/aweme/v1/playwm/' and req.url.query==b'video_id=opaque'
+            return httpx.Response(302,headers={'location':'https://v.douyinvod.com/object?temporary=private'})
+        assert req.url.query==b'temporary=private'
+        return httpx.Response(200,headers={'content-type':'video/mp4'},content=video.read_bytes())
+    result=await links.obtain('https://www.douyin.com/video/1234567?ref=unused',media='video',
+                              transport=httpx.MockTransport(reply),start=0,end=1)
+    assert result['media_verified'] and result['resource_id']=='1234567' and result['author']=='作者'
+    assert result['duration_seconds']==pytest.approx(1,.05)
+    assert 'private' not in json.dumps(result) and 'opaque' not in json.dumps(result)
+    assert activity==['www.iesdouyin.com','aweme.snssdk.com','v.douyinvod.com']
+
+
+@pytest.mark.parametrize('url',[
+ 'https://aweme.snssdk.com/account/', 'https://unrelated.snssdk.com/aweme/v1/playwm/',
+ 'https://aweme.snssdk.com.evil.example/aweme/v1/playwm/', 'http://aweme.snssdk.com/aweme/v1/playwm/',
+ 'https://aweme.snssdk.com/aweme/v1/play/', 'https://user@aweme.snssdk.com/aweme/v1/playwm/'])
+def test_unrelated_play_routes_are_not_media(url):
+    assert not links.approved('douyin',url)
+
+
+async def test_share_url_binds_first_work_before_following_redirects(workspace):
+    calls=[]
+    async def reply(req):
+        calls.append(1)
+        if len(calls)==1:
+            return httpx.Response(302,headers={'location':'https://www.douyin.com/video/1'})
+        if len(calls)==2:
+            return httpx.Response(302,headers={'location':'https://www.douyin.com/video/2'})
+        pytest.fail('must stop when identity changes')
+    with pytest.raises(links.LinkError,match='reference_post_changed'):
+        await links.obtain('https://v.douyin.com/share/',transport=httpx.MockTransport(reply))
+    assert len(calls)==2
+
+
+@pytest.mark.parametrize('path,reason',[('/404','reference_post_unavailable'),('/login','reference_link_denied'),
+                                       ('https://example.org/a','reference_redirect_invalid')])
+async def test_unavailable_note_redirect_stops_before_unrelated_page(workspace,path,reason):
+    calls=[]
+    async def reply(req):
+        calls.append(1)
+        assert len(calls)==1
+        return httpx.Response(302,headers={'location':path})
+    with pytest.raises(links.LinkError,match=reason):
+        await links.obtain('https://www.xiaohongshu.com/explore/'+'ac'*12,transport=httpx.MockTransport(reply))
+
+
+async def test_share_note_literal_nulls_and_exact_gallery(workspace):
+    key='ce'*12
+    img=BytesIO()
+    Image.new('RGB',(56,28),'yellow').save(img,'PNG')
+    async def reply(req):
+        assert req.url.scheme=='https'
+        if req.url.host=='xhslink.com':
+            return httpx.Response(302,headers={'location':f'https://www.xiaohongshu.com/discovery/item/{key}?share=private'})
+        if req.url.host=='www.xiaohongshu.com':
+            assert req.url.query==b'share=private'
+            data={'note':{'noteDetailMap':{key:{'note':{'noteId':key,'title':'test undefined text',
+                'optional':None,'imageList':[{'urlDefault':'https://i.xhscdn.com/file'}]}}}}}
+            return httpx.Response(200,headers={'content-type':'text/html'},
+                text='<script>window.__INITIAL_STATE__='+json.dumps(data).replace('null','undefined')+'</script>')
+        assert not req.url.query
+        return httpx.Response(200,content=img.getvalue(),headers={'content-type':'image/png'})
+    v=await links.obtain('http://xhslink.com/o/abcd',media='image',transport=httpx.MockTransport(reply))
+    assert v['resource_id']==key and v['title']=='test undefined text' and v['width']==56
+    assert 'private' not in json.dumps(v)
+
+
+async def test_note_map_requires_the_exact_work_and_keeps_other_posts_separate(workspace):
+    key='ce'*12
+    body={'note':{'noteDetailMap':{
+        'aa'*12:{'note':{'title':'other','video':{'media':{'stream':{'h264':[{'masterUrl':'https://v.xhscdn.com/other'}]}}}}},
+        key:{'note':{'title':'selected','imageList':[{'urlDefault':'https://i.xhscdn.com/one'}]}}}}}
+    async def read():
+        page=('<script>window.__INITIAL_STATE__='+json.dumps(body)+'</script>').encode()
+        return await links.obtain('https://www.xiaohongshu.com/explore/'+key,transport=transport(page,'text/html'))
+    result=await read()
+    assert result['title']=='selected' and result['available_images']==[1] and not result['video_available']
+    body['note']['noteDetailMap'][key]['note']['noteId']='aa'*12
+    assert 'available_images' not in await read()
+
+
+async def test_partial_nested_post_cannot_supply_video_for_requested_work(workspace):
+    key='ce'*12
+    data={'note':{'noteDetailMap':{key:{'note':{'noteId':key,'title':'selected'}}}},
+          'related':[{'noteId':key,'video':{'media':{'stream':{'h264':[{'masterUrl':'https://v.xhscdn.com/other'}]}}}}]}
+    body=('<script>window.__INITIAL_STATE__='+json.dumps(data)+'</script>').encode()
+    result=await links.obtain('https://www.xiaohongshu.com/explore/'+key,transport=transport(body,'text/html'))
+    assert result['title']=='selected' and not result.get('video_available')
