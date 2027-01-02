@@ -497,3 +497,78 @@ async def test_page_images_prefer_article_photo_over_other_story_thumbnails(work
     assert first['context']=='body'
     assert first['id']==hashlib.sha256(b'https://example.org/story/\0https://example.org/story/photo.jpg').hexdigest()
     assert any(v.get('context')=='linked' for v in meta['images'])
+
+
+@pytest.mark.parametrize('attrs',['hidden','HIDDEN=""','STYLE="DISPLAY: none"',
+                                   'style="color:red;display : none !important;"'])
+async def test_invisible_teaser_does_not_displace_article_photo(workspace,attrs):
+    body=(f'<img src="/small.jpg" title="thumbnail" {attrs}>'
+          '<article><header><i>Title</i><img src="/logo.jpg"></header>'
+          '<figure><span></span><img src="/mountain.jpg"><figcaption>日出时的山峰</figcaption>'
+          '</figure></article><img src="/other.jpg">').encode()
+    result=await links.obtain('https://example.org/story',transport=transport(body,'text/html'))
+    options=result['images']
+    assert len(options)==3 and options[0]['context']=='body'
+    assert options[0]['nearby_text']=='日出时的山峰'
+    assert options[-1]['context']=='linked' and 'context' not in options[1]
+
+
+async def test_photo_nearby_text_is_bounded_and_does_not_cross_content(workspace):
+    html=('<p><img src="/one.jpg"></p><p>湖面与石桥</p>'
+          '<p><img src="/two.jpg"></p><p><a href="/other">推荐</a></p>'
+          '<p><img src="/three.jpg"><img src="/four.jpg"></p><p>另一张照片</p>'
+          '<p><img src="/five.jpg"></p><script>secret</script>unrelated'
+          '<p><img src="/six.jpg"></p><p>https://example.org/a?token=secret</p>').encode()
+    result=await links.obtain('https://example.org/article',transport=transport(html,'text/html'))
+    assert [v.get('nearby_text') for v in result['images']]==['湖面与石桥',None,None,'另一张照片',None,None]
+    assert 'secret' not in json.dumps(result)
+
+
+def video_article(ident='20260101A1234567',location='http://puui.qpic.cn/media/test/cover/640',suffix=';'):
+    data={'article_id':ident,'originAttribute':{
+          'VIDEO_0':{'img':location,'width':640,'height':360,'playurl':'https://example.org/private.mp4'},
+          'OTHER_0':{'img':'https://puui.qpic.cn/unrelated'}}}
+    return ('<meta property="og:image" content="/small.jpg">'
+            '<script>window.DATA = '+json.dumps(data)+suffix+'</script>').encode()
+
+
+async def test_video_cover_bound_to_article_and_explicitly_selected(workspace):
+    page='https://news.qq.com/rain/a/20260101A1234567'
+    calls=[]
+    async def reply(req):
+        calls.append(str(req.url))
+        if req.url.host=='news.qq.com':
+            return httpx.Response(200,headers={'content-type':'text/html'},content=video_article())
+        assert str(req.url)=='https://puui.qpic.cn/media/test/cover/640'
+        pic=BytesIO()
+        Image.new('RGB',(640,360),'red').save(pic,'JPEG')
+        return httpx.Response(200,headers={'content-type':'image/jpeg'},content=pic.getvalue())
+    r=await links.obtain(page,transport=httpx.MockTransport(reply))
+    assert calls==[page] and 'private' not in json.dumps(r)
+    assert [c['source'] for c in r['images']]==['video_cover','cover']
+    chosen=r['images'][0]
+    assert chosen['width_hint']==640
+    image=await links.obtain(page,image_id=chosen['id'],transport=httpx.MockTransport(reply))
+    assert image['width']==640 and image['height']==360 and len(calls)==3
+    with pytest.raises(links.LinkError,match='reference_image_changed'):
+        await links.obtain(page,image_id=chosen['id'],transport=transport(video_article('wrong'),'text/html'))
+
+
+@pytest.mark.parametrize('host,body',[
+    ('news.qq.com.evil.org',video_article()),('news.qq.com',video_article('different')),
+    ('news.qq.com',video_article(suffix=';console.log(1)')),
+    ('news.qq.com',video_article(location='https://puui.qpic.cn.evil.org/test')),
+    ('news.qq.com',video_article(location='https://user@puui.qpic.cn/test')),
+    ('news.qq.com',video_article(location='https://puui.qpic.cn/test?private=yes'))])
+async def test_article_metadata_never_executes_scripts_or_follows_unrelated_links(workspace,host,body):
+    r=await links.obtain('https://'+host+'/rain/a/20260101A1234567',transport=transport(body,'text/html'))
+    assert [v['source'] for v in r['images']]==['cover']
+
+
+async def test_public_cover_repeated_in_body_keeps_first_caption_without_duplication(workspace):
+    html=('<meta property="og:image" content="/a.jpg"><article>'
+          '<p><img src="/a.jpg"></p><p>正文照片</p>'
+          '<p><img src="/a.jpg"></p><p>其他页面线索</p></article>').encode()
+    r=await links.obtain('https://example.org/page',transport=transport(html,'text/html'))
+    entry,=r['images']
+    assert entry['nearby_text']=='正文照片' and entry['context']=='body'
