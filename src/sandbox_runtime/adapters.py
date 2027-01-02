@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shlex
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -446,7 +447,20 @@ def normalize(harness: str, line: str, state: dict | None = None) -> dict:
         if event_type in {"tool/start", "tool/call", "tool_use"}:
             return {"kind": "tool_started", "payload": {"name": data.get("name", "tool"), "tool_use_id": tool_use_id, "detail": data}}
         if event_type in {"tool/end", "tool/result", "tool_result"}:
-            return {"kind": "tool_finished", "payload": {"name": data.get("name", "tool"), "tool_use_id": tool_use_id, "result": data, "is_error": _tool_failed(message) or _tool_failed(data)}}
+            failed = _tool_failed(message) or _tool_failed(data)
+            identity = message.get("id")
+            # The SDK may republish a shortened result for the same completed call.
+            if state is not None and all(isinstance(x, str) and 0 < len(x) <= 160
+                                         for x in (tool_use_id, identity)):
+                results = state.setdefault("deepseek_tool_results", OrderedDict())
+                key = (tool_use_id, identity)
+                if results.get(key) is failed:
+                    return None
+                results[key] = failed
+                if len(results) > 4096:
+                    results.popitem(last=False)
+            return {"kind": "tool_finished", "payload": {"name": data.get("name", "tool"),
+                    "tool_use_id": tool_use_id, "result": data, "is_error": failed}}
         return None
     if harness == "claude" and kind == "stream_event":
         native = value.get("event") or {}

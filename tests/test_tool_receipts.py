@@ -278,3 +278,23 @@ def test_turn_cost_excludes_other_turns_and_tracks_elapsed_failure_time(tmp_path
     costs=report([path],turn_id="one")["job"]
     assert costs["duration_ms"]==costs["failed_ms"]==30
     assert costs["repeated_failures"]==1 and costs["repeated_failure_ms"]==20
+
+
+def test_deepseek_replayed_result_does_not_close_a_tool_twice():
+    def result(state, call, identity, *, text="full", error=False):
+        message = {"id": identity, "toolCallId": call, "content": [{"text": text}], "isError": error}
+        notification = {"type": "tool/result", "data": {"message": message}}
+        value = {"type": "deepseek.notification", "event": {"payload": {"event": notification}}}
+        return adapters.normalize_many("deepseek", json.dumps(value), state)
+
+    state = {}
+    assert result(state, "a", "1")[0]["kind"] == "tool_finished"
+    assert result(state, "b", "1")
+    assert result(state, "a", "2")
+    assert not result(state, "a", "1", text="shortened")
+    assert result(state, "a", "1", error=True)[0]["payload"]["is_error"]
+    assert not result(state, "a", "1", text="shortened", error=True)
+    assert result({}, "a", "1")
+    for call, identity in (("a", ""), ("", "1"), ("a", None)):
+        assert result(state, call, identity)
+        assert result(state, call, identity)
