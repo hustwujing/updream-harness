@@ -983,10 +983,14 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
             value=MemberSelection.model_validate_json(await request.body())
             result=await prepare_import(references,imports,owner,claims.thread_id,claims.turn_id,value,manual=False)
             return prepared_receipt(result)
-        except ReferenceUnavailable:
-            raise HTTPException(409,"reference_unavailable") from None
-        except (ValueError,RuntimeError):
-            raise HTTPException(422,"reference_invalid_request") from None
+        except ReferenceUnavailable as exc:
+            if exc.args == ("reference_cursor_stale",):
+                raise HTTPException(409, "reference_cursor_stale") from None
+            raise HTTPException(503, "reference_unavailable") from None
+        except (ValueError, RuntimeError) as exc:
+            if research and exc.args == ("idempotency_conflict",):
+                raise HTTPException(409, "reference_request_conflict") from None
+            raise HTTPException(422, "reference_invalid_request") from None
 
     @app.post("/v1/references/resolve")
     @app.post("/v1/references/search")

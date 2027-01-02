@@ -7,7 +7,7 @@ description: 为创作寻找图像或视频来源，辨别原片版本，逐镜�
 
 拆镜、分析长片或核对声画时读[按原片时间分析视频](references/video.md)。用 `python -m sandbox_runtime.reference_frames FILE --cuts` 取得候选剪点和逐段拼图，结合实际画面确认。指定时间窗时带上 --start 和 --end。临时拼图和分析许可不自动授权生成。
 
-比较多种来源时可读 [参考证据](references/sources.md)。
+比较多种来源、遇到来源关闭或请求冲突时读 [参考证据](references/sources.md)。
 
 外部检索前执行 `python -m sandbox_runtime.reference_cli --sources` 查看本轮可用来源，不会发起外部查询。站内 `bilibili` 与 `bilibili_opus` 分别查 B 站视频和图文。联网服务的 `bilibili_web`、`bilibili_opus_web`、`douyin` 只查相应站点的公开网页索引。小红书用 `xiaohongshu` 查公开笔记页，普通网页用 `web`，找图片线索用 `images`。用户指定站内搜索时不要把网页命中当成站内结果。抖音作品页和小红书笔记页只是检索线索。用户要求找具体作品并允许查看公开页时，用 reference_links 核对候选标题、作者及主题。域名、空标题或搜索摘要不能证明作品相关。明确排除不匹配项，不凑数量。未取得可核验的媒体证据时，不宣称视频已播放、原片已获取或笔记一定包含视频。
 

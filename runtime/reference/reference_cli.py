@@ -34,6 +34,24 @@ def video_identity(raw,page):
     return dict(video=raw,page=page or 1)
 
 
+def public_reference_error(response):
+    """Keep transport failures distinct from a stale selection or a conflicting search."""
+    if response.status_code == 422:
+        return "reference_invalid_request"
+    allowed = {
+        403: ("reference_source_disabled",),
+        409: ("reference_cursor_stale", "reference_request_conflict"),
+    }
+    if response.status_code in allowed and len(response.content) <= 1024:
+        try:
+            body = response.json()
+        except (ValueError, RecursionError):
+            return "reference_unavailable"
+        if isinstance(body, dict) and body.get("detail") in allowed[response.status_code]:
+            return body["detail"]
+    return "reference_unavailable"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Search the shared material catalog")
     parser.add_argument("--query", default="")
@@ -121,10 +139,7 @@ def main(argv=None):
         print(json.dumps(page, ensure_ascii=False))
         return 0
     except httpx.HTTPStatusError as exc:
-        code = {409: "reference_cursor_stale", 422: "reference_invalid_request"}.get(
-            exc.response.status_code, "reference_unavailable")
-        if args.research and exc.response.status_code in (403,409):
-            code="reference_source_disabled" if exc.response.status_code==403 else "reference_request_conflict"
+        code = public_reference_error(exc.response)
     except (KeyError, OSError, ValueError, httpx.HTTPError):
         code = "reference_unavailable"
     print(json.dumps({"error_code": code}))

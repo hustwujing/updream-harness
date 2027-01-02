@@ -38,7 +38,7 @@ def via_runtime(tmp_path,monkeypatch,cfg,gateway_key,owner,thread,turn,selected)
     gateway=create_gateway(local)
     token,_=CapabilityCodec.from_settings(local).issue(thread_id=thread,turn_id=turn,
         sandbox_id='test-sandbox',harness=Harness.CODEX,model='gpt-5.6',routes=list(cfg.routes(owner)),
-        ttl_seconds=90,max_requests=18,max_public_requests=1,token_budget=1)
+        ttl_seconds=90,max_requests=24,max_public_requests=1,token_budget=1)
     path=tmp_path/'fixture-token'
     path.write_text(token)
     path.chmod(0o600)
@@ -64,6 +64,7 @@ def via_runtime(tmp_path,monkeypatch,cfg,gateway_key,owner,thread,turn,selected)
             assert cli('--sources')['sources']==list(cfg.search_sources())
             cfg.reference_search_backends="web"
             assert cli('--research','bilibili','--query','test','--request-id',uuid.uuid4().hex,expected=1)=={'error_code':'reference_source_disabled'}
+            assert cli('--video','av42',expected=1)=={'error_code':'reference_source_disabled'}
             cfg.reference_search_backends="web,bilibili"
             page=cli('--query','别名','--type','character')
             assert page['items'][0]['item_id']==selected['item_id']
@@ -71,6 +72,13 @@ def via_runtime(tmp_path,monkeypatch,cfg,gateway_key,owner,thread,turn,selected)
             detail=cli(*detail_args)
             assert detail['title']=='角色一'
             member=detail['media'][0]['id']
+            assert cli('--detail',selected['snapshot_id'],selected['item_id'],'2',
+                       '--prepare-import',member,expected=1)=={'error_code':'reference_cursor_stale'}
+            async def unavailable(*args):
+                raise ReferenceUnavailable('reference_catalog_unavailable')
+            with monkeypatch.context() as failure:
+                failure.setattr(ReferenceClient, 'resolve', unavailable)
+                assert cli(*detail_args,'--prepare-import',member,expected=1)=={'error_code':'reference_unavailable'}
             prepared=cli(*detail_args,'--prepare-import',member)
             assert prepared['state']=='AWAITING_CONFIRMATION'
             assert cli(*detail_args,'--prepare-import',member)==prepared
@@ -80,6 +88,7 @@ def via_runtime(tmp_path,monkeypatch,cfg,gateway_key,owner,thread,turn,selected)
             query=['--research','web','--query','example','--request-id',uuid.uuid4().hex]
             research=cli(*query)
             assert cli(*query)==research
+            assert cli(*query[:3], 'changed', *query[4:],expected=1)=={'error_code':'reference_request_conflict'}
             info=cli('--video','https://www.bilibili.com/video/av42?p=2')
             assert info['cid']==4 and info['page']==2 and info['part']=='second'
             clip=cli('--video','av42','--page','2','--prepare-clip','4','1000','2000')
@@ -195,6 +204,14 @@ def test_read_catalog_over_http(tmp_path,monkeypatch):
                 turn=browser.post(f'/api/threads/{thread}/turns',
                     json=dict(message='test',idempotency_key='reference-http-1')).json()['id']
                 body=dict(**selected,member_id=detail.json()['media'][0]['id'],turn_id=turn)
+                stale=browser.post(path+'import',json={**body,'version':2})
+                assert stale.status_code==409 and stale.json()['detail']=='reference_cursor_stale'
+                async def unavailable(*args):
+                    raise ReferenceUnavailable('reference_catalog_unavailable')
+                with monkeypatch.context() as failure:
+                    failure.setattr(ReferenceClient,'resolve',unavailable)
+                    unavailable_result=browser.post(path+'import',json=body)
+                    assert unavailable_result.status_code==503 and unavailable_result.json()['detail']=='reference_unavailable'
                 draft=browser.post(path+'import',json=body).json()['draft']
                 assert draft['state']=='AWAITING_CONFIRMATION'
                 confirmed=browser.post('/api/job-group-drafts/'+draft['id']+'/confirm',
@@ -301,3 +318,20 @@ def test_read_catalog_over_http(tmp_path,monkeypatch):
                 server.should_exit=True
                 worker.join(5)
                 assert not worker.is_alive()
+
+
+@pytest.mark.parametrize("status,body", [
+    (409, b'{"detail":"reference_unavailable"}'),
+    (409, b'{"detail":"reference_source_disabled"}'),
+    (403, b'{"detail":"reference_cursor_stale"}'),
+    (409, b'{"detail":["reference_cursor_stale"]}'),
+    (409, b'{"detail":"reference_cursor_stale"}' + b' ' * 1024),
+    (409, b'private upstream diagnostic'),
+    (500, b'{"detail":"reference_request_conflict"}'),
+])
+def test_reference_cli_rejects_unknown_or_mismatched_errors(status, body):
+    import httpx
+    import runpy
+
+    cli = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'runtime/reference/reference_cli.py'))
+    assert cli['public_reference_error'](httpx.Response(status, content=body)) == 'reference_unavailable'

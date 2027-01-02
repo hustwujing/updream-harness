@@ -605,10 +605,12 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             raise HTTPException(404,"reference_unavailable")
         try:
             return await prepare_import(references,imports,owner,thread_id,value.turn_id,value,manual=True)
-        except ReferenceUnavailable:
-            raise HTTPException(409,"reference_unavailable") from None
-        except (ValueError,RuntimeError):
-            raise HTTPException(409,"request_conflict") from None
+        except ReferenceUnavailable as exc:
+            if exc.args == ("reference_cursor_stale",):
+                raise HTTPException(409, "reference_cursor_stale") from None
+            raise HTTPException(503, "reference_unavailable") from None
+        except (ValueError, RuntimeError):
+            raise HTTPException(409, "request_conflict") from None
 
     @app.post("/api/threads/{thread_id}/references/preview")
     async def reference_preview(thread_id:str,value:MemberSelection,request:Request):
