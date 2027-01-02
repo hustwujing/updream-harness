@@ -868,3 +868,36 @@ def test_signed_repeat_upload_is_bound_to_external_owner(tmp_path):
         assert check("prepare","first") == {"reusable":True}
         assert check("complete","second") == {"reusable":False}
         assert check("complete","first") == {**receipt,"name":"other.txt"}
+
+
+def test_everyone_distinguishes_browser_tasks_from_signed_principals(tmp_path, monkeypatch):
+    from sandbox_harness.common.configuration.reference_switch import ReferenceSwitch
+
+    app = make_app(tmp_path)
+    flag = tmp_path / "audience"
+    flag.write_text("everyone")
+    gate = ReferenceSwitch(reference_enabled=True, reference_switch_file=flag,
+        reference_code_digest="c"*64, reference_content_digest="d"*64,
+        reference_skill_digests={"vela-"+name: "e"*64 for name in (
+            "cast", "reference", "research", "shot-plan", "template", "cut-review", "screenwriting")})
+    out = []
+    with TestClient(app) as client:
+        broker = app.state.broker
+        monkeypatch.setattr(broker, "reference_switch", gate)
+        submit = broker.submit
+
+        async def observed(*args, **kwargs):
+            turn = await submit(*args, **kwargs)
+            out.append(turn.runtime_bundle_digest)
+            return turn
+
+        monkeypatch.setattr(broker, "submit", observed)
+        client.get("/api/session")
+        created = client.post("/api/tasks", json={"message": "Guest", "idempotency_key": "guest-reference"})
+        assert created.status_code == 202 and out[-1] == gate.reference_content_digest
+        body = json.dumps({"message": "Internal task", "extern_user_id": "external",
+                           "idempotency_key": "signed-reference"}).encode()
+        response = client.post(ROOT, content=body, headers=headers(ROOT, method="POST", body=body))
+        assert response.status_code == 202 and len(out) == 2
+        assert out[-1] == broker.settings.runtime_bundle_digest
+        assert out[-1] != gate.reference_content_digest
