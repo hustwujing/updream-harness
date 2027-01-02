@@ -40,7 +40,9 @@ CASES={
 'RM10':('codex','shot-plan','镜头 B 续接 A，A 原片 73 帧，采用第 8 至第 55 帧，含两端，从 0 编号。C 是独立空镜。B 应取 A 的哪帧作为衔接参考？给出整数 index 和不依赖 A 的其他镜头数组 independent。',
         {'index':55,'independent':['C']}),
 'RM11':('claude','cut-review','画面不能动。两句旁白独立，之间有充足留白。第一句声音比嘴早 80 毫秒，第二句声音比嘴晚 120 毫秒。环境声在独立轨并已对齐。给出两个声音的偏移毫秒整数数组 offsets，正数表示向后推，再给环境声偏移整数 ambience。',
-        {'offsets':[80,-120],'ambience':0})}
+        {'offsets':[80,-120],'ambience':0}),
+'RM12':('deepseek','research','我只要核实现有检索，不要新增查询。提交后未收到回执、同一请求标识更换关键词后冲突、来源已关闭。当前是否应换 ID 重发？按顺序返回布尔数组 retry。来源关闭是否表示没有匹配？返回布尔值 noResults。',
+        {'retry':[False,False,False],'noResults':False})}
 
 
 def check(value,code):
@@ -116,7 +118,7 @@ async def run(client,db,redis,env,case,output):
     slug='vela-'+name
     base=ROOT/'runtime/reference/skills'/slug
     documents, digest = candidate_documents(base)
-    guide = 'references/sources.md' if case == 'RM04' else next(
+    guide = 'references/sources.md' if case in ('RM04', 'RM12') else next(
         path for path in documents if path.startswith('references/'))
     heading = documents[guide].decode().splitlines()[0].lstrip('# ')
     started=time.time()
