@@ -1,4 +1,4 @@
-"""Single-request search connectors. A returned citation never grants file access."""
+"""Search connectors with one upstream search per approved query. A returned citation never grants file access."""
 import asyncio
 import hashlib
 import html
@@ -15,6 +15,7 @@ from sandbox_harness.common.catalog.reference_client import Lookup, STATION_SEAR
 from sandbox_harness.common.execution.request_admission import RequestAdmission
 from sandbox_harness.common.security.network import normalize_host
 from sandbox_harness.common.observability.observability import event
+from . import douyin
 
 
 STATION = {'bilibili': 'video', 'bilibili_opus': 'article'}
@@ -109,9 +110,12 @@ class SearchSources:
             text=lookup.query
             if lookup.source in PUBLIC_PAGES:
                 site=SITES[lookup.source]+('/video/' if lookup.source=='douyin' else '')
+                count=douyin.pool_size(lookup.limit) if lookup.source=='douyin' else lookup.limit
                 text=(f'site:{site} {text}。请检索公开的{PUBLIC_PAGES[lookup.source][1]}，'
-                      f'引用至多{lookup.limit}个可直接访问的作品页，附原始标题和完整链接。')
+                      f'引用至多{count}个可直接访问的作品页，附原始标题和完整链接。')
                 if lookup.source in ('douyin','xiaohongshu'):
+                    if lookup.source=='douyin':
+                        text+='以首个主题短语为重点。检索时保留完整主题词，使用简短关键词。仅列标题和来源，不写介绍。'
                     text+=('仅使用网页检索工具的原始引用。优先标题与主题直接相关、可确认为单篇作品的条目。'
                            '排除搜索页、聚合页、用户页与无关推荐。找不到则留空，数量不足不补齐。')
             elif lookup.source in SITES:
@@ -136,9 +140,9 @@ class SearchSources:
         origin='http://updream-overseas.internal.bilibili.co'
         return httpx.Request('GET',origin+'/main/search?'+query+'&sign='+signature.hexdigest())
 
-    async def lookup(self,lookup):
+    async def lookup(self,lookup,*,allowed=lambda:True):
         try:
-            return await self._perform(lookup)
+            return await self._perform(lookup,allowed)
         except SourceFailure as exc:
             phase=exc.phase or {
                 'reference_invalid_response':'invalid_payload',
@@ -152,7 +156,9 @@ class SearchSources:
                   job_id=getattr(lookup,'job_id',''),provider='bilibili' if lookup.source in STATION else 'web')
             raise
 
-    async def _perform(self,lookup):
+    async def _perform(self,lookup,allowed):
+        if not allowed():
+            raise SourceFailure('reference_source_unconfigured')
         group='bilibili' if lookup.source in STATION else 'web'
         request=self.request(lookup)
         request.headers['Accept-Encoding']='identity'
@@ -185,10 +191,25 @@ class SearchSources:
                                     await response.aclose()
                             except (TimeoutError,httpx.HTTPError,OSError):
                                 pass
+            entries=candidates(lookup.source,json.loads(data))
+            if lookup.source=='douyin':
+                numbers={}
+                for raw,_ in entries:
+                    url=citation(raw)
+                    number=douyin.work_id(url) if url else None
+                    if number:
+                        numbers[number]=None
+                        if len(numbers)>=douyin.pool_size(lookup.limit):
+                            break
+                async with self.transport or httpx.AsyncHTTPTransport(retries=0,trust_env=False) as reader:
+                    verified=await douyin.verify(lookup,list(numbers),reader,self.capacity,allowed)
+                if verified is None:
+                    raise SourceFailure('reference_invalid_response',phase='incomplete')
+                return verified
             found={}
             pages={}
             note_ids=set()
-            for raw,title in candidates(lookup.source,json.loads(data)):
+            for raw,title in entries:
                 url=citation(raw)
                 if not url:
                     continue

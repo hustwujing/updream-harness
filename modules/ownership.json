@@ -1102,6 +1102,10 @@
       "owner": "Job Worker",
       "target": "src/sandbox_harness/services/job_worker/reference_import.py"
     },
+    "src/sandbox_harness/services/reference_service/douyin.py": {
+      "owner": "Reference Service",
+      "target": "src/sandbox_harness/services/reference_service/douyin.py"
+    },
     "src/sandbox_harness/services/reference_service/sources.py": {
       "owner": "Reference Service",
       "target": "src/sandbox_harness/services/reference_service/sources.py"

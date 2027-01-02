@@ -283,7 +283,8 @@ def create_app(switch, catalog=None, keys=None, *, nonces=None):
                     if app.state.sources is None:
                         return error('reference_disabled',503)
                     try:
-                        found=await app.state.sources.lookup(values)
+                        found=await app.state.sources.lookup(values,allowed=lambda:(
+                            switch.visible(values.owner_id) and values.source in switch.search_sources()))
                     except SourceFailure as exc:
                         status={'reference_source_not_connected':424,
                                 'reference_source_rejected':422,

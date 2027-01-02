@@ -203,6 +203,9 @@ async def test_article_scope_ignores_video_hits():
 async def test_video_web_search_verifies_structured_citations(source,site,accepted):
     requests=[]
     async def reply(req):
+        if req.method=='GET':
+            assert source=='douyin' and req.url.path=='/share/video/7253434543767998321/'
+            return douyin_page('7253434543767998321','纸船')
         requests.append(req)
         assert req.method=='POST' and req.url.host=='llmapi.bilibili.co'
         data=json.loads(req.content)
@@ -301,6 +304,8 @@ async def test_reference_diagnoses_provider_failure_without_private_data(phase,r
 
 async def test_completed_web_search_tolerates_unset_optional_annotation_arrays():
     async def reply(request):
+        if request.method=='GET':
+            return douyin_page('78267474647703','clip')
         return httpx.Response(200,json={'status':'completed','output':[
             {'type':'message','content':[{'type':'output_text','annotations':None}]},
             {'type':'web_search_call','action':{'sources':None}},
@@ -339,3 +344,117 @@ def test_social_discovery_asks_for_cited_post_titles(source,site):
     body=json.loads(SearchSources(web_key='fixture').request(Lookup(source=source,query='云海',limit=3)).content)
     assert 'site:'+site in body['input'] and '云海' in body['input']
     assert '原始标题' in body['input'] and '不补齐' in body['input']
+
+
+def douyin_page(number,title,*,author='作者',video=True):
+    entry={'aweme_id':number,'desc':title,'author':{'nickname':author},
+           'video':{'play_addr':{'url_list':['https://example.invalid/test']}} if video else {}}
+    data={'loaderData':{'video':{'videoInfoRes':{'item_list':[entry]}}}}
+    return httpx.Response(200,headers={'content-type':'text/html'},
+        text='<script>window._ROUTER_DATA = '+json.dumps(data)+';</script>')
+
+
+def douyin_search(items):
+    return httpx.Response(200,json={'status':'completed','output':[
+        {'type':'web_search_call','action':{'sources':[
+            {'title':title,'url':'https://www.douyin.com/video/'+number+'?origin=private'}
+            for number,title in items]}}]})
+
+
+async def test_rank_douyin_after_identity_verification_and_before_limit():
+    checked=[]
+    titles=['人物和猫','非遗手工课','烟火大会','打铁花','镜头中的打铁花 #非遗 #烟火','不相关']
+    async def reply(req):
+        if req.method=='POST':
+            checked.append('search')
+            return douyin_search([(str(n),'打铁花') for n in range(1,7)]+[('5','duplicate')])
+        assert req.url.host=='www.iesdouyin.com' and not req.url.query
+        assert not {'authorization','cookie','referer'}.intersection(req.headers.keys())
+        assert 'private' not in str(req.url) and '非遗' not in str(req.url)
+        n=req.url.path.rstrip('/').split('/')[-1]
+        checked.append(n)
+        return douyin_page(n,titles[int(n)-1])
+    source=SearchSources(web_key='test',transport=httpx.MockTransport(reply),concurrency=1)
+    result=await source.lookup(Lookup(source='douyin',query='打铁花 非遗 烟火',limit=2))
+    assert [r['title'] for r in result]==[titles[4],titles[3]]
+    assert [r['url'] for r in result]==['https://www.douyin.com/video/5','https://www.douyin.com/video/4']
+    assert checked==['search','1','2','3','4','5','6']
+
+
+async def test_douyin_identity_mismatch_failed_page_and_non_video_do_not_backfill():
+    async def reply(req):
+        if req.method=='POST':
+            return douyin_search([(str(i),'原片') for i in range(1,6)])
+        key=req.url.path.rstrip('/').split('/')[-1]
+        if key=='1':return douyin_page('999','原片')
+        if key=='2':return douyin_page(key,'原片',video=False)
+        if key=='3':raise httpx.ReadTimeout('sensitive')
+        if key=='4':return httpx.Response(200,text='<html>原片</html>')
+        return douyin_page(key,'人物和猫')
+    source=SearchSources(web_key='test',transport=httpx.MockTransport(reply))
+    assert await source.lookup(Lookup(source='douyin',query='原片'))==[]
+
+
+@pytest.mark.parametrize('query,match,rejected',[
+    ('ＡＩ 插画','AI 教程 #插画','mountain'),
+    ('西湖日落延时','西湖日落的延时摄影','西湖公园夜景'),
+    ('一只猫','一只猫在睡觉','我的猫'),
+    ('Iron Fire','Iron Fire show','ironic fire')])
+async def test_douyin_title_normalization(query,match,rejected):
+    async def reply(req):
+        if req.method=='POST':return douyin_search([('1','domain'),('2','domain')])
+        key=req.url.path.rstrip('/').split('/')[-1]
+        return douyin_page(key,match if key=='2' else rejected)
+    source=SearchSources(web_key='test',transport=httpx.MockTransport(reply))
+    assert await source.lookup(Lookup(source='douyin',query=query))==[
+        {'title':match,'url':'https://www.douyin.com/video/2'}]
+
+
+async def test_douyin_rejected_check_stops_and_releases_capacity():
+    calls=[]
+    class Refusal(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            pytest.fail('unexpected body read')
+            yield b''
+        async def aclose(self):
+            async with source.capacity.acquire('web'):
+                pass
+    async def reply(req):
+        if req.method=='POST':return douyin_search([('1','title'),('2','title')])
+        calls.append(1)
+        return httpx.Response(429,stream=Refusal())
+    source=SearchSources(web_key='test',transport=httpx.MockTransport(reply),concurrency=1)
+    with pytest.raises(SourceFailure) as exc:
+        await source.lookup(Lookup(source='douyin',query='title'))
+    assert exc.value.phase=='incomplete' and len(calls)==1
+
+
+async def test_douyin_withdrawal_blocks_the_next_metadata_request():
+    calls=[]
+    async def reply(req):
+        if req.method=='POST':return douyin_search([('1','a'),('2','b')])
+        calls.append(1)
+        return douyin_page('1','topic')
+    source=SearchSources(web_key='test',transport=httpx.MockTransport(reply),concurrency=1)
+    with pytest.raises(SourceFailure):
+        await source.lookup(Lookup(source='douyin',query='topic'),allowed=lambda:not calls)
+    assert len(calls)==1
+
+
+async def test_douyin_uses_one_public_work_per_id_and_no_raw_links():
+    calls=[]
+    async def reply(req):
+        calls.append(req.method)
+        if req.method=='POST':
+            urls=['https://www.iesdouyin.com/share/video/1/?key=private',
+                  'https://www.douyin.com/video/1','https://m.douyin.com/video/2',
+                  'https://www.douyin.com/video/3']
+            return httpx.Response(200,json={'status':'completed','output':[{'type':'web_search_call',
+                'action':{'sources':[{'url':url} for url in urls]}}]})
+        key=req.url.path.split('/')[-2]
+        return douyin_page(key,{'1':'传统工艺展示','2':'打开 https://example.com/private','3':'无关'}[key],
+                           author='手工匠人')
+    adapter=SearchSources(web_key='fixture',transport=httpx.MockTransport(reply))
+    hits=await adapter.lookup(Lookup(source='douyin',query='手工匠人 工艺'))
+    assert hits==[dict(title='手工匠人 · 传统工艺展示',url='https://www.douyin.com/video/1')]
+    assert calls==['POST','GET','GET','GET']
