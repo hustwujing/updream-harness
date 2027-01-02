@@ -1,0 +1,322 @@
+"""Read one authorized public link through the signed Sandbox proxy."""
+import argparse
+import asyncio
+import hashlib
+from html.parser import HTMLParser
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+from urllib.parse import urljoin,urlsplit,urlunsplit
+import uuid
+
+import httpx
+from PIL import Image
+
+
+WORKSPACE=Path('/workspace')
+MAX_BYTES=128*1024*1024
+MAX_PAGE=512*1024
+MAX_PIXELS=16_777_216
+# Only file containers, never nested playlists, external manifests, plugins or network inputs.
+FORMATS='mov,matroska,webm,mp3,wav,flac,ogg,aac,avi,mpegts'
+INPUT_OPTIONS=['-v','error','-protocol_whitelist','file','-format_whitelist',FORMATS,'-threads','1']
+PLATFORMS={'douyin.com':'douyin','iesdouyin.com':'douyin','xiaohongshu.com':'xiaohongshu',
+           'xhslink.com':'xiaohongshu','bilibili.com':'bilibili','b23.tv':'bilibili'}
+IDENTITIES={'douyin':r'/(?:video|note)/([1-9][0-9]{0,18})/?',
+            'xiaohongshu':r'/(?:explore|discovery/item)/([0-9a-fA-F]{24})/?',
+            'bilibili':r'/(?:video|opus|read)/((?:av|cv)?[1-9][0-9]{0,18}|BV[0-9a-zA-Z]{10})/?'}
+
+
+class LinkError(ValueError):
+    pass
+
+
+def require(condition,code):
+    if not condition:
+        raise LinkError(code)
+
+
+def public_url(raw):
+    require(isinstance(raw,str) and 0<len(raw)<=4096 and not re.search(r'[\\\s\x00-\x1f\x7f]',raw),
+            'reference_link_invalid')
+    try:
+        value=urlsplit(raw)
+        hostname=(value.hostname or '').encode('idna').decode('ascii').lower()
+        port=value.port
+    except ValueError:
+        raise LinkError('reference_link_invalid') from None
+    labels=hostname.split('.')
+    require(value.scheme=='https' and value.username is None and port in (None,443)
+            and len(hostname)<=253 and len(labels)>1 and re.fullmatch('[a-z]{2,63}',labels[-1])
+            and all(re.fullmatch('[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?',p) for p in labels)
+            and not set(labels)&{'localhost','internal','local','lan','intranet','onion','invalid','home'}
+            and not hostname.endswith('.bilibili.co'),'reference_link_invalid')
+    return urlunsplit(('https',hostname,value.path or '/',value.query,''))
+
+
+def proxy_url():
+    # Explicit proxy, no NO_PROXY or environment fallback. The Gateway validates every DNS answer.
+    proxy=os.environ.get('HTTPS_PROXY','')
+    target=urlsplit(proxy)
+    gateway=urlsplit(os.environ.get('HARNESS_GATEWAY_URL',''))
+    require(target.scheme=='http' and target.username=='turn' and target.password
+            and target.hostname and target.port and target.hostname==gateway.hostname
+            and not target.query and not target.fragment and target.path in ('','/'),
+            'reference_proxy_unavailable')
+    return proxy
+
+
+class Title(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.in_title=False
+        self.parts=[]
+
+    def handle_starttag(self,tag,attrs):
+        if tag=='title':
+            self.in_title=True
+
+    def handle_endtag(self,tag):
+        if tag=='title':
+            self.in_title=False
+
+    def handle_data(self,data):
+        if self.in_title:
+            self.parts.append(data)
+
+
+def page_metadata(url,data,meta):
+    parser=Title()
+    parser.feed(data.decode('utf-8',errors='replace'))
+    title=' '.join(''.join(parser.parts).split())
+    result=dict(meta,kind='page',media_verified=False)
+    match=re.fullmatch(IDENTITIES[meta['platform']],urlsplit(url).path) if meta['platform'] in IDENTITIES else None
+    if match:
+        result['resource_id']=match[1]
+    if (title and title.isprintable() and not re.search(
+            r'([?=<>]|://|token|cookie|password|secret|bearer|[A-Za-z0-9_-]{36,})',title,re.I)):
+        result['title']=title[:160]
+    return result
+
+
+async def fetch(url,target,transport):
+    url=public_url(url)
+    async with asyncio.timeout(60), transport as client:
+        for redirects in range(4):
+            request=httpx.Request('GET',url,headers={'Accept-Encoding':'identity','User-Agent':'Vela/1.0'})
+            request.extensions['timeout']=httpx.Timeout(15,connect=5).as_dict()
+            response=await client.handle_async_request(request)
+            try:
+                if response.status_code in (301,302,303,307,308):
+                    location=response.headers.get('location')
+                    require(redirects<3 and location,'reference_redirect_invalid')
+                    url=public_url(urljoin(url,location))
+                    continue
+                if response.status_code in (401,403,407,412,429,451):
+                    raise LinkError('reference_link_denied')
+                require(response.status_code==200,'reference_link_unavailable')
+                require(response.headers.get('content-encoding','identity').lower()=='identity',
+                        'reference_encoding_unavailable')
+                mime=response.headers.get('content-type','').split(';',1)[0].strip().lower()
+                web=mime in ('text/html','application/xhtml+xml')
+                require(web or mime.startswith(('image/','video/','audio/')) or mime=='application/octet-stream',
+                        'reference_format_unsupported')
+                cap=MAX_PAGE if web else MAX_BYTES
+                declared=response.headers.get('content-length')
+                if declared is not None and not web:
+                    require(declared.isdecimal() and 0<int(declared)<=cap,'reference_input_too_large')
+                length=0
+                async for chunk in response.aiter_bytes(chunk_size=128*1024):
+                    if web:
+                        chunk=chunk[:cap-length]
+                    length+=len(chunk)
+                    require(length<=cap,'reference_input_too_large')
+                    target.write(chunk)
+                    if web and length==cap:
+                        break
+                require(length and (web or declared is None or length==int(declared)),'reference_download_incomplete')
+                host=urlsplit(url).hostname
+                platform=next((v for domain,v in PLATFORMS.items() if host==domain or host.endswith('.'+domain)),'web')
+                result=dict(host=host,platform=platform,redirects=redirects)
+                if web:
+                    target.seek(0)
+                    return page_metadata(url,target.read(cap),result)
+                return result
+            finally:
+                await response.aclose()
+
+
+def allocate(role,suffix):
+    filename='public-reference-'+uuid.uuid4().hex+suffix
+    result=subprocess.run([sys.executable,'-m','sandbox_runtime.file_cli','allocate',
+        '--role',role,'--name',filename],capture_output=True,timeout=12,check=True)
+    path=Path(json.loads(result.stdout)['path'])
+    root=WORKSPACE/('tmp' if role=='temporary' else 'project/work')
+    require(path.is_absolute() and path.name==filename and path.resolve()==path and path.is_relative_to(root),
+            'reference_storage_invalid')
+    return path
+
+
+def command(args,timeout=20):
+    return subprocess.run(args,check=True,timeout=timeout,stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,env={'PATH':os.environ['PATH']}).stdout
+
+
+def inspect(path):
+    with path.open('rb') as raw:
+        signature=raw.read(12)
+    if signature.startswith((b'\x89PNG',b'\xff\xd8',b'GIF8')) or signature[8:12]==b'WEBP':
+        with Image.open(path,formats=['JPEG','PNG','WEBP','GIF']) as picture:
+            require(0<picture.width*picture.height<=MAX_PIXELS,'reference_dimensions_invalid')
+            picture.load()
+            return dict(kind='image',width=picture.width,height=picture.height),'.'+picture.format.lower()
+    raw=command(['ffprobe',*INPUT_OPTIONS,'-show_entries',
+        'format=format_name,duration:stream=codec_type,width,height:stream_disposition=attached_pic',
+        '-of','json',str(path)])
+    info=json.loads(raw)
+    streams=info['streams']
+    duration=float(info['format']['duration'])
+    require(math.isfinite(duration) and duration>0,'reference_duration_invalid')
+    video=next((v for v in streams if v.get('codec_type')=='video' and
+                not v.get('disposition',{}).get('attached_pic')),None)
+    audio=any(a.get('codec_type')=='audio' for a in streams)
+    require(video or audio,'reference_format_unsupported')
+    container=info['format']['format_name'].split(',')[0]
+    suffix={'mov':'.mp4' if video else '.m4a','matroska':'.mkv','mpegts':'.ts'}.get(container,'.'+container)
+    result=dict(kind='audio',duration_seconds=duration,has_audio=audio)
+    if video:
+        require(0<video['width']*video['height']<=MAX_PIXELS,'reference_dimensions_invalid')
+        result.update(kind='video',width=video['width'],height=video['height'])
+    command(['ffmpeg','-nostdin',*INPUT_OPTIONS,'-xerror','-i',str(path),'-map','0:V:0' if video else '0:a:0',
+             '-t','0.15','-f','null','-'])
+    return result,suffix
+
+
+def crop(path,target,media,start,end):
+    require(media['kind']!='image' and end<=media['duration_seconds']+.001,'reference_window_invalid')
+    options=(['-map','0:V:0','-map','0:a:0?','-vf','scale=trunc(iw/2)*2:trunc(ih/2)*2',
+              '-c:v','libx264','-preset','veryfast','-pix_fmt','yuv420p','-threads','1']
+             if media['kind']=='video' else ['-map','0:a:0'])
+    command(['ffmpeg','-nostdin',*INPUT_OPTIONS,'-xerror','-ss',str(start),'-i',str(path),
+       '-t',str(end-start),*options,'-map_metadata','-1','-map_chapters','-1','-c:a','aac',
+       '-fs',str(MAX_BYTES),'-f','mp4',str(target)],timeout=90)
+
+
+def cached(path,sha256):
+    require(path.is_absolute() and path.is_relative_to(WORKSPACE/'project/work') and path.resolve()==path
+            and re.fullmatch('[0-9a-f]{64}',sha256 or ''),'reference_cache_invalid')
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    with os.fdopen(fd,'rb') as source:
+        info=os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink==1 and 0<info.st_size<=MAX_BYTES,
+                'reference_cache_invalid')
+        require(hashlib.file_digest(source,'sha256').hexdigest()==sha256,'reference_cache_changed')
+
+
+def publish(source,suffix):
+    destination=allocate('editable',suffix)
+    with tempfile.NamedTemporaryFile(dir=destination.parent,delete=False) as temp:
+        staged=Path(temp.name)
+        try:
+            with source.open('rb') as raw:
+                shutil.copyfileobj(raw,temp,length=256*1024)
+            temp.flush()
+            require(0<temp.tell()<=MAX_BYTES,'reference_input_too_large')
+            os.link(staged,destination)
+        finally:
+            staged.unlink(missing_ok=True)
+    return destination
+
+
+async def obtain(url=None,*,reuse=None,sha256=None,start=None,end=None,transport=None):
+    window=start is not None or end is not None
+    require(not window or (start is not None and end is not None and math.isfinite(start)
+            and math.isfinite(end) and 0<=start<end and end-start<=300),'reference_window_invalid')
+    require(bool(url)!=bool(reuse) and bool(reuse)==bool(sha256),'reference_input_invalid')
+    cleanup=[]
+    try:
+        if url:
+            public_url(url)
+            if transport is None:
+                transport=httpx.AsyncHTTPTransport(proxy=proxy_url(),trust_env=False,retries=0)
+        if reuse:
+            source=Path(reuse)
+            cached(source,sha256)
+            meta=dict(reused=True)
+        else:
+            source=allocate('temporary','.bin')
+            with source.open('x+b') as target:
+                cleanup.append(source)
+                meta=await fetch(url,target,transport)
+            if meta.get('kind')=='page':
+                return meta
+            meta['reused']=False
+        media,suffix=inspect(source)
+        if window:
+            target=allocate('temporary','.mp4')
+            require(not target.exists() and not target.is_symlink(),'reference_storage_invalid')
+            cleanup.append(target)
+            crop(source,target,media,start,end)
+            if reuse:
+                cached(source,sha256)
+            media,suffix=inspect(target)
+            require(abs(media['duration_seconds']-(end-start))<=.15,'reference_window_incomplete')
+            source=target
+            meta.update(start=start,end=end)
+        if window or not reuse:
+            source=publish(source,suffix)
+        with source.open('rb') as raw:
+            info=os.fstat(raw.fileno())
+            digest=hashlib.file_digest(raw,'sha256').hexdigest()
+        if reuse and not window:
+            require(digest==sha256,'reference_cache_changed')
+        return dict(**meta,**media,path=str(source),media_verified=True,size=info.st_size,sha256=digest)
+    except LinkError:
+        raise
+    except httpx.ProxyError:
+        raise LinkError('reference_link_denied') from None
+    except (TimeoutError,httpx.TimeoutException):
+        raise LinkError('reference_link_timeout') from None
+    except (OSError,ValueError,TypeError,KeyError,httpx.HTTPError,
+            Image.DecompressionBombError,subprocess.SubprocessError):
+        raise LinkError('reference_media_unavailable') from None
+    finally:
+        for path in cleanup:
+            path.unlink(missing_ok=True)
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self,message):
+        raise LinkError('reference_input_invalid')
+
+
+def main(argv=None):
+    parser=Parser()
+    group=parser.add_mutually_exclusive_group(required=True)
+    group.add_argument('--url')
+    group.add_argument('--stdin',action='store_true')
+    group.add_argument('--reuse',type=Path)
+    parser.add_argument('--sha256')
+    parser.add_argument('--start',type=float)
+    parser.add_argument('--end',type=float)
+    try:
+        args=parser.parse_args(argv)
+        url=sys.stdin.readline(4098).strip() if args.stdin else args.url
+        value=asyncio.run(obtain(url,reuse=args.reuse,sha256=args.sha256,start=args.start,end=args.end))
+    except Exception as exc:
+        code=exc.args[0] if isinstance(exc,LinkError) else 'reference_media_unavailable'
+        print(json.dumps(dict(error_code=code)))
+        return 1
+    print(json.dumps(value,ensure_ascii=False))
+    return 0
+
+
+if __name__=='__main__':
+    raise SystemExit(main())

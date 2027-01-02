@@ -24,7 +24,7 @@ def main(mode,harness):
     for name in actual:
         entry=skills/name/'SKILL.md'
         check(entry.is_file() and 'name: '+name in entry.read_text(),'entry_missing')
-    for module in ('reference_cli','reference_frames'):
+    for module in ('reference_cli','reference_frames','reference_links'):
         check((importlib.util.find_spec('sandbox_runtime.'+module) is not None)==enabled,'module_scope')
     for instruction in [runtime_instructions(),runtime_guidance()]:
         check(('vela-reference' in instruction)==enabled,'guidance_scope')
