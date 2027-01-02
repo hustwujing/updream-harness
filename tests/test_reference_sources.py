@@ -277,3 +277,30 @@ async def test_final_citations_are_not_displaced_by_search_candidates():
         {'url':'https://example.com/study','title':'Pacific photograph','kind':'page'}]
     assert await adapter.lookup(Lookup(source='web',query='Pacific',limit=1))==[
         {'url':'https://example.com/study','title':'Pacific photograph'}]
+
+
+@pytest.mark.parametrize('phase,response',[
+    ('incomplete',httpx.Response(200,json={'status':'incomplete','output':[]})),
+    ('upstream_failed',httpx.Response(200,json={'status':'failed','error':'do-not-log'})),
+    ('invalid_payload',httpx.Response(200,content=b'not json')),
+    ('http_5xx',httpx.Response(502,text='do-not-log')),
+])
+async def test_reference_diagnoses_provider_failure_without_private_data(phase,response,caplog):
+    async def reply(request):
+        return response
+    source=SearchSources(web_key='test',transport=httpx.MockTransport(reply))
+    with pytest.raises(SourceFailure):
+        await source.lookup(Lookup(source='douyin',query='do-not-log'))
+    assert 'reference.search.'+phase in caplog.messages
+    assert 'do-not-log' not in caplog.text
+
+
+async def test_completed_web_search_tolerates_unset_optional_annotation_arrays():
+    async def reply(request):
+        return httpx.Response(200,json={'status':'completed','output':[
+            {'type':'message','content':[{'type':'output_text','annotations':None}]},
+            {'type':'web_search_call','action':{'sources':None}},
+            {'type':'web_search_call','action':{'sources':[{'title':'clip','url':'https://www.douyin.com/video/78267474647703'}]}}]})
+    source=SearchSources(web_key='test',transport=httpx.MockTransport(reply))
+    hits=await source.lookup(Lookup(source='douyin',query='clip'))
+    assert hits==[dict(title='clip',url='https://www.douyin.com/video/78267474647703')]

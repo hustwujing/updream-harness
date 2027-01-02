@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import html
+import logging
 import json
 import re
 import time
@@ -13,6 +14,7 @@ from sandbox_harness.common.catalog.reference_client import Lookup, STATION_SEAR
 
 from sandbox_harness.common.execution.request_admission import RequestAdmission
 from sandbox_harness.common.security.network import normalize_host
+from sandbox_harness.common.observability.observability import event
 
 
 STATION = {'bilibili': 'video', 'bilibili_opus': 'article'}
@@ -27,7 +29,18 @@ IMAGE_EXTENSIONS=('.jpg','.jpeg','.png','.webp')
 
 
 class SourceFailure(Exception):
-    pass
+    def __init__(self,code,*,phase=None):
+        self.phase=phase
+        super().__init__(code)
+
+
+def optional_items(row,key):
+    value=row.get(key)
+    if value is None:
+        return ()
+    if not isinstance(value,list):
+        raise SourceFailure('reference_invalid_response')
+    return value
 
 
 def citation(raw):
@@ -62,18 +75,19 @@ def candidates(source, document):
                 yield 'https://www.bilibili.com/video/av'+number,hit.get('title')
         return
     if document.get('status')!='completed' or not isinstance(document.get('output'),list):
-        raise SourceFailure('reference_invalid_response')
+        phase={'incomplete':'incomplete','failed':'upstream_failed'}.get(document.get('status'))
+        raise SourceFailure('reference_invalid_response',phase=phase)
     for part in document['output']:
         if part.get('type')=='message':
             for block in part.get('content',[]):
-                for ref in block.get('annotations',[]):
+                for ref in optional_items(block,'annotations'):
                     if ref.get('type')=='url_citation':
                         yield ref.get('url'),ref.get('title')
     # Search tools often emit all raw hits before the model supplies its citations.
     # Apply the result limit only after the final answer's references get a chance.
     for part in document['output']:
         if part.get('type')=='web_search_call':
-            for ref in part.get('action',{}).get('sources',[]):
+            for ref in optional_items(part.get('action') or {},'sources'):
                 yield ref.get('url'),ref.get('title')
 
 
@@ -118,6 +132,22 @@ class SearchSources:
         return httpx.Request('GET',origin+'/main/search?'+query+'&sign='+signature.hexdigest())
 
     async def lookup(self,lookup):
+        try:
+            return await self._perform(lookup)
+        except SourceFailure as exc:
+            phase=exc.phase or {
+                'reference_invalid_response':'invalid_payload',
+                'reference_source_not_connected':'not_connected',
+                'reference_response_too_large':'oversize',
+                'reference_source_limited':'limited',
+                'reference_source_rejected':'rejected',
+                'reference_source_unconfigured':'unconfigured',
+            }.get(exc.args[0],'transport')
+            event('reference.search.'+phase,level=logging.WARNING,
+                  job_id=getattr(lookup,'job_id',''),provider='bilibili' if lookup.source in STATION else 'web')
+            raise
+
+    async def _perform(self,lookup):
         group='bilibili' if lookup.source in STATION else 'web'
         request=self.request(lookup)
         request.headers['Accept-Encoding']='identity'
@@ -135,7 +165,8 @@ class SearchSources:
                             if 400<=response.status_code<500 and response.status_code!=408:
                                 raise SourceFailure('reference_source_rejected')
                             if response.status_code!=200:
-                                raise SourceFailure('reference_source_unavailable')
+                                raise SourceFailure('reference_source_unavailable',
+                                    phase='http_5xx' if 500<=response.status_code<600 else 'http_other')
                             data=bytearray()
                             async for block in response.aiter_bytes():
                                 if len(data)+len(block)>2*1024*1024:
@@ -180,5 +211,7 @@ class SearchSources:
             raise SourceFailure('reference_invalid_response') from None
         except (httpx.ConnectTimeout,httpx.ConnectError,httpx.PoolTimeout):
             raise SourceFailure('reference_source_not_connected') from None
-        except (TimeoutError,httpx.HTTPError,OSError):
+        except (TimeoutError,httpx.TimeoutException):
+            raise SourceFailure('reference_source_unavailable',phase='timeout') from None
+        except (httpx.HTTPError,OSError):
             raise SourceFailure('reference_source_unavailable') from None
