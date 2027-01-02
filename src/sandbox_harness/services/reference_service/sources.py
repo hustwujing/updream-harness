@@ -69,6 +69,9 @@ def candidates(source, document):
                 for ref in block.get('annotations',[]):
                     if ref.get('type')=='url_citation':
                         yield ref.get('url'),ref.get('title')
+    # Search tools often emit all raw hits before the model supplies its citations.
+    # Apply the result limit only after the final answer's references get a chance.
+    for part in document['output']:
         if part.get('type')=='web_search_call':
             for ref in part.get('action',{}).get('sources',[]):
                 yield ref.get('url'),ref.get('title')

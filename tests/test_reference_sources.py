@@ -261,3 +261,19 @@ def test_image_request_is_bounded_and_separates_evidence_from_a_web_page():
     assert '原图' in body['input'] and '来源页' in body['input']
     text=json.loads(source.request(Lookup(source='douyin',query='山景',limit=2)).content)['input']
     assert 'site:www.douyin.com/video/' in text and '山景' in text
+
+
+async def test_final_citations_are_not_displaced_by_search_candidates():
+    async def reply(req):
+        return httpx.Response(200,json={'status':'completed','output':[
+            {'type':'web_search_call','action':{'sources':[
+                {'title':'1','url':'https://example.com/unselected'},
+                {'title':'al','url':'https://example.com/study?old=1'}]}},
+            {'type':'message','content':[{'type':'output_text','text':'not a source',
+                'annotations':[{'type':'url_citation','title':'Pacific photograph',
+                    'url':'https://example.com/study#selected'}]}]}]})
+    adapter=SearchSources(web_key='test',transport=httpx.MockTransport(reply))
+    assert await adapter.lookup(Lookup(source='images',query='Pacific',limit=1))==[
+        {'url':'https://example.com/study','title':'Pacific photograph','kind':'page'}]
+    assert await adapter.lookup(Lookup(source='web',query='Pacific',limit=1))==[
+        {'url':'https://example.com/study','title':'Pacific photograph'}]
