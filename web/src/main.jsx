@@ -16,6 +16,7 @@ import {passwordError,passwordHint,repeatError,usernameError,usernameHint} from 
 import MediaPreview from './MediaPreview';
 import MediaModelChoice from './MediaModelChoice';
 import ChatSkillPicker from './ChatSkillPicker';
+import {sourceGroups} from './research-sources';
 import {modelHealthLabel,loadModelChoice,saveModelChoice} from './model-choice';
 import brandMark from './assets/brand/vela-mark.svg?no-inline';
 import codexIcon from './assets/harness/codex.png';
@@ -352,8 +353,9 @@ function UserMessage({item,turn,onArtifact}){
 }
 
 // Live counts change a single request. Keep all other turns and markdown trees mounted.
+const ResearchSources=React.lazy(()=>import('./ResearchSources'));
 const TranscriptTurn=React.memo(function TranscriptTurn({group,turn,inDock,projectFiles,readingHistory,
- turnWaits,turnInteractions,onInteraction,onArtifact}){
+ turnWaits,turnInteractions,onInteraction,onArtifact,bindings,draft}){
  const activity=group.items.filter(item=>activityTypes.has(item.type)).map(item=>displayItem(item,turn));
  const active=turn&&!terminalStates.has(turn.state);
  const artifacts=group.items.filter(item=>item.type==='artifact');
@@ -370,6 +372,9 @@ const TranscriptTurn=React.memo(function TranscriptTurn({group,turn,inDock,proje
    </div>)}
    {position<exchanges.length-1&&<ArtifactCollection items={files} onOpen={onArtifact}/>}
   </React.Fragment>)}
+  {bindings.length>0&&<React.Suspense fallback={null}>
+   {bindings.map(binding=><ResearchSources key={binding.id} binding={binding} draft={draft}/>)}
+  </React.Suspense>}
   {!inDock&&<JobWaitSteps waits={turnWaits}/>}
   {turnInteractions.map(interaction=><InteractionCard key={interaction.id} interaction={interaction} onRespond={onInteraction}/>)}
   <ArtifactCollection items={exchanges.at(-1)?.artifacts||[]} onOpen={onArtifact}/>
@@ -379,7 +384,9 @@ const TranscriptTurn=React.memo(function TranscriptTurn({group,turn,inDock,proje
  </section>;
 },(a,b)=>a.turn===b.turn&&a.readingHistory===b.readingHistory&&a.inDock===b.inDock&&a.projectFiles===b.projectFiles&&
  a.onInteraction===b.onInteraction&&a.onArtifact===b.onArtifact&&sameRows(a.group.items,b.group.items)&&
- sameRows(a.turnWaits,b.turnWaits)&&sameRows(a.turnInteractions,b.turnInteractions));
+ sameRows(a.turnWaits,b.turnWaits)&&sameRows(a.turnInteractions,b.turnInteractions)&&
+ a.draft===b.draft&&a.bindings.length===b.bindings.length&&
+ a.bindings.every((v,i)=>v.id===b.bindings[i].id&&v.source===b.bindings[i].source));
 
 function indexByTurn(rows){
  const index=new Map();
@@ -390,7 +397,7 @@ function indexByTurn(rows){
  return index;
 }
 
-const Transcript=React.memo(function Transcript({dockedTurn,clicked,hasOlder,loadOlder,loadingOlder,items,turns,interactions,projectFiles,jobWaits,onInteraction,onArtifact}){
+const Transcript=React.memo(function Transcript({referenceThread,jobGroupDrafts,draft,dockedTurn,clicked,hasOlder,loadOlder,loadingOlder,items,turns,interactions,projectFiles,jobWaits,onInteraction,onArtifact}){
  const root=useRef(null),[readingHistory,setReadingHistory]=useState(false);
  useLayoutEffect(()=>observeConversation(root.current,clicked),[clicked]);
  useEffect(()=>{
@@ -429,6 +436,7 @@ const Transcript=React.memo(function Transcript({dockedTurn,clicked,hasOlder,loa
   return()=>observer.disconnect();
  },[readingHistory]);
  const groups=useMemo(()=>groupTranscriptItems(items),[items]);
+ const research=useMemo(()=>referenceThread?sourceGroups(jobGroupDrafts,referenceThread):new Map(),[jobGroupDrafts,referenceThread]);
  const interactionsByTurn=useMemo(()=>indexByTurn(interactions),[interactions]);
  const waitsByTurn=useMemo(()=>indexByTurn(jobWaits),[jobWaits]);
  return <><div className="transcript" data-reading-history={readingHistory} ref={root} onScroll={onScroll}>
@@ -437,7 +445,7 @@ const Transcript=React.memo(function Transcript({dockedTurn,clicked,hasOlder,loa
    return <TranscriptTurn key={group.turnId} group={group} turn={turn} readingHistory={Boolean(readingHistory&&turn&&!terminalStates.has(turn.state))}
     inDock={group.turnId===dockedTurn} projectFiles={projectFiles}
     turnInteractions={interactionsByTurn.get(group.turnId)||[]}
-    turnWaits={waitsByTurn.get(group.turnId)||[]}
+    turnWaits={waitsByTurn.get(group.turnId)||[]} bindings={research.get(group.turnId)||[]} draft={draft}
     onInteraction={onInteraction} onArtifact={onArtifact}/>;
   })}</div></div>
   {readingHistory&&<div className="latest-anchor"><button className="latest" onClick={latest}><ArrowDown size={14}/>回到最新</button></div>}
@@ -1497,7 +1505,7 @@ function App(){
   {modelControls}
  </ThreadSettings>}
  {thread&&latest&&!opening&&<ExecutionGraph triggerRef={graphButton} key={thread.id} thread={thread} items={items} active={workRunning||mediaJobs.some(job=>!terminalMediaStatuses.has(job.status))||siteJobs.some(job=>!terminalSiteStatuses.has(job.status))}/>}{thread&&<button className="icon-button" disabled={controlAction.busy||refreshState.blocking||threadControl?.state==='PAUSING'||threadControl?.state==='RESUMING'} onClick={togglePause} title={threadControl?.state==='PAUSED'?'继续任务':'暂停任务'}>{threadControl?.state==='PAUSED'?<Play size={15}/>:<Pause size={15}/>}</button>}<button className="icon-button account-button" onClick={()=>setAuthOpen(true)} title={session.authenticated?session.user.username:'登录'}><UserRound size={17}/></button>{thread&&<button className="icon-button focus-trigger" onClick={workspace.toggleFocus} title={workspace.focus?'退出专注':'专注阅读'}>{workspace.focus?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button>}
- <button className="icon-button" aria-controls="workspace" aria-expanded={inspector} onClick={()=>inspector&&workspace.view==='workspace'?workspace.close():openTab('workspace')} title="Workspace 与 Sandbox"><PanelRight size={18}/></button></div></header>{controlAction.error&&<div className="workspace-stale" role="alert"><span>{controlAction.error}</span></div>}{showWorkspaceWarning&&<div className="workspace-stale" role="alert"><span><b>数据连接不稳定</b><small>{workspaceRefreshError}{refreshState.lastSuccess?` · 上次更新 ${new Date(refreshState.lastSuccess).toLocaleTimeString()}`:''}</small></span><button onClick={retryWorkspace}><RotateCcw size={13}/>重试</button></div>}{showCatalogWarning&&<div className="workspace-stale catalog-stale" role="status"><span><b>模型目录使用缓存</b><small>{catalogRefresh.error}{catalogRefresh.lastSuccess?` · 上次成功 ${new Date(catalogRefresh.lastSuccess).toLocaleTimeString()}`:''}</small></span><button onClick={()=>void refreshCatalogNow()}><RotateCcw size={13}/>重试</button></div>}{showFailureTip&&<div className="turn-failure-tip" role="alert"><CircleAlert size={16}/><span><b>{failureHeading(latest?.error_phase)}</b><small>{failureText(failureMessage,failureAction)}{failureReference?`（排查编号：${failureReference}）`:''}</small></span><button type="button" aria-label="关闭失败提示" onClick={()=>{try{localStorage.setItem(turnFailureTipKey(latest.id),'1')}catch{}setDismissedFailureTurn(latest.id)}}><X size={15}/></button></div>}{!home&&<Transcript dockedTurn={progressOpen?currentTurn?.id:null} clicked={thread?openedAt:null} hasOlder={hasOlder} loadOlder={loadOlder} loadingOlder={loadingOlder} key={thread?.id||"draft"} items={items} turns={turns} interactions={interactions} projectFiles={projectFiles} jobWaits={jobWaits} onInteraction={answerInteraction} onArtifact={setPreview}/>}<div className="conversation-controls">{home&&<div className="welcome"><Motion/></div>}<div className="control-stack">{thread&&modelWarning}{needsApproval&&<ApprovalToggle key={thread?.id} {...approvalCounts}/>}<JobGroupConfirmations drafts={jobGroupDrafts} onRefresh={()=>refresh(thread)}/><MediaConfirmations drafts={mediaDrafts} onRefresh={()=>refresh(thread)}/><SiteConfirmations drafts={siteDrafts} onRefresh={()=>refresh(thread)}/><MediaProgress jobs={mediaJobs} turnId={latest?.id}/><SiteProgress jobs={siteJobs} onRefresh={()=>refresh(thread)}/>{backgroundJobs.length>0&&<BackgroundJobs jobs={backgroundJobs} onCancel={cancelJob} threadId={thread?.id}/>}</div>{workspace.mobile&&statusChip}<DraftEditor key={draft.key} skills={availableSkills} setSkills={setAvailableSkills} draft={draft} referenceTurn={latest?.id} referenceThread={session?.reference_catalog&&!opening?thread?.id:null} attachmentPolicy={session?.attachment_limits} modelControls={modelControls} modelWarning={modelWarning} selectedModel={selectedModel} home={home} activeTurnId={activeTurn?.id} queueNext={shouldQueueNextTurn(activeTurn)} stopping={threadControl?.state==='PAUSING'} disabled={!!opening||refreshState.blocking||archiveMode||sandboxControlled||!catalog.length||threadControl?.state==='PAUSING'||threadControl?.state==='RESUMING'} running={workRunning} harnessLocked={Boolean(thread)} onSend={send} onStop={stop}/></div></main>{inspector&&<WorkspaceDivider key={workspace.mobile?"sheet":"panel"} mobile={workspace.mobile}/>}
+ <button className="icon-button" aria-controls="workspace" aria-expanded={inspector} onClick={()=>inspector&&workspace.view==='workspace'?workspace.close():openTab('workspace')} title="Workspace 与 Sandbox"><PanelRight size={18}/></button></div></header>{controlAction.error&&<div className="workspace-stale" role="alert"><span>{controlAction.error}</span></div>}{showWorkspaceWarning&&<div className="workspace-stale" role="alert"><span><b>数据连接不稳定</b><small>{workspaceRefreshError}{refreshState.lastSuccess?` · 上次更新 ${new Date(refreshState.lastSuccess).toLocaleTimeString()}`:''}</small></span><button onClick={retryWorkspace}><RotateCcw size={13}/>重试</button></div>}{showCatalogWarning&&<div className="workspace-stale catalog-stale" role="status"><span><b>模型目录使用缓存</b><small>{catalogRefresh.error}{catalogRefresh.lastSuccess?` · 上次成功 ${new Date(catalogRefresh.lastSuccess).toLocaleTimeString()}`:''}</small></span><button onClick={()=>void refreshCatalogNow()}><RotateCcw size={13}/>重试</button></div>}{showFailureTip&&<div className="turn-failure-tip" role="alert"><CircleAlert size={16}/><span><b>{failureHeading(latest?.error_phase)}</b><small>{failureText(failureMessage,failureAction)}{failureReference?`（排查编号：${failureReference}）`:''}</small></span><button type="button" aria-label="关闭失败提示" onClick={()=>{try{localStorage.setItem(turnFailureTipKey(latest.id),'1')}catch{}setDismissedFailureTurn(latest.id)}}><X size={15}/></button></div>}{!home&&<Transcript referenceThread={session?.authenticated&&session.reference_catalog&&!opening?thread?.id:null} jobGroupDrafts={jobGroupDrafts} draft={draft} dockedTurn={progressOpen?currentTurn?.id:null} clicked={thread?openedAt:null} hasOlder={hasOlder} loadOlder={loadOlder} loadingOlder={loadingOlder} key={thread?.id||"draft"} items={items} turns={turns} interactions={interactions} projectFiles={projectFiles} jobWaits={jobWaits} onInteraction={answerInteraction} onArtifact={setPreview}/>}<div className="conversation-controls">{home&&<div className="welcome"><Motion/></div>}<div className="control-stack">{thread&&modelWarning}{needsApproval&&<ApprovalToggle key={thread?.id} {...approvalCounts}/>}<JobGroupConfirmations drafts={jobGroupDrafts} onRefresh={()=>refresh(thread)}/><MediaConfirmations drafts={mediaDrafts} onRefresh={()=>refresh(thread)}/><SiteConfirmations drafts={siteDrafts} onRefresh={()=>refresh(thread)}/><MediaProgress jobs={mediaJobs} turnId={latest?.id}/><SiteProgress jobs={siteJobs} onRefresh={()=>refresh(thread)}/>{backgroundJobs.length>0&&<BackgroundJobs jobs={backgroundJobs} onCancel={cancelJob} threadId={thread?.id}/>}</div>{workspace.mobile&&statusChip}<DraftEditor key={draft.key} skills={availableSkills} setSkills={setAvailableSkills} draft={draft} referenceTurn={latest?.id} referenceThread={session?.reference_catalog&&!opening?thread?.id:null} attachmentPolicy={session?.attachment_limits} modelControls={modelControls} modelWarning={modelWarning} selectedModel={selectedModel} home={home} activeTurnId={activeTurn?.id} queueNext={shouldQueueNextTurn(activeTurn)} stopping={threadControl?.state==='PAUSING'} disabled={!!opening||refreshState.blocking||archiveMode||sandboxControlled||!catalog.length||threadControl?.state==='PAUSING'||threadControl?.state==='RESUMING'} running={workRunning} harnessLocked={Boolean(thread)} onSend={send} onStop={stop}/></div></main>{inspector&&<WorkspaceDivider key={workspace.mobile?"sheet":"panel"} mobile={workspace.mobile}/>}
  {inspector&&workspace.mobile&&<button type="button" aria-label="关闭工作区遮罩" className="workspace-scrim" onClick={workspace.close}/>}
  <Inspector key={thread?.id||"draft"} open={inspector} onClose={workspace.close} view={opening?'progress':workspace.view} setView={openTab}
   progress={progressOpen&&currentTurn&&!opening?<WorkspaceProgress key={currentTurn.id} turn={currentTurn} items={items} waits={jobWaits}

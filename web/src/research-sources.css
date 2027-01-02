@@ -1,0 +1,25 @@
+.research-sources {
+ box-sizing:border-box; border:1px solid #d9e6e4; background:#fbfdfd; border-radius:12px;
+ margin:10px 0 10px 38px; color:var(--ink); font-size:14px; min-width:0;
+}
+.research-sources summary {display:flex; align-items:center; gap:8px; cursor:pointer; color:var(--teal); padding:12px 14px; font-weight:600; list-style:none}
+.research-sources summary::-webkit-details-marker {display:none}
+.research-sources summary span {flex:1; min-width:0}
+.research-sources svg {flex:none}
+.research-sources[open] summary svg:last-child {transform:rotate(90deg)}
+.research-sources p {margin:0; color:#526b75; font-size:13px; padding:0 14px 10px; line-height:1.6}
+.research-sources ol {list-style:none; padding:0 14px 5px; margin:0}
+.research-sources li {display:flex; align-items:center; gap:10px; border-top:1px solid #e2eceb; padding:10px 0}
+.research-sources a {flex:1; display:flex; align-items:center; gap:7px; text-decoration:none; min-width:0; color:var(--ink)}
+.research-sources a span {min-width:0; overflow-wrap:anywhere}
+.research-sources a:hover b {text-decoration:underline}
+.research-sources small {display:block; font-size:12px; color:#526b75; font-weight:400}
+.research-sources button {display:inline-flex; align-items:center; gap:3px; flex:none; font-size:13px; padding:7px 10px; background:#e8f5f2; color:var(--teal); border:0; border-radius:8px; cursor:pointer}
+.research-sources button:disabled {background:transparent; color:#526b75; cursor:default}
+.research-sources button:hover:not(:disabled) {background:#daf0e9}
+@media(max-width:700px){
+ .research-sources {margin-inline:0}
+ .research-sources li {flex-wrap:wrap; gap:6px}
+ .research-sources a {flex-basis:185px}
+ .research-sources button {margin-left:auto; min-height:36px}
+}
