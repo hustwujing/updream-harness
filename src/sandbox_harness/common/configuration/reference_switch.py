@@ -10,7 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 # Only stable source names cross the Sandbox boundary.
-WEB_SOURCES=('web','moegirl','bwiki','images','bilibili_web','bilibili_opus_web','douyin')
+WEB_SOURCES=('web','moegirl','bwiki','images','bilibili_web','bilibili_opus_web','douyin','xiaohongshu')
 STATION_SOURCES=('bilibili','bilibili_opus')
 
 

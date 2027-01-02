@@ -238,7 +238,7 @@ async def test_image_page_hint_does_not_displace_direct_link():
 async def test_web_search_never_silently_substitutes_internal_route():
     async def forbidden(req):
         raise AssertionError('unexpected_external_call')
-    for source in ('bilibili_web','bilibili_opus_web','douyin'):
+    for source in ('bilibili_web','bilibili_opus_web','douyin','xiaohongshu'):
         adapter=SearchSources(bili_key='fixture',bili_secret='fixture',bili_source='test',
                               transport=httpx.MockTransport(forbidden))
         with pytest.raises(SourceFailure,match='unconfigured'):
@@ -308,3 +308,27 @@ async def test_completed_web_search_tolerates_unset_optional_annotation_arrays()
     source=SearchSources(web_key='test',transport=httpx.MockTransport(reply))
     hits=await source.lookup(Lookup(source='douyin',query='clip'))
     assert hits==[dict(title='clip',url='https://www.douyin.com/video/78267474647703')]
+
+
+async def test_xiaohongshu_keeps_only_linked_notes_without_assuming_video():
+    note='68afab12000000001aa19ced'
+    other='67a099fe00000000abcde002'
+    site='https://www.xiaohongshu.com'
+    calls=[]
+    async def response(req):
+        calls.append(req.url.host)
+        assert req.url.host=='llmapi.bilibili.co'
+        assert 'site:www.xiaohongshu.com' in json.loads(req.content)['input']
+        links=[site+'/explore/'+note+'/?xsec_token=private',site+'/discovery/item/'+note,
+               site+'/discovery/item/'+other+'#bad',site+'/user/profile/'+note,
+               site+'/search_result?keyword=note',site+'/explore/'+other+'/extra',
+               site+'/explore/'+other[:-1],site+'/explore/'+'z'*24,site+'/video/'+note,
+               'https://www.xiaohongshu.com.test/explore/'+other,'https://xhslink.com/abc']
+        return httpx.Response(200,json={'status':'completed','output':[
+           {'type':'message','content':[{'text':site+'/explore/'+'a'*24,
+            'annotations':[{'type':'url_citation','url':u,'title':'参考'} for u in links]}]}]})
+    adapter=SearchSources(web_key='fixture',transport=httpx.MockTransport(response))
+    results=await adapter.lookup(Lookup(query='折纸',source='xiaohongshu',limit=20))
+    assert results==[dict(url=site+'/explore/'+note,title='参考',kind='page'),
+                     dict(url=site+'/discovery/item/'+other,title='参考',kind='page')]
+    assert len(calls)==1

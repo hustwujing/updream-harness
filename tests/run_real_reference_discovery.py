@@ -16,7 +16,7 @@ SOURCES={'RS01':('bilibili','西湖春景'),'RS02':('bilibili_opus','西湖游�
          'RS03':('web','西湖十景'),'RS04':('moegirl','初音未来'),
          'RS05':('bwiki','明日方舟'),'RS06':('images','西湖荷花'),
          'RS07':('bilibili_web','折纸船教程'),'RS08':('bilibili_opus_web','西湖游记'),
-         'RS09':('douyin','折纸船教程')}
+         'RS09':('douyin','折纸船教程'),'RS13':('xiaohongshu','纸船手工步骤')}
 
 
 def match(source,url,kind=None):
@@ -27,6 +27,9 @@ def match(source,url,kind=None):
         return parsed.hostname=='www.bilibili.com' and bool(re.fullmatch(r'/video/(BV[0-9A-Za-z]{10}|av[1-9][0-9]{0,18})',parsed.path))
     if source=='bilibili_opus_web':
         return parsed.hostname=='www.bilibili.com' and bool(re.fullmatch(r'/(read/cv|opus/)[1-9][0-9]{0,18}',parsed.path))
+    if source=='xiaohongshu':
+        return (kind=='page' and parsed.hostname=='www.xiaohongshu.com'
+                and bool(re.fullmatch(r'/(?:explore|discovery/item)/[0-9a-fA-F]{24}',parsed.path)))
     if source=='douyin':
         return parsed.hostname=='www.douyin.com' and bool(re.fullmatch(r'/video/[1-9][0-9]{0,18}',parsed.path))
     if source in ('bilibili','bilibili_opus'):

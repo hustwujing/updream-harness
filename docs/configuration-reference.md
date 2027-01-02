@@ -181,7 +181,7 @@ A positive limit requires explicit `SEARCH_BACKENDS` in common.env. Use `web`
 for Responses only, `bilibili` for station search only, or `web,bilibili` for
 both. Omission with a zero limit leaves external queries disabled. Web-index
 sources include `web`, `images`, `moegirl`, `bwiki`, `bilibili_web`,
-`bilibili_opus_web` and `douyin`. Station sources are `bilibili` and
+`bilibili_opus_web`, `douyin` and `xiaohongshu`. Xiaohongshu citations are note pages only. They do not establish video availability. Station sources are `bilibili` and
 `bilibili_opus`. One confirmation selects one named source. The session and
 Runtime `reference_cli --sources` expose only enabled source names.
 `SOURCE_CONCURRENCY` limits local calls per provider pool per process (default

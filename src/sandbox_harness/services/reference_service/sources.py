@@ -19,8 +19,10 @@ from sandbox_harness.common.observability.observability import event
 
 STATION = {'bilibili': 'video', 'bilibili_opus': 'article'}
 SITES = {'moegirl': 'zh.moegirl.org.cn', 'bwiki': 'wiki.biligame.com',
-         'bilibili_web':'www.bilibili.com','bilibili_opus_web':'www.bilibili.com','douyin':'www.douyin.com'}
+         'bilibili_web':'www.bilibili.com','bilibili_opus_web':'www.bilibili.com','douyin':'www.douyin.com',
+         'xiaohongshu':'www.xiaohongshu.com'}
 PUBLIC_PAGES = {
+    'xiaohongshu':(r'/(?:explore|discovery/item)/[0-9a-fA-F]{24}','笔记页 /explore/ 或 /discovery/item/'),
     'bilibili_web':(r'/video/(?:BV[0-9A-Za-z]{10}|av[1-9][0-9]{0,18})','视频作品页 /video/'),
     'bilibili_opus_web':(r'/(?:read/cv|opus/)[1-9][0-9]{0,18}','图文正文 /read/cv 或 /opus/'),
     'douyin':(r'/video/[1-9][0-9]{0,18}','视频作品页 /video/'),
@@ -182,6 +184,7 @@ class SearchSources:
                                 pass
             found={}
             pages={}
+            note_ids=set()
             for raw,title in candidates(lookup.source,json.loads(data)):
                 url=citation(raw)
                 if not url:
@@ -197,6 +200,12 @@ class SearchSources:
                     continue
                 name=html.unescape(re.sub('<[^>]*>','',title[:500])) if isinstance(title,str) else ''
                 result=dict(url=url,title=' '.join(name.split())[:160] or parsed.hostname)
+                if lookup.source=='xiaohongshu':
+                    note=url.rsplit('/',1)[-1].lower()
+                    if note in note_ids:
+                        continue
+                    note_ids.add(note)
+                    result['kind']='page'
                 if lookup.source=='images':
                     if not parsed.path.lower().endswith(IMAGE_EXTENSIONS):
                         if len(pages)<lookup.limit:

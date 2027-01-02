@@ -63,7 +63,7 @@ def test_per_backend_discovery_requires_explicit_approvals(tmp_path):
     switch=ReferenceSwitch(**settings)
     assert not switch.search_sources() and '/v1/references/discover' not in switch.routes('owner')
     switch=ReferenceSwitch(**settings,reference_search_backends='web')
-    assert set(switch.search_sources())=={'web','moegirl','bwiki','images','douyin','bilibili_web','bilibili_opus_web'}
+    assert set(switch.search_sources())=={'web','moegirl','bwiki','images','douyin','xiaohongshu','bilibili_web','bilibili_opus_web'}
     assert '/v1/references/discover' in switch.routes('owner')
     assert not switch.routes('other')
     switch=ReferenceSwitch(**settings,reference_search_backends='bilibili')

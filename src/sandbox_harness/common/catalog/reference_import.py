@@ -73,7 +73,7 @@ async def prepare_research(store,reader,coordinator,owner,thread_id,turn_id,valu
     labels={'web':'联网检索','bilibili':'B 站视频','bilibili_opus':'B 站图文','moegirl':'萌娘百科',
             'bwiki':'BWiki','images':'图片线索',
             'bilibili_web':'B 站视频（网页索引）','bilibili_opus_web':'B 站图文（网页索引）',
-            'douyin':'抖音视频（网页索引）'}
+            'douyin':'抖音视频（网页索引）','xiaohongshu':'小红书笔记（网页索引）'}
     title=labels[value.source]+' · '+' '.join(value.query.split())
     group=JobGroupCreate(thread_id=thread_id,origin_turn_id=turn_id,idempotency_key=key,
         public_title=title[:120].strip(),jobs=(request,),

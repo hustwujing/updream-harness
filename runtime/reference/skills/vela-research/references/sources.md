@@ -6,7 +6,7 @@
 
 只查了本地目录时不宣称已经联网。只拿到搜索摘要时不声称看过原片。来源以当前工具实际返回为准。
 
-按 --sources 的结果选择。bilibili、bilibili_opus 属于 B 站站内检索。bilibili_web、bilibili_opus_web、douyin、moegirl、bwiki、images、web 属于网页索引，分别限定 B 站视频、B 站图文、抖音视频、萌娘百科、BWiki、图片相关线索或一般网页。站点限定只核对网页范围。视频是否可播放、是否看过画面及能否用于制作，需要独立证据。
+按 --sources 的结果选择。bilibili、bilibili_opus 属于 B 站站内检索。bilibili_web、bilibili_opus_web、douyin、xiaohongshu、moegirl、bwiki、images、web 属于网页索引，分别限定 B 站视频、B 站图文、抖音视频、小红书笔记、萌娘百科、BWiki、图片相关线索或一般网页。小红书的 page 只说明找到笔记页，图文与视频要分别核验。只有搜索页或用户主页时，明确说没有拿到作品链接。站点限定只核对网页范围。视频是否可播放、是否看过画面及能否用于制作，需要独立证据。
 
 图片结果按 kind 区分。image_link 是候选图片链接，page 是可能包含图片的网页。实际比图时对照用户所需主体、画幅、造型和版本，标明哪些候选只看了预览。在允许读取的范围内核对原图尺寸与内容，按文件摘要排除完全重复项。交付时附带实际来源和可核对的署名，不能据此推定允许商用或对外发送。
 

@@ -38,7 +38,7 @@ def via_runtime(tmp_path,monkeypatch,cfg,gateway_key,owner,thread,turn,selected)
     gateway=create_gateway(local)
     token,_=CapabilityCodec.from_settings(local).issue(thread_id=thread,turn_id=turn,
         sandbox_id='test-sandbox',harness=Harness.CODEX,model='gpt-5.6',routes=list(cfg.routes(owner)),
-        ttl_seconds=90,max_requests=12,max_public_requests=1,token_budget=1)
+        ttl_seconds=90,max_requests=13,max_public_requests=1,token_budget=1)
     path=tmp_path/'fixture-token'
     path.write_text(token)
     path.chmod(0o600)
@@ -72,7 +72,7 @@ def via_runtime(tmp_path,monkeypatch,cfg,gateway_key,owner,thread,turn,selected)
             prepared=cli(*detail_args,'--prepare-import',member)
             assert prepared['state']=='AWAITING_CONFIRMATION'
             assert cli(*detail_args,'--prepare-import',member)==prepared
-            for source in ['bilibili_web','bilibili_opus_web','douyin']:
+            for source in ['bilibili_web','bilibili_opus_web','douyin','xiaohongshu']:
                 indexed=cli('--research',source,'--query','example','--request-id',uuid.uuid4().hex)
                 assert indexed['state']=='AWAITING_CONFIRMATION'
             query=['--research','web','--query','example','--request-id',uuid.uuid4().hex]
@@ -218,8 +218,8 @@ def test_read_catalog_over_http(tmp_path,monkeypatch):
                 pending_import,research=via_runtime(tmp_path,monkeypatch,cfg,gateway_key,owner,thread,turn,selected)
                 assert research['state']=='AWAITING_CONFIRMATION' and not attempts
                 indexed=[v for v in browser.get('/api/threads/'+thread+'/job-group-drafts').json()
-                         if v['jobs'][0]['parameters'].get('source') in ('bilibili_web','bilibili_opus_web','douyin')]
-                assert len(indexed)==3 and all('网页索引' in row['public_title'] for row in indexed)
+                         if v['jobs'][0]['parameters'].get('source') in ('bilibili_web','bilibili_opus_web','douyin','xiaohongshu')]
+                assert len(indexed)==4 and all('网页索引' in row['public_title'] for row in indexed)
                 for row in indexed:
                     assert browser.post('/api/job-group-drafts/'+row['id']+'/reject').status_code==200
                 assert not attempts

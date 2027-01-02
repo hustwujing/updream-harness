@@ -8,7 +8,7 @@ import httpx
 from sandbox_runtime.state import capability_token_file
 
 
-SOURCES=("web","bilibili","bilibili_opus","images","moegirl","bwiki","bilibili_web","bilibili_opus_web","douyin")
+SOURCES=("web","bilibili","bilibili_opus","images","moegirl","bwiki","bilibili_web","bilibili_opus_web","douyin","xiaohongshu")
 
 
 def main(argv=None):
