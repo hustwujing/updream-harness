@@ -14,7 +14,8 @@ import httpx
 from pydantic import ValidationError
 
 from sandbox_harness.common.contracts.domain import (MediaDraftCreate)
-from sandbox_harness.common.catalog.media_catalog import (MediaCatalog)
+from sandbox_harness.common.catalog.media_catalog import DEFAULT_MEDIA_CATALOG
+from sandbox_harness.common.providers.contracts import default_media_provider_contracts
 from .state import capability_token_file
 
 
@@ -154,9 +155,14 @@ def main(argv: list[str] | None = None) -> int:
             payload["generation_mode"] = args.generation_mode
         payload["idempotency_key"] = args.idempotency_key or default_idempotency_key(payload)
         try:
-            MediaDraftCreate.model_validate(payload)
-            MediaCatalog().validate_parameter_shape(args.kind,args.model,parameters,
-                generation_mode=args.generation_mode or None)
+            draft = MediaDraftCreate.model_validate(payload)
+            # Local defaults describe request shapes. Only the Gateway has deployment availability.
+            spec = next((item for item in DEFAULT_MEDIA_CATALOG
+                         if (item.kind, item.model) == (draft.kind, draft.model)), None)
+            if spec is None:
+                parser.error("unknown media model for this kind")
+            contract = default_media_provider_contracts().resolve(spec.adapter)
+            contract.validate_shape(spec, draft.parameters, draft.generation_mode)
         except ValidationError as exc:
             parser.error("invalid media draft: " + validation_message(exc))
         except ValueError as exc:

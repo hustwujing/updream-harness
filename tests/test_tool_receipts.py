@@ -298,3 +298,34 @@ def test_deepseek_replayed_result_does_not_close_a_tool_twice():
     for call, identity in (("a", ""), ("", "1"), ("a", None)):
         assert result(state, call, identity)
         assert result(state, call, identity)
+
+
+def test_media_shape_and_gateway_availability_are_independent(gateway, monkeypatch, capsys):
+    args = ["prepare", "video", "--model", "pixverse-v7", "--generation-mode", "first_frame",
+            "--reference", '{"role":"first_frame","usage":"composition","project_path":"assets/duo.jpg"}',
+            "--parameters", '{"duration":3,"generate_audio":false}']
+    calls = []
+
+    def send(url, **kwargs):
+        calls.append((url, kwargs["json"]))
+        if len(calls) == 1:
+            return httpx.Response(422, json={"detail": "Media model is not enabled"})
+        return httpx.Response(200, json={"id": "draft", "requires_confirmation": True})
+
+    monkeypatch.setattr(httpx, "post", send)
+    monkeypatch.setattr(httpx, "get", lambda *a, **kw: pytest.fail("unexpected catalog request"))
+    assert media_cli.main([*args, "--validate"]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "valid": True, "submitted": False, "scope": "request_contract"}
+    for invalid in ([*args[:-1], '{"duration":1}'], ["prepare", "video", "--model", "not-registered"]):
+        with pytest.raises(SystemExit) as exc:
+            media_cli.main(invalid)
+        assert exc.value.code == 2
+        assert json.loads(capsys.readouterr().err)["error_code"] == "tool_input_invalid"
+    assert not calls
+    assert media_cli.main(args) != 0
+    assert len(calls) == 1
+    assert media_cli.main(args) == 0
+    assert len(calls) == 2 and calls[0] == calls[1]
+    assert calls[0][0].endswith("/v1/media/drafts")
+    assert calls[0][1]["references"][0]["project_path"] == "assets/duo.jpg"
