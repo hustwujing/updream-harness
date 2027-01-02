@@ -18,3 +18,5 @@ description: 为创作寻找图像或视频来源，辨别原片版本，或从�
 查看自有视频局部时，运行 `python -m sandbox_runtime.reference_frames FILE --start 4 --end 8 --count 6` 可得到该段的带时间标注采样图与音轨信息。根据任务调整时间，数字是抽样位置，不代表精确剪点。看不到图像时不要声称已看过动作。
 
 站内来源可用时，核对 B 站稿件使用 `python -m sandbox_runtime.reference_cli --video BV号 --page 2`。也能给 av 号或标准视频页，保留用户指定的分 P。先核对标题、作者、分集、CID 和时长，只有已选定并获准分析的片段才在原命令后加 `--prepare-clip CID 起始毫秒 结束毫秒`。这一步准备确认卡，不调用其他下载线路。收到项目文件后实际采样。静音分析预览不能说明原片无声，也不能直接当作正式生成素材。
+
+用户给出抖音、小红书分享链接或媒体直链时，先读[公开作品与媒体取用](references/sources.md)中 reference_links 的命令和回执说明。明确要下载公开作品时区分视频、封面和图集序号，核实实际解码结果。

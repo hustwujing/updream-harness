@@ -111,6 +111,9 @@ class SearchSources:
                 site=SITES[lookup.source]+('/video/' if lookup.source=='douyin' else '')
                 text=(f'site:{site} {text}。请检索公开的{PUBLIC_PAGES[lookup.source][1]}，'
                       f'引用至多{lookup.limit}个可直接访问的作品页，附原始标题和完整链接。')
+                if lookup.source in ('douyin','xiaohongshu'):
+                    text+=('仅使用网页检索工具的原始引用。优先标题与主题直接相关、可确认为单篇作品的条目。'
+                           '排除搜索页、聚合页、用户页与无关推荐。找不到则留空，数量不足不补齐。')
             elif lookup.source in SITES:
                 text='site:'+SITES[lookup.source]+' '+text
             elif lookup.source=='images':

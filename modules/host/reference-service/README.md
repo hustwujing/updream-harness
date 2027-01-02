@@ -89,3 +89,5 @@ The operator CLI uses the importer identity. Run `python -m sandbox_harness.serv
 ## Isolated release checks
 
 From the repository root, run `tests/run_reference_release_probe.py --environment MANIFEST` and `tests/run_reference_systemd_probe.py --environment MANIFEST` with the project Python, PYTHONPATH including src, tests and the repository, and bytecode generation disabled. The first uses disposable PostgreSQL, Redis and object data and runs the candidate as the service account. The second uses temporary systemd units with synthetic credentials. Neither selects a production service. Keep the real release and frozen bundle checks separate.
+
+Confirmed Bilibili analysis windows read the selected CID using the resolved video page as the source. The service pins the approved CDN address and validates byte ranges, size and source validators. The isolated PyAV reader requests numbered blocks and sees only the temporary MP4 or DASH video file. FFmpeg renders a silent preview, and ffprobe validates its duration. This requires the declared PyAV dependency in the service environment. No source URL is issued to the sandbox.

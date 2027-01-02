@@ -1106,6 +1106,10 @@
       "owner": "Reference Service",
       "target": "src/sandbox_harness/services/reference_service/sources.py"
     },
+    "src/sandbox_harness/services/reference_service/clip_ranges.py": {
+      "owner": "Reference Service",
+      "target": "src/sandbox_harness/services/reference_service/clip_ranges.py"
+    },
     "src/sandbox_harness/services/reference_service/video.py": {
       "owner": "Reference Service",
       "target": "src/sandbox_harness/services/reference_service/video.py"

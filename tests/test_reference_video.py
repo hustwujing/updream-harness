@@ -39,7 +39,7 @@ async def test_clip_silent_window_and_cache(tmp_path,monkeypatch):
     subprocess.run(['ffmpeg','-nostdin','-v','error','-f','lavfi','-i','color=red:s=160x90:d=1',
         '-f','lavfi','-i','color=blue:s=160x90:d=1','-filter_complex','concat=n=2:v=1:a=0',
         '-threads','1',str(video)],check=True,timeout=20)
-    async def source(url,target):
+    async def source(url,target,bvid,selection,allowed):
         target.write_bytes(video.read_bytes())
     monkeypatch.setattr(service,'download',source)
     q=ClipSelection(video='av42',page=2,cid=4,start_ms=1000,end_ms=2000)
@@ -68,7 +68,7 @@ async def test_clip_silent_window_and_cache(tmp_path,monkeypatch):
 
 async def test_refused_clip_not_replayed(tmp_path,monkeypatch):
     service,calls=reader(tmp_path,monkeypatch)
-    async def refuse(url,path):raise VideoError('video_source_rejected')
+    async def refuse(url,path,bvid,selection,allowed):raise VideoError('video_source_rejected')
     monkeypatch.setattr(service,'download',refuse)
     q=ClipSelection(video='av42',page=2,cid=4,start_ms=0,end_ms=1000)
     for _ in range(2):
@@ -121,3 +121,51 @@ async def test_clip_http_client_distinguishes_failure_stages(tmp_path,status,cod
     with pytest.raises(ReferenceUnavailable,match=code):
         async with client.export(request,1024):
             pytest.fail('no content on failure')
+
+
+async def test_station_range_seek_and_late_index(tmp_path,monkeypatch):
+    from sandbox_harness.services.reference_service import video
+    src=tmp_path/'movie.mp4'
+    subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','testsrc2=size=640x360:rate=25:duration=14',
+                    '-c:v','libx264','-threads','2','-g','25','-preset','ultrafast',str(src)],check=True)
+    movie=src.read_bytes()
+    ranges=[]
+    async def transport(self,request):
+        assert request.headers['referer']=='https://www.bilibili.com/video/BV13X4y1y7o9/'
+        start,end=map(int,request.headers['range'][6:].split('-'))
+        data=movie[start:end+1]
+        ranges.append((start,len(data)))
+        return httpx.Response(206,headers={'Content-Range':f'bytes {start}-{start+len(data)-1}/{len(movie)}'},
+                              stream=httpx.ByteStream(data))
+    monkeypatch.setattr(httpx.AsyncHTTPTransport,'handle_async_request',transport)
+    from unittest.mock import AsyncMock
+    monkeypatch.setattr(asyncio.get_running_loop(),'getaddrinfo',AsyncMock(return_value=[(0,0,0,'',('1.1.1.1',443))]))
+    service=VideoService(1)
+    part=ClipSelection(video='av42',cid=4,start_ms=8100,end_ms=9850)
+    target=tmp_path/'source'
+    await service.download('https://example.bilivideo.com/test.mp4',target,'BV13X4y1y7o9',part,lambda:True)
+    assert 0<sum(n for _,n in ranges)<len(movie)
+    assert len({start for start,n in ranges})==len(ranges)
+    assert await video.render(target,tmp_path/'out.mp4',part)
+
+
+@pytest.mark.parametrize('status,reason',[(403,'video_source_rejected'),(503,'video_unavailable'),(206,'video_range_invalid')])
+async def test_range_failure_releases_slot(tmp_path,monkeypatch,status,reason):
+    class NeverRead(httpx.AsyncByteStream):
+        async def aclose(self):
+            async with service.slots.acquire('range'):
+                pass
+        async def __aiter__(self):
+            raise AssertionError('unexpected body')
+            yield b''
+    async def transport(self,request):
+        return httpx.Response(status,headers={'Content-Range':'bytes 9-14/20'},stream=NeverRead())
+    monkeypatch.setattr(httpx.AsyncHTTPTransport,'handle_async_request',transport)
+    from unittest.mock import AsyncMock
+    monkeypatch.setattr(asyncio.get_running_loop(),'getaddrinfo',AsyncMock(return_value=[(0,0,0,'',('1.1.1.1',443))]))
+    service=VideoService(1)
+    part=ClipSelection(video='av42',cid=4,start_ms=0,end_ms=1000)
+    with pytest.raises(VideoError,match=reason):
+        await service.download('https://example.bilivideo.com/test.mp4',tmp_path/'new','BV13X4y1y7o9',part,lambda:True)
+    async with service.slots.acquire('download'):
+        pass

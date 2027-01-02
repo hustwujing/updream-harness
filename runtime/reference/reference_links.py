@@ -18,6 +18,7 @@ import uuid
 import zlib
 
 import httpx
+from .reference_posts import Post,approved
 from PIL import Image
 
 
@@ -30,7 +31,7 @@ FORMATS='mov,matroska,webm,mp3,wav,flac,ogg,aac,avi,mpegts'
 INPUT_OPTIONS=['-v','error','-protocol_whitelist','file','-format_whitelist',FORMATS,'-threads','1']
 PLATFORMS={'douyin.com':'douyin','iesdouyin.com':'douyin','xiaohongshu.com':'xiaohongshu',
            'xhslink.com':'xiaohongshu','bilibili.com':'bilibili','b23.tv':'bilibili'}
-IDENTITIES={'douyin':r'/(?:video|note)/([1-9][0-9]{0,18})/?',
+IDENTITIES={'douyin':r'/(?:share/)?(?:video|note)/([1-9][0-9]{0,18})/?',
             'xiaohongshu':r'/(?:explore|discovery/item)/([0-9a-fA-F]{24})/?',
             'bilibili':r'/(?:video|opus|read)/((?:av|cv)?[1-9][0-9]{0,18}|BV[0-9a-zA-Z]{10})/?'}
 
@@ -93,7 +94,18 @@ class Title(HTMLParser):
             self.parts.append(data)
 
 
-def page_metadata(url,data,meta):
+def platform_of(url):
+    host=urlsplit(url).hostname
+    return next((v for domain,v in PLATFORMS.items() if host==domain or host.endswith('.'+domain)),'web')
+
+
+def identity(url):
+    platform=platform_of(url)
+    match=re.fullmatch(IDENTITIES[platform],urlsplit(url).path) if platform in IDENTITIES else None
+    return (platform,match[1]) if match else None
+
+
+def page_metadata(url,data,meta,selection):
     parser=Title()
     parser.feed(data.decode('utf-8',errors='replace'))
     title=' '.join(''.join(parser.parts).split())
@@ -104,6 +116,12 @@ def page_metadata(url,data,meta):
     if (title and title.isprintable() and not re.search(
             r'([?=<>]|://|token|cookie|password|secret|bearer|[A-Za-z0-9_-]{36,})',title,re.I)):
         result['title']=title[:160]
+    if match and meta['platform'] in ('douyin','xiaohongshu'):
+        post=Post(meta['platform'],match[1])
+        post.feed(data.decode('utf-8',errors='replace'))
+        result.update(post.describe())
+        if selection is not None:
+            selection['location']=post.selected(selection['kind'],selection['item'])
     return result
 
 
@@ -124,10 +142,15 @@ async def gzip_page(response,target,cap):
     raise LinkError('reference_download_incomplete')
 
 
-async def fetch(url,target,transport):
+async def fetch(url,target,client,*,selection=None,cdn=None):
     url=public_url(url)
-    async with asyncio.timeout(60), transport as client:
+    original=identity(url)
+    async with asyncio.timeout(60):
         for redirects in range(4):
+            if cdn:
+                require(approved(cdn,url),'reference_media_origin_denied')
+            elif original and identity(url) and identity(url)!=original:
+                raise LinkError('reference_post_changed')
             request=httpx.Request('GET',url,headers={'Accept-Encoding':'identity','User-Agent':'Vela/1.0'})
             request.extensions['timeout']=httpx.Timeout(15,connect=5).as_dict()
             response=await client.handle_async_request(request)
@@ -137,12 +160,16 @@ async def fetch(url,target,transport):
                     require(redirects<3 and location,'reference_redirect_invalid')
                     url=public_url(urljoin(url,location))
                     continue
+                if cdn and response.status_code==410:
+                    raise LinkError('reference_media_expired')
                 if response.status_code in (401,403,407,412,429,451):
                     raise LinkError('reference_link_denied')
                 require(response.status_code==200,'reference_link_unavailable')
                 encoding=response.headers.get('content-encoding','identity').lower()
                 mime=response.headers.get('content-type','').split(';',1)[0].strip().lower()
                 web=mime in ('text/html','application/xhtml+xml')
+                require(not (web and cdn),'reference_media_unavailable')
+                require(not (selection and not web),'reference_post_unavailable')
                 require(encoding=='identity' or (web and encoding=='gzip'),'reference_encoding_unavailable')
                 require(web or mime.startswith(('image/','video/','audio/')) or mime=='application/octet-stream',
                         'reference_format_unsupported')
@@ -164,11 +191,11 @@ async def fetch(url,target,transport):
                             break
                 require(length and (web or declared is None or length==int(declared)),'reference_download_incomplete')
                 host=urlsplit(url).hostname
-                platform=next((v for domain,v in PLATFORMS.items() if host==domain or host.endswith('.'+domain)),'web')
+                platform=platform_of(url)
                 result=dict(host=host,platform=platform,redirects=redirects)
                 if web:
                     target.seek(0)
-                    return page_metadata(url,target.read(cap),result)
+                    return page_metadata(url,target.read(cap),result,selection)
                 return result
             finally:
                 await response.aclose()
@@ -256,11 +283,44 @@ def publish(source,suffix):
     return destination
 
 
-async def obtain(url=None,*,reuse=None,sha256=None,start=None,end=None,transport=None):
+async def post_media(url,target,client,kind,item):
+    platform=platform_of(url)
+    require(platform in ('douyin','xiaohongshu'),'reference_post_unavailable')
+    original=None
+    previous=None
+    for attempt in range(2):
+        selection=dict(kind=kind,item=item)
+        target.seek(0)
+        target.truncate()
+        page=await fetch(url,target,client,selection=selection)
+        key=page.get('resource_id')
+        require(page['platform']==platform and key,'reference_post_unavailable')
+        require(not original or original==key,'reference_post_changed')
+        original=key
+        location=selection.get('location')
+        require(location,'reference_media_unavailable')
+        require(location!=previous,'reference_media_expired')
+        previous=location
+        target.seek(0)
+        target.truncate()
+        try:
+            await fetch(location,target,client,cdn=platform)
+        except LinkError as exc:
+            if not attempt and exc.args==('reference_media_expired',):
+                continue
+            raise
+        return dict(platform=platform,resource_id=key,selection=kind,item=item,refreshed=bool(attempt),
+                    redirects=page['redirects'],title=page.get('title',''),author=page.get('author',''))
+
+
+async def obtain(url=None,*,reuse=None,sha256=None,start=None,end=None,transport=None,media=None,item=1):
     window=start is not None or end is not None
     require(not window or (start is not None and end is not None and math.isfinite(start)
             and math.isfinite(end) and 0<=start<end and end-start<=300),'reference_window_invalid')
     require(bool(url)!=bool(reuse) and bool(reuse)==bool(sha256),'reference_input_invalid')
+    require((media is None or (url and media in ('image','cover','video'))) and
+            (item==1 or (media=='image' and 1<=item<=32)),'reference_input_invalid')
+    requested=media
     cleanup=[]
     try:
         if url:
@@ -275,11 +335,15 @@ async def obtain(url=None,*,reuse=None,sha256=None,start=None,end=None,transport
             source=allocate('temporary','.bin')
             with source.open('x+b') as target:
                 cleanup.append(source)
-                meta=await fetch(url,target,transport)
+                async with transport as client:
+                    meta=(await post_media(url,target,client,requested,item) if requested
+                          else await fetch(url,target,client))
             if meta.get('kind')=='page':
                 return meta
             meta['reused']=False
         media,suffix=inspect(source)
+        if requested:
+            require(media['kind']==('video' if requested=='video' else 'image'),'reference_media_kind_mismatch')
         if window:
             target=allocate('temporary','.mp4')
             require(not target.exists() and not target.is_symlink(),'reference_storage_invalid')
@@ -324,13 +388,15 @@ def main(argv=None):
     group.add_argument('--url')
     group.add_argument('--stdin',action='store_true')
     group.add_argument('--reuse',type=Path)
+    parser.add_argument('--media',choices=['video','cover','image'])
+    parser.add_argument('--item',type=int,default=1)
     parser.add_argument('--sha256')
     parser.add_argument('--start',type=float)
     parser.add_argument('--end',type=float)
     try:
         args=parser.parse_args(argv)
         url=sys.stdin.readline(4098).strip() if args.stdin else args.url
-        value=asyncio.run(obtain(url,reuse=args.reuse,sha256=args.sha256,start=args.start,end=args.end))
+        value=asyncio.run(obtain(url,reuse=args.reuse,sha256=args.sha256,start=args.start,end=args.end,media=args.media,item=args.item))
     except Exception as exc:
         code=exc.args[0] if isinstance(exc,LinkError) else 'reference_media_unavailable'
         print(json.dumps(dict(error_code=code)))

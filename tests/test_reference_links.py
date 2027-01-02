@@ -203,3 +203,100 @@ async def test_short_link_gzip_page_bounded(workspace,data,mime,valid):
     else:
         with pytest.raises(links.LinkError,match='reference_encoding_unavailable'):
             await call
+
+
+@pytest.mark.parametrize('platform,ident,base,cdn',[
+ ('douyin','81234567890','https://www.douyin.com/video/','v.example.douyinvod.com'),
+ ('xiaohongshu','ab12'*6,'https://www.xiaohongshu.com/explore/','cdn.xhscdn.com')])
+async def test_selected_social_page_metadata_and_confirmed_media(workspace,platform,ident,base,cdn):
+    image=BytesIO()
+    Image.new('RGB',(48,32),'blue').save(image,'PNG')
+    calls=[]
+    async def reply(req):
+        calls.append(req.url.host)
+        if req.url.host==cdn:
+            return httpx.Response(200,content=image.getvalue(),headers={'content-type':'image/png'})
+        row={'@type':'VideoObject','identifier':ident,'name':'paper','author':{'name':'artist'},
+             'contentUrl':f'https://{cdn}/movie.mp4?secret=1','thumbnailUrl':f'https://{cdn}/frame.png?secret=2'}
+        return httpx.Response(200,content='<script type="application/ld+json">'+json.dumps(row)+'</script>',
+                              headers={'content-type':'text/html'})
+    meta=await links.obtain(base+ident,transport=httpx.MockTransport(reply))
+    assert len(calls)==1 and meta['title']=='paper' and meta['author']=='artist'
+    assert meta['video_available'] and not meta['media_verified'] and 'secret' not in json.dumps(meta)
+    receipt=await links.obtain(base+ident,media='cover',transport=httpx.MockTransport(reply))
+    assert receipt['kind']=='image' and receipt['resource_id']==ident and receipt['width']==48
+    assert len(calls)==3 and 'secret' not in json.dumps(receipt)
+    with pytest.raises(links.LinkError):
+        await links.obtain(base+ident,media='video',transport=httpx.MockTransport(reply))
+
+
+async def test_selected_note_gallery_refresh_exact_identity(workspace):
+    ident='abcd'*6
+    url='https://www.xiaohongshu.com/explore/'+ident
+    image=BytesIO()
+    Image.new('RGB',(34,24),'green').save(image,'PNG')
+    calls=[]
+    async def reply(req):
+        calls.append(req.url.path)
+        if req.url.host=='www.xiaohongshu.com':
+            images=[{'urlDefault':'https://i.xhscdn.com/one'},
+                    {'urlDefault':'https://i.xhscdn.com/'+('expired' if len(calls)==1 else 'renewed')}]
+            data={'note':{'noteDetailMap':{ident:{'note':{'noteId':ident,'imageList':images}}}}}
+            return httpx.Response(200,text='<script>window.__INITIAL_STATE__='+json.dumps(data)+'</script>',
+                                  headers={'content-type':'text/html'})
+        if req.url.path=='/expired':return httpx.Response(410)
+        return httpx.Response(200,content=image.getvalue(),headers={'content-type':'image/png'})
+    result=await links.obtain(url,media='image',item=2,transport=httpx.MockTransport(reply))
+    assert result['refreshed'] and result['width']==34 and calls[1::2]==['/expired','/renewed']
+
+
+@pytest.mark.parametrize('status',[403,500])
+async def test_public_video_never_retries_denials(workspace,status):
+    calls=[]
+    async def reply(req):
+        calls.append(1)
+        if len(calls)>1:return httpx.Response(status)
+        data={'aweme_id':'123456','video':{'play_addr':{'url_list':['https://v.douyinvod.com/test']}}}
+        return httpx.Response(200,text='<script type="application/json">'+json.dumps(data)+'</script>',
+                              headers={'content-type':'text/html'})
+    with pytest.raises(links.LinkError):
+        await links.obtain('https://www.douyin.com/video/123456',media='video',transport=httpx.MockTransport(reply))
+    assert len(calls)==2
+
+
+@pytest.mark.parametrize('ident,host',[('123457','v.douyinvod.com'),('123456','douyinvod.com.evil.com')])
+async def test_never_read_recommended_item_or_foreign_cdn(workspace,ident,host):
+    calls=[]
+    async def reply(req):
+        calls.append(1)
+        data={'aweme_id':ident,'video':{'play_addr':{'url_list':['https://'+host+'/test']}}}
+        return httpx.Response(200,text='<script type="application/json">'+json.dumps(data)+'</script>',
+                              headers={'content-type':'text/html'})
+    with pytest.raises(links.LinkError):
+        await links.obtain('https://www.douyin.com/video/123456',media='video',transport=httpx.MockTransport(reply))
+    assert len(calls)==1
+
+
+@pytest.mark.parametrize('platform',['douyin','xiaohongshu'])
+async def test_public_video_to_verified_clip_and_reuse(workspace,platform):
+    movie=workspace/'clip.mp4'
+    subprocess.run(['ffmpeg','-nostdin','-v','error','-f','lavfi','-i','color=green:s=160x90:d=3',
+                    '-threads','1',str(movie)],check=True,timeout=10)
+    if platform=='douyin':
+        url='https://www.douyin.com/video/1234567'
+        metadata={'aweme_id':'1234567','video':{'play_addr':{'url_list':['https://v.douyinvod.com/video.mp4']}}}
+    else:
+        note='ac1f'*6
+        url='https://www.xiaohongshu.com/explore/'+note
+        metadata={'noteId':note,'video':{'media':{'stream':{'h264':[{'masterUrl':'https://v.xhscdn.com/a.mp4'}]}}}}
+    calls=[]
+    async def reply(request):
+        calls.append(1)
+        if len(calls)==1:
+            return httpx.Response(200,headers={'content-type':'text/html'},
+                text='<script type="application/json">'+json.dumps(metadata)+'</script>')
+        return httpx.Response(200,headers={'content-type':'video/mp4'},content=movie.read_bytes())
+    result=await links.obtain(url,media='video',start=1,end=2,transport=httpx.MockTransport(reply))
+    assert result['media_verified'] and result['duration_seconds']==pytest.approx(1,.05)
+    reused=await links.obtain(reuse=Path(result['path']),sha256=result['sha256'])
+    assert reused['reused'] and len(calls)==2

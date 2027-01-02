@@ -145,7 +145,7 @@ def test_read_catalog_over_http(tmp_path,monkeypatch):
                 assert params['cids']==4
                 return {'aigc_material_map':{'4':{'download_url':'https://example.bilivideo.com/test.mp4'}}}
             downloads=[]
-            async def media(self,url,target):
+            async def media(self,url,target,bvid,selection,allowed):
                 downloads.append(1)
                 subprocess.run(['ffmpeg','-nostdin','-v','error','-f','lavfi','-i','color=blue:s=160x90:d=2',
                     '-threads','1','-f','mp4',str(target)],check=True,timeout=12)

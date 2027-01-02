@@ -332,3 +332,10 @@ async def test_xiaohongshu_keeps_only_linked_notes_without_assuming_video():
     assert results==[dict(url=site+'/explore/'+note,title='参考',kind='page'),
                      dict(url=site+'/discovery/item/'+other,title='参考',kind='page')]
     assert len(calls)==1
+
+
+@pytest.mark.parametrize('source,site',[('douyin','www.douyin.com/video/'),('xiaohongshu','www.xiaohongshu.com')])
+def test_social_discovery_asks_for_cited_post_titles(source,site):
+    body=json.loads(SearchSources(web_key='fixture').request(Lookup(source=source,query='云海',limit=3)).content)
+    assert 'site:'+site in body['input'] and '云海' in body['input']
+    assert '原始标题' in body['input'] and '不补齐' in body['input']
