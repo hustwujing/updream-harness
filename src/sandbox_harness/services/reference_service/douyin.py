@@ -141,7 +141,7 @@ def rank(query,results,limit):
         if not primary and not by_author:
             continue
         coverage=sum(match_strength(k,words) for k in keywords[1:])
-        if not primary and len(keywords)>1 and not coverage:
+        if len(keywords)>1 and not coverage:
             continue
         score=(primary or .95,coverage,match_strength(keywords[0],terms(title.partition('#')[0])))
         if not primary:

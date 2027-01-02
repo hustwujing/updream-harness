@@ -363,7 +363,7 @@ def douyin_search(items):
 
 async def test_rank_douyin_after_identity_verification_and_before_limit():
     checked=[]
-    titles=['人物和猫','非遗手工课','烟火大会','打铁花','镜头中的打铁花 #非遗 #烟火','不相关']
+    titles=['人物和猫','非遗手工课','烟火大会','打铁花 #非遗','镜头中的打铁花 #非遗 #烟火','不相关']
     async def reply(req):
         if req.method=='POST':
             checked.append('search')
@@ -473,7 +473,7 @@ async def test_douyin_collection_extracts_only_individually_titled_work_links():
         assert not req.url.query and 'authorization' not in req.headers
         return httpx.Response(200,headers={'content-type':'text/html; charset=utf-8'},text="""
         <title>打铁花</title><a href="/video/89">00:26</a>
-        <a href="https://www.douyin.com/video/89?extra=tracking"><b>打铁花</b> 演出</a>
+        <a href="https://www.douyin.com/video/89?extra=tracking"><b>打铁花</b> 非遗演出</a>
         <a href="/video/90">宠物</a>打铁花
         <a href="https://evil.example/video/91">打铁花</a>
         <a href="https://www.douyin.com/video/92">打铁花 非遗</a>
@@ -484,8 +484,8 @@ async def test_douyin_collection_extracts_only_individually_titled_work_links():
         <script>let url="https://www.douyin.com/video/97";</script>""")
     hits=await SearchSources(web_key='test',transport=httpx.MockTransport(reply)).lookup(
         Lookup(query='打铁花 非遗',source='douyin',limit=3))
-    assert [x['url'] for x in hits]==['https://www.douyin.com/video/92','https://www.douyin.com/video/89']
-    assert [x['title'] for x in hits]==['打铁花 非遗','打铁花 演出']
+    assert [x['url'] for x in hits]==['https://www.douyin.com/video/89','https://www.douyin.com/video/92']
+    assert [x['title'] for x in hits]==['打铁花 非遗演出','打铁花 非遗']
     assert calls==['llmapi.bilibili.co','www.douyin.com']
 
 
@@ -505,3 +505,12 @@ async def test_douyin_collection_bounds_and_failed_sibling():
         Lookup(query='纸船',source='douyin',limit=3))
     assert hits==[{'title':'纸船教程','url':'https://www.douyin.com/video/600'}]
     assert len(seen)==3
+
+
+def test_douyin_does_not_pad_compound_queries_with_subject_only_hits():
+    from sandbox_harness.services.reference_service.douyin import rank
+    rows=[('1',('杭州西湖风光','')),('2',('西湖日落','')),('3',('西湖日出','')),('4',('海边日落',''))]
+    assert [x['title'] for x in rank('西湖 日落',rows,3)]==['西湖日落']
+    assert not rank('西湖 夜景',rows,3)
+    assert len(rank('西湖',rows,3))==3
+    assert not rank('西湖 日落',[('1',('西湖风光','旅行者'))],1)

@@ -109,15 +109,19 @@ class SearchSources:
                 raise SourceFailure('reference_source_unconfigured')
             text=lookup.query
             if lookup.source in PUBLIC_PAGES:
-                site=SITES[lookup.source]+('/video/' if lookup.source=='douyin' else '')
-                count=douyin.pool_size(lookup.limit) if lookup.source=='douyin' else lookup.limit
-                text=(f'site:{site} {text}。请检索公开的{PUBLIC_PAGES[lookup.source][1]}，'
-                      f'引用至多{count}个可直接访问的作品页，附原始标题和完整链接。')
-                if lookup.source in ('douyin','xiaohongshu'):
-                    if lookup.source=='douyin':
-                        text+='以首个主题短语为重点。检索时保留完整主题词，使用简短关键词。允许引用包含作品列表的抖音 /shipin/ 主题页。仅列标题和来源，不写介绍。'
-                    text+=('仅使用网页检索工具的原始引用。优先标题与主题直接相关、可确认为单篇作品的条目。'
-                           '排除搜索页、聚合页、用户页与无关推荐。找不到则留空，数量不足不补齐。')
+                site=SITES[lookup.source]
+                if lookup.source=='douyin':
+                    text=(f'site:{site} {text}。在抖音检索完整主题，保留主体和后面的限定词，'
+                          '优先按组合短语查找，同时匹配地点、人物或动作等限定。'
+                          f'仅引用真实作品页 site:{site}/video/ 或包含相关作品的 /shipin/ 主题页。'
+                          f'最多 {douyin.pool_size(lookup.limit)} 条，仅列原始标题与结构化网页引用。'
+                          '排除用户页及搜索页。无关结果不补齐。')
+                else:
+                    text=(f'site:{site} {text}。请检索公开的{PUBLIC_PAGES[lookup.source][1]}，'
+                          f'引用至多{lookup.limit}个可直接访问的作品页，附原始标题和完整链接。')
+                    if lookup.source=='xiaohongshu':
+                        text+=('仅使用网页检索工具的原始引用。优先标题与主题直接相关、可确认为单篇作品的条目。'
+                               '排除搜索页、聚合页、用户页与无关推荐。找不到则留空，数量不足不补齐。')
             elif lookup.source in SITES:
                 text='site:'+SITES[lookup.source]+' '+text
             elif lookup.source=='images':
