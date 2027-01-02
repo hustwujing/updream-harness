@@ -37,6 +37,7 @@ def test_tool_and_skill_only_in_opt_in(variants):
                     assert ('site-packages/sandbox_runtime/reference_frames.py' in archive.getnames())==enabled
                     assert ('site-packages/sandbox_runtime/reference_links.py' in archive.getnames())==enabled
                     assert ("site-packages/sandbox_runtime/reference_posts.py" in archive.getnames())==enabled
+                    assert ("site-packages/sandbox_runtime/reference_images.py" in archive.getnames())==enabled
                 if not code:
                     assert (b'vela-reference' in archive.extractfile('instructions.txt').read())==enabled
                     assert (b'vela-reference' in archive.extractfile('runtime_guidance.txt').read())==enabled

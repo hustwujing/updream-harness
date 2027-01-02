@@ -10,7 +10,8 @@ import httpx
 from fastapi import HTTPException
 
 MAX_PAGE=1024*1024
-MAX_COLLECTIONS=3
+MAX_COLLECTIONS=6
+FIRST_COLLECTIONS=3
 CHECK_SECONDS=7
 
 
@@ -182,7 +183,9 @@ async def inspect(number,transport,capacity,stop,allowed,*,collection=False):
                     return None
                 data.extend(chunk)
         page=data.decode('utf-8')
-        return collection_rows(page) if collection else description(page,number)
+        if collection:
+            return collection_rows(page) if '<html' in page.lower() or '<a ' in page.lower() else None
+        return description(page,number)
     except (ValueError,TypeError,AttributeError,RecursionError,httpx.HTTPError,TimeoutError,OSError,HTTPException):
         return None
     finally:
@@ -210,28 +213,43 @@ async def verify(lookup,entries,transport,capacity,allowed):
         return []
     stop=asyncio.Event()
     width=min(3,capacity.limits['web'])
-    checked={}
+    completed={}
 
     async def read_batch(numbers,collection):
         for pos in range(0,len(numbers),width):
             if stop.is_set() or not allowed():
                 return
             group=numbers[pos:pos+width]
-            values=await asyncio.gather(*(inspect(n,transport,capacity,stop,allowed,
-                                                  collection=collection) for n in group))
-            for number,value in zip(group,values):
-                if collection and value:
-                    for key,row in value.items():
-                        checked.setdefault(key,row)
-                elif not collection and value is not None:
-                    checked[number]=value
+            async def read_one(n):
+                value=await inspect(n,transport,capacity,stop,allowed,collection=collection)
+                if value is not None:
+                    completed[collection,n]=value
+            await asyncio.gather(*(read_one(n) for n in group))
+
+    def listed_videos():
+        rows={}
+        for group in groups:
+            for key,row in completed.get((True,group),{}).items():
+                rows.setdefault(key,row)
+        return rows
 
     try:
         async with asyncio.timeout(CHECK_SECONDS):
-            await read_batch(list(groups),True)
-            await read_batch([n for n in videos if n not in checked],False)
+            collections=list(groups)
+            await read_batch(collections[:FIRST_COLLECTIONS],True)
+            listed=listed_videos()
+            if (len(groups)>FIRST_COLLECTIONS and len(completed)==FIRST_COLLECTIONS
+                    and not rank(lookup.query,listed.items(),1)):
+                await read_batch(collections[FIRST_COLLECTIONS:],True)
+                listed=listed_videos()
+            await read_batch([n for n in videos if n not in listed],False)
     except TimeoutError:
         pass
-    if not checked or not allowed():
+    if not completed or not allowed():
         return None
+    # One slow page must not discard a completed sibling. Preserve citation order.
+    checked=listed_videos()
+    for number in videos:
+        if (False,number) in completed:
+            checked[number]=completed[False,number]
     return rank(lookup.query,checked.items(),lookup.limit)

@@ -67,3 +67,14 @@ describe('research citations',()=>{
   expect(b.read().text).toBe('B');
  });
 });
+
+it('separates note pages from official share links and rejects other paths',()=>{
+ const key='ae'.repeat(12);
+ const urls=['https://www.rednote.com/en/discovery/item/'+key,'https://xhslink.cn/o/Abcde123456',
+  'https://xhslink.com/a/Abcde123456','https://xhslink.cn/user/Abcde123456',
+  'https://xhslink.cn.user.org/o/Abcde123456','https://www.rednote.com/en/profile/'+key,
+  'https://xhslink.cn/o/Abcde123456?private=1'];
+ const value=readSourceResult(group('xiaohongshu'),reply('xiaohongshu',urls.map(url=>({url,title:'图文',kind:'page'}))));
+ expect(value.items.map(item=>item.url)).toEqual(urls.slice(0,3));
+ expect(value.items.map(item=>item.label)).toEqual(['笔记页','分享短链','分享短链']);
+});

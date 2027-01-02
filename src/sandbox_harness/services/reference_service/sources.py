@@ -90,8 +90,40 @@ def candidates(source, document):
     # Apply the result limit only after the final answer's references get a chance.
     for part in document['output']:
         if part.get('type')=='web_search_call':
-            for ref in optional_items(part.get('action') or {},'sources'):
+            action=part.get('action') or {}
+            for ref in optional_items(action,'sources'):
                 yield ref.get('url'),ref.get('title')
+            if source in ('douyin','xiaohongshu','images') and action.get('type')=='open_page':
+                yield action.get('url'),action.get('title')
+
+
+def note_identity(parsed):
+    host=parsed.hostname
+    if host in ('www.xiaohongshu.com','www.rednote.com'):
+        prefix=r'(?:[a-z]{2}/)?' if host=='www.rednote.com' else ''
+        match=re.fullmatch('/'+prefix+r'(?:explore|discovery/item)/([a-fA-F0-9]{24})/?',parsed.path)
+        if match:
+            return match[1].lower()
+    if host in ('xhslink.cn','xhslink.com') and re.fullmatch(r'/[ao]/[A-Za-z0-9_-]{6,32}/?',parsed.path):
+        return host+parsed.path.rstrip('/')
+    return None
+
+
+def image_sources(results,pages,limit):
+    # Preserve citation order within each tier; a single gallery cannot monopolize a tier.
+    out=[]
+    for tier in (results,pages):
+        hosts=set()
+        later=[]
+        for url,row in tier.items():
+            host=urlsplit(url).hostname
+            if host in hosts:
+                later.append(row)
+            else:
+                hosts.add(host)
+                out.append(row)
+        out.extend(later)
+    return out[:limit]
 
 
 class SearchSources:
@@ -111,21 +143,23 @@ class SearchSources:
             if lookup.source in PUBLIC_PAGES:
                 site=SITES[lookup.source]
                 if lookup.source=='douyin':
-                    text=(f'site:{site} {text}。在抖音检索完整主题，保留主体和后面的限定词，'
-                          '优先按组合短语查找，同时匹配地点、人物或动作等限定。'
-                          f'仅引用真实作品页 site:{site}/video/ 或包含相关作品的 /shipin/ 主题页。'
-                          f'最多 {douyin.pool_size(lookup.limit)} 条，仅列原始标题与结构化网页引用。'
-                          '排除用户页及搜索页。无关结果不补齐。')
+                    joined=''.join(text.split()) if all(not w.isascii() for w in text.split()) else text
+                    text=(f'site:{site}/shipin/ {joined}。检索抖音视频，先查询完整短语，再考虑同义表达。'
+                          f'保留检索词「{lookup.query}」的主体和限定条件。仅收录有单条视频链接的主题页'
+                          f'或原视频页 site:{site}/video/ 。排除图文、用户和搜索页。'
+                          f'最多 {douyin.pool_size(lookup.limit)} 条，仅列原始标题与网页引用，无关结果不补齐。')
                 else:
                     text=(f'site:{site} {text}。请检索公开的{PUBLIC_PAGES[lookup.source][1]}，'
                           f'引用至多{lookup.limit}个可直接访问的作品页，附原始标题和完整链接。')
                     if lookup.source=='xiaohongshu':
-                        text+=('仅使用网页检索工具的原始引用。优先标题与主题直接相关、可确认为单篇作品的条目。'
+                        text+=('也可使用 www.rednote.com 的公开单篇笔记和 xhslink.com 或 xhslink.cn 官方分享短链。'
+                               '仅使用网页检索工具的原始引用。优先标题与主题直接相关、可确认为单篇作品的条目。'
                                '排除搜索页、聚合页、用户页与无关推荐。找不到则留空，数量不足不补齐。')
             elif lookup.source in SITES:
                 text='site:'+SITES[lookup.source]+' '+text
             elif lookup.source=='images':
-                text=(f'检索公开图片：{text}。最多 {lookup.limit} 项，每项仅给简短标题和检索来源引用。'
+                text=(f'检索公开图片：{text}。从不同发布者中选取，优先原始发布机构、公共图库和带有正文照片的图集。'
+                      f'需要 {lookup.limit} 项，候选最多 {min(24,lookup.limit*3)} 项，每项仅给简短标题和检索来源引用。'
                       '优先引用已核实的原图链接，没有直链则引用来源页。不要生成或推测图片地址。')
             return httpx.Request('POST','https://llmapi.bilibili.co/v1/responses',
                 headers={'Authorization':'Bearer '+self.web_key.get_secret_value()},
@@ -211,9 +245,15 @@ class SearchSources:
                 if not url:
                     continue
                 parsed=urlsplit(url)
-                if lookup.source in SITES and parsed.hostname!=SITES[lookup.source]:
+                if lookup.source=='xiaohongshu':
+                    identity=note_identity(parsed)
+                    if not identity or identity in note_ids:
+                        continue
+                    note_ids.add(identity)
+                    url=url.rstrip('/')
+                elif lookup.source in SITES and parsed.hostname!=SITES[lookup.source]:
                     continue
-                if lookup.source in PUBLIC_PAGES:
+                elif lookup.source in PUBLIC_PAGES:
                     if not re.fullmatch(PUBLIC_PAGES[lookup.source][0]+'/?',parsed.path):
                         continue
                     url=url.removesuffix('/')
@@ -222,21 +262,19 @@ class SearchSources:
                 name=html.unescape(re.sub('<[^>]*>','',title[:500])) if isinstance(title,str) else ''
                 result=dict(url=url,title=' '.join(name.split())[:160] or parsed.hostname)
                 if lookup.source=='xiaohongshu':
-                    note=url.rsplit('/',1)[-1].lower()
-                    if note in note_ids:
-                        continue
-                    note_ids.add(note)
                     result['kind']='page'
                 if lookup.source=='images':
                     if not parsed.path.lower().endswith(IMAGE_EXTENSIONS):
-                        if len(pages)<lookup.limit:
+                        if len(pages)<min(60,lookup.limit*4):
                             pages[url]=dict(result,kind='page')
                         continue
                     result['kind']='image_link'
                 found[url]=result
-                if len(found)>=lookup.limit:
+                if len(found)>=(min(60,lookup.limit*4) if lookup.source=='images' else lookup.limit):
                     break
-            return [*found.values(),*pages.values()][:lookup.limit]
+            if lookup.source=='images':
+                return image_sources(found,pages,lookup.limit)
+            return list(found.values())
         except (ValueError,AttributeError,TypeError,RecursionError):
             raise SourceFailure('reference_invalid_response') from None
         except (httpx.ConnectTimeout,httpx.ConnectError,httpx.PoolTimeout):

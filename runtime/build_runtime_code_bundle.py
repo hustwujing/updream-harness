@@ -35,6 +35,7 @@ def build(output_dir: Path, signing_key: Path, *, with_reference: bool = False) 
             ROOT / "runtime/reference/reference_cli.py").read_bytes()
         files["site-packages/sandbox_runtime/reference_links.py"] = (ROOT / "runtime/reference/reference_links.py").read_bytes()
         files["site-packages/sandbox_runtime/reference_posts.py"] = (ROOT / "runtime/reference/reference_posts.py").read_bytes()
+        files["site-packages/sandbox_runtime/reference_images.py"] = (ROOT / "runtime/reference/reference_images.py").read_bytes()
         files["site-packages/sandbox_runtime/reference_frames.py"] = (ROOT / "runtime/reference/reference_frames.py").read_bytes()
     shared = set(SHARED_MODULES)
     for name in SHARED_MODULES:

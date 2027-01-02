@@ -408,3 +408,92 @@ async def test_partial_nested_post_cannot_supply_video_for_requested_work(worksp
     body=('<script>window.__INITIAL_STATE__='+json.dumps(data)+'</script>').encode()
     result=await links.obtain('https://www.xiaohongshu.com/explore/'+key,transport=transport(body,'text/html'))
     assert result['title']=='selected' and not result.get('video_available')
+
+
+async def test_web_page_candidates_are_explicit_stable_and_redacted(workspace):
+    requests=[]
+    pic=BytesIO()
+    Image.new('RGB',(800,600),'green').save(pic,'PNG')
+    async def reply(req):
+        requests.append(req.url.host)
+        if req.url.host=='cdn.example.org':
+            assert req.url.path=='/main.png' and req.url.query==b'v=private'
+            return httpx.Response(200,headers={'content-type':'image/png'},content=pic.getvalue())
+        tags=['<img width="1" height="1" src="/pixel.gif">',
+              '<img alt="Mountains" data-original="//cdn.example.org/main.png?v=private" src="small.png">',
+              '<img srcset="/wide.jpg 1200w, /mid.jpg 600w" src="low.jpg">',
+              '<img src="http://127.0.0.1/no.jpg"><img src="data:image/svg+xml,blocked">',
+              '<meta property="og:image" content="https://cdn.example.org/main.png?v=private">',
+              '<a href="original.jpeg">Download</a>']
+        if len(requests)>1:tags.reverse()
+        return httpx.Response(200,headers={'content-type':'text/html'},text=''.join(tags))
+    url='https://page.example.org/story/index.html'
+    result=await links.obtain(url,transport=httpx.MockTransport(reply))
+    assert len(requests)==1 and not result['media_verified']
+    candidates=result['images']
+    assert len(candidates)==3 and 'private' not in json.dumps(result)
+    image=next(x for x in candidates if x['host']=='cdn.example.org')
+    assert image['alt']=='Mountains' and len(image['id'])==64
+    assert any(v.get('width_hint')==1200 for v in candidates)
+    out=await links.obtain(url,image_id=image['id'],transport=httpx.MockTransport(reply))
+    assert out['width']==800 and out['height']==600 and out['selected_image']==image['id']
+    assert requests==['page.example.org','page.example.org','cdn.example.org']
+    assert 'private' not in json.dumps(out)
+
+
+async def test_web_image_rejects_replacement_and_foreign_page(workspace):
+    paths=[]
+    async def reply(req):
+        paths.append(req.url.path)
+        path='new.jpg' if len(paths)>2 else 'original.jpg'
+        return httpx.Response(200,headers={'content-type':'text/html'},text=f'<img src="/{path}">')
+    async def read(path,**opts):
+        return await links.obtain('https://example.org'+path,transport=httpx.MockTransport(reply),**opts)
+    result=await read('/one')
+    item=result['images'][0]['id']
+    for route in ['/two','/one']:
+        with pytest.raises(links.LinkError,match='reference_image_changed'):
+            await read(route,image_id=item)
+    assert paths==['/one','/two','/one']
+
+
+@pytest.mark.parametrize('status,code',[(403,'reference_link_denied'),(500,'reference_link_unavailable'),(200,'reference_image_invalid')])
+async def test_web_image_no_fallback_or_html_publication(workspace,status,code):
+    calls=[]
+    async def reply(req):
+        calls.append(req.url.path)
+        if req.url.path=='/page':
+            return httpx.Response(200,headers={'content-type':'text/html'},text='<img src="/a.jpg"><img src="/b.jpg">')
+        return httpx.Response(status,headers={'content-type':'text/html'},text='redirect to login')
+    url='https://example.org/page'
+    result=await links.obtain(url,transport=httpx.MockTransport(reply))
+    with pytest.raises(links.LinkError,match=code):
+        await links.obtain(url,image_id=result['images'][0]['id'],transport=httpx.MockTransport(reply))
+    assert calls==['/page','/page','/a.jpg']
+    assert not (workspace/'project/work').exists()
+
+
+def test_pasted_mobile_share_must_have_one_official_link():
+    assert links.share_text('小红书 笔记 http://xhslink.cn/o/Abc1234567 复制后打开')=='http://xhslink.cn/o/Abc1234567'
+    assert links.share_text('分享 https://www.xiaohongshu.com/explore/'+'a'*24+'?k=secret&b=1。').endswith('?k=secret&b=1')
+    for s in ['分享 https://xhslink.com.evil.org/a/x', '两个 https://xhslink.cn/o/abcd https://xhslink.cn/o/efgh']:
+        with pytest.raises(links.LinkError):links.share_text(s)
+
+
+async def test_rednote_official_localized_path_keeps_note_identity(workspace):
+    key='ab'*12
+    data={'note':{'noteDetailMap':{key:{'note':{'title':'test','imageList':[{'urlDefault':'https://i.xhscdn.com/test.jpg'}]}}}}}
+    body=('<script>window.__INITIAL_STATE__='+json.dumps(data)+'</script>').encode()
+    result=await links.obtain('https://www.rednote.com/en/discovery/item/'+key,transport=transport(body,'text/html'))
+    assert result['platform']=='xiaohongshu' and result['resource_id']==key and result['available_images']==[1]
+    assert 'images' not in result
+
+
+async def test_page_images_prefer_article_photo_over_other_story_thumbnails(workspace):
+    body=('<a href="other.html"><img width="150" alt="photo" src="elsewhere.jpg"></a>'
+          '<img src="icon.png" width="94"><p><img src="photo.jpg"></p>').encode()
+    meta=await links.obtain('https://example.org/story/',transport=transport(body,'text/html'))
+    first=meta['images'][0]
+    assert first['context']=='body'
+    assert first['id']==hashlib.sha256(b'https://example.org/story/\0https://example.org/story/photo.jpg').hexdigest()
+    assert any(v.get('context')=='linked' for v in meta['images'])

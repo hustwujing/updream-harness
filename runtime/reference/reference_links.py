@@ -19,6 +19,7 @@ import zlib
 
 import httpx
 from .reference_posts import Post,approved
+from .reference_images import PageImages
 from PIL import Image
 
 
@@ -30,9 +31,9 @@ MAX_PIXELS=16_777_216
 FORMATS='mov,matroska,webm,mp3,wav,flac,ogg,aac,avi,mpegts'
 INPUT_OPTIONS=['-v','error','-protocol_whitelist','file','-format_whitelist',FORMATS,'-threads','1']
 PLATFORMS={'douyin.com':'douyin','iesdouyin.com':'douyin','xiaohongshu.com':'xiaohongshu',
-           'xhslink.com':'xiaohongshu','xhslink.cn':'xiaohongshu','bilibili.com':'bilibili','b23.tv':'bilibili'}
+           'rednote.com':'xiaohongshu','xhslink.com':'xiaohongshu','xhslink.cn':'xiaohongshu','bilibili.com':'bilibili','b23.tv':'bilibili'}
 IDENTITIES={'douyin':r'/(?:share/)?(?:video|note)/([1-9][0-9]{0,18})/?',
-            'xiaohongshu':r'/(?:explore|discovery/item)/([0-9a-fA-F]{24})/?',
+            'xiaohongshu':r'/(?:[a-z]{2}/)?(?:explore|discovery/item)/([0-9a-fA-F]{24})/?',
             'bilibili':r'/(?:video|opus|read)/((?:av|cv)?[1-9][0-9]{0,18}|BV[0-9a-zA-Z]{10})/?'}
 
 
@@ -43,6 +44,16 @@ class LinkError(ValueError):
 def require(condition,code):
     if not condition:
         raise LinkError(code)
+
+
+def share_text(value):
+    require(0<len(value)<=4096,'reference_input_invalid')
+    links=re.findall(r'https?://[^\s<>"“”]+',value,re.I)
+    require(len(links)==1,'reference_input_invalid')
+    raw=links[0].rstrip('。，、！；）】')
+    if raw!=value:
+        require(platform_of(input_url(raw)) in ('douyin','xiaohongshu','bilibili'),'reference_input_invalid')
+    return raw
 
 
 def input_url(raw):
@@ -123,11 +134,21 @@ def page_metadata(url,data,meta,selection):
     if (title and title.isprintable() and not re.search(
             r'([?=<>]|://|token|cookie|password|secret|bearer|[A-Za-z0-9_-]{36,})',title,re.I)):
         result['title']=title[:160]
+    if meta['platform']=='web':
+        parser=PageImages(url,public_url)
+        parser.feed(data.decode('utf-8',errors='replace'))
+        candidates=parser.candidates()
+        if candidates:
+            result['images']=candidates
+        if selection and selection.get('image_id'):
+            ident=selection['image_id']
+            if any(v['id']==ident for v in candidates):
+                selection['location']=parser.choices[ident][0]
     if match and meta['platform'] in ('douyin','xiaohongshu'):
         post=Post(meta['platform'],match[1])
         post.feed(data.decode('utf-8',errors='replace'))
         result.update(post.describe())
-        if selection is not None:
+        if selection and 'kind' in selection:
             selection['location']=post.selected(selection['kind'],selection['item'])
     return result
 
@@ -152,9 +173,10 @@ async def gzip_page(response,target,cap):
 def share_request(url,platform,original):
     parsed=urlsplit(url)
     require(platform_of(url)==platform,'reference_redirect_invalid')
-    if parsed.path.split('/')[1] in ('login','passport'):
+    section=re.sub(r'^/[a-z]{2}/','/',parsed.path).split('/')[1]
+    if section in ('login','passport'):
         raise LinkError('reference_link_denied')
-    if parsed.path.split('/')[1] in ('error','404'):
+    if section in ('error','404'):
         raise LinkError('reference_post_unavailable')
     work=identity(url)
     if original and work and work!=original:
@@ -166,7 +188,7 @@ def share_request(url,platform,original):
     return url,original or work
 
 
-async def fetch(url,target,client,*,selection=None,cdn=None):
+async def fetch(url,target,client,*,selection=None,cdn=None,image_only=False):
     url=public_url(url)
     original=identity(url)
     platform=platform_of(url)
@@ -175,6 +197,8 @@ async def fetch(url,target,client,*,selection=None,cdn=None):
     async with asyncio.timeout(60):
         for redirects in range(4):
             headers={'Accept-Encoding':'identity','User-Agent':'Vela/1.0'}
+            if image_only:
+                require(platform_of(url)=='web','reference_image_invalid')
             if cdn:
                 require(approved(cdn,url),'reference_media_origin_denied')
             elif social:
@@ -202,6 +226,8 @@ async def fetch(url,target,client,*,selection=None,cdn=None):
                 encoding=response.headers.get('content-encoding','identity').lower()
                 mime=response.headers.get('content-type','').split(';',1)[0].strip().lower()
                 web=mime in ('text/html','application/xhtml+xml')
+                if image_only:
+                    require(mime.startswith('image/') or mime=='application/octet-stream','reference_image_invalid')
                 require(not (web and cdn),'reference_media_unavailable')
                 require(not (selection and not web),'reference_post_unavailable')
                 require(encoding=='identity' or (web and encoding=='gzip'),'reference_encoding_unavailable')
@@ -317,6 +343,17 @@ def publish(source,suffix):
     return destination
 
 
+async def page_image(url,target,client,image_id):
+    require(platform_of(url)=='web','reference_image_invalid')
+    choice={'image_id':image_id}
+    page=await fetch(url,target,client,selection=choice)
+    require(page['platform']=='web' and choice.get('location'),'reference_image_changed')
+    target.seek(0)
+    target.truncate()
+    result=await fetch(choice['location'],target,client,image_only=True)
+    return dict(**result,selected_image=image_id,source_host=page['host'])
+
+
 async def post_media(url,target,client,kind,item):
     platform=platform_of(url)
     require(platform in ('douyin','xiaohongshu'),'reference_post_unavailable')
@@ -347,14 +384,17 @@ async def post_media(url,target,client,kind,item):
                     redirects=page['redirects'],title=page.get('title',''),author=page.get('author',''))
 
 
-async def obtain(url=None,*,reuse=None,sha256=None,start=None,end=None,transport=None,media=None,item=1):
+async def obtain(url=None,*,reuse=None,sha256=None,start=None,end=None,transport=None,media=None,item=1,image_id=None):
     window=start is not None or end is not None
     require(not window or (start is not None and end is not None and math.isfinite(start)
             and math.isfinite(end) and 0<=start<end and end-start<=300),'reference_window_invalid')
     require(bool(url)!=bool(reuse) and bool(reuse)==bool(sha256),'reference_input_invalid')
     require((media is None or (url and media in ('image','cover','video'))) and
             (item==1 or (media=='image' and 1<=item<=32)),'reference_input_invalid')
-    requested=media
+    if image_id is not None:
+        require(url and not media and not window and re.fullmatch('[0-9a-f]{64}',image_id),
+                'reference_input_invalid')
+    requested='image' if image_id else media
     cleanup=[]
     try:
         if url:
@@ -370,8 +410,12 @@ async def obtain(url=None,*,reuse=None,sha256=None,start=None,end=None,transport
             with source.open('x+b') as target:
                 cleanup.append(source)
                 async with transport as client:
-                    meta=(await post_media(url,target,client,requested,item) if requested
-                          else await fetch(url,target,client))
+                    if image_id:
+                        meta=await page_image(url,target,client,image_id)
+                    elif requested:
+                        meta=await post_media(url,target,client,requested,item)
+                    else:
+                        meta=await fetch(url,target,client)
             if meta.get('kind')=='page':
                 return meta
             meta['reused']=False
@@ -424,13 +468,14 @@ def main(argv=None):
     group.add_argument('--reuse',type=Path)
     parser.add_argument('--media',choices=['video','cover','image'])
     parser.add_argument('--item',type=int,default=1)
+    parser.add_argument('--image-id')
     parser.add_argument('--sha256')
     parser.add_argument('--start',type=float)
     parser.add_argument('--end',type=float)
     try:
         args=parser.parse_args(argv)
-        url=sys.stdin.readline(4098).strip() if args.stdin else args.url
-        value=asyncio.run(obtain(url,reuse=args.reuse,sha256=args.sha256,start=args.start,end=args.end,media=args.media,item=args.item))
+        url=share_text(sys.stdin.read(4098).strip()) if args.stdin else args.url
+        value=asyncio.run(obtain(url,reuse=args.reuse,sha256=args.sha256,start=args.start,end=args.end,media=args.media,item=args.item,image_id=args.image_id))
     except Exception as exc:
         code=exc.args[0] if isinstance(exc,LinkError) else 'reference_media_unavailable'
         print(json.dumps(dict(error_code=code)))

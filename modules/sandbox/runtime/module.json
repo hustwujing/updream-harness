@@ -43,6 +43,7 @@
     "runtime/reference/reference_frames.py",
     "runtime/reference/reference_links.py",
     "runtime/reference/reference_posts.py",
+    "runtime/reference/reference_images.py",
     "runtime/reference/reference_cli.py"
   ],
   "source_roots": [],

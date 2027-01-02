@@ -514,3 +514,74 @@ def test_douyin_does_not_pad_compound_queries_with_subject_only_hits():
     assert not rank('西湖 夜景',rows,3)
     assert len(rank('西湖',rows,3))==3
     assert not rank('西湖 日落',[('1',('西湖风光','旅行者'))],1)
+
+
+async def test_structured_xhs_shortlinks_and_rednote_without_raw_parameters():
+    key='ab'*12
+    links=['https://www.rednote.com/en/discovery/item/'+key+'?signature=no',
+           'https://www.xiaohongshu.com/explore/'+key,
+           'https://xhslink.cn/o/Abcde123456?token=private',
+           'https://xhslink.com/o/Abcde123456','https://xhslink.cn/user/name',
+           'https://xhslink.cn.evil.org/o/xyz1234567','https://www.rednote.com/en/user/profile/'+key]
+    async def reply(req):
+        return httpx.Response(200,json={'status':'completed','output':[{'type':'web_search_call',
+            'action':{'sources':[{'url':u,'title':'城市漫步'} for u in links]}}]})
+    hits=await SearchSources(web_key='test',transport=httpx.MockTransport(reply)).lookup(
+        Lookup(source='xiaohongshu',query='城市漫步'))
+    assert [v['url'] for v in hits]==[links[0].split('?')[0],links[2].split('?')[0],links[3]]
+    assert all(v['kind']=='page' for v in hits)
+
+
+async def test_distinct_image_sources_before_second_page_from_same_site():
+    async def reply(req):
+        return httpx.Response(200,json={'status':'completed','output':[{'type':'web_search_call',
+            'action':{'sources':[{'url':'https://'+u,'title':'松树'} for u in [
+                'a.example.com/one','a.example.com/two','b.example.com/three',
+                'c.example.com/picture.jpg','b.example.com/repeat']]}}]})
+    hits=await SearchSources(web_key='test',transport=httpx.MockTransport(reply)).lookup(
+        Lookup(source='images',query='松树',limit=3))
+    assert [v['url'] for v in hits]==['https://c.example.com/picture.jpg','https://a.example.com/one',
+                                      'https://b.example.com/three']
+
+
+async def test_slow_verification_keeps_completed_sibling_and_never_fetches_media(monkeypatch):
+    import asyncio
+    from sandbox_harness.services.reference_service import douyin
+    monkeypatch.setattr(douyin,'CHECK_SECONDS',.1)
+    async def reply(req):
+        if req.method=='POST':
+            return douyin_search([('21','ignored'),('22','ignored')])
+        if req.url.path.endswith('/21/'):
+            await asyncio.sleep(2)
+        return douyin_page('22','水彩画 教程')
+    src=SearchSources(web_key='test',transport=httpx.MockTransport(reply),concurrency=2)
+    hits=await src.lookup(Lookup(source='douyin',query='水彩画 教程'))
+    assert [v['url'] for v in hits]==['https://www.douyin.com/video/22']
+    async with src.capacity.acquire('web'),src.capacity.acquire('web'):
+        pass
+
+
+async def test_completed_collection_without_work_links_is_not_a_provider_submission_failure():
+    async def reply(req):
+        if req.method=='POST':
+            return httpx.Response(200,json={'status':'completed','output':[{'type':'web_search_call',
+                'action':{'type':'open_page','url':'https://www.douyin.com/shipin/123'}}]})
+        return httpx.Response(200,text='<html><title>主题页</title></html>',headers={'content-type':'text/html'})
+    hits=await SearchSources(web_key='test',transport=httpx.MockTransport(reply)).lookup(
+        Lookup(source='douyin',query='山水'))
+    assert hits==[]
+
+
+async def test_empty_first_three_can_recover_later_cited_collection_without_second_search():
+    requests=[]
+    async def reply(req):
+        requests.append(req.method)
+        if req.method=='POST':
+            return httpx.Response(200,json={'status':'completed','output':[{'type':'web_search_call',
+                'action':{'sources':[{'url':f'https://www.douyin.com/shipin/{i}'} for i in range(1,12)]}}]})
+        caption='花灯 教程' if req.url.path=='/shipin/5' else '花灯节'
+        return httpx.Response(200,headers={'content-type':'text/html'},text=f'<a href="/video/7">{caption}</a>' if caption=='花灯 教程' else '<a href="/video/6">花灯节</a>')
+    hits=await SearchSources(web_key='fixture',transport=httpx.MockTransport(reply)).lookup(
+        Lookup(query='花灯 教程',source='douyin',limit=3))
+    assert [v['title'] for v in hits]==['花灯 教程']
+    assert requests.count('POST')==1 and requests.count('GET')==6

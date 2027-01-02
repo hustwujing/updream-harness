@@ -10,7 +10,7 @@ const sources={
  bilibili_web:{name:'B 站视频 · 网页索引',label:'视频页',host:'www.bilibili.com',path:/^\/video\/(?:BV[a-zA-Z0-9]{10}|av[1-9]\d{0,18})$/},
  bilibili_opus_web:{name:'B 站图文 · 网页索引',label:'图文页',host:'www.bilibili.com',path:/^\/(?:read\/cv|opus\/)[1-9]\d{0,18}$/},
  douyin:{name:'抖音 · 网页索引',label:'视频页',host:'www.douyin.com',path:/^\/video\/[1-9]\d{0,18}$/},
- xiaohongshu:{name:'小红书 · 网页索引',label:'笔记页',host:'www.xiaohongshu.com',path:/^\/(?:explore|discovery\/item)\/[a-fA-F0-9]{24}$/},
+ xiaohongshu:{name:'小红书 · 网页索引',label:'笔记页'},
 };
 
 export function sourceGroups(drafts,threadId){
@@ -50,7 +50,15 @@ function projection(source,entry){
   if(entry.kind!==(file?'image_link':'page'))return null;
   label=file?'图片线索':'来源页';
  }
- if(source==='xiaohongshu'&&entry.kind!=='page')return null;
+ if(source==='xiaohongshu'){
+  if(entry.kind!=='page')return null;
+  if(host==='xhslink.cn'||host==='xhslink.com'){
+   if(!/^\/[ao]\/[A-Za-z0-9_-]{6,32}$/.test(url.pathname))return null;
+   label='分享短链';
+  }else if(host==='www.rednote.com'){
+   if(!/^\/(?:[a-z]{2}\/)?(?:explore|discovery\/item)\/[a-f0-9A-F]{24}$/.test(url.pathname))return null;
+  }else if(host!=='www.xiaohongshu.com'||!/^\/(?:explore|discovery\/item)\/[a-f0-9A-F]{24}$/.test(url.pathname))return null;
+ }
  const title=typeof entry.title==='string'?entry.title.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,' ').trim().slice(0,160):'';
  return {url:url.href,host,label,title:title&&!/:\/\/|[<>]/.test(title)?title:host};
 }
