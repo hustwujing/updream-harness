@@ -398,7 +398,7 @@ class PlatformWorker:
             try:
                 await self.broker.submit(batch["thread_id"],TurnCreate(message=message,
                     idempotency_key=continuation_key,delivery_mode="queue"),
-                    network_access=origin.network_access if origin else "restricted",internal=True)
+                    network_access=origin.network_access if origin else "restricted",internal=True, reference_origin=origin)
             except RuntimeError as exc:
                 if str(exc)=="thread_paused":raise MediaContinuationDeferred("PAUSED") from exc
                 raise

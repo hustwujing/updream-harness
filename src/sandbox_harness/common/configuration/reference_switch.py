@@ -33,12 +33,12 @@ class ReferenceSwitch(BaseSettings):
     reference_skill_digests: dict[str,str] = Field(default_factory=dict,
         description="随检索内容包发布的系统 Skill 摘要集合，缺项不启用。")
 
-    def select(self, owner_id, code, content):
+    def select(self, owner_id, code, content, *, account_owner=''):
         """Freeze one complete pair at admission. The default pair stays clean."""
         if ((code and code == self.reference_code_digest) or
                 (content and content == self.reference_content_digest)):
             raise ValueError("reference_bundle_default_conflict")
-        if self.visible(owner_id):
+        if self.admit(owner_id, account_owner=account_owner):
             if not self.complete():
                 raise ValueError("reference_bundle_unavailable")
             return self.reference_code_digest, self.reference_content_digest
@@ -60,8 +60,16 @@ class ReferenceSwitch(BaseSettings):
             raise ValueError("reference_bundle_unavailable")
         return dict(self.reference_skill_digests)
 
+    def admit(self, owner_id: str, *, account_owner: str) -> bool:
+        """New browser/Turn admission. Anonymous sessions also have an owner ID."""
+        mode = self.audience()
+        if mode == "authenticated":
+            return bool(owner_id and owner_id == account_owner)
+        return bool(mode == "on" and owner_id and owner_id in self.reference_owners.split(","))
+
     def visible(self, owner_id: str) -> bool:
-        return bool(owner_id and self.enabled() and owner_id in self.reference_owners.split(","))
+        """Recheck an already admitted owner on signed calls and frozen work."""
+        return self.admit(owner_id, account_owner=owner_id)
 
     def search_sources(self) -> tuple[str,...]:
         if not self.reference_search_limit:
@@ -84,22 +92,29 @@ class ReferenceSwitch(BaseSettings):
         return value is True or value == "true"
 
     def enabled(self) -> bool:
+        return self.audience() != "off"
+
+    def audience(self) -> Literal["off", "on", "authenticated"]:
         path = self.reference_switch_file
         if not self.reference_enabled or path is None or not path.is_absolute():
-            return False
+            return "off"
         try:
             if path.resolve(strict=True) != path:
-                return False
+                return "off"
             fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
             try:
                 info = os.fstat(fd)
-                return (stat.S_ISREG(info.st_mode) and info.st_nlink == 1
-                        and info.st_uid in (0, os.geteuid()) and not info.st_mode & 0o022
-                        and os.read(fd, 4) in (b"on", b"on\n"))
+                if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                        or info.st_uid not in (0, os.geteuid()) or info.st_mode & 0o022):
+                    return "off"
+                value = os.read(fd, 32)
+                if value in (b"authenticated", b"authenticated\n"):
+                    return "authenticated"
+                return "on" if value in (b"on", b"on\n") else "off"
             finally:
                 os.close(fd)
         except (OSError, RuntimeError, ValueError):
-            return False
+            return "off"
 
     def permits(self, action: str, *, accepted: bool = False) -> bool:
         if action in {"status", "reconcile", "cancel", "collect", "cleanup"}:

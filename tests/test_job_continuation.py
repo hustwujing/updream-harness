@@ -14,7 +14,7 @@ import sandbox_harness.common.observability.observability as obs
 
 class StoreBroker:
     def __init__(self,store):self.store=store;self.catalog=HarnessCatalog();self.submissions=[]
-    async def submit(self,thread_id,value,network_access='restricted',internal=False):
+    async def submit(self,thread_id,value,network_access='restricted',internal=False,reference_origin=None):
         thread=await self.store.get_thread(thread_id);profile=self.catalog.resolve(thread.harness,thread.model,thread.reasoning_level)
         turn,created,_=await self.store.create_turn(thread_id,value,profile,thread.owner_id,
             network_access=network_access,internal=internal)

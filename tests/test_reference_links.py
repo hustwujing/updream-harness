@@ -354,7 +354,8 @@ async def test_share_url_binds_first_work_before_following_redirects(workspace):
     assert len(calls)==2
 
 
-@pytest.mark.parametrize('path,reason',[('/404','reference_post_unavailable'),('/login','reference_link_denied'),
+@pytest.mark.parametrize('path,reason',[('/404','reference_post_unavailable'),('/login','reference_login_required'),
+                                       ('/passport/signin','reference_login_required'),
                                        ('https://example.org/a','reference_redirect_invalid')])
 async def test_unavailable_note_redirect_stops_before_unrelated_page(workspace,path,reason):
     calls=[]

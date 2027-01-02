@@ -175,7 +175,7 @@ def share_request(url,platform,original):
     require(platform_of(url)==platform,'reference_redirect_invalid')
     section=re.sub(r'^/[a-z]{2}/','/',parsed.path).split('/')[1]
     if section in ('login','passport'):
-        raise LinkError('reference_link_denied')
+        raise LinkError('reference_login_required')
     if section in ('error','404'):
         raise LinkError('reference_post_unavailable')
     work=identity(url)

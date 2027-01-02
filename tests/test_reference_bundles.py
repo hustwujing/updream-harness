@@ -178,15 +178,21 @@ async def test_turn_switch_does_not_resume_optional_context(tmp_path,variants,mo
         profile=catalog.resolve(harness,None,'standard')
         thread=await store.create_thread(ThreadCreate(harness=Harness(harness),model=profile.model,
             reasoning_level='standard',title='Test'),profile,'a'*64)
-        for i,state in enumerate(['on','on','off','off']):
+        turns=[]
+        for i,state in enumerate(['on','on','off','off']+['authenticated']*4+['off']):
             flag.write_text(state)
-            turn=await broker.submit(thread.id,TurnCreate(message='test',idempotency_key=f'switch-test-{i}'))
+            # A public network setting is not evidence of an account session.
+            turn=await broker.submit(thread.id,TurnCreate(message='test',idempotency_key=f'switch-test-{i}'),
+                network_access='public', account_owner='a'*64 if i==5 else '',
+                internal=i>=6, reference_origin=turns[5] if i in (6,8) else turns[4] if i==7 else None)
+            turns.append(turn)
             async with asyncio.timeout(10):
                 while turn.id in broker.tasks:
                     await asyncio.sleep(.02)
             assert (await store.get_turn(turn.id)).state==TurnState.COMPLETED
-        assert injected==[SKILLS,SKILLS,set(),set()]
-        assert seen==['','native-1','','native-1']
+        assert injected==[SKILLS,SKILLS,set(),set(),set(),SKILLS,SKILLS,set(),set()]
+        assert seen[:4]==['','native-1','','native-1']
+        assert seen[7]==''
     finally:
         await broker.close()
         await store.close()

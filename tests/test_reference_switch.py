@@ -70,3 +70,26 @@ def test_per_backend_discovery_requires_explicit_approvals(tmp_path):
     assert set(switch.search_sources())=={'bilibili','bilibili_opus'}
     switch.reference_search_limit=0
     assert not switch.search_sources()
+
+
+def test_authenticated_audience_requires_account_at_admission(tmp_path):
+    path = tmp_path / "switch"
+    switch = ReferenceSwitch(reference_enabled=True, reference_switch_file=path, reference_owners="pilot")
+    path.write_text("authenticated\n")
+    assert switch.enabled()
+    assert switch.admit("member", account_owner="member")
+    for owner, account in [("", ""), ("guest", ""), ("guest", "member"), ("pilot", "")]:
+        assert not switch.admit(owner, account_owner=account)
+    assert switch.select("guest", "code", "content") == ("code", "content")
+    assert switch.visible("member")
+    assert not switch.visible("")
+    path.write_text("on")
+    assert switch.admit("pilot", account_owner="pilot")
+    assert not switch.admit("member", account_owner="member")
+    for value in ("authenticated\nextra", "all", "*", "authenticated ", "off"):
+        path.write_text(value)
+        assert not switch.enabled()
+        assert not switch.admit("member", account_owner="member")
+    path.write_text("authenticated")
+    switch.reference_enabled = False
+    assert not switch.admit("member", account_owner="member")

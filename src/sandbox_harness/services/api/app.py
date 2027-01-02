@@ -595,10 +595,18 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
 
     imports=JobCoordinator(store,import_catalog(),draft_ttl_seconds=settings.media_draft_ttl_seconds)
 
+    def account_owner(request: Request) -> str:
+        account = getattr(request.state, "account", None)
+        return account.owner_id if account else ""
+
+    def reference_access(request: Request) -> bool:
+        owner = request.state.owner_id
+        return references.admit(owner, account_owner=account_owner(request))
+
     @app.post("/api/threads/{thread_id}/references/import")
     async def reference_import(thread_id:str, value:BrowserImport, request:Request):
         owner=request.state.owner_id
-        if not references.visible(owner) or not await store.get_visible_thread(thread_id,owner):
+        if not reference_access(request) or not await store.get_visible_thread(thread_id,owner):
             raise HTTPException(404,"reference_unavailable")
         turn=await store.get_turn_for_owner(value.turn_id,owner)
         if not turn or turn.thread_id!=thread_id:
@@ -615,7 +623,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     @app.post("/api/threads/{thread_id}/references/preview")
     async def reference_preview(thread_id:str,value:MemberSelection,request:Request):
         owner=request.state.owner_id
-        if not references.visible(owner) or not await store.get_visible_thread(thread_id,owner):
+        if not reference_access(request) or not await store.get_visible_thread(thread_id,owner):
             raise HTTPException(404,"reference_unavailable")
         try:
             data=await references.preview(owner,thread_id,value)
@@ -636,7 +644,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
 
     async def reference_read(thread_id, value, request):
         owner=request.state.owner_id
-        if not references.visible(owner) or not await store.get_visible_thread(thread_id,owner):
+        if not reference_access(request) or not await store.get_visible_thread(thread_id,owner):
             raise HTTPException(404,"reference_unavailable")
         try:
             read=references.resolve if isinstance(value,ReferenceSelection) else references.search
@@ -722,7 +730,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             coordinator=job_coordinator
             frozen=await store.get_job_group_draft_request(draft_id,request.state.owner_id)
             if frozen and any(job.adapter in {"reference.import","reference.discover","reference.clip"} for job in frozen.jobs):
-                if not references.visible(request.state.owner_id):
+                if not reference_access(request):
                     raise HTTPException(409,"reference_unavailable")
                 if any(job.adapter=='reference.clip' for job in frozen.jobs) and 'bilibili' not in references.switch.search_sources():
                     raise HTTPException(409,"reference_unavailable")
@@ -1112,7 +1120,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         account = request.state.account
         return {"ready": True, "ingress": request.state.ingress,"attachment_limits":attachment_limits,
             **({"reference_catalog":True,"reference_search_sources":references.switch.search_sources()}
-               if references.visible(request.state.owner_id) else {}),
+               if reference_access(request) else {}),
             "authentication_required": request.state.ingress == "wj" and not account,
             "authenticated": bool(account),
             "user": account.model_dump(mode="json") if account else None}
@@ -1664,7 +1672,8 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             raise HTTPException(404, "Attachment not found")
         try:
             network_access = "public" if request.state.account else "restricted"
-            result = await broker.submit(thread_id, value, network_access=network_access)
+            result = await broker.submit(thread_id, value, network_access=network_access,
+                account_owner=account_owner(request))
             request.state.log_context.update({"thread_id":thread_id,"turn_id":result.id})
             return result
         except KeyError:
@@ -2768,7 +2777,8 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
                     origin_turn_id=origin.id, idempotency_key="task-operation-" + task_id,
                     jobs=(job,), suppress_continuation=True))
             else:
-                await broker.submit(task_id, turn_value, network_access=network_access)
+                await broker.submit(task_id, turn_value, network_access=network_access,
+                    account_owner=account_owner(request))
             await store.mark_internal_task_projection(task_id,urgency=0,delay_milliseconds=0)
         except KeyError as exc:
             raise HTTPException(422, public_exception_code(exc, "task_operation_invalid")) from exc
@@ -2983,7 +2993,8 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
                 message="继续完成本任务的原始请求。" if source.runtime_execution_id else source.message,
                 attachments=[] if source.runtime_execution_id else source.attachments,
                 idempotency_key=key, delivery_mode="queue"),
-                network_access=source.network_access, internal=bool(source.runtime_execution_id))
+                network_access=source.network_access, internal=bool(source.runtime_execution_id),
+                account_owner=account_owner(request))
         except RuntimeError as exc:
             raise HTTPException(409, public_exception_code(exc, "task_conflict")) from exc
         return {"accepted": True}

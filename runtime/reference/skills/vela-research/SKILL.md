@@ -5,7 +5,7 @@ description: 为创作寻找图像或视频来源，辨别原片版本，逐镜�
 
 以用户提供的来源和可用工具为准。用户只要求分析已上传的片段时，不需要再联网搜索。找原片时区分原始发布、二次剪辑和同名内容，可用时间、发布者和关键动作核实。交代实际查过的来源和无法确定的部分。没有联网结果时不要把素材库命中描述为站外检索。
 
-拆镜、分析长片或核对声画时读[按原片时间分析视频](references/video.md)。用 `python -m sandbox_runtime.reference_frames FILE --cuts` 取得候选剪点和逐段拼图，结合实际画面确认。指定时间窗时带上 --start 和 --end。临时拼图和分析许可不自动授权生成。
+当前模型若不能接收图片（如 DeepSeek V4.1 Flash），用本地脚本批量测量，不尝试把图片直接发给模型。拆镜、分析长片或核对声画时读[按原片时间分析视频](references/video.md)。用 `python -m sandbox_runtime.reference_frames FILE --cuts` 取得候选剪点和逐段拼图，结合实际画面确认。指定时间窗时带上 --start 和 --end。临时拼图和分析许可不自动授权生成。
 
 比较多种来源、遇到来源关闭或请求冲突时读 [参考证据](references/sources.md)。
 

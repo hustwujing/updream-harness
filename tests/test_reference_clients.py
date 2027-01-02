@@ -59,7 +59,7 @@ def test_browser_reference_read_owner(tmp_path,monkeypatch):
             'reasoning_level':'standard','title':'Test'}).json()['id']
         path='/api/threads/'+thread+'/references/search'
         assert browser.post(path,json={'query':'x'}).status_code==404
-        monkeypatch.setattr(ReferenceClient,'visible',lambda self,owner: bool(owner))
+        monkeypatch.setattr(ReferenceClient,'admit',lambda self,owner,account_owner: bool(owner))
         fake=AsyncMock(return_value={'items':[]})
         monkeypatch.setattr(ReferenceClient,'search',fake)
         assert browser.post(path,json={'query':'x','owner_id':'other'}).status_code==422
@@ -151,3 +151,26 @@ async def test_only_explicit_reference_failure_receipt_is_terminal(tmp_path,head
         source='web',query='demo')
     with pytest.raises(ReferenceUnavailable,match=expected):
         await client.research(request)
+
+
+def test_authenticated_browser_access_requires_a_valid_session(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from test_job_api import create_app, settings
+    flag = tmp_path / "gate"
+    flag.write_text("authenticated\n")
+    switch = ReferenceSwitch(reference_enabled=True, reference_switch_file=flag)
+    reader = ReferenceClient(switch, "api", "k"*32)
+    monkeypatch.setattr(ReferenceClient, "configured", lambda name: reader)
+    app = create_app(settings(tmp_path))
+    with TestClient(app) as client:
+        assert not client.get("/api/session").json().get("reference_catalog")
+        auth = client.post("/api/auth/register", json={
+            "username": "rollout.account", "password": "fixture registration password"})
+        assert auth.status_code == 200
+        assert client.get("/api/session").json()["reference_catalog"]
+        flag.write_text("on")
+        assert not client.get("/api/session").json().get("reference_catalog")
+        flag.write_text("authenticated")
+        assert client.get("/api/session").json()["reference_catalog"]
+        client.cookies.clear()
+        assert not client.get("/api/session").json().get("reference_catalog")

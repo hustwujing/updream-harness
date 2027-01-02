@@ -33,9 +33,24 @@ two PostgreSQL connections, plus one independent importer connection during
 publication. Check connection headroom before deployment.
 
 The health endpoint reports liveness. Readiness also checks an active snapshot
-and the nonce service. The default configuration is off. Both enablement and
-an operator file containing exactly `on` with optional trailing newline are
-required. Replace the file atomically with `off` to stop new operations.
+and the nonce service. The default configuration is off. Keep the same exact pilot owner list and
+operator file across all callers and the service. With deployment enablement
+set, replace the operator file atomically using one of these exact values.
+A single trailing newline is allowed.
+
+- `on` admits the configured pilot owners only.
+- `authenticated` admits logged-in browser accounts. The API checks the
+  current session at each entry point, including confirmation. New Turns use
+  that account identity. Guest sessions and signed task callers gain no grant.
+  Authorized internal continuations use the original Turn's frozen bundle pair.
+- `off` stops new work. Unknown values fail closed. Use `on` to return to
+  the pilot list. Never edit the operator file in place.
+
+Before widening access, verify the service, API, both worker types and gateways
+all run the same audience policy. Check a logged-out session and a non-pilot
+account, then verify a new Turn's bundle and an isolated import. Check the
+existing per-thread search limit and ensure that completed operations no
+longer reserve capacity. These counts are operational only.
 Use the standard signed bundles as the deployment defaults. Independently
 build each optional bundle with `--with-reference` and configure the pair
 and emitted seven Skill digests together before enabling a scoped canary.

@@ -72,7 +72,7 @@ def test_reference_import_via_owned_thread_and_frozen_confirmation(tmp_path,monk
         data=dict(turn_id=turn['id'],snapshot_id='f'*64,item_id='a'*32,member_id='b'*64,version=1)
         assert http.post(path,json=data).status_code==404
         allow=True
-        monkeypatch.setattr(ReferenceClient,'visible',lambda self,owner:allow)
+        monkeypatch.setattr(ReferenceClient,'admit',lambda self,owner,account_owner:allow)
         async def resolve(self,owner,scope,values):
             return {'media':[{'id':'b'*64,'format':'png','size':5}],'title':'例图'}
         monkeypatch.setattr(ReferenceClient,'resolve',resolve)

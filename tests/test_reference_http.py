@@ -137,6 +137,11 @@ def test_read_catalog_over_http(tmp_path,monkeypatch):
                 'reasoning_level':'standard','title':'catalog'}).json()['id']
             owner=browser.portal.call(api.state.store.owner_id_for_thread,thread)
             assert 'reference_catalog' not in browser.get('/api/session').json()
+            flag.write_text('authenticated')
+            assert not browser.get('/api/session').json().get('reference_catalog')
+            assert not browser.get('/api/session',headers={'x-updream-ingress':'wj'}).json().get('reference_catalog')
+            assert browser.post(f'/api/threads/{thread}/references/search',json={'query':'x'}).status_code==404
+            flag.write_text('on')
             reader.switch.reference_owners=owner
             worker_key=uuid.uuid4().hex
             reader.switch.reference_search_limit=1

@@ -212,6 +212,9 @@ class ReferenceClient:
         key=os.getenv(f"SANDBOX_HARNESS_REFERENCE_{('worker' if caller=='job-worker' else caller).upper()}_KEY",'') if switch.reference_enabled else ''
         return cls(switch,caller,key)
 
+    def admit(self, owner_id, *, account_owner):
+        return len(self.key.get_secret_value()) >= 32 and self.switch.admit(owner_id, account_owner=account_owner)
+
     def visible(self,owner_id):
         return len(self.key.get_secret_value())>=32 and self.switch.visible(owner_id)
 

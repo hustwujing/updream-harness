@@ -709,7 +709,8 @@ class Broker:
 
     @observed("turn.submit")
     async def submit(self, thread_id: str, value: TurnCreate, *, network_access: str = "restricted",
-                     internal: bool = False) -> TurnView:
+                     internal: bool = False, account_owner: str = "",
+                     reference_origin: TurnView | None = None) -> TurnView:
         if sum(item.size for item in value.attachments) > self.settings.max_attachment_bytes:
             raise ValueError("Attachments exceed the Turn byte limit")
         thread = await self.store.get_thread(thread_id)
@@ -722,8 +723,14 @@ class Broker:
             raise ValueError("Harness is fixed for this conversation; create a new conversation to switch Harness")
         resolved = self.catalog.resolve(thread.harness, value.model or thread.model,
             value.reasoning_level or thread.reasoning_level)
+        if (internal and reference_origin and reference_origin.thread_id == thread_id
+                and self.reference_switch.complete()
+                and reference_origin.runtime_code_bundle_digest == self.reference_switch.reference_code_digest
+                and reference_origin.runtime_bundle_digest == self.reference_switch.reference_content_digest):
+            account_owner = thread.owner_id
         code_digest, content_digest = self.reference_switch.select(thread.owner_id,
-            self.settings.runtime_code_bundle_digest, self.settings.runtime_bundle_digest)
+            self.settings.runtime_code_bundle_digest, self.settings.runtime_bundle_digest,
+            account_owner=account_owner)
         turn, created, start_now = await self.store.create_turn(thread_id, value, resolved, thread.owner_id,
             traceparent=carrier().get("traceparent", ""), network_access=network_access, internal=internal,
             runtime_image_digest=self.pool.images[resolved.harness],

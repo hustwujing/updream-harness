@@ -133,7 +133,7 @@ class ContinuationDispatcher:
                 turn = await self.broker.submit(thread_id, TurnCreate(
                     message=message, idempotency_key="job-continuation-" + digest,
                     delivery_mode="queue"), network_access=(origin.network_access if origin else "restricted"),
-                    internal=True)
+                    internal=True, reference_origin=origin)
                 if self.after_submit:
                     await self.after_submit(turn, batch)
                 await self.store.finish_job_outbox_batch(outbox_ids, self.owner,
