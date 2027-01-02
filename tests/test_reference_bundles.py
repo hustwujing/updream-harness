@@ -49,6 +49,21 @@ def test_tool_and_skill_only_in_opt_in(variants):
                     assert (b'vela-reference' in archive.extractfile('runtime_guidance.txt').read())==enabled
 
 
+def test_signed_reference_guidance_separates_refusals_from_catalog_hits(variants):
+    with tarfile.open(variants[False, False]["path"]) as off, tarfile.open(variants[False, True]["path"]) as on:
+        for name in ("instructions.txt", "runtime_guidance.txt"):
+            text = on.extractfile(name).read().decode()
+            for rule in ("catalog matches, imported files, your own generation limits and Provider decisions",
+                         "only with an explicit receipt from that service for this request",
+                         "Do not infer copyright or permission"):
+                assert text.count(rule) == 1
+                assert rule.encode() not in off.extractfile(name).read()
+        skill = on.extractfile("skills/vela-reference/SKILL.md").read().decode()
+        assert "还没有向生成服务提交请求" in skill
+        assert "不为验证猜测提交生成任务" in skill
+        assert on.extractfile("security_instructions.txt").read() == off.extractfile("security_instructions.txt").read()
+
+
 def test_optional_skill_descriptions_and_documents(variants):
     from run_real_reference_behavior import candidate_documents
 

@@ -68,6 +68,11 @@ def add_reference_skills(files: dict[str, bytes]) -> dict[str, str]:
     catalog["bundle_version"] += ".reference"
     files["skills/manifest.json"] = json.dumps(catalog, ensure_ascii=False).encode()
     hint = ("Optional creative Skills available on demand. Read the relevant SKILL.md as needed.\n"
+            "Distinguish catalog matches, imported files, your own generation limits and Provider decisions. "
+            "If you cannot proceed, say so and state what was submitted. Attribute a refusal to the library "
+            "or Provider only with an explicit receipt from that service for this request. "
+            "Do not infer copyright or permission from a character name or catalog listing. "
+            "Correct unsupported claims and offer allowed next steps.\n"
             + "".join(descriptions)).encode()
     files["instructions.txt"] += b"\n" + hint
     files["runtime_guidance.txt"] = hint + files["runtime_guidance.txt"]
