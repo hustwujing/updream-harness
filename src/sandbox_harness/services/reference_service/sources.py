@@ -115,7 +115,7 @@ class SearchSources:
                       f'引用至多{count}个可直接访问的作品页，附原始标题和完整链接。')
                 if lookup.source in ('douyin','xiaohongshu'):
                     if lookup.source=='douyin':
-                        text+='以首个主题短语为重点。检索时保留完整主题词，使用简短关键词。仅列标题和来源，不写介绍。'
+                        text+='以首个主题短语为重点。检索时保留完整主题词，使用简短关键词。允许引用包含作品列表的抖音 /shipin/ 主题页。仅列标题和来源，不写介绍。'
                     text+=('仅使用网页检索工具的原始引用。优先标题与主题直接相关、可确认为单篇作品的条目。'
                            '排除搜索页、聚合页、用户页与无关推荐。找不到则留空，数量不足不补齐。')
             elif lookup.source in SITES:
@@ -193,16 +193,9 @@ class SearchSources:
                                 pass
             entries=candidates(lookup.source,json.loads(data))
             if lookup.source=='douyin':
-                numbers={}
-                for raw,_ in entries:
-                    url=citation(raw)
-                    number=douyin.work_id(url) if url else None
-                    if number:
-                        numbers[number]=None
-                        if len(numbers)>=douyin.pool_size(lookup.limit):
-                            break
+                urls=(citation(raw) for raw,_ in entries)
                 async with self.transport or httpx.AsyncHTTPTransport(retries=0,trust_env=False) as reader:
-                    verified=await douyin.verify(lookup,list(numbers),reader,self.capacity,allowed)
+                    verified=await douyin.verify(lookup,urls,reader,self.capacity,allowed)
                 if verified is None:
                     raise SourceFailure('reference_invalid_response',phase='incomplete')
                 return verified

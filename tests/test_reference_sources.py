@@ -458,3 +458,50 @@ async def test_douyin_uses_one_public_work_per_id_and_no_raw_links():
     hits=await adapter.lookup(Lookup(source='douyin',query='手工匠人 工艺'))
     assert hits==[dict(title='手工匠人 · 传统工艺展示',url='https://www.douyin.com/video/1')]
     assert calls==['POST','GET','GET','GET']
+
+
+async def test_douyin_collection_extracts_only_individually_titled_work_links():
+    calls=[]
+    async def reply(req):
+        calls.append(req.url.host)
+        if req.method=='POST':
+            return httpx.Response(200,json={'status':'completed','output':[{'type':'web_search_call',
+                'action':{'sources':[{'url':'https://www.douyin.com/shipin/500?private=1'},
+                {'url':'https://www.douyin.com/shipin/500/'},
+                {'url':'https://www.douyin.com/videos/401'}]}}]})
+        assert req.url.host=='www.douyin.com' and req.url.path=='/shipin/500'
+        assert not req.url.query and 'authorization' not in req.headers
+        return httpx.Response(200,headers={'content-type':'text/html; charset=utf-8'},text="""
+        <title>打铁花</title><a href="/video/89">00:26</a>
+        <a href="https://www.douyin.com/video/89?extra=tracking"><b>打铁花</b> 演出</a>
+        <a href="/video/90">宠物</a>打铁花
+        <a href="https://evil.example/video/91">打铁花</a>
+        <a href="https://www.douyin.com/video/92">打铁花 非遗</a>
+        <a href="/video/93">打铁花 非遗</a>
+        <a href="/user/94">打铁花</a>
+        <a href="/video/95">00:30</a><span>打铁花</span>
+        <a href="//example.net/video/96">打铁花</a>
+        <script>let url="https://www.douyin.com/video/97";</script>""")
+    hits=await SearchSources(web_key='test',transport=httpx.MockTransport(reply)).lookup(
+        Lookup(query='打铁花 非遗',source='douyin',limit=3))
+    assert [x['url'] for x in hits]==['https://www.douyin.com/video/92','https://www.douyin.com/video/89']
+    assert [x['title'] for x in hits]==['打铁花 非遗','打铁花 演出']
+    assert calls==['llmapi.bilibili.co','www.douyin.com']
+
+
+async def test_douyin_collection_bounds_and_failed_sibling():
+    seen=[]
+    async def reply(req):
+        if req.method=='POST':
+            return httpx.Response(200,json={'status':'completed','output':[{'type':'web_search_call',
+                'action':{'sources':[{'url':f'https://www.douyin.com/shipin/{i}'} for i in range(1,12)]}}]})
+        seen.append(req.url.path)
+        if req.url.path=='/shipin/1':
+            return httpx.Response(302,headers={'location':'https://external.example/private'})
+        if req.url.path=='/shipin/2':
+            return httpx.Response(200,headers={'content-type':'text/html'},text='x'*(2*1024**2+1))
+        return httpx.Response(200,headers={'content-type':'text/html'},text='<a href="/video/600">纸船教程</a>')
+    hits=await SearchSources(web_key='test',transport=httpx.MockTransport(reply)).lookup(
+        Lookup(query='纸船',source='douyin',limit=3))
+    assert hits==[{'title':'纸船教程','url':'https://www.douyin.com/video/600'}]
+    assert len(seen)==3

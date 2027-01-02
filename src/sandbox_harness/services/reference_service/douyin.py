@@ -1,5 +1,6 @@
 """Check public work descriptions before selecting Douyin video citations."""
 import asyncio
+from html.parser import HTMLParser
 import json
 import re
 import unicodedata
@@ -9,6 +10,7 @@ import httpx
 from fastapi import HTTPException
 
 MAX_PAGE=1024*1024
+MAX_COLLECTIONS=3
 CHECK_SECONDS=7
 
 
@@ -61,6 +63,51 @@ def description(page,number):
     return None
 
 
+def collection_id(url):
+    parsed=urlsplit(url)
+    if parsed.hostname!='www.douyin.com':
+        return None
+    found=re.fullmatch(r'/shipin/([1-9][0-9]{0,18})/?',parsed.path)
+    return found[1] if found else None
+
+
+class Collection(HTMLParser):
+    """Only aggregate text inside an exact first-party video anchor."""
+    def __init__(self):
+        super().__init__()
+        self.number=None
+        self.fragments=[]
+        self.items={}
+
+    def handle_starttag(self,tag,attrs):
+        if tag=='a':
+            self.number=None
+            self.fragments=[]
+            href=dict(attrs).get('href') or ''
+            if not href.startswith(('/video/','https://www.douyin.com/video/')):
+                return
+            ref=href.partition('?')[0].partition('#')[0]
+            self.number=work_id('https://www.douyin.com'+ref if ref.startswith('/') else ref)
+
+    def handle_data(self,data):
+        if self.number and len(self.fragments)<64:
+            self.fragments.append(data[:256])
+
+    def handle_endtag(self,tag):
+        if tag=='a' and self.number:
+            title=public_text(''.join(self.fragments),160)
+            if (title and not re.fullmatch(r'(?:[0-9]{1,2}:){1,2}[0-9]{2}',title)
+                    and len(self.items)<64 and len(title)>len(self.items.get(self.number,''))):
+                self.items[self.number]=title
+            self.number=None
+
+
+def collection_rows(page):
+    parser=Collection()
+    parser.feed(page)
+    return {key:(title,'') for key,title in parser.items.items()}
+
+
 def terms(value):
     return re.findall(r'[a-z0-9]+|[^\W_a-z0-9]+',unicodedata.normalize('NFKC',value).casefold())
 
@@ -101,15 +148,23 @@ def rank(query,results,limit):
             title=(author+' · '+title)[:160]
         ranked.append((score,dict(title=title,url='https://www.douyin.com/video/'+number)))
     ranked.sort(key=lambda item:item[0],reverse=True)
-    return [item for _,item in ranked[:limit]]
+    unique={}
+    for _,item in ranked:
+        unique.setdefault(tuple(terms(item['title'])),item)
+    return list(unique.values())[:limit]
 
 
-async def inspect(number,transport,capacity,stop,allowed):
+async def inspect(number,transport,capacity,stop,allowed,*,collection=False):
     if stop.is_set() or not allowed():
         return None
-    request=httpx.Request('GET',f'https://www.iesdouyin.com/share/video/{number}/',
+    if collection:
+        url=f'https://www.douyin.com/shipin/{number}'
+        headers={'User-Agent':'Vela/1.0','Accept':'text/html','Accept-Encoding':'identity'}
+    else:
+        url=f'https://www.iesdouyin.com/share/video/{number}/'
         headers={'User-Agent':'Vela/1.0 (Mobile)','Accept':'text/html,application/xhtml+xml',
-                 'Sec-CH-UA-Mobile':'?1','Accept-Encoding':'identity'},
+                 'Sec-CH-UA-Mobile':'?1','Accept-Encoding':'identity'}
+    request=httpx.Request('GET',url,headers=headers,
         extensions={'timeout':httpx.Timeout(3,connect=2).as_dict()})
     response=None
     try:
@@ -123,10 +178,11 @@ async def inspect(number,transport,capacity,stop,allowed):
                 return None
             data=bytearray()
             async for chunk in response.aiter_bytes():
-                if len(data)+len(chunk)>MAX_PAGE:
+                if len(data)+len(chunk)>(2*MAX_PAGE if collection else MAX_PAGE):
                     return None
                 data.extend(chunk)
-        return description(data.decode('utf-8'),number)
+        page=data.decode('utf-8')
+        return collection_rows(page) if collection else description(page,number)
     except (ValueError,TypeError,AttributeError,RecursionError,httpx.HTTPError,TimeoutError,OSError,HTTPException):
         return None
     finally:
@@ -138,22 +194,44 @@ async def inspect(number,transport,capacity,stop,allowed):
                 pass
 
 
-async def verify(lookup,numbers,transport,capacity,allowed):
-    if not numbers:
+async def verify(lookup,entries,transport,capacity,allowed):
+    videos={}
+    groups={}
+    for url in entries:
+        if not url:
+            continue
+        number=work_id(url)
+        if number and len(videos)<pool_size(lookup.limit):
+            videos[number]=None
+        group=collection_id(url)
+        if group and len(groups)<MAX_COLLECTIONS:
+            groups[group]=None
+    if not videos and not groups:
         return []
     stop=asyncio.Event()
     width=min(3,capacity.limits['web'])
-    checked=[]
+    checked={}
+
+    async def read_batch(numbers,collection):
+        for pos in range(0,len(numbers),width):
+            if stop.is_set() or not allowed():
+                return
+            group=numbers[pos:pos+width]
+            values=await asyncio.gather(*(inspect(n,transport,capacity,stop,allowed,
+                                                  collection=collection) for n in group))
+            for number,value in zip(group,values):
+                if collection and value:
+                    for key,row in value.items():
+                        checked.setdefault(key,row)
+                elif not collection and value is not None:
+                    checked[number]=value
+
     try:
         async with asyncio.timeout(CHECK_SECONDS):
-            for pos in range(0,len(numbers),width):
-                if stop.is_set() or not allowed():
-                    break
-                group=numbers[pos:pos+width]
-                values=await asyncio.gather(*(inspect(n,transport,capacity,stop,allowed) for n in group))
-                checked.extend((n,v) for n,v in zip(group,values) if v is not None)
+            await read_batch(list(groups),True)
+            await read_batch([n for n in videos if n not in checked],False)
     except TimeoutError:
         pass
     if not checked or not allowed():
         return None
-    return rank(lookup.query,checked,lookup.limit)
+    return rank(lookup.query,checked.items(),lookup.limit)
