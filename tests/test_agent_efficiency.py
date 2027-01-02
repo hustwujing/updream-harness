@@ -184,3 +184,29 @@ def test_auto_catalog_and_status_keep_full_access(capability,monkeypatch,capsys)
     job['result']={}
     assert job_cli.main(['job','--job-id','abc','--auto'])==0
     assert json.loads(capsys.readouterr().out)==job
+
+
+@pytest.mark.parametrize("section", ["models", "media_models"])
+def test_media_selection_hint_in_both_discovery_paths(section):
+    from sandbox_harness.common.catalog.media_catalog import MediaCatalog
+
+    videos = MediaCatalog().public(kind="video")
+    page = project({section: videos}, section=section, summary=True)
+    rows = {item["id"]: item for item in page["items"]}
+    assert "edit_video" in rows["sed2"]["supported_generation_modes"]
+    assert "editing" in rows["sed2"]["selection_hint"]
+    assert "sed2" in rows["happywan"]["selection_hint"]
+    assert all("guidance" not in item and "parameter_schema" not in item for item in rows.values())
+    assert len(encode(page).encode()) <= SUMMARY_BYTES
+
+
+def test_selection_hint_respects_scope_field_filter_and_byte_limit():
+    source = {"media_models": [
+        {"model": str(i), "guidance": {"summary": value, "other": "hidden"}}
+        for i, value in enumerate(["ok", "长" * 90, {"bad": "shape"}, None])],
+        "skills": [{"id": "one", "guidance": {"summary": "hidden"}}]}
+    page = project(source, summary=True)
+    assert [item["selection_hint"] for item in page["items"] if "selection_hint" in item] == ["ok"]
+    assert "hidden" not in encode(page)
+    assert "selection_hint" not in encode(project(source, summary=True, fields=("kind",)))
+    assert project(source, section="media_models", selected_id="0")["media_models"] == source["media_models"][:1]

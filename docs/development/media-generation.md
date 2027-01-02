@@ -48,6 +48,14 @@ last frame, edit and extend modes are unavailable for V7. The browser offers
 model switching only for supported modes, and API preflight validates the
 frozen model, parameters and references before confirmation.
 
+Both media and job catalog summaries expose a bounded public `selection_hint`
+from model guidance. Respect explicit choices. For compatible video generation
+and source edits, prefer Seedance 2.0 to reduce waiting. Consider HappyWan when
+the required continuous duration or reference set exceeds Seedance limits.
+This guidance changes neither admission nor model identity. Seedance editing
+uses the source as the first video reference with a preservation instruction.
+Check the actual result for unintended changes.
+
 Video model choices come from the public catalog, never a frontend model-ID
 allowlist. Keep the control visible when only one model is compatible and show
 why the other choices are disabled. `MediaModelChoice.jsx` uses the advertised

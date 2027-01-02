@@ -12,7 +12,7 @@ SECTIONS = {
     "child_execution_profiles":"id", "input_artifacts":"artifact_id", "media_models":"model",
 }
 FIELDS = ("kind","execution_mode","available","billable","side_effects","supported_harnesses",
-          "requires_gpu","supported_generation_modes","project_path","mime","size")
+          "requires_gpu","supported_generation_modes","project_path","mime","size","selection_hint")
 
 
 def options(parser, *, media=False):
@@ -77,7 +77,13 @@ def project(value, *, section=None, selected_id=None, summary=False, offset=0, f
             if index<=offset:continue
             item={"section":key,"id":row[sections[key]]}
             for field in (FIELDS if fields is None else fields):
-                if field in row and len(encode(row[field]).encode())<=256:
+                if field=="selection_hint":
+                    guidance=row.get("guidance")
+                    if key in ("models","media_models") and isinstance(guidance,dict):
+                        hint=guidance.get("summary")
+                        if isinstance(hint,str) and hint.strip() and len(encode(hint).encode())<=256:
+                            item[field]=hint
+                elif field in row and len(encode(row[field]).encode())<=256:
                     item[field]=row[field]
             size=len(encode(item).encode())+1
             if size>remaining:
