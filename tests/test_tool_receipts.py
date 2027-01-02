@@ -316,7 +316,7 @@ def test_media_shape_and_gateway_availability_are_independent(gateway, monkeypat
     monkeypatch.setattr(httpx, "get", lambda *a, **kw: pytest.fail("unexpected catalog request"))
     assert media_cli.main([*args, "--validate"]) == 0
     assert json.loads(capsys.readouterr().out) == {
-        "valid": True, "submitted": False, "scope": "request_contract"}
+        "valid": True, "submitted": False, "scope": "request_contract", "reference_files_checked": False}
     for invalid in ([*args[:-1], '{"duration":1}'], ["prepare", "video", "--model", "not-registered"]):
         with pytest.raises(SystemExit) as exc:
             media_cli.main(invalid)
@@ -329,3 +329,23 @@ def test_media_shape_and_gateway_availability_are_independent(gateway, monkeypat
     assert len(calls) == 2 and calls[0] == calls[1]
     assert calls[0][0].endswith("/v1/media/drafts")
     assert calls[0][1]["references"][0]["project_path"] == "assets/duo.jpg"
+
+
+@pytest.mark.parametrize('tool', ['media', 'job'])
+def test_reference_failure_keeps_only_measured_dimensions(tool, monkeypatch):
+    from sandbox_runtime import tool_io
+    detail = dict(code='media_reference_video_dimensions_invalid', width=832, height=468,
+                  video_index=1, min_pixels=407696, max_pixels=8295044, min_side=300, max_side=6000,
+                  min_ratio=0.4, max_ratio=2.5)
+    monkeypatch.setattr(tool_io, '_active', __import__('contextvars').ContextVar('tool', default=tool))
+    for value in [dict(detail, path='private', hint='private'), dict(detail, width='private'),
+                  dict(detail, height=True), dict(detail, min_ratio=float('nan'))]:
+        with pytest.raises(tool_io.ToolFailure) as caught:
+            tool_io.reject(422, {}, json.dumps({'detail': value}))
+        receipt = caught.value.receipt
+        assert receipt['code'] == detail['code'] and not receipt['retryable']
+        assert 'private' not in json.dumps(receipt)
+        if 'path' in value:
+            assert receipt['reference'] == {k: v for k, v in detail.items() if k != 'code'}
+        else:
+            assert 'reference' not in receipt

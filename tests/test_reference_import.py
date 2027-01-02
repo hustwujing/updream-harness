@@ -127,7 +127,7 @@ async def test_research_approval_and_budget(tmp_path):
 @pytest.mark.parametrize('error,terminal',[
     ('reference_source_not_connected','FAILED'),('reference_source_rejected','FAILED'),
     ('reference_source_limited','FAILED'),('reference_catalog_unavailable','UNKNOWN'),
-    ('reference_result_incomplete','FAILED'),
+    ('reference_result_incomplete','FAILED'),('reference_source_failed','FAILED'),
 ])
 async def test_external_failure_releases_job_without_retry(tmp_path,error,terminal):
     from unittest.mock import AsyncMock
@@ -149,8 +149,18 @@ async def test_external_failure_releases_job_without_retry(tmp_path,error,termin
             await worker.run_once()
             terminal_job=await store.get_job(group.jobs[0].id)
             assert terminal_job.state==expected
+            if name=='c':
+                from sandbox_harness.common.contracts.public_errors import public_job_view
+                result=public_job_view(terminal_job)['result']
+                assert result['error_code']=={
+                    'reference_source_limited':'reference_rate_limited',
+                    'reference_catalog_unavailable':'submission_outcome_unknown',
+                }.get(error,error)
+                assert result['error_message'] and result['error_guidance'] and result['troubleshooting_id']
+                assert result['side_effect_state']==('unknown' if expected=='UNKNOWN' else
+                    'accepted' if error in ('reference_result_incomplete','reference_source_failed') else 'none')
             if name=='c' and error=='reference_result_incomplete':
-                assert terminal_job.result['error_code']=='provider_result_invalid'
+                assert terminal_job.result['error_code']=='reference_result_incomplete'
                 from sqlalchemy import select
                 from sandbox_harness.common.db.models import JobAttemptRow
                 async with store.connections() as db:
@@ -160,5 +170,39 @@ async def test_external_failure_releases_job_without_retry(tmp_path,error,termin
                 account,=await store.get_budget_reservations_for_group(group.group.id)
                 assert account.consumed==1
         assert reader.research.await_count==2
+    finally:
+        await store.close()
+
+
+@pytest.mark.parametrize('error,code,retry',[
+    ('reference_cursor_stale','reference_cursor_stale',False),
+    ('reference_invalid_receipt','reference_invalid_receipt',False),
+    ('reference_scope_denied','reference_source_disabled',False),
+    ('reference_export_unavailable','reference_export_unavailable',True),
+])
+async def test_import_collection_error_never_creates_a_new_job(tmp_path,error,code,retry):
+    from sandbox_harness.common.catalog.reference_client import ReferenceUnavailable
+    from sandbox_harness.common.execution.job_adapters import ExternalJobFailure
+    store,thread,first,_,_=await setup(tmp_path)
+    class Missing(Source):
+        @asynccontextmanager
+        async def export(self,request,maximum):
+            raise ReferenceUnavailable(error)
+            yield
+    try:
+        selection=MemberSelection(member_id='a'*64,item_id='b'*32,snapshot_id='c'*64,version=1)
+        request=import_group(thread.id,first.origin_turn_id,selection).jobs[0]
+        context=JobExecutionContext(job=first,request=request,generation=1)
+        adapter=ReferenceImportAdapter(Settings(backend='fake',data_root=tmp_path),
+            store,ObjectStore(tmp_path/'objects'),client=Missing())
+        handle = await adapter.submit(context)
+        status = await adapter.status(context,handle.external_execution_id)
+        with pytest.raises(ExternalJobFailure) as failed:
+            await adapter.collect(context,handle.external_execution_id,status)
+        result=failed.value.result
+        assert result['error_code']==code and result['failed_phase']=='collection'
+        assert result['retryable'] is retry
+        assert result['retry_class']==('collect_same_execution' if retry else 'none')
+        assert not await store.list_job_artifacts(first.id)
     finally:
         await store.close()

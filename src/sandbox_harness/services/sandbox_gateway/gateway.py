@@ -57,7 +57,7 @@ from sandbox_harness.common.models.model_errors import request_reference
 from sandbox_harness.common.events.stream_timing import record_stage
 from sandbox_harness.common.catalog.media_catalog import (MediaCatalog)
 from sandbox_harness.common.catalog.media_references import (resolve_media_references)
-from sandbox_harness.common.providers.contracts import ReferenceVideoTooLong
+from sandbox_harness.common.providers.contracts import ReferenceVideoDimensions, ReferenceVideoTooLong
 from sandbox_harness.common.catalog.provider_preflight import (ProviderPreflight, ProviderPreflightError, validate_downstream)
 from sandbox_harness.common.storage.objects import (object_store)
 from sandbox_harness.common.sites.site_bundle import (MAX_SITE_ARCHIVE_BYTES, normalize_site_slug, stage_site_archive)
@@ -109,6 +109,8 @@ async def forward_sandbox_metrics(settings: Settings, data: bytes) -> bytes:
 
 
 def job_validation_error(exc: ValueError) -> JSONResponse:
+    if isinstance(exc, (ReferenceVideoDimensions, ReferenceVideoTooLong)):
+        return JSONResponse({"detail": exc.detail}, status_code=422)
     if isinstance(exc, NoCompatibleRuntime):
         code = "job_incompatible_runtime_requirements"
     elif isinstance(exc, ChildNetworkDenied):
@@ -958,8 +960,13 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                    f'{selected.start_ms}–{selected.end_ms} 毫秒')
             receipt=await imports.prepare_group(owner,spec.model_copy(update={'public_title':label}))
             return prepared_receipt(receipt)
-        except ReferenceUnavailable:
-            raise HTTPException(503,'reference_unavailable') from None
+        except ReferenceUnavailable as exc:
+            code = exc.args[0] if exc.args else ''
+            if code == 'reference_video_rejected':
+                raise HTTPException(403, code) from None
+            if code in ('reference_video_part_missing', 'reference_video_changed', 'reference_video_invalid'):
+                raise HTTPException(422, code) from None
+            raise HTTPException(503, 'reference_video_unavailable') from None
         except (ValueError,RuntimeError):
             raise HTTPException(422,'reference_invalid_request') from None
 
@@ -1182,7 +1189,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
                 owner_id, value.references)
             media_catalog.validate_parameters(value.kind, value.model, value.parameters,
                 generation_mode=value.generation_mode, references=references)
-        except ReferenceVideoTooLong as exc:
+        except (ReferenceVideoTooLong, ReferenceVideoDimensions) as exc:
             raise HTTPException(422, exc.detail) from exc
         except ValueError as exc:
             raise HTTPException(422, public_exception_code(exc,"request_invalid"))

@@ -1,4 +1,5 @@
 import {passwordHint,usernameHint} from './account-fields';
+import toolContracts from './tool-contracts.json';
 
 export function apiUrl(path){return new URL(`api/${path}`,document.baseURI).toString();}
 
@@ -7,7 +8,11 @@ const errorLabels={background_runtime_unavailable:'后台执行环境暂时无�
 Object.assign(errorLabels,{sandbox_active_turn_unavailable:'任务仍在执行，但沙箱关联暂不可用，请刷新后重试。',sandbox_starting:'任务正在准备沙箱，预览连接尚未就绪。',sandbox_handle_invalid:'沙箱关联信息异常，请稍后重试。',sandbox_not_found:'当前任务的沙箱已不存在，无法打开预览。',sandbox_provider_unavailable:'沙箱供应商暂不可用，请稍后重试。',sandbox_provider_error:'沙箱供应商请求失败，请稍后重试。',sandbox_endpoint_unavailable:'沙箱连接暂不可用，请稍后重试。',sandbox_lookup_unavailable:'查询沙箱连接失败，请稍后重试。',sandbox_authentication_failed:'沙箱供应商认证失败，请联系管理员。',sandbox_rate_limited:'沙箱供应商请求过多，请稍后重试。',sandbox_profile_unavailable:'沙箱配置不匹配，请刷新后重试。'});
 Object.assign(errorLabels,{user_skill_not_found:'这个个人 Skill 已删除或不属于当前账号。',user_skill_state_changed:'这个个人 Skill 已发生变化，请重新发起删除。'});
 
+for(const [code,label] of Object.entries(toolContracts.errors)){
+ if(code.startsWith('reference_'))errorLabels[code]=label;
+}
 Object.assign(errorLabels,{
+ media_reference_video_dimensions_invalid:toolContracts.errors.media_reference_video_dimensions_invalid,
  rename_conflict:'文件名冲突，请核对现有文件并换一个名称。',
  transfer_temporarily_unavailable:'文件传输服务暂时不可用，请保留原文件，刷新查看上传状态后再继续。',
  provider_input_invalid:'生成参数未通过校验，请检查素材格式、尺寸和时长。',

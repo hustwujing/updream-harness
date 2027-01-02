@@ -106,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
     probe.add_argument("--font")
     prepare = sub.add_parser("prepare", help="Emit a canonical confirmation payload")
     prepare.add_argument("kind", choices=("image", "video", "audio", "model3d"))
-    prepare.add_argument("--validate",action="store_true",help="Check request without submission or quote")
+    prepare.add_argument("--validate",action="store_true",help="Check request fields only. Does not read or validate reference files.")
     prepare.add_argument("--model", required=True)
     prepare.add_argument("--parameters", default="{}")
     prepare.add_argument("--generation-mode", default="")
@@ -168,7 +168,10 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             parser.error("invalid media parameters: " + str(exc))
         if args.validate:
-            print(json.dumps({"valid":True,"submitted":False,"scope":"request_contract"}))
+            result = {"valid": True, "submitted": False, "scope": "request_contract"}
+            if references:
+                result["reference_files_checked"] = False
+            print(json.dumps(result))
             return 0
     base = os.environ.get("HARNESS_GATEWAY_URL", "").rstrip("/")
     if not base:

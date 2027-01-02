@@ -491,3 +491,23 @@ def test_media_cli_downstream_is_preflight_only(monkeypatch,tmp_path,capsys):
     assert media_cli.main(args+['--downstream',json.dumps(step)]) == 0
     assert received[1].pop('downstream') == [step]
     assert received[0] == received[1]
+
+
+def test_seedance_reference_dimensions_report_the_selected_video_and_catalog_limits():
+    from sandbox_harness.common.providers.contracts import ReferenceVideoDimensions
+    catalog = MediaCatalog()
+    spec = next(s for s in catalog.public('video') if s['model'] == 'sed2')
+    limits = spec['parameter_schema']['limits']['reference_video_dimensions']
+    assert limits['min_pixels'] == 407696 and limits['max_pixels'] == 8295044
+    image = dict(role='reference_image', usage='subject', width=1200, height=1200, size=145614)
+    video = dict(role='reference_video', usage='action', width=832, height=468, fps=24,
+                 codec='h264', size=2787561, duration_seconds=7, path='private.mp4')
+    valid = dict(video, width=864, height=486)
+    params = dict(prompt='private prompt', duration=7)
+    with pytest.raises(ReferenceVideoDimensions) as rejected:
+        catalog.validate_parameters('video', 'sed2', params, generation_mode='multimodal_reference',
+                                    references=[image, valid, image, video])
+    assert rejected.value.detail == dict(code='media_reference_video_dimensions_invalid',
+        video_index=2, width=832, height=468, **limits)
+    catalog.validate_parameters('video','sed2',params,generation_mode='multimodal_reference',
+                                references=[image, valid])

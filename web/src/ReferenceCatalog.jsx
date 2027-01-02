@@ -36,7 +36,7 @@ function ImportMember({item,member,index,threadId,turnId,unavailable}){
    }
   }catch(e){
    if(e.status===401||e.status===404){unavailable();return}
-   setNotice(e.status===409?'素材或任务已变化，请刷新后核对。':'请求未确认，请检查任务记录。');
+   setNotice(e.code?.startsWith('reference_')?e.message:e.status===409?'素材或任务已变化，请刷新后核对。':'请求未确认，请检查任务记录。');
   }finally{setBusy(false)}
  }
  return <article>
@@ -98,7 +98,7 @@ export default function ReferenceCatalog({threadId,turnId,close,unavailable}){
   }).catch(e=>{
    if(controller.signal.aborted)return;
    if(e.status===404||e.status===401){unavailable();return}
-   setError(e.status===409?'目录已更新，请重新搜索。':'素材检索暂时不可用，请稍后重试。');
+   setError(e.code?.startsWith('reference_')?e.message:e.status===409?'目录已更新，请重新搜索。':'素材检索暂时不可用，请稍后重试。');
   });
   return ()=>controller.abort();
  },[page,threadId,unavailable]);

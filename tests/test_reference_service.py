@@ -224,7 +224,7 @@ def test_research_service_denies_unselected_source_before_transport(tmp_path):
         app.state.sources.lookup.assert_not_awaited()
 
 
-@pytest.mark.parametrize('phase', ['incomplete','timeout','http_5xx'])
+@pytest.mark.parametrize('phase', ['incomplete','upstream_failed','timeout','http_5xx'])
 def test_only_verified_terminal_model_result_is_marked_incomplete(tmp_path,phase):
     from sandbox_harness.services.reference_service.main import ServiceSettings,DISCOVER,SourceFailure
     flag=tmp_path/'enabled'
@@ -239,4 +239,4 @@ def test_only_verified_terminal_model_result_is_marked_incomplete(tmp_path,phase
         app.state.sources.lookup=AsyncMock(side_effect=SourceFailure('reference_invalid_response',phase=phase))
         result=http.post(DISCOVER,content=body,headers=signed('job-worker',body,key,DISCOVER))
         assert result.status_code==502
-        assert result.headers.get('X-Reference-Outcome')==('incomplete' if phase=='incomplete' else None)
+        assert result.headers.get('X-Reference-Outcome')==(phase if phase in ('incomplete','upstream_failed') else None)

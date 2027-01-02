@@ -12,6 +12,7 @@ import sys
 import uuid
 import time
 
+from sandbox_runtime.tool_io import reference_failure
 from PIL import Image, ImageDraw, ImageOps, ImageChops, ImageStat
 
 
@@ -236,8 +237,14 @@ def scan(source,*,start=0,end=None,sha256=None,workspace,allocate):
     return dict(**result,path=str(output))
 
 
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        self.exit(2, json.dumps(reference_failure("reference-frames", "reference_input_invalid"),
+                               ensure_ascii=False) + "\n")
+
+
 def main():
-    parser=argparse.ArgumentParser()
+    parser=Parser()
     parser.add_argument('file',type=Path,nargs='+')
     modes=parser.add_mutually_exclusive_group()
     modes.add_argument('--images',action='store_true')
@@ -264,12 +271,11 @@ def main():
             result=analyze(args.file[0],args.start,args.end,args.count if args.count is not None else 6,workspace=Path('/workspace'),allocate=allocate)
         else:
             parser.error('Use --images for multiple files')
-    except ValueError as exc:
-        if exc.args and exc.args[0] in ('reference_source_changed','reference_window_invalid','reference_scan_timeout'):
-            parser.exit(1,json.dumps({'error_code':exc.args[0]})+'\n')
-        parser.exit(1,'{"error_code":"reference_media_unavailable"}\n')
-    except (OSError,KeyError,Image.DecompressionBombError,subprocess.SubprocessError):
-        parser.exit(1,'{"error_code":"reference_media_unavailable"}\n')
+    except (ValueError, OSError, KeyError, Image.DecompressionBombError, subprocess.SubprocessError) as exc:
+        code = exc.args[0] if isinstance(exc, ValueError) and exc.args else "reference_media_unavailable"
+        if isinstance(exc, subprocess.TimeoutExpired):
+            code = "reference_scan_timeout"
+        parser.exit(1, json.dumps(reference_failure("reference-frames", code), ensure_ascii=False) + "\n")
     print(json.dumps(result))
 
 

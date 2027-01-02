@@ -4,6 +4,7 @@ import asyncio
 from dataclasses import dataclass
 from pathlib import Path
 
+from sandbox_harness.common.providers.contracts import ReferenceVideoDimensions, ReferenceVideoTooLong
 from sandbox_harness.common.contracts.job_contracts import (JobKind, JobRequest)
 from sandbox_harness.common.catalog.media_references import (inspect_reference)
 
@@ -82,7 +83,7 @@ class ProviderPreflight:
             spec=self.catalog.resolve(kind,model);references=await self._references(request)
             self.catalog.validate_parameters(kind,model,provider_parameters,
                 generation_mode=mode,references=references)
-        except ProviderPreflightError:raise
+        except (ProviderPreflightError, ReferenceVideoDimensions, ReferenceVideoTooLong):raise
         except (KeyError,ValueError):raise ProviderPreflightError('model_input_invalid') from None
         return ProviderValidation(spec,references,kind,model,mode,provider_parameters)
 

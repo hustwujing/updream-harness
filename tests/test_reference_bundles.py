@@ -138,7 +138,13 @@ def test_optional_cli_from_activated_code(variants,tmp_path,monkeypatch):
                 result=subprocess.run([sys.executable,'-m','sandbox_runtime.reference_cli','--query','office',
                     '--type','blueprint'],capture_output=True,timeout=10,cwd=tmp_path,env=env)
                 assert result.returncode==rc,result.stderr
-                assert json.loads(result.stdout)==({'items':[]} if not rc else {'error_code':'reference_unavailable'})
+                receipt = json.loads(result.stdout)
+                if rc:
+                    assert receipt['error_code']=='reference_unavailable'
+                    assert receipt['side_effect_state']=='none' and receipt['action']
+                    assert 'private' not in result.stdout.decode()
+                else:
+                    assert receipt=={'items':[]}
                 assert not result.stderr
             assert len(calls)==2 and calls[0][0]=='/v1/references/search'
             assert calls[0][1]['types']==['blueprint']

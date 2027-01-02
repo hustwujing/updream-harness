@@ -136,6 +136,7 @@ async def test_detail_receipt_is_bound_to_selected_version(tmp_path):
 
 @pytest.mark.parametrize('headers,expected',[
     ({'X-Reference-Outcome':'incomplete'},'reference_result_incomplete'),
+    ({'X-Reference-Outcome':'upstream_failed'},'reference_source_failed'),
     ({},'reference_catalog_unavailable'),
     ({'X-Reference-Outcome':'some-other-code'},'reference_catalog_unavailable')])
 async def test_only_explicit_reference_failure_receipt_is_terminal(tmp_path,headers,expected):

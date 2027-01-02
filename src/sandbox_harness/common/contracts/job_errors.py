@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .errors import TURN_FAILURES
+from .tool_registry import REFERENCE_FAILURES
 
 
 ERROR_PHASES=frozenset({'input_validation','authorization','capacity','submission','status',
@@ -46,6 +47,11 @@ def _contract(message,guidance,phase,*,retryable=False,retry_class='none',side_e
 
 
 JOB_ERROR_CONTRACTS={
+    **{code: _contract(reason, action, phase,
+                       retryable=code == 'reference_export_unavailable',
+                       retry_class='collect_same_execution' if code == 'reference_export_unavailable' else 'none',
+                       side_effect='accepted' if code in ('reference_result_incomplete', 'reference_source_failed') else 'none')
+       for code, (phase, reason, action) in REFERENCE_FAILURES.items()},
     **{code:_contract(message,action,phase,side_effect='possible')
        for code,(phase,message,action) in TURN_FAILURES.items()
        if code.startswith('model_') or code=='background_job_failed'},

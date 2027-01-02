@@ -63,7 +63,7 @@ const {chromium}=require('playwright');
    await page.getByText('第二页角色').waitFor();
    const search=page.getByLabel('搜索素材');
    await search.fill('error');await search.press('Enter');
-   await page.getByText('素材检索暂时不可用，请稍后重试。').waitFor();
+   await page.getByText('素材服务暂不可用。先检查原任务状态，保留已有选择。').waitFor();
    assert.equal(await page.getByText('第二页角色').count(),0);
    enabled=false;await search.fill('test');await search.press('Enter');
    await page.getByRole('button',{name:'素材库'}).waitFor({state:'detached'});

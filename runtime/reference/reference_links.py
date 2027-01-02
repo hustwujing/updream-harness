@@ -18,6 +18,7 @@ import uuid
 import zlib
 
 import httpx
+from sandbox_runtime.tool_io import reference_failure
 from .reference_posts import Post,approved
 from .reference_images import PageImages
 from PIL import Image
@@ -477,8 +478,8 @@ def main(argv=None):
         url=share_text(sys.stdin.read(4098).strip()) if args.stdin else args.url
         value=asyncio.run(obtain(url,reuse=args.reuse,sha256=args.sha256,start=args.start,end=args.end,media=args.media,item=args.item,image_id=args.image_id))
     except Exception as exc:
-        code=exc.args[0] if isinstance(exc,LinkError) else 'reference_media_unavailable'
-        print(json.dumps(dict(error_code=code)))
+        code=exc.args[0] if isinstance(exc,LinkError) and exc.args else 'reference_media_unavailable'
+        print(json.dumps(reference_failure("reference-links", code), ensure_ascii=False))
         return 1
     print(json.dumps(value,ensure_ascii=False))
     return 0

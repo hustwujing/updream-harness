@@ -13,7 +13,7 @@ async function test(browser,width,authenticated){
  const founder=(id,source)=>({...scope,id:(id===group?'e':'f').repeat(32),confirmed_group_id:id,state:'CONFIRMED',
    jobs:[{adapter:'reference.discover',parameters:{source}}]});
  const url='https://www.douyin.com/video/7123456789012345678';
- let loaded=0,submitted=0,external=0,failed=0,enabled=true;
+ let outcome="SUCCEEDED",loaded=0,submitted=0,external=0,failed=0,enabled=true;
  let notify,release;
  const requested=new Promise(ok=>notify=ok),resume=new Promise(ok=>release=ok);
  page.on('pageerror',()=>failed++);
@@ -41,6 +41,9 @@ async function test(browser,width,authenticated){
    loaded++;
    const id=path.split('/').at(-1);
    if(id===late){notify();await resume}
+   if(outcome!=='SUCCEEDED')return json({group:{id,...scope},jobs:[{group_id:id,...scope,
+    adapter:'reference.discover',state:outcome,result:{error_code:'reference_source_rejected',
+     troubleshooting_id:'b'.repeat(32),error_detail:'PRIVATE_FIELD'}}]});
    const result=id===group?{source:'douyin',sources:[
     {url,title:'长标题'.repeat(40),hidden:'PRIVATE_FIELD'},
     {url:'https://localhost/secret',title:'PRIVATE_HOST'},
@@ -94,6 +97,13 @@ async function test(browser,width,authenticated){
  assert.equal(await draft.inputValue(),text);
  assert.equal(await page.locator('.attachments .succeeded').count(),1);
  assert.equal(await page.getByText('迟到图片').count(),0);
+ outcome='FAILED';await page.reload();await cards.first().locator('summary').click();
+ await cards.first().getByText(/检索来源拒绝/).waitFor();
+ assert.ok((await cards.first().innerText()).includes('b'.repeat(32)));
+ assert.ok(!(await cards.first().innerText()).includes('PRIVATE_FIELD'));
+ outcome='UNKNOWN';await page.reload();await cards.first().locator('summary').click();
+ await cards.first().getByText(/不要重复提交/).waitFor();
+ assert.equal(await cards.locator('a').count(),0);
  enabled=false;await page.reload();await draft.waitFor();
  assert.equal(await cards.count(),0);
  assert.equal(submitted,0);assert.equal(external,0);assert.equal(failed,0);

@@ -1,3 +1,4 @@
+import toolContracts from './tool-contracts.json';
 // Candidate links are evidence from a completed, owner-scoped discovery job.
 // They are never fetched or promoted to project files by the browser.
 const sources={
@@ -73,6 +74,17 @@ export function readSourceResult(binding,receipt){
  const [job]=jobs;
  if(job.state!=='SUCCEEDED'){
   if(['CREATED','QUEUED','RUNNING','WAITING_EXTERNAL','CANCELLING','PAUSING','PAUSED'].includes(job.state))return {state:'pending',items:[]};
+  if(job.state==='CANCELLED')return {state:'cancelled',items:[]};
+  if(['FAILED','BLOCKED','UNKNOWN'].includes(job.state)){
+   const code=job.result?.error_code;
+   const ref=job.result?.troubleshooting_id;
+   const uncertain=job.state==='UNKNOWN'||job.result?.side_effect_state==='unknown';
+   const description=typeof code==='string'&&code.startsWith('reference_')&&Object.hasOwn(toolContracts.errors,code)
+    ?toolContracts.errors[code]:'检索未完成，请查看原任务的错误信息。';
+   return {state:uncertain?'unknown':'failed',items:[],
+    message:uncertain?'检索是否已执行尚未确认，请核对原任务，不要重复提交。':description,
+    reference:typeof ref==='string'&&/^[0-9a-f]{32}$/.test(ref)?ref:''};
+  }
   return empty;
  }
  const rows=job.result?.sources;

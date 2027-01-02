@@ -16,7 +16,7 @@ from urllib.error import HTTPError, URLError
 
 import httpx
 
-from sandbox_harness.common.contracts.tool_registry import COMMANDS, READS, ERRORS
+from sandbox_harness.common.contracts.tool_registry import COMMANDS, READS, ERRORS, REFERENCE_FAILURES
 
 
 _LIMIT = 8192
@@ -102,6 +102,8 @@ def is_write():
 
 
 _GUIDANCE={
+    **{code: action for code, (_, _, action) in REFERENCE_FAILURES.items()},
+    "media_reference_video_duration_exceeded": "Shorten the selected input video or combined references to the reported duration limit.",
     "tool_timeout":"The response timed out. Check whether the original request completed.",
     "tool_connection_failed":"The connection was interrupted. Check the original operation and route.",
     "tool_service_unavailable":"The service is unavailable. Check readiness and existing task state.",
@@ -167,6 +169,7 @@ _GUIDANCE={
     "native_timeout":"Check existing results and reduce scope.",
     "native_render_failed":"Check codec and filter settings.",
     "native_assertion_failed":"Check intermediate results.",
+    "media_reference_video_dimensions_invalid": "Check the reference video against the model's dimension limits. Correct the input before retrying. Changing output resolution does not change the input.",
     "request_invalid":"Check required fields, types and the current schema.",
 }
 
@@ -189,13 +192,37 @@ class ToolFailure(Exception):
         super().__init__(code)
 
 
+def reference_failure(tool, code, *, unknown=False, status=0, request_id=""):
+    """Format only catalogued diagnostics. Never quote an exception or an HTTP body."""
+    if not isinstance(code, str) or code not in REFERENCE_FAILURES:
+        code = "reference_media_unavailable"
+    phase, message, action = REFERENCE_FAILURES[code]
+    if unknown:
+        phase = "submission"
+        action = "确认单可能已创建，请先核对原请求和任务记录，不要换标识重复提交。"
+    error = ToolFailure(code, phase=phase, status=status, request_id=request_id, unknown=unknown)
+    return {**error.receipt, "error_code": code, "tool": tool, "message": message, "action": action}
+
+
 def writing(value=None):
     if value is None:
         value=f"{_active.get()}.{_command.get()}" not in READS
     _write.set(value)
 
 
+def _dimension_receipt(detail):
+    # Only numeric observations may be copied from the gateway into a tool error.
+    fields = ("video_index", "width", "height", "min_side", "max_side", "min_pixels", "max_pixels")
+    if not all(type(detail.get(k)) is int and 0 < detail[k] <= 2**31 - 1 for k in fields):
+        return None
+    ratios = ("min_ratio", "max_ratio")
+    if not all(type(detail.get(k)) in (int, float) and 0 < detail[k] <= 1000 for k in ratios):
+        return None
+    return {k: detail[k] for k in fields + ratios}
+
+
 def reject(status, headers, raw):
+    reference = None
     code = ""
     unknown_effect = retry_denied = False
     try:
@@ -207,6 +234,14 @@ def reject(status, headers, raw):
                 unknown_effect |= envelope.get("side_effect_state") == "unknown"
                 retry_denied |= envelope.get("retryable") is False
         if isinstance(detail, dict):
+            if status == 422 and detail.get("code") == "media_reference_video_dimensions_invalid":
+                reference = _dimension_receipt(detail)
+            if status == 422 and detail.get("code") == "media_reference_video_duration_exceeded":
+                seconds, limit = detail.get("actual_seconds"), detail.get("max_seconds")
+                if (detail.get("scope") in ("single", "total")
+                        and type(seconds) in (float, int) and type(limit) in (float, int)
+                        and 0 < limit <= seconds < 2**31):
+                    reference = dict(scope=detail["scope"], actual_seconds=seconds, max_seconds=limit)
             detail = detail.get("code") or detail.get("error_code")
         if isinstance(detail, str) and _CODE.fullmatch(detail):
             code = detail
@@ -219,11 +254,15 @@ def reject(status, headers, raw):
     code = code or fallback.get(status,"tool_service_unavailable" if transient else "tool_request_failed")
     if code not in ERRORS:
         code="tool_unknown_failure"
-    raise ToolFailure(code, phase="submission" if _write.get() else "status",
+    failure = ToolFailure(code, phase="submission" if _write.get() else "status",
         status=status, request_id=headers.get("x-request-id","") if headers else "",
         unknown=_write.get() and (transient or uncertain or unknown_effect),
         retryable=transient and not _write.get() and not (retry_denied or unknown_effect or uncertain)
             and code in {"tool_timeout","tool_connection_failed","tool_service_unavailable","tool_rate_limited"})
+
+    if reference and not unknown_effect:
+        failure.receipt["reference"] = reference
+    raise failure
 
 
 def invalid_receipt(headers=None):

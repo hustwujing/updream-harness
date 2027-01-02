@@ -268,11 +268,18 @@ class ReferenceClient:
                                  413:'video_preview_too_large',422:'video_preview_invalid'}.get(response.status_code)
                         if problem:
                             raise ReferenceUnavailable(problem)
+                    elif response.status_code == 409:
+                        raise ReferenceUnavailable('reference_cursor_stale')
+                    elif response.status_code in (401, 403):
+                        raise ReferenceUnavailable('reference_scope_denied')
                     response.raise_for_status()
                     if clip and response.headers.get('x-material-format')!='mp4':
                         raise ReferenceUnavailable('reference_invalid_receipt')
-                    member=Member(id=response.headers['x-material-id'],format=response.headers['x-material-format'],
-                                  size=int(response.headers['content-length']))
+                    try:
+                        member=Member(id=response.headers['x-material-id'],format=response.headers['x-material-format'],
+                                      size=int(response.headers['content-length']))
+                    except (KeyError, ValueError):
+                        raise ReferenceUnavailable('reference_invalid_receipt') from None
                     if (member.id!=request.member_id or not 0<member.size<=maximum
                             or not member.format.isalnum() or len(member.format)>8):
                         raise ReferenceUnavailable('reference_invalid_receipt')
@@ -312,13 +319,23 @@ class ReferenceClient:
                                                              follow_redirects=False) as client:
                 async with client.stream('POST',url,headers=headers,content=body) as response:
                     if path==DISCOVER:
-                        if response.status_code==502 and response.headers.get('X-Reference-Outcome')=='incomplete':
-                            raise ReferenceUnavailable('reference_result_incomplete')
+                        if response.status_code == 502:
+                            cause = {'incomplete':'reference_result_incomplete',
+                                     'upstream_failed':'reference_source_failed'}.get(
+                                         response.headers.get('X-Reference-Outcome'))
+                            if cause:
+                                raise ReferenceUnavailable(cause)
                         rejected={401:'reference_source_rejected',403:'reference_source_rejected',
                                   422:'reference_source_rejected',424:'reference_source_not_connected',
                                   429:'reference_source_limited'}.get(response.status_code)
                         if rejected:
                             raise ReferenceUnavailable(rejected)
+                    if path == VIDEO_INFO and response.status_code != 200:
+                        if response.status_code == 409 and response.headers.get("X-Reference-Outcome") == "part_missing":
+                            raise ReferenceUnavailable("reference_video_part_missing")
+                        problem = {403: "reference_video_rejected", 409: "reference_video_changed",
+                                   422: "reference_video_invalid"}.get(response.status_code, "reference_video_unavailable")
+                        raise ReferenceUnavailable(problem)
                     if response.status_code==409:
                         raise ReferenceUnavailable('reference_cursor_stale')
                     response.raise_for_status()

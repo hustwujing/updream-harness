@@ -63,8 +63,8 @@ def via_runtime(tmp_path,monkeypatch,cfg,gateway_key,owner,thread,turn,selected)
                 return json.loads(proc.stdout)
             assert cli('--sources')['sources']==list(cfg.search_sources())
             cfg.reference_search_backends="web"
-            assert cli('--research','bilibili','--query','test','--request-id',uuid.uuid4().hex,expected=1)=={'error_code':'reference_source_disabled'}
-            assert cli('--video','av42',expected=1)=={'error_code':'reference_source_disabled'}
+            assert cli('--research','bilibili','--query','test','--request-id',uuid.uuid4().hex,expected=1)['error_code']=='reference_source_disabled'
+            assert cli('--video','av42',expected=1)['error_code']=='reference_source_disabled'
             cfg.reference_search_backends="web,bilibili"
             page=cli('--query','别名','--type','character')
             assert page['items'][0]['item_id']==selected['item_id']
@@ -73,12 +73,12 @@ def via_runtime(tmp_path,monkeypatch,cfg,gateway_key,owner,thread,turn,selected)
             assert detail['title']=='角色一'
             member=detail['media'][0]['id']
             assert cli('--detail',selected['snapshot_id'],selected['item_id'],'2',
-                       '--prepare-import',member,expected=1)=={'error_code':'reference_cursor_stale'}
+                       '--prepare-import',member,expected=1)['error_code']=='reference_cursor_stale'
             async def unavailable(*args):
                 raise ReferenceUnavailable('reference_catalog_unavailable')
             with monkeypatch.context() as failure:
                 failure.setattr(ReferenceClient, 'resolve', unavailable)
-                assert cli(*detail_args,'--prepare-import',member,expected=1)=={'error_code':'reference_unavailable'}
+                assert cli(*detail_args,'--prepare-import',member,expected=1)['error_code']=='reference_unavailable'
             prepared=cli(*detail_args,'--prepare-import',member)
             assert prepared['state']=='AWAITING_CONFIRMATION'
             assert cli(*detail_args,'--prepare-import',member)==prepared
@@ -88,14 +88,14 @@ def via_runtime(tmp_path,monkeypatch,cfg,gateway_key,owner,thread,turn,selected)
             query=['--research','web','--query','example','--request-id',uuid.uuid4().hex]
             research=cli(*query)
             assert cli(*query)==research
-            assert cli(*query[:3], 'changed', *query[4:],expected=1)=={'error_code':'reference_request_conflict'}
+            assert cli(*query[:3], 'changed', *query[4:],expected=1)['error_code']=='reference_request_conflict'
             info=cli('--video','https://www.bilibili.com/video/av42?p=2')
             assert info['cid']==4 and info['page']==2 and info['part']=='second'
             clip=cli('--video','av42','--page','2','--prepare-clip','4','1000','2000')
             assert clip['state']=='AWAITING_CONFIRMATION'
             cfg.reference_switch_file.write_text('off')
             try:
-                assert cli('--query','x',expected=1)=={'error_code':'reference_unavailable'}
+                assert cli('--query','x',expected=1)['error_code']=='reference_unavailable'
             finally:
                 cfg.reference_switch_file.write_text('on')
             return prepared,research,clip

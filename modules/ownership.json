@@ -346,6 +346,10 @@
       "owner": "common/db",
       "target": "src/sandbox_harness/common/db/media_repository.py"
     },
+    "src/sandbox_harness/common/db/media_status_migration.py": {
+      "owner": "common/db",
+      "target": "src/sandbox_harness/common/db/media_status_migration.py"
+    },
     "src/sandbox_harness/common/db/models.py": {
       "owner": "common/db",
       "target": "src/sandbox_harness/common/db/models.py"

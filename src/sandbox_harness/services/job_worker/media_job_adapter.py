@@ -7,6 +7,7 @@ from pathlib import Path
 from sandbox_harness.common.artifacts.artifact_gateway import (ArtifactEmission, ArtifactGateway)
 from sandbox_harness.common.contracts.domain import (MediaDraftCreate, now)
 from sandbox_harness.common.execution.job_adapters import (AdapterStatus, AdapterSubmission, BaseJobAdapter, JobExecutionContext, PreAcceptFailure)
+from sandbox_harness.common.providers.contracts import ReferenceVideoDimensions, ReferenceVideoTooLong
 from sandbox_harness.common.contracts.job_contracts import (JobState)
 from sandbox_harness.common.contracts.job_errors import (normalize_job_error)
 from sandbox_harness.common.catalog.provider_preflight import (CAPABILITY_SCOPES, ProviderPreflight, ProviderPreflightError)
@@ -25,7 +26,7 @@ class MediaProviderJobAdapter(BaseJobAdapter):
         try:
             self._validated[(context.job.id,context.generation)]=await self.provider_preflight.inspect(
                 context.request)
-        except ProviderPreflightError as exc:
+        except (ProviderPreflightError, ReferenceVideoDimensions, ReferenceVideoTooLong) as exc:
             raise PreAcceptFailure('Media Provider input validation failed',
                 error_code='provider_input_invalid',failed_phase=(
                     'authorization' if exc.code=='capability_scope_invalid' else 'input_validation'),

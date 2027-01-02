@@ -57,8 +57,13 @@ export default function ResearchSources({binding,draft}){
   </summary>
   {result?.state==='loading'&&<p role="status">正在读取来源…</p>}
   {['unavailable','pending'].includes(result?.state)&&<p role="status">
-   {result.state==='pending'?'检索还未完成。':'暂时没有可展示的来源。'}
+   {result.state==='pending'?'检索还未完成。':'读取检索记录失败，可重新读取原任务。'}
    <button type="button" onClick={load}>重新读取</button>
+  </p>}
+  {result?.state==='cancelled'&&<p role="status">检索已取消。</p>}
+  {['failed','unknown'].includes(result?.state)&&<p role="status">
+   {result.message}{result.reference&&<small> 排查编号：{result.reference}</small>}
+   {result.state==='unknown'&&<button type="button" onClick={load}>查看原任务</button>}
   </p>}
   {result?.state==='ready'&&(result.items.length?<CandidateList draft={draft} items={result.items}/>:<p>这次检索没有命中。</p>)}
  </details>;

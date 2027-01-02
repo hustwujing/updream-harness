@@ -29,9 +29,67 @@ READS = frozenset("""
 artifact.fetch background.list background.status background.wait job.catalog job.draft job.group
 job.job job.inspect job.guide media.guide media.preflight media.catalog media.status media.fetch preview.status site.status skill.list skill.audit
 """.split())
-TOOLS = frozenset(COMMANDS) | {"browser-screenshot","browser-render","transcribe"}
-PHASES = frozenset(("input_validation","submission","status","execution","collection","validation","cleanup"))
+TOOLS = frozenset(COMMANDS) | {"reference","reference-frames","reference-links","browser-screenshot","browser-render","transcribe"}
+PHASES = frozenset(("input_validation","authorization","capacity","submission","status","execution","collection","validation","cleanup"))
+# Project only trusted descriptions, never external text or file identities.
+REFERENCE_FAILURES = {
+    # code: (phase, user-visible reason, safe next action)
+    "reference_input_invalid": ("input_validation", "输入文件或参数无效。", "核对项目内的原件和参数组合。"),
+    "reference_invalid_request": ("input_validation", "素材请求参数无效。", "检查素材版本、来源和选段。"),
+    "reference_input_too_large": ("input_validation", "素材超过处理上限。", "使用较小的副本或缩短选段。"),
+    "reference_count_invalid": ("input_validation", "素材或取样数量超出范围。", "减少输入数量或取样数。"),
+    "reference_window_invalid": ("input_validation", "时间范围无效。", "按原片时长核对起止时间和取样数。"),
+    "reference_dimensions_invalid": ("validation", "媒体画幅或尺寸无效。", "核实原件的像素尺寸。"),
+    "reference_duration_invalid": ("validation", "无法使用当前媒体时长。", "检查文件是否完整和时长是否在范围内。"),
+    "reference_format_unsupported": ("validation", "当前媒体格式不支持。", "换用可解码的原件或转换副本。"),
+    "reference_video_unreadable": ("validation", "无法解码视频。", "检查原片是否完整或换用可播放的副本。"),
+    "reference_cache_changed": ("validation", "缓存文件内容已变化。", "核对原素材摘要，勿沿用旧分析。"),
+    "reference_cache_invalid": ("validation", "缓存文件未通过核验。", "从已确认的原件重新取材。"),
+    "reference_source_changed": ("validation", "上次分析后原件已变化。", "确认新版本后重新取样。"),
+    "reference_image_changed": ("validation", "所选网页图片已变化。", "重新核对页面中的原图，避免替换成别的图片。"),
+    "reference_image_invalid": ("validation", "返回内容不是可用图片。", "检查原图链接和图片格式。"),
+    "reference_media_kind_mismatch": ("validation", "取回的媒体类型和所选内容不符。", "核对视频、图文和封面的选择。"),
+    "reference_window_incomplete": ("validation", "取回的片段未覆盖指定时间。", "核对原片长度，保留已有原件。"),
+    "reference_link_invalid": ("input_validation", "无法识别链接。", "提供一条完整的公开作品链接。"),
+    "reference_link_denied": ("authorization", "来源拒绝访问。", "核对可访问的分享链接，或提供原文件。"),
+    "reference_login_required": ("authorization", "来源要求登录。", "提供可公开访问的分享链接或原文件，无需提供登录凭据。"),
+    "reference_proxy_unavailable": ("authorization", "当前环境无法通过授权通道访问链接。", "检查本轮网络权限或直接使用上传文件。"),
+    "reference_redirect_invalid": ("validation", "无法核实跳转目标。", "请提供原作品的公开直达链接。"),
+    "reference_media_origin_denied": ("authorization", "媒体来源不在允许范围内。", "换用可用的原件，勿绕过来源检查。"),
+    "reference_post_changed": ("validation", "链接指向了不同作品。", "核实原作品身份后再选择。"),
+    "reference_post_unavailable": ("collection", "无法取得这条作品。", "检查分享是否过期，或提供原件。"),
+    "reference_link_timeout": ("collection", "读取公开链接超时。", "稍后重读同一链接或使用已有文件。"),
+    "reference_link_unavailable": ("collection", "来源页面暂时不可用。", "稍后核对原链接或使用本地文件。"),
+    "reference_download_incomplete": ("collection", "素材传输不完整。", "核对来源和大小，勿交付未完成文件。"),
+    "reference_encoding_unavailable": ("collection", "来源使用了暂不支持的编码。", "换用原件或另一种可读取的格式。"),
+    "reference_media_expired": ("collection", "媒体地址已失效。", "从同一作品页重新核实媒体地址。"),
+    "reference_storage_invalid": ("collection", "素材保存位置不可用。", "检查工作区及可用空间。"),
+    "reference_scan_timeout": ("execution", "分析片段超时。", "缩短分析窗口，保留已核实的部分。"),
+    "reference_media_unavailable": ("collection", "无法取得可用的媒体。", "核对原件和来源，保留其他可用素材。"),
+    "reference_cursor_stale": ("input_validation", "目录或所选版本已变化。", "重新查询并核对原选项，不要自动替换素材。"),
+    "reference_source_disabled": ("authorization", "当前没有开放该来源。", "检查可用来源，不要更换请求编号重发。"),
+    "reference_request_conflict": ("input_validation", "查询标识与原请求不一致。", "核对原查询词、来源和任务记录。"),
+    "reference_reservation_missing": ("capacity", "本次检索所需的资源预留未生效。", "请核对原确认单，不要重复提交。"),
+    "reference_rate_limited": ("capacity", "素材服务请求过于频繁。", "稍后查看原任务，不要连续提交。"),
+    "reference_unavailable": ("status", "素材服务暂不可用。", "先检查原任务状态，保留已有选择。"),
+    "reference_invalid_receipt": ("validation", "素材服务返回的信息不完整。", "核对原请求和已有成果，不要把它当作零命中。"),
+    "reference_export_unavailable": ("collection", "导入时未能取回原件。", "检查原任务和项目文件，保留其他成功项。"),
+    "reference_source_rejected": ("submission", "检索来源拒绝了请求。", "核对查询范围和来源，不要原样重发。"),
+    "reference_source_not_connected": ("submission", "未能连接检索来源。", "保留查询条件，稍后核对服务状态。"),
+    "reference_source_failed": ("execution", "检索来源明确返回执行失败。", "保留已取得的材料，先查看原任务结果，不要自动重发。"),
+    "reference_result_incomplete": ("execution", "检索已执行但未返回完整结果。", "核对原任务，不要自动再发起检索。"),
+    "reference_video_part_missing": ("input_validation", "没有找到指定的分 P。", "核对分集编号和原稿件。"),
+    "reference_video_changed": ("validation", "视频身份或分集与选择不符。", "重新核实视频、分 P 和选段。"),
+    "reference_video_rejected": ("collection", "视频来源拒绝访问。", "检查原视频是否可访问，或提供原文件。"),
+    "reference_video_too_large": ("collection", "视频预览超过大小上限。", "缩短选段或提供较小的副本。"),
+    "reference_video_invalid": ("validation", "未获得有效的视频片段。", "核对原片和起止时间，不要使用不完整片段。"),
+    "reference_video_unavailable": ("collection", "当前未能取得视频。", "保留已选稿件并核对原任务。"),
+}
+
 ERRORS = {
+    **{code: reason + action for code, (_, reason, action) in REFERENCE_FAILURES.items()},
+    "media_reference_video_duration_exceeded": "参考视频时长超限，请缩短选段后再试。",
+    "media_reference_video_dimensions_invalid": "参考视频尺寸不符合所选模型要求，请调整视频副本后再试。",
     "tool_timeout": "工具等待响应超时。请先核对原任务状态。",
     "tool_connection_failed": "工具连接中断。请检查原任务是否已收到请求。",
     "tool_receipt_invalid": "工具返回的结果不完整，暂时无法确认操作成功。",

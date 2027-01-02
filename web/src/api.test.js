@@ -7,6 +7,14 @@ import {activityTiming,formatDuration,timestamp} from './activity-time';
 afterEach(()=>{vi.restoreAllMocks();delete globalThis.document;delete globalThis.fetch;delete globalThis.XMLHttpRequest;delete globalThis.__TASK_CLIENT_MODE__;delete globalThis.__TASK_CLIENT_DEFAULT_EXTERN_USER_ID__});
 
 describe('API boundary',()=>{
+ it('explains a rejected video input without replaying the write',async()=>{
+  globalThis.document={baseURI:'https://example.test/app/'};
+  const code='media_reference_video_dimensions_invalid';
+  globalThis.fetch=vi.fn(async()=>new Response(JSON.stringify({detail:code}),{status:422}));
+  await expect(api('media/drafts',{method:'POST'})).rejects.toMatchObject({
+   code,message:'参考视频尺寸不符合所选模型要求，请调整视频副本后再试。'});
+  expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+ });
  it.each([confirmJobGroupDraft,confirmMediaDraft,confirmMediaBatch])('binds confirmation to the displayed version',async confirm=>{
   globalThis.document={baseURI:'https://example.test/app/'};
   globalThis.fetch=vi.fn(async()=>new Response(JSON.stringify({detail:'draft_digest_conflict'}),{status:409}));

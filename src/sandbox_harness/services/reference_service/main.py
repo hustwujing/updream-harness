@@ -268,7 +268,10 @@ def create_app(switch, catalog=None, keys=None, *, nonces=None):
                         status={'video_source_rejected':403,'video_identity_mismatch':409,
                                 'video_part_missing':409,'video_size_limit':413,
                                 'video_unavailable':502,'reference_disabled':503}.get(exc.args[0],422)
-                        return error(exc.args[0],status)
+                        response = error(exc.args[0], status)
+                        if exc.args[0] == 'video_part_missing':
+                            response.headers['X-Reference-Outcome'] = 'part_missing'
+                        return response
                     except (httpx.HTTPError,TypeError,KeyError,AttributeError,ValueError,TimeoutError,OSError):
                         return error('video_unavailable',502)
                 if isinstance(values,Preview):
@@ -294,8 +297,8 @@ def create_app(switch, catalog=None, keys=None, *, nonces=None):
                                 'reference_source_unconfigured':424,
                                 'reference_source_limited':429}.get(exc.args[0],502)
                         rejected=error(exc.args[0],status)
-                        if exc.phase=='incomplete':
-                            rejected.headers['X-Reference-Outcome']='incomplete'
+                        if exc.phase in ('incomplete','upstream_failed'):
+                            rejected.headers['X-Reference-Outcome']=exc.phase
                         return rejected
                     if not switch.visible(values.owner_id):
                         return error('reference_disabled',503)

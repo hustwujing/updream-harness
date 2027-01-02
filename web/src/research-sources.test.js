@@ -78,3 +78,22 @@ it('separates note pages from official share links and rejects other paths',()=>
  expect(value.items.map(item=>item.url)).toEqual(urls.slice(0,3));
  expect(value.items.map(item=>item.label)).toEqual(['笔记页','分享短链','分享短链']);
 });
+
+it('keeps a rejected search, unknown acceptance and a successful empty response distinct',()=>{
+ const body=reply('web',[]);
+ const job=body.jobs[0];
+ expect(readSourceResult(group('web'),body)).toEqual({state:'ready',items:[]});
+ job.state='FAILED';
+ job.result={error_code:'reference_source_rejected',error_detail:'private',error_message:'private',troubleshooting_id:'a'.repeat(32)};
+ const failed=readSourceResult(group('web'),body);
+ expect(failed.state).toBe('failed');
+ expect(failed.message).toContain('拒绝');
+ expect(failed.reference).toBe('a'.repeat(32));
+ expect(JSON.stringify(failed)).not.toContain('private');
+ job.state='UNKNOWN';
+ job.result.troubleshooting_id='private';
+ expect(readSourceResult(group('web'),body).message).toContain('不要重复提交');
+ expect(JSON.stringify(readSourceResult(group('web'),body))).not.toContain('private');
+ job.state='CANCELLED';
+ expect(readSourceResult(group('web'),body).state).toBe('cancelled');
+});

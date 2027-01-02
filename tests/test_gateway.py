@@ -594,7 +594,8 @@ async def test_gateway_media_prepare_creates_turn_bound_draft(tmp_path, monkeypa
     assert calls[-1] == ("commit", "owner-1", "thread-1", turn_id)
 
 
-async def test_gateway_reports_measured_reference_duration_before_draft_creation(tmp_path, monkeypatch):
+@pytest.mark.parametrize('dimensions', [False, True])
+async def test_gateway_reports_measured_reference_limits_before_draft_creation(tmp_path, monkeypatch, dimensions):
     import httpx
     import sandbox_harness.services.sandbox_gateway.gateway as gateway
     from sandbox_harness.common.configuration.config import Settings
@@ -607,7 +608,7 @@ async def test_gateway_reports_measured_reference_duration_before_draft_creation
 
     async def resolve(*args):
         return [dict(role="reference_video", usage="edit_source", size=14467453,
-            duration_seconds=15.042, width=1920, height=1080, fps=24,
+            duration_seconds=7 if dimensions else 15.042, width=832 if dimensions else 1920, height=468 if dimensions else 1080, fps=24,
             codec="h264", path="private.mp4", object_ref="private-object")]
 
     monkeypatch.setattr(gateway, "gateway_repositories", lambda *a, **kw: Store())
@@ -626,6 +627,12 @@ async def test_gateway_reports_measured_reference_duration_before_draft_creation
                   "references":[{"role":"reference_video", "usage":"edit_source", "project_path":"assets/private.mp4"}],
                   "idempotency_key":"video-over-limit"})
     assert response.status_code == 422
+    assert "private" not in response.text
+    if dimensions:
+        detail = response.json()["detail"]
+        assert detail["code"] == "media_reference_video_dimensions_invalid"
+        assert (detail["width"], detail["height"], detail["min_pixels"]) == (832, 468, 407696)
+        return
     assert response.json()["detail"] == {
         "code":"media_reference_video_duration_exceeded", "scope":"single",
         "actual_seconds":15.042, "max_seconds":15,

@@ -668,3 +668,16 @@ their required capabilities before provider preflight, including draft updates
 and confirmation. Missing or ambiguous IDs fail closed. Only registered
 readiness probes can prove reachability. Allowed but unused operations are
 outside this check.
+
+### Reference video dimensions at draft preparation
+
+The local `sandbox-media prepare --validate` checks the request contract.
+For a request with references, `reference_files_checked: false` makes the
+scope explicit. The Gateway reads the registered inputs and applies the
+model contract. The Seedance catalog exposes its existing bounds under
+`parameter_schema.limits.reference_video_dimensions`. A dimensions rejection
+on either sandbox preparation route returns HTTP 422 with
+`media_reference_video_dimensions_invalid`. The CLI exposes measured width,
+height, the one-based video ordinal and numeric limits under `reference`.
+The original input remains untouched. A replacement must be registered and
+available to the Turn before use. No confirmation or generation is implicit.

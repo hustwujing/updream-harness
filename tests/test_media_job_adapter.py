@@ -176,3 +176,37 @@ async def test_media_provider_adapter_rejects_kind_or_mode_outside_frozen_capabi
             assert raised.value.failed_phase=='authorization' and raised.value.retryable is False
         assert await store.list_media_drafts(thread.id,'owner')==[]
     finally:await store.close()
+
+
+async def test_job_preflight_preserves_reference_size_without_creating_a_draft(tmp_path, monkeypatch):
+    import json
+    import pytest
+    from sandbox_harness.common.catalog.media_catalog import MediaCatalog
+    from sandbox_harness.common.providers.contracts import ReferenceVideoDimensions
+    from sandbox_harness.services.sandbox_gateway.gateway import job_validation_error
+
+    store, thread, job, attempt, request = await setup(tmp_path)
+    invalid = request.model_copy(update={
+        'adapter': 'video.edit', 'descriptor_id': 'video.edit',
+        'parameters': {'kind': 'video', 'model': 'sed2', 'generation_mode': 'edit_video',
+                       'parameters': {'prompt': 'private prompt', 'duration': -1, 'aspect_ratio': 'adaptive'}}})
+
+    async def references(self, request):
+        return [dict(role='reference_video', usage='edit_source', size=2787561, duration_seconds=7,
+                     width=832, height=468, fps=24, codec='h264', path='private.mp4')]
+
+    monkeypatch.setattr(ProviderPreflight, '_references', references)
+    try:
+        adapter = MediaProviderJobAdapter(Settings(backend='fake', data_root=tmp_path), store,
+                                          ObjectStore(tmp_path/'objects'), MediaCatalog())
+        with pytest.raises(ReferenceVideoDimensions) as rejected:
+            await adapter.provider_preflight.validate(invalid)
+        response = job_validation_error(rejected.value)
+        assert response.status_code == 422 and b'private' not in response.body
+        assert json.loads(response.body)['detail'] == rejected.value.detail
+        with pytest.raises(PreAcceptFailure) as stopped:
+            await adapter.preflight(JobExecutionContext(job=job,request=invalid,generation=attempt.generation))
+        assert not stopped.value.retryable
+        assert await store.list_media_drafts(thread.id, 'owner') == []
+    finally:
+        await store.close()

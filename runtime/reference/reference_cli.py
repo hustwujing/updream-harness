@@ -8,6 +8,7 @@ from urllib.parse import urlsplit,parse_qs
 import httpx
 
 from sandbox_runtime.state import capability_token_file
+from sandbox_runtime.tool_io import reference_failure
 
 
 SOURCES=("web","bilibili","bilibili_opus","images","moegirl","bwiki","bilibili_web","bilibili_opus_web","douyin","xiaohongshu")
@@ -36,10 +37,12 @@ def video_identity(raw,page):
 
 def public_reference_error(response):
     """Keep transport failures distinct from a stale selection or a conflicting search."""
-    if response.status_code == 422:
-        return "reference_invalid_request"
+    if response.status_code == 429:
+        return "reference_rate_limited"
     allowed = {
-        403: ("reference_source_disabled",),
+        403: ("reference_source_disabled", "reference_video_rejected"),
+        422: ("reference_video_part_missing", "reference_video_changed", "reference_video_invalid"),
+        503: ("reference_video_unavailable",),
         409: ("reference_cursor_stale", "reference_request_conflict"),
     }
     if response.status_code in allowed and len(response.content) <= 1024:
@@ -49,11 +52,17 @@ def public_reference_error(response):
             return "reference_unavailable"
         if isinstance(body, dict) and body.get("detail") in allowed[response.status_code]:
             return body["detail"]
-    return "reference_unavailable"
+    return "reference_invalid_request" if response.status_code == 422 else "reference_unavailable"
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        self.exit(2, json.dumps(reference_failure("reference", "reference_invalid_request"),
+                               ensure_ascii=False) + "\n")
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Search the shared material catalog")
+    parser = Parser(description="Search the shared material catalog")
     parser.add_argument("--query", default="")
     parser.add_argument("--type", choices=("character", "blueprint", "squad", "style", "preset", "subtitle", "sound"), action="append")
     parser.add_argument("--limit", type=int, choices=range(1, 21), default=5)
@@ -105,6 +114,10 @@ def main(argv=None):
     if args.research:
         route = "/v1/references/discover"
         data = dict(request_id=args.request_id,source=args.research,query=args.query,limit=args.limit)
+    preparing = bool(args.prepare_import or args.research or args.prepare_clip)
+    sent = False
+    response = None
+    uncertain = False
     try:
         token = capability_token_file().read_text().strip()
         endpoint = os.environ["HARNESS_GATEWAY_URL"].rstrip("/")
@@ -113,6 +126,7 @@ def main(argv=None):
             response=httpx.get(endpoint+"/v1/references/sources",headers=headers,timeout=5,
                                trust_env=False,follow_redirects=False)
         else:
+            sent = True
             response=httpx.post(endpoint+route,json=data,headers=headers,timeout=30 if args.video else 5,
                                 trust_env=False,follow_redirects=False)
         response.raise_for_status()
@@ -130,7 +144,9 @@ def main(argv=None):
             return 0
         if args.prepare_import or args.research or args.prepare_clip:
             draft = page.get("draft") if isinstance(page, dict) else None
-            if not isinstance(draft, dict) or not draft.get("id"):
+            if (not isinstance(draft, dict) or not isinstance(draft.get("id"), str)
+                    or not re.fullmatch("[a-f0-9]{32}", draft["id"])
+                    or draft.get("state") not in ("AWAITING_CONFIRMATION", "CONFIRMED", "REJECTED", "EXPIRED")):
                 raise ValueError
             print(json.dumps({"draft_id":draft["id"],"state":draft["state"]}))
             return 0
@@ -140,9 +156,19 @@ def main(argv=None):
         return 0
     except httpx.HTTPStatusError as exc:
         code = public_reference_error(exc.response)
-    except (KeyError, OSError, ValueError, httpx.HTTPError):
+        uncertain = preparing and (exc.response.status_code in (408, 429) or exc.response.status_code >= 500)
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout, OSError):
         code = "reference_unavailable"
-    print(json.dumps({"error_code": code}))
+    except httpx.HTTPError:
+        code = "reference_unavailable"
+        uncertain = preparing and sent
+    except (KeyError, ValueError, RecursionError):
+        code = "reference_invalid_receipt" if response is not None else "reference_unavailable"
+        uncertain = preparing and sent
+    failure = reference_failure("reference", code, unknown=uncertain,
+        status=response.status_code if response is not None else 0,
+        request_id=response.headers.get("x-request-id", "") if response is not None else "")
+    print(json.dumps(failure, ensure_ascii=False))
     return 1
 
 

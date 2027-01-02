@@ -63,6 +63,8 @@ def citation(raw):
 
 def candidates(source, document):
     if source in STATION:
+        if type(document.get('code')) is int and document['code'] != 0:
+            raise SourceFailure('reference_invalid_response', phase='upstream_failed')
         if document.get('code',0)!=0 or not isinstance(document.get('result'),list):
             raise SourceFailure('reference_invalid_response')
         for hit in document['result']:
