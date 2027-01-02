@@ -24,6 +24,19 @@ Post-baseline changes are registered as contiguous `MigrationStep` values in
 schema advisory lock, requires its exact predecessor, updates domain identity
 and appends history atomically. Conflicting or skipped versions fail closed.
 
+### Media v5
+
+Only Media advances to v5. The registered step widens `media_batches.status`
+from `VARCHAR(20)` to `VARCHAR(64)` and expands the legacy `waiting_resume`
+value to `waiting_thread_resume`. No lease, attempt count or continuation is
+changed. The shorter spelling remains readable during rollout. The public
+lifecycle code is unchanged. PostgreSQL uses a bounded lock wait. SQLite
+rebuilds the table and indexes in an immediate transaction. Verify the v4
+and v5 shapes, preserve batch counts and retry the migration once to confirm
+idempotence. Roll API, Platform Worker, Task Projector, Gateway, Job Worker and
+Media Worker with v5-compatible builds. After commit use a v5-compatible
+release for recovery. A v4 release cannot start against the new identity.
+
 Fresh DDL passes through `common/db/schema_conventions.py`: every table and
 column is documented, PK/UK/CK/index names are explicit, scalar defaults are
 mirrored in PostgreSQL, and state/numeric columns have database constraints.

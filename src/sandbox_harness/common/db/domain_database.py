@@ -264,6 +264,9 @@ def database_engine(url: str, domain: str, service: str = ""):
         pool_recycle=policy.database_pool_recycle_seconds)
 
 
+MEDIA_V5_DESCRIPTION = "media batch status varchar(64)"
+
+
 class DomainDatabase:
     schema_version = 4
 
@@ -271,14 +274,10 @@ class DomainDatabase:
         if domain not in DOMAIN_TABLES:
             raise ValueError("database_domain_invalid")
         self.domain, self.url = domain, url
-        for metadata in (Base.metadata,AccountBase.metadata,OwnershipBase.metadata,
-                         MediaAuthorityBase.metadata,ProtocolBase.metadata):
-            apply_metadata_conventions(metadata)
+        if domain == "media":
+            self.schema_version = 5
         self.owned_tables = DOMAIN_TABLES[domain] | PROTOCOL_TABLES
-        self.tables = {name: table for metadata in (Base.metadata, AccountBase.metadata,
-                       OwnershipBase.metadata, MediaAuthorityBase.metadata)
-                       for name, table in metadata.tables.items() if name in DOMAIN_TABLES[domain]}
-        self.tables.update(ProtocolBase.metadata.tables)
+        self.tables = self.domain_tables(domain)
         self.engine = database_engine(url, domain, pool_service)
         self.shape = {name: _table_shape(table, self.engine.dialect.name) for name, table in self.tables.items()}
         self.schema_digest = canonical_digest(self.shape)
@@ -286,8 +285,23 @@ class DomainDatabase:
             sync_session_class=OwnedSession,
             info={"owned_tables": self.owned_tables, "domain": domain})
 
+    @staticmethod
+    def domain_tables(domain):
+        for metadata in (Base.metadata,AccountBase.metadata,OwnershipBase.metadata,
+                         MediaAuthorityBase.metadata,ProtocolBase.metadata):
+            apply_metadata_conventions(metadata)
+        tables = {name: table for metadata in (Base.metadata, AccountBase.metadata,
+                       OwnershipBase.metadata, MediaAuthorityBase.metadata)
+                       for name, table in metadata.tables.items() if name in DOMAIN_TABLES[domain]}
+        tables.update(ProtocolBase.metadata.tables)
+        return tables
+
     def _check_shape(self, connection, expected_shape=None):
         expected_shape = self.shape if expected_shape is None else expected_shape
+        self.verify_shape(connection, expected_shape)
+
+    @staticmethod
+    def verify_shape(connection, expected_shape):
         inspector = inspect(connection)
         if set(inspector.get_table_names()) != set(expected_shape):
             raise RuntimeError("database_schema_mismatch")
@@ -339,7 +353,7 @@ class DomainDatabase:
                 id=1, domain=self.domain, version=self.schema_version, schema_digest=self.schema_digest))
             await connection.execute(SchemaMigration.__table__.insert().values(
                 digest=self.schema_digest,version=self.schema_version,
-                description="private user skill baseline"))
+                description=MEDIA_V5_DESCRIPTION if self.domain == "media" else "private user skill baseline"))
             await connection.run_sync(self._check_shape)
 
     @asynccontextmanager
