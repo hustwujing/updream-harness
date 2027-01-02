@@ -157,7 +157,7 @@ def test_runtime_configuration_freezes_turn_harness_and_model(tmp_path, monkeypa
             "sandbox_id":"sandbox-runtime-1",
             "job_id":"c"*32,
             "capability_token": "x" * 32,
-            "gateway_url": "http://gateway:28600",
+            "gateway_url": "http://172.31.0.1:28600",
             "harness": "deepseek",
             "model": "deepseek-v4.1",
             "proxy_url": "http://172.31.0.1:28601",
@@ -181,6 +181,8 @@ def test_runtime_configuration_freezes_turn_harness_and_model(tmp_path, monkeypa
     assert runtime_app.os.environ["HARNESS_CHILD_MODE"] == "0"
     assert runtime_app.os.environ["HOME"] == str(tmp_path / "workspace" / "state" / "home")
     assert runtime_app.os.environ["npm_config_registry"] == "https://registry.npmmirror.com"
+    from runtime.reference.reference_links import proxy_url
+    assert proxy_url()==runtime_app.os.environ["HTTPS_PROXY"]
     from urllib.request import ProxyHandler, Request
     monkeypatch.setattr("urllib.request.proxy_bypass", lambda _: False)
     for key in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"):

@@ -66,7 +66,7 @@ def proxy_url():
     proxy=os.environ.get('HTTPS_PROXY','')
     target=urlsplit(proxy)
     gateway=urlsplit(os.environ.get('HARNESS_GATEWAY_URL',''))
-    require(target.scheme=='http' and target.username=='turn' and target.password
+    require(target.scheme=='http' and target.username and target.password=='turn'
             and target.hostname and target.port and target.hostname==gateway.hostname
             and not target.query and not target.fragment and target.path in ('','/'),
             'reference_proxy_unavailable')

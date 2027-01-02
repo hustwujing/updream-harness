@@ -153,6 +153,9 @@ async def test_explicit_proxy_does_not_bypass_on_no_proxy(workspace,monkeypatch)
         monkeypatch.setenv('NO_PROXY','*')
         monkeypatch.setenv('HARNESS_GATEWAY_URL','http://127.0.0.1:41000')
         monkeypatch.setenv('HTTPS_PROXY',f'http://turn:test-only@127.0.0.1:{port}')
+        with pytest.raises(links.LinkError,match='reference_proxy_unavailable'):
+            links.proxy_url()
+        monkeypatch.setenv('HTTPS_PROXY',f'http://test-only:turn@127.0.0.1:{port}')
         with pytest.raises(links.LinkError,match='reference_link_denied'):
             await links.obtain('https://www.example.org/media?q=private-query')
         assert observed==[(True,True,False)]
