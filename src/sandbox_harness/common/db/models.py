@@ -455,10 +455,18 @@ class MediaVoiceCloneRow(Base):
 
 class MediaBatchRow(Base):
     __tablename__ = "media_batches"
+
+    # Keep reading short v4 values written by a peer during rolling upgrades.
+    WAITING_RESUME = "waiting_resume"
+
+    @classmethod
+    def public_status(cls, status: str) -> str:
+        return "waiting_thread_resume" if status == cls.WAITING_RESUME else status
+
     turn_id: Mapped[str] = mapped_column(String(32), primary_key=True)
     thread_id: Mapped[str] = mapped_column(String(32), index=True)
     owner_id: Mapped[str] = mapped_column(String(64), index=True)
-    status: Mapped[str] = mapped_column(String(20), index=True, default="open", server_default="open")
+    status: Mapped[str] = mapped_column(String(64), index=True, default="open", server_default="open")
     origin_finished: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     lease_owner: Mapped[str] = mapped_column(String(64), default="", server_default="")
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
