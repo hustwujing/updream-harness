@@ -90,6 +90,10 @@ class ResearchAdapter(BaseJobAdapter):
         try:
             sources=await self.client.research(request)
         except ReferenceUnavailable as exc:
+            if exc.args==('reference_result_incomplete',):
+                # The service observed a terminal model receipt. Preserve the attempt on takeover.
+                return AdapterSubmission(external_execution_id=job.id,
+                    acceptance_receipt={'outcome':'incomplete'})
             refusal={'reference_source_rejected':'provider_submission_rejected',
                      'reference_source_limited':'provider_rate_limit_exhausted',
                      'reference_source_not_connected':'provider_endpoint_unavailable',
@@ -103,6 +107,8 @@ class ResearchAdapter(BaseJobAdapter):
                                  completed=True,result=result)
 
     async def status(self,context,external_execution_id):
+        if external_execution_id==context.job.id and context.previous_acceptance_receipt.get('outcome')=='incomplete':
+            return AdapterStatus(True,JobState.FAILED,{'error_code':'provider_result_invalid'})
         if external_execution_id!=context.job.id or 'result' not in context.previous_acceptance_receipt:
             return AdapterStatus(terminal=True,state=JobState.UNKNOWN)
         return AdapterStatus(True,JobState.SUCCEEDED,context.previous_acceptance_receipt['result'])

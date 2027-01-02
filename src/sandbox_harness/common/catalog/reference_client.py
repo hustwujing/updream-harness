@@ -245,6 +245,8 @@ class ReferenceClient:
                                                              follow_redirects=False) as client:
                 async with client.stream('POST',url,headers=headers,content=body) as response:
                     if path==DISCOVER:
+                        if response.status_code==502 and response.headers.get('X-Reference-Outcome')=='incomplete':
+                            raise ReferenceUnavailable('reference_result_incomplete')
                         rejected={401:'reference_source_rejected',403:'reference_source_rejected',
                                   422:'reference_source_rejected',424:'reference_source_not_connected',
                                   429:'reference_source_limited'}.get(response.status_code)

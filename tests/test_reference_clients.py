@@ -132,3 +132,22 @@ async def test_detail_receipt_is_bound_to_selected_version(tmp_path):
     changed=True
     with pytest.raises(ReferenceUnavailable):
         await client.resolve('owner','thread',selected)
+
+
+@pytest.mark.parametrize('headers,expected',[
+    ({'X-Reference-Outcome':'incomplete'},'reference_result_incomplete'),
+    ({},'reference_catalog_unavailable'),
+    ({'X-Reference-Outcome':'some-other-code'},'reference_catalog_unavailable')])
+async def test_only_explicit_reference_failure_receipt_is_terminal(tmp_path,headers,expected):
+    from sandbox_harness.common.catalog.reference_client import ResearchRequest
+    flag=tmp_path/'on'
+    flag.write_text('on')
+    gate=ReferenceSwitch(reference_enabled=True,reference_switch_file=flag,reference_owners='owner',
+        reference_search_limit=1,reference_search_backends='web')
+    async def reply(request):
+        return httpx.Response(502,headers=headers,content=b'ignored body')
+    client=ReferenceClient(gate,'job-worker','t'*32,transport=httpx.MockTransport(reply))
+    request=ResearchRequest(owner_id='owner',thread_id='t',job_id='a'*32,generation=1,request_id='c'*32,
+        source='web',query='demo')
+    with pytest.raises(ReferenceUnavailable,match=expected):
+        await client.research(request)

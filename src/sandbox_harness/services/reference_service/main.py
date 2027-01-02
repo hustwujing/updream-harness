@@ -252,7 +252,10 @@ def create_app(switch, catalog=None, keys=None, *, nonces=None):
                                 'reference_source_rejected':422,
                                 'reference_source_unconfigured':424,
                                 'reference_source_limited':429}.get(exc.args[0],502)
-                        return error(exc.args[0],status)
+                        rejected=error(exc.args[0],status)
+                        if exc.phase=='incomplete':
+                            rejected.headers['X-Reference-Outcome']='incomplete'
+                        return rejected
                     if not switch.visible(values.owner_id):
                         return error('reference_disabled',503)
                     return JSONResponse({'sources':found},headers={'Cache-Control':'no-store'})

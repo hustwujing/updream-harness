@@ -222,3 +222,21 @@ def test_research_service_denies_unselected_source_before_transport(tmp_path):
         result=http.post(DISCOVER,content=body,headers=signed('job-worker',body,key,DISCOVER))
         assert result.status_code==503 and result.json()=={'code':'reference_disabled'}
         app.state.sources.lookup.assert_not_awaited()
+
+
+@pytest.mark.parametrize('phase', ['incomplete','timeout','http_5xx'])
+def test_only_verified_terminal_model_result_is_marked_incomplete(tmp_path,phase):
+    from sandbox_harness.services.reference_service.main import ServiceSettings,DISCOVER,SourceFailure
+    flag=tmp_path/'enabled'
+    flag.write_text('on')
+    switch=ServiceSettings(reference_enabled=True,reference_switch_file=flag,reference_owners='owner',
+        reference_search_backends='web',reference_search_limit=1,reference_object_root=None)
+    key=uuid.uuid4().hex
+    body=json.dumps(dict(owner_id='owner',thread_id='a'*32,query='test',source='web',
+                 job_id='b'*32,request_id='c'*32,generation=1)).encode()
+    app=create_app(switch,AsyncMock(),{'job-worker':key},nonces=AsyncMock())
+    with TestClient(app) as http:
+        app.state.sources.lookup=AsyncMock(side_effect=SourceFailure('reference_invalid_response',phase=phase))
+        result=http.post(DISCOVER,content=body,headers=signed('job-worker',body,key,DISCOVER))
+        assert result.status_code==502
+        assert result.headers.get('X-Reference-Outcome')==('incomplete' if phase=='incomplete' else None)

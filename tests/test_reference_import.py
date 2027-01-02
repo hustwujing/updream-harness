@@ -127,6 +127,7 @@ async def test_research_approval_and_budget(tmp_path):
 @pytest.mark.parametrize('error,terminal',[
     ('reference_source_not_connected','FAILED'),('reference_source_rejected','FAILED'),
     ('reference_source_limited','FAILED'),('reference_catalog_unavailable','UNKNOWN'),
+    ('reference_result_incomplete','FAILED'),
 ])
 async def test_external_failure_releases_job_without_retry(tmp_path,error,terminal):
     from unittest.mock import AsyncMock
@@ -146,7 +147,18 @@ async def test_external_failure_releases_job_without_retry(tmp_path,error,termin
             draft=await prepare_research(store,reader,coordinator,'owner',thread.id,first.origin_turn_id,query)
             group=await coordinator.confirm_group(draft.draft.id,'owner')
             await worker.run_once()
-            assert (await store.get_job(group.jobs[0].id)).state==expected
+            terminal_job=await store.get_job(group.jobs[0].id)
+            assert terminal_job.state==expected
+            if name=='c' and error=='reference_result_incomplete':
+                assert terminal_job.result['error_code']=='provider_result_invalid'
+                from sqlalchemy import select
+                from sandbox_harness.common.db.models import JobAttemptRow
+                async with store.connections() as db:
+                    attempt=(await db.scalars(select(JobAttemptRow).where(
+                        JobAttemptRow.job_id==terminal_job.id))).one()
+                    assert attempt.external_execution_id==terminal_job.id
+                account,=await store.get_budget_reservations_for_group(group.group.id)
+                assert account.consumed==1
         assert reader.research.await_count==2
     finally:
         await store.close()
