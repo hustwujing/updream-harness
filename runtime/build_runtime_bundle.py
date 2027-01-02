@@ -60,7 +60,7 @@ def add_reference_skills(files: dict[str, bytes]) -> dict[str, str]:
             supported_harnesses=["codex", "claude", "deepseek"], requires_gpu=False,
             network={"mode":"none", "origins":[]}, required_capabilities=[],
             dependencies={"commands":["python3","ffmpeg","ffprobe"] if name=="vela-research" else ["python3"],
-                          "python_modules":["PIL"] if name=="vela-research" else [],
+                          "python_modules":["PIL","av"] if name=="vela-research" else [],
                           "node_modules":[]},
             content_sha256=digests[name], file_count=count))
     catalog["bundle_version"] += ".reference"

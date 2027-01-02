@@ -39,6 +39,11 @@ def test_tool_and_skill_only_in_opt_in(variants):
                     assert ("site-packages/sandbox_runtime/reference_posts.py" in archive.getnames())==enabled
                     assert ("site-packages/sandbox_runtime/reference_images.py" in archive.getnames())==enabled
                 if not code:
+                    assert ('skills/vela-research/references/video.md' in archive.getnames())==enabled
+                    if enabled:
+                        manifest=json.load(archive.extractfile('skills/manifest.json'))
+                        skill=next(r for r in manifest['skills'] if r['id']=='vela-research')
+                        assert {'PIL','av'}<=set(skill['dependencies']['python_modules'])
                     assert (b'vela-reference' in archive.extractfile('instructions.txt').read())==enabled
                     assert (b'vela-reference' in archive.extractfile('runtime_guidance.txt').read())==enabled
 
