@@ -32,7 +32,15 @@ CASES={
 'RM06':('deepseek','shot-plan','三镜以 S1、S2、S3 顺序播放。S2 必须接 S1 的尾帧，S3 是独立空镜。列出播放顺序 play 和第一批能立即制作的镜号 first，用数组。',
         {'play':['S1','S2','S3'],'first':['S1','S3']}),
 'RM07':('codex','cut-review','三镜素材画面和原音都正确。只有第二镜字幕晚了 250 毫秒，目前区间为 3250 到 4750 毫秒。请给出调整后起止时间的整数数组 ms、需改动的镜号整数数组 shots、是否要重拍 reshoot（布尔）。',
-        {'ms':[3000,4500],'shots':[2],'reshoot':False})}
+        {'ms':[3000,4500],'shots':[2],'reshoot':False}),
+'RM08':('codex','cast','黄帽的小林先举手，橙衣的小齐再击掌。反打后小林在画面右侧，小齐在左侧。小齐说“好了”，小林听。返回按动作顺序的人名数组 order 和说话人 speaker。',
+        {'order':['小林','小齐'],'speaker':'小齐'}),
+'RM09':('deepseek','template','指定的两段节奏为 1750 毫秒、2250 毫秒。两个素材实际均为 73 帧、24 fps，均从头取。交付 24 fps。给出两段各自的帧数数组 frames 和总时长整数 total_ms。',
+        {'frames':[42,54],'total_ms':4000}),
+'RM10':('codex','shot-plan','镜头 B 续接 A，A 原片 73 帧，采用第 8 至第 55 帧，含两端，从 0 编号。C 是独立空镜。B 应取 A 的哪帧作为衔接参考？给出整数 index 和不依赖 A 的其他镜头数组 independent。',
+        {'index':55,'independent':['C']}),
+'RM11':('claude','cut-review','画面不能动。两句旁白独立，之间有充足留白。第一句声音比嘴早 80 毫秒，第二句声音比嘴晚 120 毫秒。环境声在独立轨并已对齐。给出两个声音的偏移毫秒整数数组 offsets，正数表示向后推，再给环境声偏移整数 ambience。',
+        {'offsets':[80,-120],'ambience':0})}
 
 
 def check(value,code):
