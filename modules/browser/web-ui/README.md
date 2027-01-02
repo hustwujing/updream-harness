@@ -30,3 +30,9 @@ implies that execution started. The graph navigator searches the selected
 component including folded children. It preserves backend dependencies,
 uses a vertical layout on narrow canvases and reads from the existing graph
 snapshot without a separate polling loop.
+
+### 首页梵高专区
+
+对话首页按会话的 `reference_catalog` 开关延迟加载 `VanGoghExamples`。任务页和关闭状态不加载专区。示例文本及输入清单在 `web/src/van-gogh-examples.json`，仅 `files` 进入当前草稿，`demo` 只供预览。切换或恢复时保留手动添加的文件。发送和后续确认沿用现有流程。
+
+`web/src/example-assets/` 只放可公开分发的示例文件。图片、视频、海报与合成对白来自 Vela 创作样例。地球原图为 [NASA/JPL · PIA00123](https://science.nasa.gov/photojournal/earth-pacific-ocean/)，合成图与推近镜头为创作示意。开关控制入口与工具，不承担公开静态文件的访问鉴权。变更素材时同步核对 `files.json` 的大小与 SHA-256，跑 `browser_van_gogh_examples.cjs` 和 `browser_example_attachments.cjs`。

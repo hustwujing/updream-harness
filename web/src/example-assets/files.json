@@ -1,0 +1,90 @@
+{
+  "paint.jpg": {
+    "size": 181846,
+    "sha256": "437d886e71d818c37b9454e50aafbca025adacbd47ffe44c11ae82d36474e0fa"
+  },
+  "blue.jpg": {
+    "size": 208157,
+    "sha256": "b508b7f9fe63df12197ced9658a308f2ec5d00d6351641f2d5b4807448d0fb99"
+  },
+  "cast.jpg": {
+    "size": 231059,
+    "sha256": "5604cfb80954c3a301dd898ab6f3d1a0f0999da3ee611361d54ef2c4b6bf9504"
+  },
+  "coat.jpg": {
+    "size": 243372,
+    "sha256": "281c9d0b02ff10bc5a9d98744ca1eb4a2f479c8054114d48527da25f7e67b17a"
+  },
+  "earth.jpg": {
+    "size": 49192,
+    "sha256": "70cb56ff846eb34bbc1b86032d6fd2820a7b93d9f1b84dfa3175a80e189cd1b2"
+  },
+  "balloon.png": {
+    "size": 9658,
+    "sha256": "ec873a5a97f99b514240602e4b3c3ec1035d43327ebce0d7fbaf7369874713a9"
+  },
+  "mix.jpg": {
+    "size": 531467,
+    "sha256": "6a631acf5a3d4febad3e40e1f7825ec0fd5624bd84ce63cdc23f390fffa596a9"
+  },
+  "empty.mp4": {
+    "size": 870763,
+    "sha256": "c038a1839192f88e4d221f8c7dc4407ec9116d0cd6f1c3448503dd886b6f9505"
+  },
+  "first.mp4": {
+    "size": 986192,
+    "sha256": "299a700757ba321b4f0bbda5ce84706c02e53b13cbaaaab0ca68ab2601a97bea"
+  },
+  "dual2.mp4": {
+    "size": 945990,
+    "sha256": "ce1b44feb49cd788fc5fc442babc17d8f4f28acdebddfed592478d2d0abf814f"
+  },
+  "ends.mp4": {
+    "size": 705839,
+    "sha256": "15ed4deee058072b9fd19080b43894386f0928e3c15987797f8795b1cb7c4d28"
+  },
+  "cut.mp4": {
+    "size": 1159003,
+    "sha256": "33f29f03ac7ee0a0c94759ef6f01fc782984af0b7d9086e5c5026bf7ef4a0451"
+  },
+  "middle.mp4": {
+    "size": 1050669,
+    "sha256": "e237c10bba8f26c71498b79af0b2d0b9a21d9144576c54d84fd2836a89de60d7"
+  },
+  "sync.mp4": {
+    "size": 929889,
+    "sha256": "d43673b1eb532b7a81d2bf2612f6d12327b081b1744acd58b66ae81851e39cd1"
+  },
+  "planet.mp4": {
+    "size": 471766,
+    "sha256": "49a4319faa2e2d12010714bbf19880d362a94d11c61f4fdf230c4e5cc2699fcd"
+  },
+  "edit.mp4": {
+    "size": 2130370,
+    "sha256": "700a064d1fa993cab357d025bc9bab1c7cc6ee8511ce215495c31e608066c978"
+  },
+  "original.mp4": {
+    "size": 1130239,
+    "sha256": "a82ccc82f85c25374fb8086ed233f9b44742abd3a6f5b524815d45c818d19eda"
+  },
+  "voice.mp3": {
+    "size": 32244,
+    "sha256": "8b6ce56cd43532f33d6cb11c78bbf77b9c528d14d3123bbfbe9341bbe51e17f3"
+  },
+  "answer.mp3": {
+    "size": 30516,
+    "sha256": "4f7d97f266b108745c28cb245d5a7de4a8d7b3f92ee595e69601731a5a59c6c3"
+  },
+  "duo.mp4": {
+    "size": 2060344,
+    "sha256": "d66b3f8078e75414d50dc89c42bc86a936c5aedc5996d685625c6ede63276181"
+  },
+  "left.png": {
+    "size": 431238,
+    "sha256": "cfe5d9d1686436b6097bb8ac2825da31b241afff1ca9179f8deb86a4c187acfe"
+  },
+  "right.png": {
+    "size": 419199,
+    "sha256": "5b220f63481dfcf9f3321ea1df39d0cda55ce3a09e5c97ed13e627554ef5b4ef"
+  }
+}

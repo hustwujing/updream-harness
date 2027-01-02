@@ -1,0 +1,62 @@
+.van-gogh-examples{width:min(830px,100%);margin:23px auto 0}
+.van-gogh-examples .hint-title b{display:flex;align-items:center;gap:7px;font-size:14px;font-weight:600;color:#14564f}
+.vg-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.vg-cards button{background:#fff;border:1px solid #dce8ec;border-radius:15px;padding:8px;gap:10px;font-size:14px;color:var(--ink);font-weight:550;line-height:1.4}
+.vg-cards button:hover{transform:translateY(-2px);box-shadow:0 8px 22px #31556810;border-color:#8abfb7}
+.vg-cards button>svg{margin-left:auto;margin-right:6px;flex:none}
+.vg-cover{display:flex;width:37%;max-width:94px;aspect-ratio:1.5;overflow:hidden;border-radius:9px;background:#edf3f3;flex:none}
+.vg-cover img{flex:1;min-width:0;height:100%;object-fit:cover}
+.van-gogh-examples+#inspiration{margin-top:21px}
+body:has(.vg-gallery[open]){overflow:hidden}
+dialog.vg-gallery{width:min(805px,94vw);max-height:92dvh;margin:auto;padding:0;border:none;border-radius:22px;background:white;color:var(--ink);box-shadow:0 30px 100px #06233b38}
+.vg-gallery[open]{display:flex;flex-direction:column}
+.vg-gallery::backdrop{background:#071f2d64;backdrop-filter:blur(5px)}
+.vg-gallery button{background:transparent;color:inherit;border:0;border-radius:9px;font-size:14px}
+.vg-gallery button:not(:disabled):hover{background:#eef7f6}
+.vg-gallery button[aria-pressed=true],.vg-gallery button[aria-pressed=true]:hover{background:#d9f2eb;color:#095d54;font-weight:600}
+.vg-top,.vg-bottom{display:flex;flex:none;gap:12px;align-items:center;justify-content:space-between;padding:16px 22px}
+.vg-top{border-bottom:1px solid #e0ebec}
+.vg-top b{font-size:19px;font-weight:620}
+.vg-top button{display:flex;padding:8px}
+.vg-top select{margin-left:auto;max-width:60%;padding:8px 12px;border-radius:10px;color:#0a5955;background:#f1f8f7;border:1px solid #d7ebe7;font-size:14px}
+.vg-body{display:grid;grid-template-columns:192px minmax(0,1fr);min-height:0;overflow:auto;overscroll-behavior:contain}
+.vg-list{display:flex;flex-direction:column;gap:5px;background:#f3f8f9;padding:18px 12px}
+.vg-list button{padding:12px;text-align:left;line-height:1.45}
+.vg-detail{padding:20px 26px;overflow-wrap:anywhere}
+.vg-detail h2{font-size:21px;margin:0 0 9px;font-weight:620}
+.vg-detail p{line-height:1.75;margin:14px 0 18px;font-size:15px}
+.vg-meta,.vg-gallery small{color:#526c75;font-size:13px}
+.vg-meta{display:flex;align-items:center;gap:6px}
+.vg-tabs{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:9px}
+.vg-tabs button{background:#f3f8f9;padding:6px 10px;font-size:13px}
+.vg-preview{display:grid;place-items:center;border-radius:12px;overflow:hidden;background:#f3f6f7}
+.vg-preview :is(img,video){display:block;width:100%;height:clamp(156px,30dvh,265px);object-fit:contain}
+.vg-preview audio{width:100%;margin:14px auto;max-width:96%}
+.vg-preview [role=status]{font-size:13px;padding:18px}
+.vg-materials small{display:block;margin-top:6px}
+.vg-materials a{color:var(--teal)}
+.vg-bottom{border-top:1px solid #e0ebec}
+.vg-bottom [role=alert]{color:#a43728;font-size:13px;overflow-wrap:anywhere}
+.vg-bottom .vg-apply{flex:none;background:var(--teal);color:white;padding:11px 17px}
+.vg-bottom .vg-apply:not(:disabled):hover{background:#0a514c}
+@media(max-width:1050px){
+ .vg-cards button{font-size:13px;gap:8px}
+ .vg-cards button>svg{display:none}
+}
+@media(max-width:760px){
+ .van-gogh-examples{margin-top:15px}
+ .vg-cards{gap:7px}
+ .vg-cards button{flex-direction:column;justify-content:flex-start;text-wrap:balance;padding:5px 5px 8px;gap:6px;font-size:12px}
+ .vg-cover{width:100%;aspect-ratio:1.75;max-width:none}
+ .vg-body{display:block}
+ .vg-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:9px;gap:4px}
+ .vg-list button{padding:7px 4px;text-align:center;font-size:13px;text-wrap:balance}
+ .vg-detail{padding:16px}
+ .vg-detail h2{font-size:18px}
+ .vg-detail p{font-size:14px;margin:10px 0 12px}
+ .vg-top,.vg-bottom{padding:12px 14px;gap:7px}
+ .vg-top b{font-size:16px}
+ .vg-top select{padding:7px 4px;max-width:50%;font-size:13px}
+ .vg-bottom small{font-size:12px}
+ .vg-bottom .vg-apply{padding:10px 12px}
+}

@@ -95,7 +95,11 @@ function Book({initial,task,close,apply,disabled}){
  </dialog>,document.body)
 }
 
-export function Examples({task=false,disabled,apply}){
+const VanGoghExamples=React.lazy(()=>import('./VanGoghExamples').catch(()=>({
+ default:()=> <p role="status">梵高专区加载失败，请刷新页面重试。</p>
+})));
+
+export function Examples({task=false,disabled,apply,referenceEnabled,onUseReference}){
  const [page,setPage]=useState(0),[expanded,expand]=useState(false),[book,open]=useState(null);
  const chips=groups.map(({name,icon},i)=>{
   const Icon=icons[icon];
@@ -105,6 +109,9 @@ export function Examples({task=false,disabled,apply}){
   {!task&&<><div id="chips">{chips.slice(0,6)}
    <button type="button" id="expand" aria-expanded={expanded} aria-label={expanded?'收起':'更多方向'} onClick={()=>expand(!expanded)}><ChevronDown size={16}/></button>
   </div>{expanded&&<div id="more">{chips.slice(6)}</div>}</>}
+  {!task&&referenceEnabled&&<React.Suspense fallback={null}>
+   <VanGoghExamples disabled={disabled} onUseReference={onUseReference}/>
+  </React.Suspense>}
   <div id="inspiration">
    <div className="hint-title">试试这些示例
     {task?<button type="button" onClick={()=>open([0,0])}>全部示例 <ArrowUpRight size={15}/></button>:
