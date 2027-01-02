@@ -176,3 +176,30 @@ async def test_timeouts_report_bounded_error(workspace):
         raise httpx.ReadTimeout('private-message')
     with pytest.raises(links.LinkError,match='reference_link_timeout'):
         await links.obtain('https://example.org/media',transport=httpx.MockTransport(handler))
+
+
+@pytest.mark.parametrize('data,mime,valid',[
+    (b'<title>Station</title>', 'text/html',True),
+    (b'<title>Station</title>'+b'x'*2_000_000,'text/html',True),
+    (b'invalid','text/html',False),
+    (b'<title>Station</title>', 'video/mp4',False),
+],ids=['html','large','bad-gzip','compressed-video'])
+async def test_short_link_gzip_page_bounded(workspace,data,mime,valid):
+    import gzip
+    class Body(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            raw=gzip.compress(data) if data!=b'invalid' else data
+            yield raw[:5]
+            yield raw[5:]
+    async def reply(req):
+        if req.url.host=='b23.tv':
+            return httpx.Response(302,headers={'location':'https://www.bilibili.com/video/av80433022'})
+        return httpx.Response(200,headers={'content-type':mime,'content-encoding':'gzip'},stream=Body())
+    call=links.obtain('https://b23.tv/a',transport=httpx.MockTransport(reply))
+    if valid:
+        result=await call
+        assert result['resource_id']=='av80433022' and result['title']=='Station'
+        assert result['redirects']==1 and result['media_verified'] is False
+    else:
+        with pytest.raises(links.LinkError,match='reference_encoding_unavailable'):
+            await call

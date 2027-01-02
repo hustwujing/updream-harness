@@ -15,6 +15,7 @@ import sys
 import tempfile
 from urllib.parse import urljoin,urlsplit,urlunsplit
 import uuid
+import zlib
 
 import httpx
 from PIL import Image
@@ -106,6 +107,23 @@ def page_metadata(url,data,meta):
     return result
 
 
+async def gzip_page(response,target,cap):
+    # Some public HTML responses ignore Accept-Encoding. Limit both wire bytes
+    # and decompressed bytes before buffering, even for a single deflate block.
+    decoder=zlib.decompressobj(16+zlib.MAX_WBITS)
+    received=0
+    try:
+        async for chunk in response.aiter_raw(chunk_size=32768):
+            received+=len(chunk)
+            require(received<=cap,'reference_input_too_large')
+            target.write(decoder.decompress(chunk,cap-target.tell()))
+            if decoder.eof or target.tell()==cap:
+                return target.tell()
+    except zlib.error:
+        raise LinkError('reference_encoding_unavailable') from None
+    raise LinkError('reference_download_incomplete')
+
+
 async def fetch(url,target,transport):
     url=public_url(url)
     async with asyncio.timeout(60), transport as client:
@@ -122,10 +140,10 @@ async def fetch(url,target,transport):
                 if response.status_code in (401,403,407,412,429,451):
                     raise LinkError('reference_link_denied')
                 require(response.status_code==200,'reference_link_unavailable')
-                require(response.headers.get('content-encoding','identity').lower()=='identity',
-                        'reference_encoding_unavailable')
+                encoding=response.headers.get('content-encoding','identity').lower()
                 mime=response.headers.get('content-type','').split(';',1)[0].strip().lower()
                 web=mime in ('text/html','application/xhtml+xml')
+                require(encoding=='identity' or (web and encoding=='gzip'),'reference_encoding_unavailable')
                 require(web or mime.startswith(('image/','video/','audio/')) or mime=='application/octet-stream',
                         'reference_format_unsupported')
                 cap=MAX_PAGE if web else MAX_BYTES
@@ -133,14 +151,17 @@ async def fetch(url,target,transport):
                 if declared is not None and not web:
                     require(declared.isdecimal() and 0<int(declared)<=cap,'reference_input_too_large')
                 length=0
-                async for chunk in response.aiter_bytes(chunk_size=128*1024):
-                    if web:
-                        chunk=chunk[:cap-length]
-                    length+=len(chunk)
-                    require(length<=cap,'reference_input_too_large')
-                    target.write(chunk)
-                    if web and length==cap:
-                        break
+                if encoding=='gzip':
+                    length=await gzip_page(response,target,cap)
+                else:
+                    async for chunk in response.aiter_bytes(chunk_size=128*1024):
+                        if web:
+                            chunk=chunk[:cap-length]
+                        length+=len(chunk)
+                        require(length<=cap,'reference_input_too_large')
+                        target.write(chunk)
+                        if web and length==cap:
+                            break
                 require(length and (web or declared is None or length==int(declared)),'reference_download_incomplete')
                 host=urlsplit(url).hostname
                 platform=next((v for domain,v in PLATFORMS.items() if host==domain or host.endswith('.'+domain)),'web')
