@@ -13,6 +13,12 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sandbox_harness.common.configuration.reference_switch import ReferenceSwitch,STATION_SOURCES,WEB_SOURCES
 from sandbox_harness.common.security.internal_task_signing import sign_internal_task_request
 
+# Fit the entire RPC inside the 60-second reference.discover Job.
+STATION_SEARCH_TIMEOUT=6
+WEB_SEARCH_TIMEOUT=45
+DISCOVERY_SERVICE_TIMEOUT=49
+DISCOVERY_RPC_TIMEOUT=54
+
 PATH='/internal/v1/catalog/search'
 RESOLVE='/internal/v1/catalog/resolve'
 DISCOVER='/internal/v1/research/discover'
@@ -227,7 +233,7 @@ class ReferenceClient:
     async def research(self,request:ResearchRequest):
         if self.caller!='job-worker' or request.source not in self.switch.search_sources():
             raise ReferenceUnavailable('reference_scope_denied')
-        result=await self._read(request.owner_id,request.thread_id,request,DISCOVER,ResearchResult,timeout=40)
+        result=await self._read(request.owner_id,request.thread_id,request,DISCOVER,ResearchResult,timeout=DISCOVERY_RPC_TIMEOUT)
         if request.source=='images' and any(not x.get('kind') for x in result['sources']):
             raise ReferenceUnavailable('reference_invalid_receipt')
         return result['sources']

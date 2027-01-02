@@ -16,7 +16,7 @@ import uvicorn
 
 from sandbox_harness.common.configuration.reference_switch import ReferenceSwitch
 from sandbox_harness.common.security.internal_task_signing import verify_internal_task_request
-from sandbox_harness.common.catalog.reference_client import ReferenceQuery, ReferenceSelection, MemberSelection, PREVIEW, PATH, RESOLVE, EXPORT, ExportRequest, DISCOVER, ResearchRequest
+from sandbox_harness.common.catalog.reference_client import DISCOVERY_SERVICE_TIMEOUT, ReferenceQuery, ReferenceSelection, MemberSelection, PREVIEW, PATH, RESOLVE, EXPORT, ExportRequest, DISCOVER, ResearchRequest
 from sandbox_harness.common.security.internal_task_nonce import InternalTaskNonceCache, InternalTaskNonceUnavailable
 from sandbox_harness.common.storage.objects import ObjectStore
 from .repository import Catalog
@@ -210,7 +210,7 @@ def create_app(switch, catalog=None, keys=None, *, nonces=None):
         if request.scope['query_string'] or request.headers.get('content-type')!='application/json':
             return error('reference_invalid_request',400)
         try:
-            async with asyncio.timeout(35 if request.url.path==DISCOVER else 2):
+            async with asyncio.timeout(DISCOVERY_SERVICE_TIMEOUT if request.url.path==DISCOVER else 2):
                 body=bytearray()
                 async for part in request.stream():
                     if len(body)+len(part)>16384:

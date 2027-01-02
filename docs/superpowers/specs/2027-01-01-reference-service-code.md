@@ -195,3 +195,7 @@ Reference 使用独立进程与只读数据库身份，同步任务使用单独�
 在 common.env 中声明 SEARCH_BACKENDS，值为 web、bilibili 或 web,bilibili。部署开关、运维文件、owner、查询次数及来源组共同决定准入。SEARCH_LIMIT=0 时允许省略后端，正数时必须显式指定。站内组仅包含 bilibili 和 bilibili_opus，网页组包含 web、images、moegirl、bwiki、bilibili_web、bilibili_opus_web、douyin。GET /v1/references/sources 只返回当前来源清单，不消耗外部查询预算。确认前校验来源权限，Gateway、API、Worker 和服务分别检查，禁用来源不得出网。approved Worker 仍使用唯一的 reference.discover Job。
 
 网页检索只接收受控 Responses 的结构化来源和引用。限定站点同时匹配精确主机、资源路径及内容编号，拒绝短链、搜索页、用户页、伪域名及跨类型结果。去掉查询参数、锚点、重复和未确认文本。图片结果的 kind 区分 image_link 与 page，图片链接排在网页之前。禁止声称仅凭地址已经读到原图。
+
+### 线上检索时限与图片证据
+
+RS06 在受理后 30.06 秒结束，执行状态为 UNKNOWN。上游、服务、客户端和 Job 分别留 45、49、54、60 秒，连接阶段单独设上限。B 站站内调用的 6 秒总时限不变。图片只请求限量候选和来源，区分来源页与图链。视频限定到作品路径，不以平台搜索页代替作品。原受理未知操作保持不重发，新验收使用独立的公开查询。

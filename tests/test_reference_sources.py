@@ -243,3 +243,21 @@ async def test_web_search_never_silently_substitutes_internal_route():
                               transport=httpx.MockTransport(forbidden))
         with pytest.raises(SourceFailure,match='unconfigured'):
             await adapter.lookup(Lookup(source=source,query='test'))
+
+
+def test_live_discovery_deadlines_fit_the_frozen_job_and_do_not_expand_station_wait():
+    from sandbox_harness.common.catalog.reference_import import import_catalog
+    from sandbox_harness.common.catalog.reference_client import (
+        DISCOVERY_RPC_TIMEOUT,DISCOVERY_SERVICE_TIMEOUT,WEB_SEARCH_TIMEOUT,STATION_SEARCH_TIMEOUT)
+    op=next(v for v in import_catalog().payload.operations if v.id=='reference.discover')
+    assert STATION_SEARCH_TIMEOUT==6
+    assert 30<WEB_SEARCH_TIMEOUT<DISCOVERY_SERVICE_TIMEOUT<DISCOVERY_RPC_TIMEOUT<op.timeout_seconds==60
+
+
+def test_image_request_is_bounded_and_separates_evidence_from_a_web_page():
+    source=SearchSources(web_key='test')
+    body=json.loads(source.request(Lookup(source='images',query='山景云海',limit=3)).content)
+    assert '山景云海' in body['input'] and '3' in body['input']
+    assert '原图' in body['input'] and '来源页' in body['input']
+    text=json.loads(source.request(Lookup(source='douyin',query='山景',limit=2)).content)['input']
+    assert 'site:www.douyin.com/video/' in text and '山景' in text

@@ -9,7 +9,7 @@ from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 import httpx
 from pydantic import SecretStr
-from sandbox_harness.common.catalog.reference_client import Lookup
+from sandbox_harness.common.catalog.reference_client import Lookup, STATION_SEARCH_TIMEOUT, WEB_SEARCH_TIMEOUT
 
 from sandbox_harness.common.execution.request_admission import RequestAdmission
 from sandbox_harness.common.security.network import normalize_host
@@ -89,12 +89,14 @@ class SearchSources:
                 raise SourceFailure('reference_source_unconfigured')
             text=lookup.query
             if lookup.source in PUBLIC_PAGES:
-                text=(f'site:{SITES[lookup.source]} {text}。请检索公开的{PUBLIC_PAGES[lookup.source][1]}，'
+                site=SITES[lookup.source]+('/video/' if lookup.source=='douyin' else '')
+                text=(f'site:{site} {text}。请检索公开的{PUBLIC_PAGES[lookup.source][1]}，'
                       f'引用至多{lookup.limit}个可直接访问的作品页，附原始标题和完整链接。')
             elif lookup.source in SITES:
                 text='site:'+SITES[lookup.source]+' '+text
             elif lookup.source=='images':
-                text='Search for public image sources and cite the original image URLs for: '+text
+                text=(f'检索公开图片：{text}。最多 {lookup.limit} 项，每项仅给简短标题和检索来源引用。'
+                      '优先引用已核实的原图链接，没有直链则引用来源页。不要生成或推测图片地址。')
             return httpx.Request('POST','https://llmapi.bilibili.co/v1/responses',
                 headers={'Authorization':'Bearer '+self.web_key.get_secret_value()},
                 json={'input':text,'model':'deepseek-v4.1-flash',
@@ -116,9 +118,10 @@ class SearchSources:
         group='bilibili' if lookup.source in STATION else 'web'
         request=self.request(lookup)
         request.headers['Accept-Encoding']='identity'
+        request.extensions['timeout']=httpx.Timeout(None,connect=5,write=5,pool=2).as_dict()
         # Use the fixed transport directly. Do not emit signed URLs in client logs.
         try:
-            async with asyncio.timeout(30 if group=='web' else 6):
+            async with asyncio.timeout(WEB_SEARCH_TIMEOUT if group=='web' else STATION_SEARCH_TIMEOUT):
                 async with self.transport or httpx.AsyncHTTPTransport(retries=0,trust_env=False) as transport:
                     response=None
                     try:
