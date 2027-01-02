@@ -4,6 +4,7 @@ import hashlib
 from types import SimpleNamespace
 
 import pytest
+from sandbox_harness.common.configuration.reference_switch import ReferenceSwitch
 from sandbox_harness.common.catalog.reference_client import MemberSelection
 from sandbox_harness.common.catalog.reference_import import import_group, import_catalog
 from sandbox_harness.common.configuration.config import Settings
@@ -97,8 +98,8 @@ async def test_research_approval_and_budget(tmp_path):
     from unittest.mock import AsyncMock
     store,thread,first,_,_=await setup(tmp_path)
     try:
-        reader=SimpleNamespace(visible=lambda owner:owner=='owner',switch=SimpleNamespace(
-            reference_search_limit=1),research=AsyncMock(return_value=[
+        reader=SimpleNamespace(visible=lambda owner:owner=='owner',switch=ReferenceSwitch(
+            reference_search_limit=1,reference_search_backends='web'),research=AsyncMock(return_value=[
                 {'url':'https://example.com/','title':'sample'}]))
         coordinator=JobCoordinator(store,import_catalog())
         query=ResearchQuery(query='example',source='web',request_id='d'*32)
@@ -135,7 +136,7 @@ async def test_external_failure_releases_job_without_retry(tmp_path,error,termin
     from sandbox_harness.common.execution.job_worker import JobWorker
     store,thread,first,_,_=await setup(tmp_path)
     try:
-        reader=SimpleNamespace(visible=lambda _:True,switch=SimpleNamespace(reference_search_limit=3),
+        reader=SimpleNamespace(visible=lambda _:True,switch=ReferenceSwitch(reference_search_limit=3,reference_search_backends='web'),
             research=AsyncMock(side_effect=[ReferenceUnavailable(error),[]]))
         coordinator=JobCoordinator(store,import_catalog())
         worker=JobWorker(store,{'reference.discover':ResearchAdapter(store,client=reader)},

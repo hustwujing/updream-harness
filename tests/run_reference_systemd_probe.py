@@ -23,7 +23,7 @@ def test_units(environment,stage):
  root=stage/'config'
  root.mkdir(mode=0o700)
  write_env(root,'common',{'ENABLED':'true','OWNERS':'test','PORT':'24831','SWITCH_FILE':'/missing',
-    'SEARCH_LIMIT':'2','CODE_DIGEST':'a'*64,'CONTENT_DIGEST':'b'*64,
+    'SEARCH_LIMIT':'2','SEARCH_BACKENDS':'web,bilibili','CODE_DIGEST':'a'*64,'CONTENT_DIGEST':'b'*64,
     'SKILL_DIGESTS':"'"+json.dumps({n:'c'*64 for n in NAMES})+"'"})
  fields={}
  for role,key in [('api','API_KEY'),('job-worker','WORKER_KEY'),('gateway','GATEWAY_KEY')]:

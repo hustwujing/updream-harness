@@ -1,3 +1,4 @@
+from sandbox_harness.common.configuration.reference_switch import ReferenceSwitch
 import pytest
 
 
@@ -38,7 +39,7 @@ async def test_reference_search_creates_draft_through_restricted_gateway(tmp_pat
             reasoning_level='standard',title='reference'),profile,'owner')
         turn,_,_=await store.core.create_turn(thread.id,TurnCreate(message='example',
             idempotency_key='gateway-reference-test'),profile,'owner')
-        reader=SimpleNamespace(visible=lambda owner:owner=='owner',switch=SimpleNamespace(reference_search_limit=3))
+        reader=SimpleNamespace(visible=lambda owner:owner=='owner',switch=ReferenceSwitch(reference_search_limit=3,reference_search_backends='web'))
         result=await prepare_research(store,reader,JobCoordinator(store,import_catalog()),'owner',
             thread.id,turn.id,ResearchQuery(source='web',query='example',request_id='a'*32))
         assert result.mode=='draft'

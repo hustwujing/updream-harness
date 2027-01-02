@@ -219,7 +219,7 @@ async def run(folder,dsn,redis,report):
         settings=ServiceSettings(reference_enabled=True,reference_switch_file=switch,reference_owners='sample',
             reference_object_root=folder/'objects',reference_database_url=dsn,reference_nonce_redis_url=redis,
             reference_web_key=None,reference_bili_key=None,reference_bili_secret=None,reference_bili_source='',
-            reference_search_limit=1)
+            reference_search_limit=1,reference_search_backends='web,bilibili')
         keys={name:uuid.uuid4().hex for name in ['api','gateway','job-worker']}
         clients=[ReferenceClient(settings,name,key) for name,key in keys.items()]
         await exercise(folder,db,cache,create_app(settings,keys=keys),settings,clients,report)

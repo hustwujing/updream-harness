@@ -33,7 +33,7 @@ def test_reference_deployment_is_absent_until_opted_in(tmp_path):
 
 def test_reference_credential_scopes(tmp_path):
     cfg=load()
-    put(tmp_path,'common.env','SANDBOX_HARNESS_REFERENCE_ENABLED=true\n')
+    put(tmp_path,'common.env',cfg.PREFIX+'ENABLED=true\n'+cfg.PREFIX+'SEARCH_LIMIT=1\n'+cfg.PREFIX+'SEARCH_BACKENDS=web,bilibili\n')
     for name,key in [('api','API_KEY'),('gateway','GATEWAY_KEY'),('job-worker','WORKER_KEY')]:
         put(tmp_path,name+'.env',f'SANDBOX_HARNESS_REFERENCE_{key}=example-value\n')
     put(tmp_path,'sync.env','SANDBOX_HARNESS_REFERENCE_IMPORT_DATABASE_URL=example-value\n'
@@ -66,7 +66,7 @@ def test_validate_activation_checks_complete_set_and_separate_roles(tmp_path):
     assert not cfg.check_activation(tmp_path)
     common=''.join('SANDBOX_HARNESS_REFERENCE_'+k+'='+v+'\n' for k,v in {
         'ENABLED':'true','OWNERS':'account-a','PORT':'24831','SWITCH_FILE':str(tmp_path/'flag'),
-        'SEARCH_LIMIT':'1','CODE_DIGEST':'a'*64,'CONTENT_DIGEST':'b'*64,
+        'SEARCH_LIMIT':'1','SEARCH_BACKENDS':'web,bilibili','CODE_DIGEST':'a'*64,'CONTENT_DIGEST':'b'*64,
         'SKILL_DIGESTS':"'"+json.dumps({name:'c'*64 for name in NAMES})+"'"}.items())
     put(tmp_path,'common.env',common)
     server={}
@@ -84,6 +84,18 @@ def test_validate_activation_checks_complete_set_and_separate_roles(tmp_path):
     for key in cfg.MOUNTS:
         put(tmp_path,key,'scope-test')
     assert cfg.check_activation(tmp_path)
+    for requested,expected in [('web',cfg.MOUNTS[:1]),('bilibili',cfg.MOUNTS[1:])]:
+        put(tmp_path,'common.env',common.replace('web,bilibili',requested))
+        for key in cfg.MOUNTS:
+            if key not in expected:(tmp_path/key).unlink()
+        assert cfg.check_activation(tmp_path)
+        for key in cfg.MOUNTS:
+            put(tmp_path,key,'scope-test')
+        selected=cfg.arguments(tmp_path,'reference-service')
+        assert [v.rsplit('/',1)[-1] for v in selected if 'LoadCredential=' in v]==list(expected)
+    put(tmp_path,'common.env',common.replace('SEARCH_BACKENDS=web,bilibili','SEARCH_BACKENDS='))
+    with pytest.raises(ValueError):cfg.check_activation(tmp_path)
+    put(tmp_path,'common.env',common)
     put(tmp_path,'sync.env',sync.replace('_import@','@'))
     with pytest.raises(ValueError,match='reference_database_scope'):
         cfg.check_activation(tmp_path)

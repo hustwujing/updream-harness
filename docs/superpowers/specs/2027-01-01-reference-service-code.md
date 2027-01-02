@@ -189,3 +189,9 @@ Reference 使用独立进程与只读数据库身份，同步任务使用单独�
 ### systemd 只读挂载
 
 本机 systemd 255 为动态挂载的凭据生成 root 所有的文件，并只向服务 UID 授予只读 ACL。校验已打开的文件描述符。仅在 root 所有、0440、ACL 与当前服务 UID 的只读授权逐项相符时接受此形式。普通组读、其他命名用户或组、可写授权、额外链接一律拒绝。现有所有者私有模式继续适用于运维提供的原始文件。
+
+### 2027-01-02 搜索路由
+
+在 common.env 中声明 SEARCH_BACKENDS，值为 web、bilibili 或 web,bilibili。部署开关、运维文件、owner、查询次数及来源组共同决定准入。SEARCH_LIMIT=0 时允许省略后端，正数时必须显式指定。站内组仅包含 bilibili 和 bilibili_opus，网页组包含 web、images、moegirl、bwiki、bilibili_web、bilibili_opus_web、douyin。GET /v1/references/sources 只返回当前来源清单，不消耗外部查询预算。确认前校验来源权限，Gateway、API、Worker 和服务分别检查，禁用来源不得出网。approved Worker 仍使用唯一的 reference.discover Job。
+
+网页检索只接收受控 Responses 的结构化来源和引用。限定站点同时匹配精确主机、资源路径及内容编号，拒绝短链、搜索页、用户页、伪域名及跨类型结果。去掉查询参数、锚点、重复和未确认文本。图片结果的 kind 区分 image_link 与 page，图片链接排在网页之前。禁止声称仅凭地址已经读到原图。

@@ -926,6 +926,16 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
 
     imports=JobCoordinator(activity_store,import_catalog(),draft_ttl_seconds=settings.media_draft_ttl_seconds)
 
+    @app.get("/v1/references/sources")
+    async def reference_sources(request:Request):
+        claims=await authorize_runtime_request(request,"/v1/references/sources")
+        if claims.scope!="turn":
+            raise HTTPException(403,"reference_unavailable")
+        owner=await activity_store.owner_id_for_thread(claims.thread_id)
+        if not references.visible(owner):
+            raise HTTPException(404,"reference_unavailable")
+        return JSONResponse({"sources":references.switch.search_sources()},headers={"Cache-Control":"no-store"})
+
     @app.post("/v1/references/discover")
     @app.post("/v1/references/import")
     async def reference_import(request:Request):
@@ -939,6 +949,8 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
         try:
             if research:
                 query=ResearchQuery.model_validate_json(await request.body())
+                if query.source not in references.switch.search_sources():
+                    raise HTTPException(403,"reference_source_disabled")
                 return prepared_receipt(await prepare_research(activity_store,references,imports,
                     owner,claims.thread_id,claims.turn_id,query))
             value=MemberSelection.model_validate_json(await request.body())

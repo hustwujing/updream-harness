@@ -178,7 +178,11 @@ async def test_source_scoped_search(source,expected):
                 'https://example.com/frame.png','https://zh.moegirl.org.cn/topic','https://wiki.biligame.com/entry']]}}]})
     adapter=SearchSources(web_key='test',transport=httpx.MockTransport(handle))
     results=await adapter.lookup(Lookup(source=source,query='topic'))
-    assert [r['url'] for r in results]==[expected]
+    if source=='images':
+        assert results[0]['kind']=='image_link' and results[0]['url']==expected
+        assert all(row['kind']=='page' for row in results[1:])
+    else:
+        assert [r['url'] for r in results]==[expected]
 
 
 async def test_article_scope_ignores_video_hits():
@@ -190,3 +194,52 @@ async def test_article_scope_ignores_video_hits():
                           transport=httpx.MockTransport(handle))
     assert await adapter.lookup(Lookup(source='bilibili_opus',query='test'))==[
         {'title':'picture','url':'https://www.bilibili.com/read/cv123'}]
+
+
+@pytest.mark.parametrize('source,site,accepted',[
+    ('bilibili_web','www.bilibili.com',['/video/BV1ab411a7Mi','/video/av567']),
+    ('bilibili_opus_web','www.bilibili.com',['/read/cv569','/opus/112233']),
+    ('douyin','www.douyin.com',['/video/7253434543767998321'])])
+async def test_video_web_search_verifies_structured_citations(source,site,accepted):
+    requests=[]
+    async def reply(req):
+        requests.append(req)
+        assert req.method=='POST' and req.url.host=='llmapi.bilibili.co'
+        data=json.loads(req.content)
+        assert 'site:'+site in data['input'] and '纸船' in data['input']
+        hits=['https://'+site+p for p in [
+            '/video/av0','/video/BV123','/user/42','/note/1234','/search/abc',
+            '/video/1234/other','/opus/1234/extra','/read/cv1/offer','/read/cv0',
+            *[p+'/?tracking=secret' for p in accepted],*accepted]]
+        hits.extend(['https://'+site+'.test'+accepted[0],'https://else.test'+accepted[0],
+                     'https://'+site+'@else.test'+accepted[0]])
+        return httpx.Response(200,json={'status':'completed','output':[
+            {'type':'message','content':[{'type':'output_text','text':'https://'+site+accepted[0]}]},
+            {'type':'web_search_call','action':{'sources':[{'url':u,'title':'<em>纸船</em>'} for u in hits]}}]})
+    adapter=SearchSources(web_key='test',transport=httpx.MockTransport(reply))
+    result=await adapter.lookup(Lookup(source=source,query='纸船',limit=10))
+    assert result==[{'title':'纸船','url':'https://'+site+p} for p in accepted]
+    assert len(requests)==1
+
+
+async def test_image_page_hint_does_not_displace_direct_link():
+    async def reply(req):
+        return httpx.Response(200,json={'status':'completed','output':[{'type':'message','content':[{
+            'annotations':[{'type':'url_citation','url':url,'title':'参考'} for url in [
+                'https://example.org/note?private=1','https://example.org/planet.JPG?tracking=1',
+                'https://example.org/planet.JPG','https://127.0.0.1/hidden.jpg']]}]}]})
+    adapter=SearchSources(web_key='test',transport=httpx.MockTransport(reply))
+    results=await adapter.lookup(Lookup(source='images',query='planet',limit=2))
+    assert results==[dict(title='参考',url='https://example.org/planet.JPG',kind='image_link'),
+                    dict(title='参考',url='https://example.org/note',kind='page')]
+    assert (await adapter.lookup(Lookup(source='images',query='planet',limit=1)))==results[:1]
+
+
+async def test_web_search_never_silently_substitutes_internal_route():
+    async def forbidden(req):
+        raise AssertionError('unexpected_external_call')
+    for source in ('bilibili_web','bilibili_opus_web','douyin'):
+        adapter=SearchSources(bili_key='fixture',bili_secret='fixture',bili_source='test',
+                              transport=httpx.MockTransport(forbidden))
+        with pytest.raises(SourceFailure,match='unconfigured'):
+            await adapter.lookup(Lookup(source=source,query='test'))

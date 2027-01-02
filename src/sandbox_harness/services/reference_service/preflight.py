@@ -34,7 +34,7 @@ def readiness(settings, archive):
         'export_present':present,
         'full_export_verified':verified,
         'bundle_pair_complete':settings.complete(),
-        'search_quota_configured':settings.reference_search_limit>0,
+        'search_quota_configured':bool(settings.search_sources()),
         'web_identity':bool(settings.reference_web_key),
         'bili_identity':bool(settings.reference_bili_key and settings.reference_bili_secret
                              and settings.reference_bili_source),
@@ -46,11 +46,18 @@ def main():
     parser.add_argument('--export',type=Path)
     args=parser.parse_args()
     try:
-        checks=readiness(service_settings(),args.export)
+        settings=service_settings()
+        checks=readiness(settings,args.export)
     except (OSError,RuntimeError,ValueError,ValidationError,SettingsError):
         parser.exit(2,'reference_configuration_invalid\n')
     print(json.dumps(checks,sort_keys=True))
-    return 0 if all(checks.values()) else 1
+    required={k for k in checks if k not in ('web_identity','bili_identity','search_quota_configured')}
+    if settings.reference_search_limit:
+        required.add('search_quota_configured')
+        for source,check in [('web','web_identity'),('bilibili','bili_identity')]:
+            if source in settings.search_sources():
+                required.add(check)
+    return 0 if all(checks[k] for k in required) else 1
 
 
 if __name__=='__main__':

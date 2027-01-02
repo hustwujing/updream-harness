@@ -8,6 +8,9 @@ import httpx
 from sandbox_runtime.state import capability_token_file
 
 
+SOURCES=("web","bilibili","bilibili_opus","images","moegirl","bwiki","bilibili_web","bilibili_opus_web","douyin")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Search the shared material catalog")
     parser.add_argument("--query", default="")
@@ -16,9 +19,12 @@ def main(argv=None):
     parser.add_argument("--cursor")
     parser.add_argument("--detail", nargs=3, metavar=("SNAPSHOT", "ITEM", "VERSION"))
     parser.add_argument("--prepare-import", metavar="MEMBER", help="Prepare a user confirmation for a detail member")
-    parser.add_argument("--research", choices=("web","bilibili","bilibili_opus","images","moegirl","bwiki"), help="Prepare an external search confirmation")
+    parser.add_argument("--sources",action="store_true",help="List enabled external sources without submitting a query")
+    parser.add_argument("--research",choices=SOURCES,help="Prepare an external search confirmation")
     parser.add_argument("--request-id", help="Stable identity of this search request")
     args = parser.parse_args(argv)
+    if args.sources and any((args.research,args.detail,args.query,args.type,args.cursor,args.request_id,args.prepare_import)):
+        parser.error("--sources cannot be combined with a query")
     if args.research and (args.detail or args.type or args.cursor or not args.query.strip() or not args.request_id):
         parser.error("External search requires --query and --request-id only")
     if args.prepare_import and not args.detail:
@@ -44,11 +50,21 @@ def main(argv=None):
     try:
         token = capability_token_file().read_text().strip()
         endpoint = os.environ["HARNESS_GATEWAY_URL"].rstrip("/")
-        response = httpx.post(endpoint + route, json=data,
-                              headers={"Authorization": "Bearer " + token},
-                              timeout=5, trust_env=False, follow_redirects=False)
+        headers={"Authorization":"Bearer "+token}
+        if args.sources:
+            response=httpx.get(endpoint+"/v1/references/sources",headers=headers,timeout=5,
+                               trust_env=False,follow_redirects=False)
+        else:
+            response=httpx.post(endpoint+route,json=data,headers=headers,timeout=5,
+                                trust_env=False,follow_redirects=False)
         response.raise_for_status()
         page = response.json()
+        if args.sources:
+            sources=page.get("sources") if isinstance(page,dict) else None
+            if not isinstance(sources,list) or any(source not in SOURCES for source in sources):
+                raise ValueError
+            print(json.dumps({"sources":sources}))
+            return 0
         if args.prepare_import or args.research:
             draft = page.get("draft") if isinstance(page, dict) else None
             if not isinstance(draft, dict) or not draft.get("id"):
@@ -62,6 +78,8 @@ def main(argv=None):
     except httpx.HTTPStatusError as exc:
         code = {409: "reference_cursor_stale", 422: "reference_invalid_request"}.get(
             exc.response.status_code, "reference_unavailable")
+        if args.research and exc.response.status_code in (403,409):
+            code="reference_source_disabled" if exc.response.status_code==403 else "reference_request_conflict"
     except (KeyError, OSError, ValueError, httpx.HTTPError):
         code = "reference_unavailable"
     print(json.dumps({"error_code": code}))

@@ -177,6 +177,13 @@ separate operator-only migration and import environment.
 The optional service reads original and preview objects from `OBJECT_ROOT`.
 `SEARCH_LIMIT` defaults to zero external search attempts per Thread. A positive
 value applies to the Job group budget, separately from provider accounting.
+A positive limit requires explicit `SEARCH_BACKENDS` in common.env. Use `web`
+for Responses only, `bilibili` for station search only, or `web,bilibili` for
+both. Omission with a zero limit leaves external queries disabled. Web-index
+sources include `web`, `images`, `moegirl`, `bwiki`, `bilibili_web`,
+`bilibili_opus_web` and `douyin`. Station sources are `bilibili` and
+`bilibili_opus`. One confirmation selects one named source. The session and
+Runtime `reference_cli --sources` expose only enabled source names.
 `SOURCE_CONCURRENCY` limits local calls per provider pool per process (default
 4). Web research requires `WEB_KEY`. The approved Bilibili route uses
 `BILI_KEY`, `BILI_SECRET` and `BILI_SOURCE`. These are service-only settings.
@@ -185,7 +192,7 @@ Unconfigured sources must not silently select a different service.
 ### Reference search credential mount
 
 The standalone Reference process accepts a service-scoped systemd credential
-directory. Bind the following four names only to the intended service. Use a
+directory. Bind only the names required by the selected backends to the intended service. Use a
 service identity provisioned for Vela, or an approved shared search identity.
 The values must not be included in the platform-wide environment or sandbox
 configuration. Each file must be a regular owner-only file with no extra links,

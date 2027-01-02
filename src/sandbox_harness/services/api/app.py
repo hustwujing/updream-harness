@@ -722,6 +722,9 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
             if frozen and any(job.adapter in {"reference.import","reference.discover"} for job in frozen.jobs):
                 if not references.visible(request.state.owner_id):
                     raise HTTPException(409,"reference_unavailable")
+                if any(job.adapter=='reference.discover' and
+                       job.parameters.get('source') not in references.switch.search_sources() for job in frozen.jobs):
+                    raise HTTPException(409,"reference_unavailable")
                 coordinator=imports
             return public_job_response(await coordinator.confirm_group(
                 draft_id, request.state.owner_id, expected_digest=confirmation_version(request)))
@@ -1104,7 +1107,8 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
     async def session_ready(request: Request):
         account = request.state.account
         return {"ready": True, "ingress": request.state.ingress,"attachment_limits":attachment_limits,
-            **({"reference_catalog":True} if references.visible(request.state.owner_id) else {}),
+            **({"reference_catalog":True,"reference_search_sources":references.switch.search_sources()}
+               if references.visible(request.state.owner_id) else {}),
             "authentication_required": request.state.ingress == "wj" and not account,
             "authenticated": bool(account),
             "user": account.model_dump(mode="json") if account else None}

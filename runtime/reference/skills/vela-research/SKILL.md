@@ -9,6 +9,10 @@ description: 为创作寻找图像或视频来源，辨别原片版本，或从�
 
 比较多种来源时可读 [参考证据](references/sources.md)。
 
-外部检索可用时，使用 `python -m sandbox_runtime.reference_cli --research bilibili --query "搜索词" --request-id ID` 准备查询。网页来源用 web。ID 为本次操作生成的 32 位小写十六进制标识，同一请求重试沿用。不要把私人对话或附件内容当成搜索词。返回待确认草稿时，说明目标来源和查询范围，等待用户在平台确认。提交状态未知时先核对原任务。未拿到结果不描述命中。
+外部检索前执行 `python -m sandbox_runtime.reference_cli --sources` 查看本轮可用来源，不会发起外部查询。站内 `bilibili` 与 `bilibili_opus` 分别查 B 站视频和图文。联网服务的 `bilibili_web`、`bilibili_opus_web`、`douyin` 只查相应站点的公开网页索引。普通网页用 `web`，找图片线索用 `images`。用户指定站内搜索时不要把网页命中当成站内结果。公开检索的抖音视频页不代表已解析分享链接或取得视频流。
+
+例如用 `python -m sandbox_runtime.reference_cli --research douyin --query "纸船折法" --limit 3 --request-id ID` 准备抖音视频网页检索。ID 为本次生成的 32 位小写十六进制标识，同一请求重试沿用。只提交完成任务所需的公开关键词。返回草稿时说明来源和查询范围，等待平台确认。提交状态未知时先核对原任务。当前来源不可用时说明限制，换来源需要新的确认。
+
+图片查询的 `image_link` 是候选原图地址，`page` 仅为来源网页。用户要求取得图片且获准读取时，可在 Vela 已授予的网络范围内用标准读取工具访问允许的公开来源，核验原图、实际解码尺寸、格式、透明度和画面内容后再交付。不能把网页引用或缩略图直接当作原件。拒绝访问或授权不明时交代限制，不替换为未选图片。
 
 查看自有视频局部时，运行 `python -m sandbox_runtime.reference_frames FILE --start 4 --end 8 --count 6` 可得到该段的带时间标注采样图与音轨信息。根据任务调整时间，数字是抽样位置，不代表精确剪点。看不到图像时不要声称已看过动作。

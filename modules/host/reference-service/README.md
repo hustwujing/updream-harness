@@ -67,14 +67,14 @@ The private configuration directory is `.data/config/reference`. The directory b
 
 | File | Fields |
 |---|---|
-| common.env | ENABLED, SWITCH_FILE, OWNERS, PORT, SEARCH_LIMIT, CODE_DIGEST, CONTENT_DIGEST, SKILL_DIGESTS |
+| common.env | ENABLED, SWITCH_FILE, OWNERS, PORT, SEARCH_LIMIT, SEARCH_BACKENDS, CODE_DIGEST, CONTENT_DIGEST, SKILL_DIGESTS |
 | api.env | API_KEY |
 | gateway.env | GATEWAY_KEY |
 | job-worker.env | WORKER_KEY |
 | service.env | API_KEY, GATEWAY_KEY, WORKER_KEY, OBJECT_ROOT, DATABASE_URL, NONCE_REDIS_URL and optional SOURCE_CONCURRENCY |
 | sync.env | OBJECT_ROOT, IMPORT_DATABASE_URL |
 
-Use one line per field. Enclose the JSON map in single quotes. Use independent random service signing keys, each at least 32 characters. The same three values must be bound to the read service. Only this unit has the four named search credential mounts described in the configuration reference. The launcher validates role separation before enabling the feature. With a positive search budget the Ali activation check also requires all four mounts.
+Use one line per field. Enclose the JSON map in single quotes. Use independent random service signing keys, each at least 32 characters. The same three values must be bound to the read service. Only this unit receives search credential mounts. The launcher validates role separation before enabling the feature. With a positive search budget, set SEARCH_BACKENDS to web (WEB_KEY), bilibili (BILI_KEY, BILI_SECRET, BILI_SOURCE), or web,bilibili (all four). The deployment check validates the chosen subset and the service only loads that subset. With a zero budget no mounts are needed. Reload all consumers on a backend change. Bilibili station and web-index sources have distinct approval labels. The Douyin web-index source returns public video page citations only. An image_link is an unverified URL and a page is a potential source page.
 
 Provision the dedicated sandbox_harness_ali_reference database on the Vela PostgreSQL instance with the _owner role as owner. The three login roles are sandbox_harness_ali_reference_owner, sandbox_harness_ali_reference_import and sandbox_harness_ali_reference. They have no cluster administration privileges. Revoke public database privileges, grant CONNECT to importer and reader, run migrate as owner and apply deploy/ali/reference_grants.sql as owner. Migration credentials stay outside service environments. Confirm the importer can run receive and the read service cannot insert or create tables. Keep the private object directory separate from platform objects and writable only by the service account. Configure absolute physical paths without symlinks.
 

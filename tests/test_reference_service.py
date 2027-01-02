@@ -190,14 +190,14 @@ def test_replay_rejected_across_instances(tmp_path):
     catalog.search.assert_awaited_once()
 
 
-@pytest.mark.parametrize('source',['web','bilibili','bilibili_opus','images','bwiki','moegirl'])
+@pytest.mark.parametrize('source',['web','bilibili','bilibili_opus','images','bwiki','moegirl','bilibili_web','bilibili_opus_web','douyin'])
 def test_unconfigured_source_is_missing_dependency_not_provider_refusal(tmp_path,source):
     from sandbox_harness.services.reference_service.main import ServiceSettings,DISCOVER
     flag=tmp_path/'enabled'
     flag.write_text('on')
     switch=ServiceSettings(reference_enabled=True,reference_switch_file=flag,reference_owners='owner',
         reference_web_key=None,reference_bili_key=None,reference_bili_source='',reference_bili_secret=None,
-        reference_search_limit=1,reference_object_root=None)
+        reference_search_limit=1,reference_search_backends='web,bilibili',reference_object_root=None)
     key=uuid.uuid4().hex
     body=json.dumps(dict(owner_id='owner',thread_id='a'*32,query='test',source=source,job_id='b'*32,
                          request_id='c'*32,generation=1)).encode()
@@ -205,3 +205,20 @@ def test_unconfigured_source_is_missing_dependency_not_provider_refusal(tmp_path
         result=http.post(DISCOVER,content=body,headers=signed('job-worker',body,key,DISCOVER))
         assert result.json()=={'code':'reference_source_unconfigured'}
         assert result.status_code==424
+
+
+def test_research_service_denies_unselected_source_before_transport(tmp_path):
+    from sandbox_harness.services.reference_service.main import ServiceSettings,DISCOVER
+    flag=tmp_path/'enabled'
+    flag.write_text('on')
+    switch=ServiceSettings(reference_enabled=True,reference_switch_file=flag,reference_owners='owner',
+        reference_search_backends='web',reference_search_limit=1,reference_object_root=None)
+    key=uuid.uuid4().hex
+    body=json.dumps(dict(owner_id='owner',thread_id='a'*32,query='test',source='bilibili',
+                 job_id='b'*32,request_id='c'*32,generation=1)).encode()
+    app=create_app(switch,AsyncMock(),{'job-worker':key},nonces=AsyncMock())
+    with TestClient(app) as http:
+        app.state.sources.lookup=AsyncMock()
+        result=http.post(DISCOVER,content=body,headers=signed('job-worker',body,key,DISCOVER))
+        assert result.status_code==503 and result.json()=={'code':'reference_disabled'}
+        app.state.sources.lookup.assert_not_awaited()

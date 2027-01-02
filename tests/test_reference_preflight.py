@@ -24,6 +24,8 @@ def test_service_credential_mount_is_opt_in_and_scoped(tmp_path,monkeypatch):
     from sandbox_harness.services.reference_service.main import service_settings
     import pytest
     monkeypatch.setenv('CREDENTIALS_DIRECTORY',str(tmp_path))
+    monkeypatch.setenv('SANDBOX_HARNESS_REFERENCE_SEARCH_BACKENDS','web,bilibili')
+    monkeypatch.setenv('SANDBOX_HARNESS_REFERENCE_SEARCH_LIMIT','1')
     for field in ('WEB_KEY','BILI_KEY','BILI_SECRET','BILI_SOURCE','DATABASE_URL'):
         name='SANDBOX_HARNESS_REFERENCE_'+field
         monkeypatch.delenv(name,raising=False)
@@ -82,3 +84,21 @@ def test_preflight_needs_verified_full_export_and_complete_pair(tmp_path):
     assert not readiness(settings,subset)['full_export_verified']
     package=export(tmp_path,[('character',material())])
     assert readiness(settings,package)['full_export_verified']
+
+
+def test_web_only_mount_does_not_load_station_credentials(tmp_path,monkeypatch):
+    from sandbox_harness.services.reference_service.main import service_settings
+    monkeypatch.setenv('CREDENTIALS_DIRECTORY',str(tmp_path))
+    monkeypatch.setenv('SANDBOX_HARNESS_REFERENCE_ENABLED','true')
+    monkeypatch.setenv('SANDBOX_HARNESS_REFERENCE_SEARCH_LIMIT','1')
+    monkeypatch.setenv('SANDBOX_HARNESS_REFERENCE_SEARCH_BACKENDS','web')
+    for key in ('WEB_KEY','BILI_KEY','BILI_SECRET','BILI_SOURCE'):
+        monkeypatch.delenv('SANDBOX_HARNESS_REFERENCE_'+key,raising=False)
+    web=tmp_path/'SANDBOX_HARNESS_REFERENCE_WEB_KEY'
+    web.write_text('fixture')
+    web.chmod(0o400)
+    (tmp_path/'SANDBOX_HARNESS_REFERENCE_BILI_KEY').symlink_to(web)
+    cfg=service_settings()
+    assert cfg.reference_web_key and not cfg.reference_bili_key
+    monkeypatch.setenv('SANDBOX_HARNESS_REFERENCE_SEARCH_LIMIT','0')
+    assert not service_settings().reference_web_key

@@ -10,7 +10,7 @@ from typing import Literal
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
-from sandbox_harness.common.configuration.reference_switch import ReferenceSwitch
+from sandbox_harness.common.configuration.reference_switch import ReferenceSwitch,STATION_SOURCES,WEB_SOURCES
 from sandbox_harness.common.security.internal_task_signing import sign_internal_task_request
 
 PATH='/internal/v1/catalog/search'
@@ -42,7 +42,7 @@ class ReferenceSelection(BaseModel):
 
 class Lookup(BaseModel):
     model_config=ConfigDict(extra='forbid',strict=True,str_strip_whitespace=True)
-    source: Literal['web','bilibili','moegirl','bwiki','images','bilibili_opus']
+    source: Literal[*WEB_SOURCES,*STATION_SOURCES]
     query: str=Field(min_length=1,max_length=200)
     limit: int=Field(default=5,ge=1,le=20)
 
@@ -60,6 +60,7 @@ class ResearchRequest(ResearchQuery):
 
 class Citation(BaseModel):
     model_config=ConfigDict(extra='forbid',strict=True)
+    kind: Literal['image_link','page'] | None = None
     title: str=Field(max_length=256)
     url: str=Field(max_length=2048,pattern=r'^https://')
 
@@ -224,9 +225,11 @@ class ReferenceClient:
         return await self._read(owner,thread,selection,PREVIEW,None)
 
     async def research(self,request:ResearchRequest):
-        if self.caller!='job-worker' or not self.switch.reference_search_limit:
+        if self.caller!='job-worker' or request.source not in self.switch.search_sources():
             raise ReferenceUnavailable('reference_scope_denied')
         result=await self._read(request.owner_id,request.thread_id,request,DISCOVER,ResearchResult,timeout=40)
+        if request.source=='images' and any(not x.get('kind') for x in result['sources']):
+            raise ReferenceUnavailable('reference_invalid_receipt')
         return result['sources']
 
     async def _read(self,owner_id,thread_id,query,path,model,*,timeout=2):
@@ -260,4 +263,4 @@ class ReferenceClient:
             raise ReferenceUnavailable('reference_catalog_unavailable') from None
         if not self.visible(owner_id):
             raise ReferenceUnavailable('reference_disabled')
-        return result.model_dump()
+        return result.model_dump(exclude_none=True) if model is ResearchResult else result.model_dump()

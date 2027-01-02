@@ -3,9 +3,15 @@ import os
 import re
 from pathlib import Path
 import stat
+from typing import Literal
 
 from pydantic import Field, StrictBool, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+# Only stable source names cross the Sandbox boundary.
+WEB_SOURCES=('web','moegirl','bwiki','images','bilibili_web','bilibili_opus_web','douyin')
+STATION_SOURCES=('bilibili','bilibili_opus')
 
 
 class ReferenceSwitch(BaseSettings):
@@ -18,6 +24,9 @@ class ReferenceSwitch(BaseSettings):
     reference_port: int = Field(24831,ge=1024,le=65535,description="本机素材服务端口。")
 
     reference_search_limit: int = Field(0,ge=0,le=10000,description="每个会话可使用的外部查询次数，零表示禁止外部查询。")
+
+    reference_search_backends: Literal['','web','bilibili','web,bilibili'] = Field(
+        '',description="明确启用的检索后端。未配置时不开放外部检索。")
 
     reference_code_digest: str = Field("",pattern=r"^$|^[a-f0-9]{64}$",description="可选检索代码包的签名版本摘要。")
     reference_content_digest: str = Field("",pattern=r"^$|^[a-f0-9]{64}$",description="配套的可选检索内容包摘要。")
@@ -54,11 +63,18 @@ class ReferenceSwitch(BaseSettings):
     def visible(self, owner_id: str) -> bool:
         return bool(owner_id and self.enabled() and owner_id in self.reference_owners.split(","))
 
+    def search_sources(self) -> tuple[str,...]:
+        if not self.reference_search_limit:
+            return ()
+        backends=self.reference_search_backends.split(',')
+        return ((WEB_SOURCES if 'web' in backends else ())
+                + (STATION_SOURCES if 'bilibili' in backends else ()))
+
     def routes(self, owner_id: str) -> tuple[str, ...]:
         if not self.visible(owner_id):
             return ()
-        base=("/v1/references/search","/v1/references/resolve","/v1/references/import")
-        return (*base,"/v1/references/discover") if self.reference_search_limit else base
+        base=("/v1/references/search","/v1/references/resolve","/v1/references/import","/v1/references/sources")
+        return (*base,"/v1/references/discover") if self.search_sources() else base
 
     @field_validator("reference_enabled", mode="before")
     @classmethod

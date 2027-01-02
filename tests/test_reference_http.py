@@ -38,7 +38,7 @@ def via_runtime(tmp_path,monkeypatch,cfg,gateway_key,owner,thread,turn,selected)
     gateway=create_gateway(local)
     token,_=CapabilityCodec.from_settings(local).issue(thread_id=thread,turn_id=turn,
         sandbox_id='test-sandbox',harness=Harness.CODEX,model='gpt-5.6',routes=list(cfg.routes(owner)),
-        ttl_seconds=90,max_requests=8,max_public_requests=1,token_budget=1)
+        ttl_seconds=90,max_requests=12,max_public_requests=1,token_budget=1)
     path=tmp_path/'fixture-token'
     path.write_text(token)
     path.chmod(0o600)
@@ -61,6 +61,8 @@ def via_runtime(tmp_path,monkeypatch,cfg,gateway_key,owner,thread,turn,selected)
                         'TMPDIR':str(tmp_path),'PATH':os.environ['PATH']})
                 assert proc.returncode==expected,('cli_error',proc.returncode,len(proc.stdout))
                 return json.loads(proc.stdout)
+            assert cli('--sources')['sources']==list(cfg.search_sources())
+            assert cli('--research','bilibili','--query','test','--request-id',uuid.uuid4().hex,expected=1)=={'error_code':'reference_source_disabled'}
             page=cli('--query','别名','--type','character')
             assert page['items'][0]['item_id']==selected['item_id']
             detail_args=['--detail',selected['snapshot_id'],selected['item_id'],'1']
@@ -70,6 +72,9 @@ def via_runtime(tmp_path,monkeypatch,cfg,gateway_key,owner,thread,turn,selected)
             prepared=cli(*detail_args,'--prepare-import',member)
             assert prepared['state']=='AWAITING_CONFIRMATION'
             assert cli(*detail_args,'--prepare-import',member)==prepared
+            for source in ['bilibili_web','bilibili_opus_web','douyin']:
+                indexed=cli('--research',source,'--query','example','--request-id',uuid.uuid4().hex)
+                assert indexed['state']=='AWAITING_CONFIRMATION'
             query=['--research','web','--query','example','--request-id',uuid.uuid4().hex]
             research=cli(*query)
             assert cli(*query)==research
@@ -119,7 +124,9 @@ def test_read_catalog_over_http(tmp_path,monkeypatch):
             assert 'reference_catalog' not in browser.get('/api/session').json()
             reader.switch.reference_owners=owner
             worker_key=uuid.uuid4().hex
-            cfg=ServiceSettings(reference_owners=owner,reference_search_limit=1,reference_web_key='fixture')
+            reader.switch.reference_search_limit=1
+            reader.switch.reference_search_backends='web'
+            cfg=ServiceSettings(reference_owners=owner,reference_search_limit=1,reference_search_backends='web',reference_web_key='fixture')
             gateway_key=uuid.uuid4().hex
             catalog=create_catalog(cfg,keys={'api':key,'job-worker':worker_key,'gateway':gateway_key})
             server=uvicorn.Server(uvicorn.Config(catalog,access_log=False,log_level='warning',ws='none'))
@@ -210,11 +217,21 @@ def test_read_catalog_over_http(tmp_path,monkeypatch):
                 core=api.state.store.core
                 pending_import,research=via_runtime(tmp_path,monkeypatch,cfg,gateway_key,owner,thread,turn,selected)
                 assert research['state']=='AWAITING_CONFIRMATION' and not attempts
+                indexed=[v for v in browser.get('/api/threads/'+thread+'/job-group-drafts').json()
+                         if v['jobs'][0]['parameters'].get('source') in ('bilibili_web','bilibili_opus_web','douyin')]
+                assert len(indexed)==3 and all('网页索引' in row['public_title'] for row in indexed)
+                for row in indexed:
+                    assert browser.post('/api/job-group-drafts/'+row['id']+'/reject').status_code==200
+                assert not attempts
                 assert pending_import['draft_id']!=draft['id']
                 rejected=browser.post('/api/job-group-drafts/'+pending_import['draft_id']+'/reject')
                 assert rejected.status_code==200 and rejected.json()['state']=='REJECTED'
                 draft_url='/api/job-group-drafts/'+research['draft_id']
                 draft=browser.get(draft_url).json()
+                reader.switch.reference_search_backends='bilibili'
+                blocked=browser.post(draft_url+'/confirm',headers={'X-Draft-Version':draft['request_digest']})
+                assert blocked.status_code==409 and not attempts
+                reader.switch.reference_search_backends='web'
                 confirmed=browser.post(draft_url+'/confirm',headers={'X-Draft-Version':draft['request_digest']})
                 assert confirmed.status_code==200,confirmed.status_code
                 repeat=browser.post(draft_url+'/confirm',headers={'X-Draft-Version':draft['request_digest']})

@@ -54,3 +54,19 @@ def test_opt_in_never_degrades_to_another_pair(tmp_path):
     with pytest.raises(ValueError,match='reference_bundle_unavailable'):
         switch.select('owner','a'*64,'b'*64)
     assert switch.select('other','a'*64,'b'*64)==('a'*64,'b'*64)
+
+
+def test_per_backend_discovery_requires_explicit_approvals(tmp_path):
+    flag=tmp_path/'enabled'
+    flag.write_text('on')
+    settings=dict(reference_enabled=True,reference_switch_file=flag,reference_owners='owner',reference_search_limit=2)
+    switch=ReferenceSwitch(**settings)
+    assert not switch.search_sources() and '/v1/references/discover' not in switch.routes('owner')
+    switch=ReferenceSwitch(**settings,reference_search_backends='web')
+    assert set(switch.search_sources())=={'web','moegirl','bwiki','images','douyin','bilibili_web','bilibili_opus_web'}
+    assert '/v1/references/discover' in switch.routes('owner')
+    assert not switch.routes('other')
+    switch=ReferenceSwitch(**settings,reference_search_backends='bilibili')
+    assert set(switch.search_sources())=={'bilibili','bilibili_opus'}
+    switch.reference_search_limit=0
+    assert not switch.search_sources()

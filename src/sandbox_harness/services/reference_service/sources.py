@@ -16,7 +16,14 @@ from sandbox_harness.common.security.network import normalize_host
 
 
 STATION = {'bilibili': 'video', 'bilibili_opus': 'article'}
-SITES = {'moegirl': 'zh.moegirl.org.cn', 'bwiki': 'wiki.biligame.com'}
+SITES = {'moegirl': 'zh.moegirl.org.cn', 'bwiki': 'wiki.biligame.com',
+         'bilibili_web':'www.bilibili.com','bilibili_opus_web':'www.bilibili.com','douyin':'www.douyin.com'}
+PUBLIC_PAGES = {
+    'bilibili_web':(r'/video/(?:BV[0-9A-Za-z]{10}|av[1-9][0-9]{0,18})','视频作品页 /video/'),
+    'bilibili_opus_web':(r'/(?:read/cv|opus/)[1-9][0-9]{0,18}','图文正文 /read/cv 或 /opus/'),
+    'douyin':(r'/video/[1-9][0-9]{0,18}','视频作品页 /video/'),
+}
+IMAGE_EXTENSIONS=('.jpg','.jpeg','.png','.webp')
 
 
 class SourceFailure(Exception):
@@ -81,7 +88,10 @@ class SearchSources:
             if not self.web_key.get_secret_value():
                 raise SourceFailure('reference_source_unconfigured')
             text=lookup.query
-            if lookup.source in SITES:
+            if lookup.source in PUBLIC_PAGES:
+                text=(f'site:{SITES[lookup.source]} {text}。请检索公开的{PUBLIC_PAGES[lookup.source][1]}，'
+                      f'引用至多{lookup.limit}个可直接访问的作品页，附原始标题和完整链接。')
+            elif lookup.source in SITES:
                 text='site:'+SITES[lookup.source]+' '+text
             elif lookup.source=='images':
                 text='Search for public image sources and cite the original image URLs for: '+text
@@ -134,20 +144,32 @@ class SearchSources:
                             except (TimeoutError,httpx.HTTPError,OSError):
                                 pass
             found={}
+            pages={}
             for raw,title in candidates(lookup.source,json.loads(data)):
                 url=citation(raw)
-                if not url or url in found:
+                if not url:
                     continue
                 parsed=urlsplit(url)
                 if lookup.source in SITES and parsed.hostname!=SITES[lookup.source]:
                     continue
-                if lookup.source=='images' and not parsed.path.lower().endswith(('.jpg','.jpeg','.png','.webp')):
+                if lookup.source in PUBLIC_PAGES:
+                    if not re.fullmatch(PUBLIC_PAGES[lookup.source][0]+'/?',parsed.path):
+                        continue
+                    url=url.removesuffix('/')
+                if url in found or url in pages:
                     continue
                 name=html.unescape(re.sub('<[^>]*>','',title[:500])) if isinstance(title,str) else ''
-                found[url]=dict(url=url,title=' '.join(name.split())[:160] or urlsplit(url).hostname)
+                result=dict(url=url,title=' '.join(name.split())[:160] or parsed.hostname)
+                if lookup.source=='images':
+                    if not parsed.path.lower().endswith(IMAGE_EXTENSIONS):
+                        if len(pages)<lookup.limit:
+                            pages[url]=dict(result,kind='page')
+                        continue
+                    result['kind']='image_link'
+                found[url]=result
                 if len(found)>=lookup.limit:
                     break
-            return list(found.values())
+            return [*found.values(),*pages.values()][:lookup.limit]
         except (ValueError,AttributeError,TypeError,RecursionError):
             raise SourceFailure('reference_invalid_response') from None
         except (httpx.ConnectTimeout,httpx.ConnectError,httpx.PoolTimeout):

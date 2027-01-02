@@ -43,7 +43,7 @@ def test_no_scope_without_opt_in(tmp_path):
     assert not switch.visible('owner')
     assert switch.routes('owner')==()
     opts=ReferenceSwitch(reference_enabled=True,reference_switch_file=flag,reference_owners='owner')
-    assert opts.routes('owner')==('/v1/references/search','/v1/references/resolve','/v1/references/import')
+    assert opts.routes('owner')==('/v1/references/search','/v1/references/resolve','/v1/references/import','/v1/references/sources')
     assert not opts.routes('other')
     flag.write_text('off')
     assert not opts.routes('owner')

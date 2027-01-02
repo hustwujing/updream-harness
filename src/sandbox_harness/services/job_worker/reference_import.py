@@ -71,10 +71,10 @@ class ResearchAdapter(BaseJobAdapter):
     async def preflight(self,context):
         from sandbox_harness.common.catalog.reference_client import ResearchQuery
         from sandbox_harness.common.catalog.reference_import import import_catalog
-        if (not self.client.visible(context.job.owner_id) or not self.client.switch.reference_search_limit
+        request=ResearchQuery.model_validate(context.request.parameters)
+        if (not self.client.visible(context.job.owner_id) or request.source not in self.client.switch.search_sources()
                 or context.request.descriptor_digest!=import_catalog().payload.operations[1].digest):
             raise PreAcceptFailure('reference_disabled',retryable=False)
-        ResearchQuery.model_validate(context.request.parameters)
         await self.reservation(context)
 
     async def submit(self,context):
@@ -83,6 +83,8 @@ class ResearchAdapter(BaseJobAdapter):
         job=context.job
         request=ResearchRequest(**context.request.parameters,job_id=job.id,generation=context.generation,
                                 owner_id=job.owner_id,thread_id=job.thread_id)
+        if not self.client.visible(job.owner_id) or request.source not in self.client.switch.search_sources():
+            raise PreAcceptFailure('reference_disabled',retryable=False)
         budget=await self.reservation(context)
         await self.store.consume_budget(budget.id,job_id=job.id,amount=1,idempotency_key='research-'+job.id)
         try:

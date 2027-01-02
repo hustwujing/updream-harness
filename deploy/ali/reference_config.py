@@ -10,7 +10,7 @@ import sys
 PREFIX='SANDBOX_HARNESS_REFERENCE_'
 MOUNTS=tuple(PREFIX+x for x in ('WEB_KEY','BILI_KEY','BILI_SECRET','BILI_SOURCE'))
 FIELDS={
-    'common':{'ENABLED','SWITCH_FILE','OWNERS','PORT','SEARCH_LIMIT','CODE_DIGEST','CONTENT_DIGEST','SKILL_DIGESTS'},
+    'common':{'ENABLED','SWITCH_FILE','OWNERS','PORT','SEARCH_LIMIT','SEARCH_BACKENDS','CODE_DIGEST','CONTENT_DIGEST','SKILL_DIGESTS'},
     'api':{'API_KEY'},'gateway':{'GATEWAY_KEY'},'job-worker':{'WORKER_KEY'},
     'service':{'DATABASE_URL','OBJECT_ROOT','NONCE_REDIS_URL','API_KEY','WORKER_KEY','GATEWAY_KEY'},
     'sync':{'IMPORT_DATABASE_URL','OBJECT_ROOT'},
@@ -66,6 +66,17 @@ def enabled(folder):
     return value=='true'
 
 
+def selected_mounts(folder):
+    values=fields(folder,'common')
+    if not int(values.get(PREFIX+'SEARCH_LIMIT','0')):
+        return ()
+    selected=values.get(PREFIX+'SEARCH_BACKENDS')
+    if selected not in ('web','bilibili','web,bilibili'):
+        raise ValueError('reference_search_backend_required')
+    return tuple(key for key in MOUNTS
+                 if ('web' if key==PREFIX+'WEB_KEY' else 'bilibili') in selected.split(','))
+
+
 def arguments(folder,unit):
     role=ROLES.get(unit)
     if not role or not enabled(folder):
@@ -75,7 +86,7 @@ def arguments(folder,unit):
         fields(folder,role)
         result.append('--property=EnvironmentFile='+str(folder/(role+'.env')))
     if role=='service':
-        for name in MOUNTS:
+        for name in selected_mounts(folder):
             path=folder/name
             if path.exists() or path.is_symlink():
                 validate(path)
@@ -114,7 +125,7 @@ def check_activation(folder):
             or not Path(service[PREFIX+'OBJECT_ROOT']).is_absolute()):
         raise ValueError('reference_object_scope')
     if switch.reference_search_limit:
-        for name in MOUNTS:
+        for name in selected_mounts(folder):
             path=folder/name
             if not path.exists():
                 raise ValueError('reference_search_binding_incomplete')

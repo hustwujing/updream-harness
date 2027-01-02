@@ -62,7 +62,7 @@ async def prepare_import(reader,coordinator,owner,thread_id,turn_id,value,*,manu
 
 async def prepare_research(store,reader,coordinator,owner,thread_id,turn_id,value):
     limit=reader.switch.reference_search_limit
-    if not limit or not reader.visible(owner):
+    if value.source not in reader.switch.search_sources() or not reader.visible(owner):
         raise ReferenceUnavailable('reference_disabled')
     account=await store.reference_query_budget(owner,thread_id,limit=limit)
     op=import_catalog().payload.operations[1]
@@ -71,7 +71,9 @@ async def prepare_research(store,reader,coordinator,owner,thread_id,turn_id,valu
         descriptor_version=op.version,descriptor_digest=op.digest,parameters=value.model_dump(),
         idempotency_key=key,kind='operation')
     labels={'web':'联网检索','bilibili':'B 站视频','bilibili_opus':'B 站图文','moegirl':'萌娘百科',
-            'bwiki':'BWiki','images':'图片线索'}
+            'bwiki':'BWiki','images':'图片线索',
+            'bilibili_web':'B 站视频（网页索引）','bilibili_opus_web':'B 站图文（网页索引）',
+            'douyin':'抖音视频（网页索引）'}
     title=labels[value.source]+' · '+' '.join(value.query.split())
     group=JobGroupCreate(thread_id=thread_id,origin_turn_id=turn_id,idempotency_key=key,
         public_title=title[:120].strip(),jobs=(request,),

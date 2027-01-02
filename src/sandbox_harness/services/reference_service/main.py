@@ -64,7 +64,7 @@ def service_settings():
     """Resolve only credentials explicitly mounted for this service."""
     settings=ServiceSettings()
     configured=os.environ.get('CREDENTIALS_DIRECTORY')
-    if not configured or not settings.reference_enabled:
+    if not configured or not settings.reference_enabled or not settings.search_sources():
         return settings
     root=Path(configured)
     values={}
@@ -72,6 +72,9 @@ def service_settings():
         if not root.is_absolute() or root.resolve(strict=True)!=root or not root.is_dir():
             raise ValueError
         for name in ('reference_web_key','reference_bili_key','reference_bili_secret','reference_bili_source'):
+            source='web' if name=='reference_web_key' else 'bilibili'
+            if source not in settings.search_sources():
+                continue
             path=root/('SANDBOX_HARNESS_'+name.upper())
             try:
                 fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
@@ -143,7 +146,7 @@ def create_app(switch, catalog=None, keys=None, *, nonces=None):
         app.state.nonces=nonces
         app.state.objects=None
         app.state.sources=None
-        if switch.reference_enabled and switch.reference_search_limit and 'job-worker' in clients:
+        if switch.reference_enabled and switch.search_sources() and 'job-worker' in clients:
             def credential(field):
                 return field.get_secret_value() if field else ''
             app.state.sources=SearchSources(web_key=credential(switch.reference_web_key),
@@ -238,7 +241,7 @@ def create_app(switch, catalog=None, keys=None, *, nonces=None):
                         return error('reference_disabled',503)
                     return Response(data,media_type='image/jpeg',headers={'Cache-Control':'no-store'})
                 if isinstance(values,ResearchRequest):
-                    if not switch.reference_search_limit:
+                    if values.source not in switch.search_sources():
                         return error('reference_disabled',503)
                     if app.state.sources is None:
                         return error('reference_disabled',503)

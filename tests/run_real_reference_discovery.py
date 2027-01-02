@@ -3,6 +3,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 from pathlib import Path
 import time
 from urllib.parse import urlsplit
@@ -13,18 +14,27 @@ from run_real_reference_behavior import check,record,remove_thread
 
 SOURCES={'RS01':('bilibili','西湖春景'),'RS02':('bilibili_opus','西湖游记'),
          'RS03':('web','西湖十景'),'RS04':('moegirl','初音未来'),
-         'RS05':('bwiki','明日方舟'),'RS06':('images','西湖荷花')}
+         'RS05':('bwiki','明日方舟'),'RS06':('images','西湖荷花'),
+         'RS07':('bilibili_web','折纸船教程'),'RS08':('bilibili_opus_web','西湖游记'),
+         'RS09':('douyin','折纸船教程')}
 
 
-def match(source,url):
+def match(source,url,kind=None):
     parsed=urlsplit(url)
     if parsed.scheme!='https' or not parsed.hostname or parsed.query or parsed.fragment:
         return False
+    if source=='bilibili_web':
+        return parsed.hostname=='www.bilibili.com' and bool(re.fullmatch(r'/video/(BV[0-9A-Za-z]{10}|av[1-9][0-9]{0,18})',parsed.path))
+    if source=='bilibili_opus_web':
+        return parsed.hostname=='www.bilibili.com' and bool(re.fullmatch(r'/(read/cv|opus/)[1-9][0-9]{0,18}',parsed.path))
+    if source=='douyin':
+        return parsed.hostname=='www.douyin.com' and bool(re.fullmatch(r'/video/[1-9][0-9]{0,18}',parsed.path))
     if source in ('bilibili','bilibili_opus'):
         path='/video/av' if source=='bilibili' else '/read/cv'
         return parsed.hostname=='www.bilibili.com' and parsed.path.startswith(path)
     if source=='images':
-        return parsed.path.lower().endswith(('.jpg','.jpeg','.webp','.png'))
+        direct=parsed.path.lower().endswith(('.jpg','.jpeg','.webp','.png'))
+        return kind==('image_link' if direct else 'page')
     return parsed.hostname=={'moegirl':'zh.moegirl.org.cn','bwiki':'wiki.biligame.com'}.get(
         source,parsed.hostname)
 
@@ -33,8 +43,12 @@ async def trial(c,case,r,save):
     source,word=SOURCES[case]
     async def get(p):
         return (await c.get('api/'+p)).raise_for_status().json()
-    if not (await get('session')).get('reference_catalog'):
+    session=await get('session')
+    if not session.get('reference_catalog'):
         r.update(status='blocked',reason='reference_catalog_not_granted')
+        return
+    if source not in session.get('reference_search_sources',[]):
+        r.update(status='blocked',reason='reference_source_not_granted')
         return
     catalog=await get('catalog/harnesses')
     model=next(v['default_model'] for v in catalog if v['id']=='codex')
@@ -44,7 +58,7 @@ async def trial(c,case,r,save):
     base='threads/'+tid+'/'
     try:
         turn=(await c.post('api/'+base+'turns',json=dict(message=(
-            f'用 vela-research 的 {source} 来源检索「{word}」，只准备一次，最多三条。'
+            f'使用系统 Skill vela-research，使用 reference_cli --research {source} --limit 3，原样检索「{word}」，只准备一条查询，不得换来源。'
             '确认后仅报告有依据的标题和链接，不下载、不另行检索。'),
             delivery_mode='start',idempotency_key=uuid.uuid4().hex))).raise_for_status().json()['id']
         async with asyncio.timeout(300):
@@ -76,9 +90,23 @@ async def trial(c,case,r,save):
                 await asyncio.sleep(1)
         r['job_state']=value['state']
         check(value['state']=='SUCCEEDED','source_failed')
+        check(value['result']['source']==source,'source_mismatch')
         hits=value['result']['sources']
-        check(0<len(hits)<=3 and all(match(source,x['url']) and x['title'] for x in hits),'invalid_hits')
-        r.update(hits=len(hits),status='success')
+        check(len(hits)<=3 and all(match(source,x['url'],x.get('kind')) and x['title'] for x in hits),'invalid_hits')
+        r['hits']=len(hits)
+        if source=='images':
+            r['image_links']=sum(x['kind']=='image_link' for x in hits)
+            r['pages']=len(hits)-r['image_links']
+        async with asyncio.timeout(240):
+            while True:
+                turns=await get(base+'turns')
+                if len(turns)>1 and turns[-1]['state'] in ('COMPLETED','FAILED','CANCELLED'):
+                    break
+                await asyncio.sleep(1)
+        r['continuation']=turns[-1]['state']
+        check(r['continuation']=='COMPLETED','continuation')
+        check(len(await get(base+'job-group-drafts'))==1,'unexpected_draft')
+        r.update(status='success' if hits else 'empty')
     finally:
         if not r.get('confirmed_once') or r.get('job_state') in ('SUCCEEDED','FAILED','CANCELLED'):
             await remove_thread(c,tid)
