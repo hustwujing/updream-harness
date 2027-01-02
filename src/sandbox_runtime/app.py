@@ -1794,6 +1794,10 @@ def create_app() -> FastAPI:
                 archive.extractall(WORKSPACE, filter=safe_checkpoint_member)
         except (tarfile.TarError, OSError) as exc:
             raise HTTPException(400, "checkpoint_archive_invalid") from exc
+        finish_checkpoint_restore()
+
+    def finish_checkpoint_restore() -> None:
+        # The archive does not own the signed Skill links or the active job registry.
         if app.state.harness:
             skills = materialize_skills(app.state.harness, WORKSPACE, app.state.skill_ids,
                 app.state.skill_digests or None)
@@ -2213,8 +2217,13 @@ def create_app() -> FastAPI:
 
     @app.post('/v1/persistent-workspace/restore')
     async def restore_persistent_checkpoint(value:PersistentCheckpoint):
-        try:return {'restored':await persistent_workspace.restore(value.sha256,value.size)}
-        except ValueError as exc:raise HTTPException(409,str(exc)) from None
+        try:
+            restored=await persistent_workspace.restore(value.sha256,value.size)
+        except ValueError as exc:
+            raise HTTPException(409,str(exc)) from None
+        if restored:
+            finish_checkpoint_restore()
+        return {'restored':restored}
 
     @app.delete('/v1/persistent-workspace/checkpoints/{sha256}')
     async def delete_persistent_checkpoint(sha256:str):

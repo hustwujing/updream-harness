@@ -175,3 +175,42 @@ async def test_persistent_mirror_uses_verified_snapshot_not_second_workspace_wal
     assert value._paths(digest)[0].read_bytes()==source.read_bytes()
     with pytest.raises(ValueError,match='persistent_workspace_checkpoint_changed'):
         await value.publish('f'*64,source.stat().st_size,source)
+
+
+@pytest.mark.parametrize('harness',['codex','claude','deepseek'])
+def test_mirror_restore_finishes_deferred_skill_install(tmp_path,monkeypatch,harness):
+    from sandbox_runtime.skills import destination_root
+    workspace=tmp_path/'workspace'
+    mount=tmp_path/'mount'
+    mount.mkdir()
+    workspace.mkdir()
+    monkeypatch.setattr(runtime_app,'WORKSPACE',workspace)
+    monkeypatch.setattr(runtime_app,'RUN',tmp_path/'run')
+    monkeypatch.setattr(runtime_app,'OUTPUTS',workspace/'outputs')
+    monkeypatch.setattr(runtime_app.os.path,'ismount',lambda value:Path(value)==mount)
+    monkeypatch.setenv('SANDBOX_RUNTIME_SKILL_ROOT',str(Path(__file__).resolve().parents[1]/'runtime/skills'))
+    installed=[]
+    def capture(name,**attrs):
+        if name=='runtime.skills.materialized':
+            installed.append((attrs['harness'],attrs['skill_count']))
+    monkeypatch.setattr(runtime_app,'event',capture)
+    payload={**configure_payload(mount),'harness':harness,'skill_ids':['anatomy'],'defer_skill_install':True}
+    with TestClient(runtime_app.create_app()) as client:
+        assert client.post('/v1/configure',json=payload).status_code==200
+        link=destination_root(harness,workspace)/'anatomy'
+        assert not link.exists()
+        marker=workspace/'project/work/marker'
+        marker.parent.mkdir(parents=True,exist_ok=True)
+        marker.write_text('kept')
+        archive=tmp_path/'checkpoint.tar'
+        CheckpointSnapshots(workspace,('project','state'),tmp_path/'build',1024**3).build_archive(archive)
+        request={'sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),'size':archive.stat().st_size}
+        route='/v1/persistent-workspace/'
+        assert client.post(route+'restore',json=request).json()=={'restored':False}
+        assert installed==[] and not link.exists()
+        assert client.post(route+'checkpoints',json=request).status_code==200
+        marker.unlink()
+        assert client.post(route+'restore',json=request).json()=={'restored':True}
+        assert marker.read_text()=='kept'
+        assert link.is_symlink() and (link/'SKILL.md').is_file()
+        assert installed==[(harness,1)]
