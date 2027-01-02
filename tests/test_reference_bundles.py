@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -46,6 +47,28 @@ def test_tool_and_skill_only_in_opt_in(variants):
                         assert {'PIL','av'}<=set(skill['dependencies']['python_modules'])
                     assert (b'vela-reference' in archive.extractfile('instructions.txt').read())==enabled
                     assert (b'vela-reference' in archive.extractfile('runtime_guidance.txt').read())==enabled
+
+
+def test_optional_skill_descriptions_and_documents(variants):
+    from run_real_reference_behavior import candidate_documents
+
+    with tarfile.open(variants[False, False]['path']) as off, tarfile.open(variants[False, True]['path']) as on:
+        catalog = json.load(on.extractfile('skills/manifest.json'))
+        entries = {s['id']: s for s in catalog['skills']}
+        for slug in SKILLS:
+            documents, digest = candidate_documents(ROOT / 'runtime/reference/skills' / slug)
+            assert digest == entries[slug]['content_sha256']
+            assert len(documents) == entries[slug]['file_count']
+            for name, content in documents.items():
+                path = f'skills/{slug}/{name}'
+                assert path not in off.getnames()
+                assert content == on.extractfile(path).read()
+            linked = set(re.findall(rb'\]\((references/[^)]+\.md)\)', documents['SKILL.md']))
+            assert {target.decode() for target in linked} == set(documents) - {'SKILL.md'}
+            for prompt in ('instructions.txt', 'runtime_guidance.txt'):
+                assert entries[slug]['summary'].encode() in on.extractfile(prompt).read()
+                assert slug.encode() not in off.extractfile(prompt).read()
+                assert entries[slug]['summary'].encode() not in off.extractfile(prompt).read()
 
 
 @pytest.mark.parametrize('harness',['codex','claude','deepseek'])

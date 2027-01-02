@@ -30,6 +30,7 @@ def add_reference_skills(files: dict[str, bytes]) -> dict[str, str]:
     catalog = json.loads(files["skills/manifest.json"])
     root = ROOT / "runtime/reference/skills"
     digests = {}
+    descriptions = []
     for directory in sorted(root.iterdir()):
         name = directory.name
         if directory.is_symlink() or not directory.is_dir() or not name.startswith("vela-"):
@@ -54,6 +55,7 @@ def add_reference_skills(files: dict[str, bytes]) -> dict[str, str]:
         if "name: " + name not in header:
             raise ValueError("reference_skill_name")
         summary = next(line[13:] for line in header if line.startswith("description: "))
+        descriptions.append(f"- {name} — {summary}\n")
         digests[name] = digest.hexdigest()
         catalog["skills"].append(dict(id=name, entry="SKILL.md", summary=summary,
             source="vela", profile="instructions", version=digests[name][:12],
@@ -65,8 +67,8 @@ def add_reference_skills(files: dict[str, bytes]) -> dict[str, str]:
             content_sha256=digests[name], file_count=count))
     catalog["bundle_version"] += ".reference"
     files["skills/manifest.json"] = json.dumps(catalog, ensure_ascii=False).encode()
-    hint = ("Optional creative Skills available on demand: " + ", ".join(digests)
-            + ". For shared catalog reads see vela-reference.\n").encode()
+    hint = ("Optional creative Skills available on demand. Read the relevant SKILL.md as needed.\n"
+            + "".join(descriptions)).encode()
     files["instructions.txt"] += b"\n" + hint
     files["runtime_guidance.txt"] = hint + files["runtime_guidance.txt"]
     return digests

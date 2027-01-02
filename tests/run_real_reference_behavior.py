@@ -92,25 +92,36 @@ async def observe(db,redis,prefix,turn,published,client,report):
     return None
 
 
+def candidate_documents(base: Path) -> tuple[dict[str, bytes], str]:
+    documents = {}
+    digest = hashlib.sha256()
+    for path in sorted(base.rglob('*.md')):
+        relative = path.relative_to(base).as_posix()
+        content = path.read_bytes()
+        documents[relative] = content
+        digest.update(relative.encode() + b"\0" + hashlib.sha256(content).digest())
+    return documents, digest.hexdigest()
+
+
 async def run(client,db,redis,env,case,output):
     harness,name,task,expected=CASES[case]
     slug='vela-'+name
     base=ROOT/'runtime/reference/skills'/slug
-    supplement,=(base/'references').glob('*.md')
-    heading=supplement.read_text().splitlines()[0].lstrip('# ')
+    documents, digest = candidate_documents(base)
+    guide = 'references/sources.md' if case == 'RM04' else next(
+        path for path in documents if path.startswith('references/'))
+    heading = documents[guide].decode().splitlines()[0].lstrip('# ')
     started=time.time()
     report=dict(case=case,harness=harness,private_document=slug,passed=False,
-                cleanup=False,stage='publish',skill_sha256=hashlib.sha256(
-                    (base/'SKILL.md').read_bytes()+supplement.read_bytes()).hexdigest())
+                cleanup=False,stage='publish',skill_sha256=digest,guide_path=guide)
     thread=skill=None
     try:
         created=(await client.post('api/user-skills',json=dict(slug=slug,name=slug,
             description=(base/'SKILL.md').read_text().splitlines()[2].split(': ',1)[1]))).raise_for_status().json()
         skill=created['id']
         url='api/user-skills/'+skill
-        for p in [base/'SKILL.md',supplement]:
-            (await client.put(url+'/draft/files/'+p.relative_to(base).as_posix(),
-                              content=p.read_bytes())).raise_for_status()
+        for relative, content in documents.items():
+            (await client.put(url+'/draft/files/'+relative, content=content)).raise_for_status()
         published=(await client.post(url+'/publish')).raise_for_status().json()
         report['stage']='thread'
         catalog=(await client.get('api/catalog/harnesses')).raise_for_status().json()
@@ -121,7 +132,7 @@ async def run(client,db,redis,env,case,output):
         record(thread,'acceptance')
         report['stage']='submit'
         report["activation_guidance"]="candidate_in_test_input"
-        prompt=PRIVATE_SKILL_GUIDANCE+"\n"+(f'使用我选择的 {slug} 私有 Skill 并实际读取它链接的参考文件。'+task+
+        prompt=PRIVATE_SKILL_GUIDANCE+"\n"+(f'使用我选择的 {slug} 私有 Skill 并实际读取它链接的参考文件 {guide}。'+task+
             '另将参考文件的一级标题原文（去掉 # 和空格）写入 guide 字段。'
             '交付一个 result.json 对象文件并验证。不联网、不委派、不生成媒体。')
         turn=(await client.post('api/threads/'+thread+'/turns',json=dict(message=prompt,
