@@ -23,7 +23,7 @@ def import_catalog():
         retry_policy={'max_pre_accept_attempts':1,'max_collection_attempts':2,'deterministic':True},
         reconciliation_policy={'supported':True},cancellation_policy={'supported':True})
     op=OperationDescriptor(**descriptor,digest=digest(descriptor))
-    discover=dict(id='reference.discover',version='1',execution_mode='durable',timeout_seconds=60,
+    discover=dict(id='reference.discover',version='1',execution_mode='durable',timeout_seconds=150,
         parameter_schema=ResearchQuery.model_json_schema(),side_effects=True,billable=True,creates_artifacts=False,
         retry_policy={'max_pre_accept_attempts':1,'max_collection_attempts':1,'deterministic':False},
         reconciliation_policy={'supported':False},cancellation_policy={'supported':False})

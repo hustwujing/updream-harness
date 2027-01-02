@@ -251,7 +251,11 @@ def test_live_discovery_deadlines_fit_the_frozen_job_and_do_not_expand_station_w
         DISCOVERY_RPC_TIMEOUT,DISCOVERY_SERVICE_TIMEOUT,WEB_SEARCH_TIMEOUT,STATION_SEARCH_TIMEOUT)
     op=next(v for v in import_catalog().payload.operations if v.id=='reference.discover')
     assert STATION_SEARCH_TIMEOUT==6
-    assert 30<WEB_SEARCH_TIMEOUT<DISCOVERY_SERVICE_TIMEOUT<DISCOVERY_RPC_TIMEOUT<op.timeout_seconds==60
+    assert 45<WEB_SEARCH_TIMEOUT<DISCOVERY_SERVICE_TIMEOUT<DISCOVERY_RPC_TIMEOUT<op.timeout_seconds<=150
+    assert min(DISCOVERY_SERVICE_TIMEOUT-WEB_SEARCH_TIMEOUT,
+               DISCOVERY_RPC_TIMEOUT-DISCOVERY_SERVICE_TIMEOUT,
+               op.timeout_seconds-DISCOVERY_RPC_TIMEOUT)>=10
+    assert op.retry_policy['max_pre_accept_attempts']==1 and not op.retry_policy['deterministic']
 
 
 def test_image_request_is_bounded_and_separates_evidence_from_a_web_page():

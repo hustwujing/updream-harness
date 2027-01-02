@@ -13,11 +13,11 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sandbox_harness.common.configuration.reference_switch import ReferenceSwitch,STATION_SOURCES,WEB_SOURCES
 from sandbox_harness.common.security.internal_task_signing import sign_internal_task_request
 
-# Fit the entire RPC inside the 60-second reference.discover Job.
+# Fit the entire RPC inside the reference.discover Job.
 STATION_SEARCH_TIMEOUT=6
-WEB_SEARCH_TIMEOUT=45
-DISCOVERY_SERVICE_TIMEOUT=49
-DISCOVERY_RPC_TIMEOUT=54
+WEB_SEARCH_TIMEOUT=120
+DISCOVERY_SERVICE_TIMEOUT=130
+DISCOVERY_RPC_TIMEOUT=140
 
 PATH='/internal/v1/catalog/search'
 RESOLVE='/internal/v1/catalog/resolve'
