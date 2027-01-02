@@ -4,7 +4,7 @@ import json
 
 from pydantic import Field
 from sandbox_harness.common.catalog.job_catalog import JobCatalog, JobCatalogPayload, OperationDescriptor
-from sandbox_harness.common.catalog.reference_client import MemberSelection, ResearchQuery, ReferenceSelection, ReferenceUnavailable
+from sandbox_harness.common.catalog.reference_client import ClipSelection, MemberSelection, ResearchQuery, ReferenceSelection, ReferenceUnavailable
 from sandbox_harness.common.contracts.job_contracts import JobExpectedOutput, JobGroupCreate, JobRequest
 
 
@@ -28,17 +28,24 @@ def import_catalog():
         retry_policy={'max_pre_accept_attempts':1,'max_collection_attempts':1,'deterministic':False},
         reconciliation_policy={'supported':False},cancellation_policy={'supported':False})
     research=OperationDescriptor(**discover,digest=digest(discover))
-    payload=JobCatalogPayload(operations=(op,research))
+    preview={**descriptor,'id':'reference.clip','parameter_schema':ClipSelection.model_json_schema(),
+        'retry_policy':{'max_pre_accept_attempts':1,'max_collection_attempts':1,'deterministic':True}}
+    clip=OperationDescriptor(**preview,digest=digest(preview))
+    payload=JobCatalogPayload(operations=(op,research,clip))
     return JobCatalog(payload,digest(payload.model_dump(mode='json')))
 
 
-def import_group(thread_id,turn_id,selection:MemberSelection):
-    op=import_catalog().payload.operations[0]
-    values=selection.model_dump(include=set(MemberSelection.model_fields))
+def import_group(thread_id,turn_id,selection:MemberSelection|ClipSelection):
+    clip=isinstance(selection,ClipSelection)
+    op=import_catalog().payload.operations[2 if clip else 0]
+    values=selection.model_dump(include=set((ClipSelection if clip else MemberSelection).model_fields))
     key='reference-'+digest([thread_id,turn_id,values])
     contract=JobExpectedOutput(artifact_role='reference',output_disposition='workspace',
         min_items=1,max_items=1,mime_patterns=('image/png','image/jpeg','image/webp','video/mp4',
             'video/quicktime','video/webm','audio/wav','audio/mpeg','audio/mp4'))
+    if clip:
+        contract=JobExpectedOutput(artifact_role='reference',output_disposition='workspace',
+            min_items=1,max_items=1,mime_patterns=('video/mp4',),max_item_bytes=24*1024**2,max_total_bytes=24*1024**2)
     request=JobRequest(local_job_id='material',adapter=op.id,descriptor_id=op.id,
         descriptor_version=op.version,descriptor_digest=op.digest,parameters=values,
         idempotency_key=key,expected_outputs=(contract,),kind='operation')

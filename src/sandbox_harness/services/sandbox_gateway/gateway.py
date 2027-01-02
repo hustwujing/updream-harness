@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from sandbox_harness.common.catalog.reference_import import import_catalog, prepare_import, prepare_research
-from sandbox_harness.common.catalog.reference_client import ResearchQuery, MemberSelection, ReferenceClient, ReferenceQuery, ReferenceSelection, ReferenceUnavailable
+from sandbox_harness.common.catalog.reference_import import import_catalog, import_group, prepare_import, prepare_research
+from sandbox_harness.common.catalog.reference_client import VideoQuery, ClipSelection, ResearchQuery, MemberSelection, ReferenceClient, ReferenceQuery, ReferenceSelection, ReferenceUnavailable
 from sandbox_harness.common.configuration.resources import resource_path
 from sandbox_harness.common.contracts.public_errors import public_job_view, public_cleanup
 from sandbox_harness.common.contracts.errors import public_exception_code
@@ -935,6 +935,33 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
         if not references.visible(owner):
             raise HTTPException(404,"reference_unavailable")
         return JSONResponse({"sources":references.switch.search_sources()},headers={"Cache-Control":"no-store"})
+
+    @app.post("/v1/references/video")
+    @app.post("/v1/references/clip")
+    async def video_reference(request:Request):
+        route=request.scope["path"]
+        claims=await authorize_runtime_request(request,route)
+        if claims.scope!="turn" or 'bilibili' not in references.switch.search_sources():
+            raise HTTPException(403,"reference_source_disabled")
+        owner=await activity_store.owner_id_for_thread(claims.thread_id)
+        if not references.visible(owner):
+            raise HTTPException(404,"reference_unavailable")
+        try:
+            data=await request.body()
+            if route=="/v1/references/video":
+                result=await references.video(owner,claims.thread_id,VideoQuery.model_validate_json(data))
+                return JSONResponse(result,headers={"Cache-Control":"no-store"})
+            selected=ClipSelection.model_validate_json(data)
+            # The signed service binds the requested page and CID again at collection.
+            spec=import_group(claims.thread_id,claims.turn_id,selected)
+            label=(f'B 站静音分析预览 · {selected.video} P{selected.page} · '
+                   f'{selected.start_ms}–{selected.end_ms} 毫秒')
+            receipt=await imports.prepare_group(owner,spec.model_copy(update={'public_title':label}))
+            return prepared_receipt(receipt)
+        except ReferenceUnavailable:
+            raise HTTPException(503,'reference_unavailable') from None
+        except (ValueError,RuntimeError):
+            raise HTTPException(422,'reference_invalid_request') from None
 
     @app.post("/v1/references/discover")
     @app.post("/v1/references/import")

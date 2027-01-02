@@ -9,7 +9,7 @@ import time
 from typing import Literal
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from sandbox_harness.common.configuration.reference_switch import ReferenceSwitch,STATION_SOURCES,WEB_SOURCES
 from sandbox_harness.common.security.internal_task_signing import sign_internal_task_request
 
@@ -29,6 +29,52 @@ Kind=Literal['character','blueprint','squad','style','preset','subtitle','sound'
 
 class ReferenceUnavailable(Exception):
     pass
+
+
+VIDEO_INFO='/internal/v1/video/info'
+VIDEO_CLIP='/internal/v1/video/clip'
+
+
+class VideoQuery(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    video: str=Field(pattern=r'^(av[1-9][0-9]{0,17}|BV[0-9A-Za-z]{10})$')
+    page: int=Field(default=1,ge=1,le=10000)
+
+
+class VideoDetails(VideoQuery):
+    aid: int=Field(gt=0,lt=2**63)
+    bvid: str=Field(pattern=r'^BV[0-9A-Za-z]{10}$')
+    cid: int=Field(gt=0,lt=2**63)
+    pages: int=Field(gt=0)
+    seconds: int=Field(gt=0)
+    title: str=Field(max_length=300)
+    author: str=Field(max_length=128)
+    part: str=Field(max_length=300)
+    cover: str=Field(max_length=2048)
+
+
+class ClipSelection(VideoQuery):
+    cid: int=Field(gt=0,lt=2**63)
+    start_ms: int=Field(ge=0,lt=2**40)
+    end_ms: int=Field(gt=0,lt=2**40)
+
+    @model_validator(mode='after')
+    def window(self):
+        if not 100<=self.end_ms-self.start_ms<=90000:
+            raise ValueError('video_invalid_window')
+        return self
+
+    @property
+    def member_id(self):
+        return hashlib.sha256(json.dumps(self.model_dump(include=set(ClipSelection.model_fields)),
+            sort_keys=True,separators=(',',':')).encode()).hexdigest()
+
+
+class ClipRequest(ClipSelection):
+    owner_id: str=Field(min_length=1,max_length=160)
+    thread_id: str=Field(min_length=1,max_length=160)
+    job_id: str=Field(pattern=r'^[a-f0-9]{32}$')
+    generation: int=Field(ge=1)
 
 
 class ReferenceQuery(BaseModel):
@@ -194,16 +240,34 @@ class ReferenceClient:
         url=f'http://127.0.0.1:{self.switch.reference_port}{path}'
         return url,headers,body
 
+    async def video(self,owner,thread,query):
+        if self.caller!='gateway' or 'bilibili' not in self.switch.search_sources():
+            raise ReferenceUnavailable('reference_scope_denied')
+        result=await self._read(owner,thread,query,VIDEO_INFO,VideoDetails,timeout=28)
+        if result['video']!=query.video or result['page']!=query.page:
+            raise ReferenceUnavailable('reference_invalid_receipt')
+        return result
+
     @asynccontextmanager
-    async def export(self,request:ExportRequest,maximum:int):
+    async def export(self,request:ExportRequest|ClipRequest,maximum:int):
         if self.caller!='job-worker':
             raise ReferenceUnavailable('reference_scope_denied')
-        url,headers,body=self._signed(request.owner_id,request.thread_id,request,EXPORT)
+        clip=isinstance(request,ClipRequest)
+        if clip and 'bilibili' not in self.switch.search_sources():
+            raise ReferenceUnavailable('reference_scope_denied')
+        url,headers,body=self._signed(request.owner_id,request.thread_id,request,VIDEO_CLIP if clip else EXPORT)
         try:
-            async with asyncio.timeout(120), httpx.AsyncClient(transport=self.transport,trust_env=False,
-                    timeout=30,follow_redirects=False) as client:
+            async with asyncio.timeout(225 if clip else 120), httpx.AsyncClient(transport=self.transport,trust_env=False,
+                    timeout=220 if clip else 30,follow_redirects=False) as client:
                 async with client.stream('POST',url,headers=headers,content=body) as response:
+                    if clip:
+                        problem={403:'video_source_rejected',409:'video_selection_changed',
+                                 413:'video_preview_too_large',422:'video_preview_invalid'}.get(response.status_code)
+                        if problem:
+                            raise ReferenceUnavailable(problem)
                     response.raise_for_status()
+                    if clip and response.headers.get('x-material-format')!='mp4':
+                        raise ReferenceUnavailable('reference_invalid_receipt')
                     member=Member(id=response.headers['x-material-id'],format=response.headers['x-material-format'],
                                   size=int(response.headers['content-length']))
                     if (member.id!=request.member_id or not 0<member.size<=maximum

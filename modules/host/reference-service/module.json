@@ -17,7 +17,10 @@
     "pydantic-settings>=2.7,<3",
     "uvicorn[standard]>=0.34,<1"
   ],
-  "native_requirements": [],
+  "native_requirements": [
+    {"name":"ffmpeg","path":"/usr/bin/ffmpeg","requirement":"Silent analysis clip extraction"},
+    {"name":"ffprobe","path":"/usr/bin/ffprobe","requirement":"Bounded preview duration validation"}
+  ],
   "external_inputs": [],
   "resources": [],
   "host_credentials_allowed": true,

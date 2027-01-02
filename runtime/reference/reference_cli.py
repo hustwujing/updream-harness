@@ -2,6 +2,8 @@
 import argparse
 import json
 import os
+import re
+from urllib.parse import urlsplit,parse_qs
 
 import httpx
 
@@ -9,6 +11,27 @@ from sandbox_runtime.state import capability_token_file
 
 
 SOURCES=("web","bilibili","bilibili_opus","images","moegirl","bwiki","bilibili_web","bilibili_opus_web","douyin","xiaohongshu")
+
+
+def video_identity(raw,page):
+    if '://' in raw:
+        url=urlsplit(raw)
+        if (url.scheme!='https' or url.netloc not in {'www.bilibili.com','m.bilibili.com'}
+                or not re.fullmatch(r'/video/[^/]+/?',url.path)):
+            raise ValueError
+        raw=url.path.rstrip('/').split('/')[-1]
+        parts=parse_qs(url.query,keep_blank_values=True,max_num_fields=32).get('p')
+        if parts:
+            if len(parts)!=1 or not re.fullmatch('[1-9][0-9]{0,4}',parts[0]):
+                raise ValueError
+            if page is not None and int(parts[0])!=page:
+                raise ValueError
+            page=int(parts[0])
+    if not re.fullmatch(r'(?:av[1-9][0-9]{0,17}|BV[0-9A-Za-z]{10})',raw):
+        raise ValueError
+    if page is not None and not 1<=page<=10000:
+        raise ValueError
+    return dict(video=raw,page=page or 1)
 
 
 def main(argv=None):
@@ -22,7 +45,14 @@ def main(argv=None):
     parser.add_argument("--sources",action="store_true",help="List enabled external sources without submitting a query")
     parser.add_argument("--research",choices=SOURCES,help="Prepare an external search confirmation")
     parser.add_argument("--request-id", help="Stable identity of this search request")
+    parser.add_argument('--video',help='Inspect a public Bilibili video ID or canonical URL')
+    parser.add_argument('--page',type=int,help='One-based part number')
+    parser.add_argument('--prepare-clip',nargs=3,type=int,metavar=('CID','START_MS','END_MS'))
     args = parser.parse_args(argv)
+    if args.video and any((args.sources,args.research,args.query,args.detail,args.type,args.request_id,args.cursor,args.prepare_import)):
+        parser.error('--video only accepts --page and --prepare-clip')
+    if not args.video and (args.prepare_clip or args.page is not None):
+        parser.error('--video is required')
     if args.sources and any((args.research,args.detail,args.query,args.type,args.cursor,args.request_id,args.prepare_import)):
         parser.error("--sources cannot be combined with a query")
     if args.research and (args.detail or args.type or args.cursor or not args.query.strip() or not args.request_id):
@@ -35,6 +65,16 @@ def main(argv=None):
     if len(args.query) > 200 or len(args.cursor or "") > 128:
         parser.error("Invalid query or cursor length")
     route = "/v1/references/search"
+    if args.video:
+        try:data=video_identity(args.video,args.page)
+        except ValueError:parser.error('Invalid video identity or part')
+        route='/v1/references/video'
+        if args.prepare_clip:
+            cid,start,end=args.prepare_clip
+            if cid<1 or start<0 or not 100<=end-start<=90000:
+                parser.error('Invalid selected part or interval')
+            data.update(cid=cid,start_ms=start,end_ms=end)
+            route='/v1/references/clip'
     if args.detail:
         snapshot, item, version = args.detail
         if not version.isascii() or not version.isdigit() or len(version)>19:
@@ -55,7 +95,7 @@ def main(argv=None):
             response=httpx.get(endpoint+"/v1/references/sources",headers=headers,timeout=5,
                                trust_env=False,follow_redirects=False)
         else:
-            response=httpx.post(endpoint+route,json=data,headers=headers,timeout=5,
+            response=httpx.post(endpoint+route,json=data,headers=headers,timeout=30 if args.video else 5,
                                 trust_env=False,follow_redirects=False)
         response.raise_for_status()
         page = response.json()
@@ -65,7 +105,12 @@ def main(argv=None):
                 raise ValueError
             print(json.dumps({"sources":sources}))
             return 0
-        if args.prepare_import or args.research:
+        if args.video and not args.prepare_clip:
+            if not isinstance(page,dict) or not page.get('cid') or page.get('page')!=data['page']:
+                raise ValueError
+            print(json.dumps(page,ensure_ascii=False))
+            return 0
+        if args.prepare_import or args.research or args.prepare_clip:
             draft = page.get("draft") if isinstance(page, dict) else None
             if not isinstance(draft, dict) or not draft.get("id"):
                 raise ValueError

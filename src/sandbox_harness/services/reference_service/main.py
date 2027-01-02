@@ -9,6 +9,7 @@ import struct
 from pathlib import Path
 
 import asyncpg
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse, Response
 from pydantic import Field, SecretStr, ValidationError
@@ -22,6 +23,8 @@ from sandbox_harness.common.storage.objects import ObjectStore
 from .repository import Catalog
 from .details import extract_member
 from .sources import SearchSources,SourceFailure
+from .video import VideoService,VideoError
+from sandbox_harness.common.catalog.reference_client import VIDEO_INFO,VIDEO_CLIP,VideoQuery,ClipRequest
 
 
 class ServiceSettings(ReferenceSwitch):
@@ -92,6 +95,11 @@ def service_settings():
         return ServiceSettings(**values)
     except (OSError,ValueError,RuntimeError):
         raise ValueError('reference_credential_invalid') from None
+
+
+class VideoInfoRequest(VideoQuery):
+    owner_id: str = Field(min_length=1,max_length=160)
+    thread_id: str = Field(min_length=1,max_length=160)
 
 
 class Search(ReferenceQuery):
@@ -194,6 +202,10 @@ def create_app(switch, catalog=None, keys=None, *, nonces=None):
             pass
         return error('reference_catalog_unavailable',503)
 
+    video=VideoService(getattr(switch,'reference_source_concurrency',1))
+
+    @app.post(VIDEO_INFO)
+    @app.post(VIDEO_CLIP)
     @app.post(PREVIEW)
     @app.post(DISCOVER)
     @app.post(EXPORT)
@@ -210,7 +222,8 @@ def create_app(switch, catalog=None, keys=None, *, nonces=None):
         if request.scope['query_string'] or request.headers.get('content-type')!='application/json':
             return error('reference_invalid_request',400)
         try:
-            async with asyncio.timeout(DISCOVERY_SERVICE_TIMEOUT if request.url.path==DISCOVER else 2):
+            deadlines={DISCOVER:DISCOVERY_SERVICE_TIMEOUT,VIDEO_INFO:26,VIDEO_CLIP:210}
+            async with asyncio.timeout(deadlines.get(request.url.path,2)):
                 body=bytearray()
                 async for part in request.stream():
                     if len(body)+len(part)>16384:
@@ -224,13 +237,37 @@ def create_app(switch, catalog=None, keys=None, *, nonces=None):
                 except ValueError:
                     return error('reference_unauthorized',401)
                 action=request.url.path
-                if (action in (DISCOVER,EXPORT))!=(caller=='job-worker'):
+                if (action in (DISCOVER,EXPORT,VIDEO_CLIP))!=(caller=='job-worker'):
                     return error('reference_scope_denied',403)
                 if action==PREVIEW and caller!='api':
                     return error('reference_scope_denied',403)
-                values={PREVIEW:Preview,DISCOVER:ResearchRequest,EXPORT:ExportRequest, RESOLVE:Resolve, PATH:Search}[action].model_validate_json(body)
+                if action==VIDEO_INFO and caller!='gateway':
+                    return error('reference_scope_denied',403)
+                values={VIDEO_INFO:VideoInfoRequest,VIDEO_CLIP:ClipRequest,PREVIEW:Preview,DISCOVER:ResearchRequest,EXPORT:ExportRequest, RESOLVE:Resolve, PATH:Search}[action].model_validate_json(body)
                 if not switch.visible(values.owner_id):
                     return error('reference_disabled',503)
+                if action in (VIDEO_INFO,VIDEO_CLIP):
+                    def allowed():
+                        return switch.visible(values.owner_id) and 'bilibili' in switch.search_sources()
+                    if not allowed():
+                        return error('reference_disabled',503)
+                    try:
+                        if action==VIDEO_INFO:
+                            info=await video.info(values)
+                            if not allowed():
+                                return error('reference_disabled',503)
+                            return JSONResponse(info.model_dump(),headers={'Cache-Control':'no-store'})
+                        data,hit=await video.clip(values.owner_id,values.thread_id,values,allowed)
+                        return Response(data,media_type='video/mp4',headers={'Cache-Control':'no-store',
+                            'X-Material-Format':'mp4','X-Material-Id':values.member_id,
+                            'X-Preview-Cache':'hit' if hit else 'miss'})
+                    except VideoError as exc:
+                        status={'video_source_rejected':403,'video_identity_mismatch':409,
+                                'video_part_missing':409,'video_size_limit':413,
+                                'video_unavailable':502,'reference_disabled':503}.get(exc.args[0],422)
+                        return error(exc.args[0],status)
+                    except (httpx.HTTPError,TypeError,KeyError,AttributeError,ValueError,TimeoutError,OSError):
+                        return error('video_unavailable',502)
                 if isinstance(values,Preview):
                     if app.state.objects is None:
                         return error('reference_storage_unavailable',503)

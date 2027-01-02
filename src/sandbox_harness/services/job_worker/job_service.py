@@ -15,7 +15,7 @@ from sandbox_harness.common.configuration.databases import (DatabaseSettings)
 from sandbox_harness.common.sandbox.allocation_client import (AllocationClient)
 from sandbox_harness.common.contracts.domain import (Harness)
 from sandbox_harness.services.job_worker.harness_job import (HarnessJobAdapter, JobGrantFactory, SandboxChildBackend)
-from sandbox_harness.services.job_worker.reference_import import ReferenceImportAdapter, ResearchAdapter
+from sandbox_harness.services.job_worker.reference_import import ReferenceImportAdapter, ResearchAdapter, VideoClipAdapter
 from sandbox_harness.services.job_worker.image_decompose_adapter import (ImageDecomposeAdapter)
 from sandbox_harness.common.execution.job_worker import (JobWorker)
 from sandbox_harness.common.catalog.job_catalog import (JobCatalog)
@@ -140,6 +140,7 @@ async def serve(settings: Settings, *, stop_event: asyncio.Event | None = None) 
     optional_adapters={}
     if ReferenceSwitch().reference_enabled:
         optional_adapters["reference.import"]=ReferenceImportAdapter(settings,store,objects)
+        optional_adapters["reference.clip"]=VideoClipAdapter(settings,store,objects)
         optional_adapters["reference.discover"]=ResearchAdapter(store)
     worker=JobWorker(store,{**optional_adapters,"child-harness":harness_adapter,
         "reviewer-harness":ReviewerJobAdapter(harness_adapter,store),

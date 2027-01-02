@@ -719,8 +719,10 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         try:
             coordinator=job_coordinator
             frozen=await store.get_job_group_draft_request(draft_id,request.state.owner_id)
-            if frozen and any(job.adapter in {"reference.import","reference.discover"} for job in frozen.jobs):
+            if frozen and any(job.adapter in {"reference.import","reference.discover","reference.clip"} for job in frozen.jobs):
                 if not references.visible(request.state.owner_id):
+                    raise HTTPException(409,"reference_unavailable")
+                if any(job.adapter=='reference.clip' for job in frozen.jobs) and 'bilibili' not in references.switch.search_sources():
                     raise HTTPException(409,"reference_unavailable")
                 if any(job.adapter=='reference.discover' and
                        job.parameters.get('source') not in references.switch.search_sources() for job in frozen.jobs):

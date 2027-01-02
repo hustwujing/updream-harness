@@ -74,6 +74,8 @@ class ReferenceSwitch(BaseSettings):
         if not self.visible(owner_id):
             return ()
         base=("/v1/references/search","/v1/references/resolve","/v1/references/import","/v1/references/sources")
+        if 'bilibili' in self.search_sources():
+            base=(*base,"/v1/references/video","/v1/references/clip")
         return (*base,"/v1/references/discover") if self.search_sources() else base
 
     @field_validator("reference_enabled", mode="before")

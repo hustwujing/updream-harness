@@ -38,7 +38,7 @@ def via_runtime(tmp_path,monkeypatch,cfg,gateway_key,owner,thread,turn,selected)
     gateway=create_gateway(local)
     token,_=CapabilityCodec.from_settings(local).issue(thread_id=thread,turn_id=turn,
         sandbox_id='test-sandbox',harness=Harness.CODEX,model='gpt-5.6',routes=list(cfg.routes(owner)),
-        ttl_seconds=90,max_requests=13,max_public_requests=1,token_budget=1)
+        ttl_seconds=90,max_requests=18,max_public_requests=1,token_budget=1)
     path=tmp_path/'fixture-token'
     path.write_text(token)
     path.chmod(0o600)
@@ -62,7 +62,9 @@ def via_runtime(tmp_path,monkeypatch,cfg,gateway_key,owner,thread,turn,selected)
                 assert proc.returncode==expected,('cli_error',proc.returncode,len(proc.stdout))
                 return json.loads(proc.stdout)
             assert cli('--sources')['sources']==list(cfg.search_sources())
+            cfg.reference_search_backends="web"
             assert cli('--research','bilibili','--query','test','--request-id',uuid.uuid4().hex,expected=1)=={'error_code':'reference_source_disabled'}
+            cfg.reference_search_backends="web,bilibili"
             page=cli('--query','别名','--type','character')
             assert page['items'][0]['item_id']==selected['item_id']
             detail_args=['--detail',selected['snapshot_id'],selected['item_id'],'1']
@@ -78,12 +80,16 @@ def via_runtime(tmp_path,monkeypatch,cfg,gateway_key,owner,thread,turn,selected)
             query=['--research','web','--query','example','--request-id',uuid.uuid4().hex]
             research=cli(*query)
             assert cli(*query)==research
+            info=cli('--video','https://www.bilibili.com/video/av42?p=2')
+            assert info['cid']==4 and info['page']==2 and info['part']=='second'
+            clip=cli('--video','av42','--page','2','--prepare-clip','4','1000','2000')
+            assert clip['state']=='AWAITING_CONFIRMATION'
             cfg.reference_switch_file.write_text('off')
             try:
                 assert cli('--query','x',expected=1)=={'error_code':'reference_unavailable'}
             finally:
                 cfg.reference_switch_file.write_text('on')
-            return prepared,research
+            return prepared,research,clip
         finally:
             server.should_exit=True
             worker.join(8)
@@ -126,7 +132,25 @@ def test_read_catalog_over_http(tmp_path,monkeypatch):
             worker_key=uuid.uuid4().hex
             reader.switch.reference_search_limit=1
             reader.switch.reference_search_backends='web'
-            cfg=ServiceSettings(reference_owners=owner,reference_search_limit=1,reference_search_backends='web',reference_web_key='fixture')
+            cfg=ServiceSettings(reference_owners=owner,reference_search_limit=1,
+                reference_search_backends='web,bilibili',reference_web_key='fixture',
+                reference_bili_source='test',reference_bili_key='test',reference_bili_secret='test')
+            from sandbox_harness.services.reference_service import video
+            async def station(path,params,detail):
+                if path.endswith('/detail'):
+                    return {'View':dict(aid=42,bvid='BV13X4y1y7o9',title='Example',owner={'name':'demo'},
+                        pages=[dict(page=1,cid=3,duration=2,part='first'),dict(page=2,cid=4,duration=2,part='second')])}
+                if path.endswith('/pagelist'):
+                    return [dict(page=1,cid=3,duration=2),dict(page=2,cid=4,duration=2)]
+                assert params['cids']==4
+                return {'aigc_material_map':{'4':{'download_url':'https://example.bilivideo.com/test.mp4'}}}
+            downloads=[]
+            async def media(self,url,target):
+                downloads.append(1)
+                subprocess.run(['ffmpeg','-nostdin','-v','error','-f','lavfi','-i','color=blue:s=160x90:d=2',
+                    '-threads','1','-f','mp4',str(target)],check=True,timeout=12)
+            monkeypatch.setattr(video,'station_json',station)
+            monkeypatch.setattr(video.VideoService,'download',media)
             gateway_key=uuid.uuid4().hex
             catalog=create_catalog(cfg,keys={'api':key,'job-worker':worker_key,'gateway':gateway_key})
             server=uvicorn.Server(uvicorn.Config(catalog,access_log=False,log_level='warning',ws='none'))
@@ -215,7 +239,7 @@ def test_read_catalog_over_http(tmp_path,monkeypatch):
                             {'title':'source','url':'https://example.com/document?internal=test'}]}}]})
                 catalog.state.sources.transport=httpx.MockTransport(mock_source)
                 core=api.state.store.core
-                pending_import,research=via_runtime(tmp_path,monkeypatch,cfg,gateway_key,owner,thread,turn,selected)
+                pending_import,research,clip=via_runtime(tmp_path,monkeypatch,cfg,gateway_key,owner,thread,turn,selected)
                 assert research['state']=='AWAITING_CONFIRMATION' and not attempts
                 indexed=[v for v in browser.get('/api/threads/'+thread+'/job-group-drafts').json()
                          if v['jobs'][0]['parameters'].get('source') in ('bilibili_web','bilibili_opus_web','douyin','xiaohongshu')]
@@ -248,6 +272,26 @@ def test_read_catalog_over_http(tmp_path,monkeypatch):
                     assert budget.consumed==1
                 browser.portal.call(process_search)
                 assert attempts==['llmapi.bilibili.co']
+                assert not downloads
+                clip_url='/api/job-group-drafts/'+clip['draft_id']
+                clip_digest=browser.get(clip_url).json()['request_digest']
+                headers={'X-Draft-Version':clip_digest}
+                assert browser.post(clip_url+'/confirm',headers=headers).status_code==409
+                reader.switch.reference_search_backends='web,bilibili'
+                accepted=browser.post(clip_url+'/confirm',headers=headers)
+                assert accepted.status_code==200 and downloads==[]
+                async def collect_clip():
+                    from sandbox_harness.services.job_worker.reference_import import VideoClipAdapter
+                    adapter=VideoClipAdapter(settings(tmp_path),core,api.state.objects,
+                        client=ReferenceClient(cfg,'job-worker',worker_key))
+                    runner=JobWorker(core,{'reference.clip':adapter},node_id='clip')
+                    assert await runner.run_once()>=1
+                    job=await core.get_job(accepted.json()['jobs'][0]['id'])
+                    assert job.state=='SUCCEEDED',job.result.get('error_code')
+                    files=await core.current_project_files(thread,owner)
+                    assert len([f for f in files if f.mime=='video/mp4' and 'analysis-preview-silent' in f.path])==1
+                browser.portal.call(collect_clip)
+                assert downloads==[1]
                 flag.write_text('off')
                 assert 'reference_catalog' not in browser.get('/api/session').json()
                 assert browser.post(path+'resolve',json=selected).status_code==404
