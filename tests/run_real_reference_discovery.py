@@ -28,8 +28,14 @@ def match(source,url,kind=None):
     if source=='bilibili_opus_web':
         return parsed.hostname=='www.bilibili.com' and bool(re.fullmatch(r'/(read/cv|opus/)[1-9][0-9]{0,18}',parsed.path))
     if source=='xiaohongshu':
-        return (kind=='page' and parsed.hostname=='www.xiaohongshu.com'
-                and bool(re.fullmatch(r'/(?:explore|discovery/item)/[0-9a-fA-F]{24}',parsed.path)))
+        if kind!='page' or parsed.netloc!=parsed.hostname:
+            return False
+        if parsed.hostname in ('xhslink.com','xhslink.cn'):
+            return bool(re.fullmatch(r'/[ao]/[A-Za-z0-9_-]{6,32}',parsed.path))
+        if parsed.hostname=='www.rednote.com':
+            return bool(re.fullmatch(r'/(?:[a-z]{2}/)?(?:explore|discovery/item)/[a-fA-F0-9]{24}',parsed.path))
+        return parsed.hostname=='www.xiaohongshu.com' and bool(
+            re.fullmatch(r'/(?:explore|discovery/item)/[0-9a-fA-F]{24}',parsed.path))
     if source=='douyin':
         return parsed.hostname=='www.douyin.com' and bool(re.fullmatch(r'/video/[1-9][0-9]{0,18}',parsed.path))
     if source in ('bilibili','bilibili_opus'):
