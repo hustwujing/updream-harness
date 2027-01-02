@@ -327,3 +327,27 @@ def test_telemetry_fallback_expires_windows_and_enforces_capacity():
     assert gateway_module.fallback_rate_count(state,"hot",2,capacity)==1
     assert gateway_module.fallback_rate_count(state,"hot",2,capacity)==2
     assert len(state)==1 and state["hot"]==(2,2)
+
+
+async def test_media_finish_failure_does_not_skip_other_claims(tmp_path):
+    finished = []
+    batches = [{"turn_id": name, "thread_id": name} for name in ("blocked", "ready")]
+    async def claim(owner):
+        assert not finished
+        return batches
+    async def finish(turn_id, owner, *, delivered):
+        assert delivered
+        finished.append(turn_id)
+        if turn_id == "blocked":
+            raise RuntimeError("failed_to_record_receipt")
+    async def deliver(batch):
+        return None
+    store = SimpleNamespace(claim_media_batches=claim, finish_media_batch=finish)
+    worker = platform_worker(settings(tmp_path, "independent-claims"), store)
+    worker._continue_media = deliver
+    async def stop(delay):
+        worker.stop_event.set()
+    worker._wait = stop
+    await worker._media_outbox()
+    assert finished == ["blocked", "ready"]
+    assert worker.media_outbox_failures == 1

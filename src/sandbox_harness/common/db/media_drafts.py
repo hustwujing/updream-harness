@@ -191,7 +191,7 @@ class MediaDraftsTransactions:
         async with self.connections() as db:
             rows = (await db.execute(select(MediaBatchRow.turn_id, MediaBatchRow.status).where(
                 MediaBatchRow.thread_id == thread_id, MediaBatchRow.owner_id == owner_id))).all()
-        return {turn_id: {"status": status} for turn_id, status in rows}
+        return {turn_id: {"status": MediaBatchRow.public_status(status)} for turn_id, status in rows}
 
     async def list_media_drafts_for_turn(self, turn_id: str, owner_id: str, *, with_references=False):
         async with self.connections() as db:

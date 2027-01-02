@@ -445,7 +445,10 @@ class PlatformWorker:
                         batch["turn_id"],owner,delivered=True)
                 except asyncio.CancelledError:raise
                 except Exception as exc:
-                    iteration_error=exc;break
+                    # Each batch has its own lease. Keep the failed one for
+                    # recovery and finish the remaining claims before backoff.
+                    if iteration_error is None:
+                        iteration_error = exc
             if iteration_error:
                 self.media_outbox_status="degraded"
                 self.media_outbox_last_error=type(iteration_error).__name__

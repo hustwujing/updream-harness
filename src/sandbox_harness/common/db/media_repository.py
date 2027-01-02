@@ -295,7 +295,7 @@ class MediaRepository(DomainDatabase, MediaReferencesTransactions,
             batch.status = "sealed"; batch.sealed_at = now(); batch.updated_at = now()
         elif batch.status not in {"sealed", "delivering", "continued"}:
             raise RuntimeError("media_batch_not_sealable")
-        return {"turn_id":turn_id,"status":batch.status,"draft_count":count}
+        return {"turn_id":turn_id,"status":MediaBatchRow.public_status(batch.status),"draft_count":count}
 
     async def _receive_turn_seal(self, db, envelope):
         value = envelope.payload
@@ -314,7 +314,7 @@ class MediaRepository(DomainDatabase, MediaReferencesTransactions,
             if batch.status == "open":
                 batch.status = "sealed"; batch.sealed_at = now()
             batch.updated_at = now()
-        return {"turn_id":value["turn_id"],"status":batch.status if batch else "empty"}
+        return {"turn_id":value["turn_id"],"status":MediaBatchRow.public_status(batch.status) if batch else "empty"}
 
     async def _receive_thread_resumed(self,db,envelope):
         value=envelope.payload
@@ -323,7 +323,7 @@ class MediaRepository(DomainDatabase, MediaReferencesTransactions,
             raise ValueError("media_resume_envelope_invalid")
         result=await db.execute(update(MediaBatchRow).where(
             MediaBatchRow.thread_id==value["thread_id"],
-            MediaBatchRow.status=="waiting_thread_resume").values(
+            MediaBatchRow.status.in_([MediaBatchRow.WAITING_RESUME, "waiting_thread_resume"])).values(
                 status="sealed",lease_owner="",lease_expires_at=None,last_error="",updated_at=now()))
         return {"thread_id":value["thread_id"],"woken":result.rowcount}
 
@@ -334,7 +334,7 @@ class MediaRepository(DomainDatabase, MediaReferencesTransactions,
             if not batch:return None
             count = await db.scalar(select(func.count()).select_from(MediaDraftRow).where(
                 MediaDraftRow.turn_id == turn_id))
-            return {"turn_id":turn_id,"status":batch.status,"draft_count":count}
+            return {"turn_id":turn_id,"status":MediaBatchRow.public_status(batch.status),"draft_count":count}
 
     async def media_continuation_group(self, turn_id):
         terminal = {"succeeded", "failed", "cancelled", "unknown"}

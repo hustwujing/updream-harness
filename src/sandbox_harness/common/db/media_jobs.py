@@ -429,7 +429,7 @@ class MediaJobsTransactions:
                 MediaBatchRow.lease_owner == owner).with_for_update())).scalar_one_or_none()
             if not row:
                 return
-            row.status = ("continued" if delivered else "waiting_thread_resume"
+            row.status = ("continued" if delivered else MediaBatchRow.WAITING_RESUME
                 if waiting_thread_resume else "blocked" if permanent else "sealed")
             row.continued_at = now() if delivered else row.continued_at
             row.last_error = error[:2000]; row.lease_owner = ""

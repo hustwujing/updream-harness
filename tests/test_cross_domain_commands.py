@@ -8,13 +8,13 @@ from sandbox_harness.common.db.models import ItemRow
 from sqlalchemy import select
 
 
-async def setup(tmp_path):
+async def setup(tmp_path, *, media_url=None):
     from sandbox_harness.common.db.core import CoreRepository
     from sandbox_harness.common.db.cross_domain import CrossDomainCommands
     from sandbox_harness.common.db.media_repository import MediaRepository
     from sandbox_harness.common.db.site_repository import SiteRepository
     core=CoreRepository("sqlite+aiosqlite:///"+str(tmp_path/"core.db"),namespace="cross-domain")
-    media=MediaRepository("sqlite+aiosqlite:///"+str(tmp_path/"media.db"))
+    media=MediaRepository(media_url or "sqlite+aiosqlite:///"+str(tmp_path/"media.db"))
     sites=SiteRepository("sqlite+aiosqlite:///"+str(tmp_path/"sites.db"))
     for repository in (core,media,sites):await repository.initialize()
     profile=HarnessCatalog().resolve("codex","gpt-5.6","standard")
@@ -68,7 +68,10 @@ async def test_parallel_media_drafts_wait_for_their_exact_ordered_receipts(tmp_p
 
 
 async def test_resume_turn_wakes_paused_media_batch_through_durable_command(tmp_path):
-    core,media,sites,commands,thread,turn=await setup(tmp_path)
+    import os
+    from sandbox_harness.common.db.models import MediaBatchRow
+    core,media,sites,commands,thread,turn=await setup(tmp_path,
+        media_url=os.environ.get("MEDIA_RESUME_TEST_POSTGRES_URL"))
     value=MediaDraftCreate(kind="image",model="image/model",generation_mode="text_to_image",
         parameters={"prompt":"opaque"},references=[],idempotency_key="resume-media-draft",
         turn_id=turn.id,output_role="candidate")
@@ -86,6 +89,12 @@ async def test_resume_turn_wakes_paused_media_batch_through_durable_command(tmp_
         await media.finish_media_batch(batch["turn_id"],"dispatcher",delivered=False,
             error="thread_paused",waiting_thread_resume=True)
         assert (await media.media_batch_status(turn.id,"owner"))["status"]=="waiting_thread_resume"
+        assert (await media.media_batch_states(thread.id,"owner"))[turn.id]["status"]=="waiting_thread_resume"
+        async with media.connections() as db:
+            paused = await db.get(MediaBatchRow, turn.id)
+            assert len(paused.status) <= MediaBatchRow.status.type.length
+            assert not paused.lease_owner and paused.lease_expires_at is None
+        assert not await media.claim_media_batches("other")
         await core.request_thread_pause(thread.id,"owner")
         await core.resume_thread(thread.id,"owner")
         profile=HarnessCatalog().resolve("codex","gpt-5.6","standard")
