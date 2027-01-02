@@ -122,6 +122,9 @@ def error(code,status):
 
 
 def member_chunks(objects,digest,member):
+    if member.get('original_ref'):
+        yield from objects.iter_bytes(member['original_ref'],maximum=member['size'],chunk_size=256*1024)
+        return
     with extract_member(objects,digest,member['id'],maximum=member['size']) as source:
         while chunk:=source.read(256*1024):
             yield chunk

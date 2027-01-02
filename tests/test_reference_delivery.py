@@ -158,3 +158,99 @@ async def test_revocation_interrupts_stream_before_complete(catalog):
     with pytest.raises(ValueError,match='reference_cursor_stale'):
         await repo.export_source(snapshot_id=meta['sha256'],item_id=item['item_id'],
                                  version=1,member_id=member['id'])
+
+
+async def test_cloud_media_bound_to_active_version_only(catalog,monkeypatch):
+    from test_reference_originals import fixtures,package,IMAGE
+    from sandbox_harness.services.reference_service.main import member_chunks
+    from sandbox_harness.common.storage.objects import ObjectStore
+    db,repo,inbox,root=catalog
+    data=fixtures()
+    monkeypatch.setattr(sync.originals,'fetch',data.__getitem__)
+    source=export(inbox.parent,[('character',package(data))],header={'revision':1})
+    source.rename(inbox/f'1-{hashlib.sha256(source.read_bytes()).hexdigest()}.zip')
+    assert (await sync.receive(db,inbox,root,permit=lambda:True))['activated']==1
+    first=await page(repo)
+    row,=first['items']
+    selected=dict(snapshot_id=first['snapshot_id'],item_id=row['item_id'],version=row['version'])
+    item=await repo.resolve(**selected)
+    assert 'originals' not in item and 'original_ref' not in item['media'][0]
+    member_id=item['media'][0]['id']
+    digest,member=await repo.export_source(**selected,member_id=member_id)
+    assert b''.join(member_chunks(ObjectStore(root),digest,member))==data[IMAGE]
+    with pytest.raises(ValueError):
+        await repo.export_source(**selected,member_id='0'*64)
+    await repo.revoke(row['item_id'],1)
+    with pytest.raises(ValueError):
+        await repo.export_source(**selected,member_id=member_id)
+
+
+async def test_item_revision_delivery_is_atomic_and_does_not_mix_version_domains(catalog):
+    from sandbox_harness.services.reference_service.delivery import build
+    db,repo,inbox,root=catalog
+    source=inbox.parent/'originals'
+    source.mkdir()
+    key='a'*32
+    payload=material('character',canonical_name='图册')
+    (source/(key+'.zip')).write_bytes(payload)
+    from io import BytesIO
+    from zipfile import ZipFile
+    with ZipFile(BytesIO(payload)) as z:
+        size=z.getinfo('files/manifest.json').file_size
+    row=dict(id=key,kind='character',revision=6,readiness='ready',size_bytes=size,file_count=1)
+    first=dict(revision=9,total=1,counts={'character':1},items=[row])
+    for changed in ({**first,'revision':10},{**first,'items':[dict(row,revision=7)]}):
+        with pytest.raises(InvalidPackage):
+            build(first,changed,source,inbox)
+    for wrong in [dict(first,total=2,items=[row,row]),dict(first,items=[dict(row,size_bytes=0)]),
+                  dict(first,counts={'character':2}), dict(first,items=[dict(row,revision=10)])]:
+        with pytest.raises(InvalidPackage):
+            build(wrong,wrong,source,inbox)
+    assert not list(inbox.glob('*.zip'))
+    delivered=build(first,first,source,inbox)
+    assert delivered==build(first,first,source,inbox)
+    assert (await sync.receive(db,inbox,root,permit=lambda:True))['activated']==1
+    assert (await page(repo))['items'][0]['version']==6
+    send(inbox,10)
+    with pytest.raises(ValueError,match='reference_version_origin'):
+        await sync.receive(db,inbox,root,permit=lambda:True)
+    assert (await page(repo))['items'][0]['version']==6
+
+
+async def test_catalog_delta_is_bound_to_base_and_removals_force_full(catalog):
+    from sandbox_harness.services.reference_service.delivery import build
+    from zipfile import ZipFile
+    _,repo,inbox,root=catalog
+    originals=inbox.parent/'packages'
+    originals.mkdir()
+
+    def entry(key,revision):
+        name=f'{key:032x}'
+        p=originals/(name+'.zip')
+        p.write_bytes(material(pack_id='p'+str(key),canonical_name='角色'+str(key)+'v'+str(revision)))
+        with ZipFile(p) as z:
+            size=z.getinfo('files/manifest.json').file_size
+        return dict(id=name,kind='character',revision=revision,size_bytes=size,file_count=1,readiness='ready')
+
+    def receipt(revision,*items):
+        return dict(revision=revision,total=len(items),counts={'character':len(items)},items=list(items))
+
+    first,unchanged=entry(1,1),entry(2,1)
+    initial=receipt(1,first,unchanged)
+    base=build(initial,initial,originals,inbox).stem.split('-')[1]
+    assert (await sync.receive(catalog[0],inbox,root,permit=lambda:True))['activated']==1
+    update=receipt(2,entry(1,2),unchanged)
+    wrong=build(update,update,originals,inbox,previous=dict(initial,snapshot_id='f'*64))
+    with pytest.raises(ValueError,match='reference_base_changed'):
+        await sync.receive(catalog[0],inbox,root,permit=lambda:True)
+    wrong.rename(inbox.parent/'stale.zip')
+    delta=build(update,update,originals,inbox,previous=dict(initial,snapshot_id=base))
+    with ZipFile(delta) as z:
+        assert len(z.infolist())==2
+    assert (await sync.receive(catalog[0],inbox,root,permit=lambda:True))['activated']==1
+    assert sorted(v['version'] for v in (await page(repo))['items'])==[1,2]
+    reduced=receipt(3,unchanged)
+    full=build(reduced,reduced,originals,inbox,previous=dict(update,snapshot_id=delta.stem.split('-')[1]))
+    assert sync.inspect_export(full)['scope']=='all'
+    assert (await sync.receive(catalog[0],inbox,root,permit=lambda:True))['activated']==1
+    assert [v['version'] for v in (await page(repo))['items']]==[1]

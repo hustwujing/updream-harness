@@ -4,6 +4,8 @@ import json
 import re
 import unicodedata
 
+from .packages import CATALOG_FORMAT,EXPORT_FORMAT
+
 
 async def migrate(db):
     """Run explicitly with the standalone Reference migration identity."""
@@ -12,6 +14,8 @@ async def migrate(db):
             CREATE TABLE IF NOT EXISTS reference_snapshots(
                 id text PRIMARY KEY, revision bigint NOT NULL CHECK(revision >= 0),
                 active boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now());
+            ALTER TABLE reference_snapshots ADD COLUMN IF NOT EXISTS origin text NOT NULL
+                DEFAULT 'updream.material-export/v1';
             CREATE UNIQUE INDEX IF NOT EXISTS reference_active ON reference_snapshots(active) WHERE active;
             CREATE TABLE IF NOT EXISTS reference_revocations(
                 source_item_id text PRIMARY KEY, through_version bigint NOT NULL CHECK(through_version>0));
@@ -74,12 +78,12 @@ class Catalog:
                 return False
             await db.execute("""UPDATE reference_versions SET revoked=true
                 WHERE source_item_id=$1 AND version<=$2 AND NOT revoked""",source_id,through_version)
-            base=await db.fetchrow('SELECT id,revision FROM reference_snapshots WHERE active FOR UPDATE')
+            base=await db.fetchrow('SELECT id,revision,origin FROM reference_snapshots WHERE active FOR UPDATE')
             if not base or not await db.fetchval("""SELECT EXISTS(SELECT 1 FROM reference_members
                     JOIN reference_versions USING(item_id,version) WHERE snapshot_id=$1 AND revoked)""",base['id']):
                 return True
             snapshot=hashlib.sha256(f"withdraw/{base['id']}/{source_id}/{through_version}".encode()).hexdigest()
-            await db.execute('INSERT INTO reference_snapshots(id,revision) VALUES($1,$2)',snapshot,base['revision'])
+            await db.execute('INSERT INTO reference_snapshots(id,revision,origin) VALUES($1,$2,$3)',snapshot,base['revision'],base['origin'])
             await db.execute("""INSERT INTO reference_members
                 SELECT $1,item_id,version FROM reference_members JOIN reference_versions USING(item_id,version)
                 WHERE snapshot_id=$2 AND NOT revoked""",snapshot,base['id'])
@@ -90,7 +94,7 @@ class Catalog:
         await self.db.execute('UPDATE reference_snapshots SET active=false WHERE active')
         await self.db.execute('UPDATE reference_snapshots SET active=true WHERE id=$1',snapshot)
 
-    async def activate(self, snapshot, revision, scope, items, *, permit):
+    async def activate(self, snapshot, revision, scope, items, *, permit,origin=EXPORT_FORMAT,base_snapshot=None):
         """One source per configured authority. Call with an importer connection only."""
         if not permit():
             raise ValueError('reference_disabled')
@@ -99,9 +103,13 @@ class Catalog:
         db = self.db
         async with db.transaction():
             await db.execute('SELECT pg_advisory_xact_lock(67540411)')
-            base = await db.fetchrow('SELECT id,revision FROM reference_snapshots WHERE active FOR UPDATE')
+            base = await db.fetchrow('SELECT id,revision,origin FROM reference_snapshots WHERE active FOR UPDATE')
+            if origin not in (CATALOG_FORMAT,EXPORT_FORMAT) or (base and base['origin']!=origin):
+                raise ValueError('reference_version_origin')
             if base and base['id']==snapshot:
                 return False
+            if origin==CATALOG_FORMAT and scope=='selected' and (not base or base['id']!=base_snapshot):
+                raise ValueError('reference_base_changed')
             if (not base and scope=='selected') or (base and revision <= base['revision']):
                 raise ValueError('reference_snapshot_conflict')
             if await db.fetchval("""SELECT EXISTS(SELECT 1 FROM
@@ -111,7 +119,7 @@ class Catalog:
                 raise ValueError('reference_version_revoked')
             if await db.fetchval('SELECT EXISTS(SELECT 1 FROM reference_snapshots WHERE id=$1)',snapshot):
                 raise ValueError('reference_snapshot_conflict')
-            await db.execute('INSERT INTO reference_snapshots(id,revision) VALUES($1,$2)',snapshot,revision)
+            await db.execute('INSERT INTO reference_snapshots(id,revision,origin) VALUES($1,$2,$3)',snapshot,revision,origin)
             if scope=='selected':
                 await db.execute("""INSERT INTO reference_members
                     SELECT $1,item_id,version FROM reference_members WHERE snapshot_id=$2""",snapshot,base['id'])
@@ -183,15 +191,24 @@ class Catalog:
         return dict(snapshot_id=snapshot, items=[dict(row) for row in rows[:limit]],next_cursor=next_cursor)
 
     async def resolve(self, *, snapshot_id, item_id, version):
-        row=await self.db.fetchrow("""SELECT v.kind,v.title,v.details FROM reference_members m
+        row=await self.db.fetchrow("""SELECT v.kind,v.title,v.details-'originals' AS details,
+                ARRAY(SELECT c.title FROM unnest(v.dependencies) WITH ORDINALITY AS d(id,position)
+                    JOIN reference_versions c ON c.entity_id=d.id
+                    JOIN reference_members linked ON linked.item_id=c.item_id AND linked.version=c.version
+                    WHERE linked.snapshot_id=m.snapshot_id AND c.kind='character' AND NOT c.revoked
+                    ORDER BY d.position LIMIT 32) AS related
+            FROM reference_members m
             JOIN reference_snapshots s ON s.id=m.snapshot_id
             JOIN reference_versions v USING(item_id,version)
             WHERE m.snapshot_id=$1 AND m.item_id=$2 AND m.version=$3 AND s.active
               AND NOT v.revoked AND v.kind<>'shared'""",snapshot_id,item_id,version)
         if row is None:
             raise ValueError('reference_cursor_stale')
+        details=json.loads(row['details'])
+        if row['related']:
+            details.setdefault('traits',[]).extend('关联角色 · '+name[:100] for name in row['related'])
         return dict(snapshot_id=snapshot_id,item_id=item_id,version=version,
-                    kind=row['kind'],title=row['title'],**json.loads(row['details']))
+                    kind=row['kind'],title=row['title'],**details)
 
     async def export_active(self,snapshot_id,item_id,version):
         return await self.db.fetchval("""SELECT EXISTS(SELECT 1 FROM reference_members m
@@ -201,14 +218,17 @@ class Catalog:
               AND s.active AND NOT v.revoked)""",snapshot_id,item_id,version)
 
     async def export_source(self, *, snapshot_id, item_id, version, member_id):
-        row=await self.db.fetchrow("""SELECT v.sha256, v.details->'media' AS media
+        row=await self.db.fetchrow("""SELECT v.sha256, v.details->'media' AS media,
+            v.details->'originals'->>($4::text) AS original_ref
             FROM reference_members m JOIN reference_snapshots s ON s.id=m.snapshot_id
             JOIN reference_versions v USING(item_id,version)
             WHERE m.snapshot_id=$1 AND m.item_id=$2 AND m.version=$3 AND s.active
-              AND NOT v.revoked AND v.kind<>'shared'""",snapshot_id,item_id,version)
+              AND NOT v.revoked AND v.kind<>'shared'""",snapshot_id,item_id,version,member_id)
         if row:
             for member in json.loads(row['media']):
                 if member['id']==member_id:
+                    if row['original_ref']:
+                        member['original_ref']=row['original_ref']
                     return row['sha256'],member
         raise ValueError('reference_cursor_stale')
 

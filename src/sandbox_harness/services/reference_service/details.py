@@ -78,7 +78,7 @@ def project(meta, timeline, files, digest, shots=()):
         summary.append(dict(id=label(key),title=label(value.get('title')),
                             duration_ms=duration if type(duration) is int and duration>=0 else None,
                             segments=len(sequence),shots=scenes))
-    return dict(variants=summary,
+    return dict(variants=summary,traits=['源模板标为占位'] if meta.get('asset_readiness')=='placeholder' else [],
                 slots=[{k:label(row.get(k)) for k in ('slot_id','role_name','layer_kind')}
                        for row in slots[:64] if isinstance(row,dict)],
                 media=media[:100], media_count=len(media),

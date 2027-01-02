@@ -1090,6 +1090,14 @@
       "owner": "common/catalog",
       "target": "src/sandbox_harness/common/catalog/reference_client.py"
     },
+    "src/sandbox_harness/services/reference_service/originals.py": {
+      "owner": "Reference Service",
+      "target": "src/sandbox_harness/services/reference_service/originals.py"
+    },
+    "src/sandbox_harness/services/reference_service/delivery.py": {
+      "owner": "Reference Service",
+      "target": "src/sandbox_harness/services/reference_service/delivery.py"
+    },
     "src/sandbox_harness/services/reference_service/details.py": {
       "owner": "Reference Service",
       "target": "src/sandbox_harness/services/reference_service/details.py"

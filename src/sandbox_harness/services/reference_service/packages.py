@@ -14,6 +14,10 @@ import zipfile
 import zlib
 
 
+CATALOG_FORMAT='vela.library-catalog/v1'
+EXPORT_FORMAT='updream.material-export/v1'
+
+
 class InvalidPackage(ValueError):
     """Messages must be stable codes, never archive contents."""
 
@@ -138,9 +142,14 @@ def inspect_stream(source, limits, on_verified):
         require("manifest.jsonl" in files and files["manifest.jsonl"].file_size <= limits.metadata * 8)
         with archive.open("manifest.jsonl") as listing:
             header = parse(listing.readline(65536))
-            require(isinstance(header, dict) and header.get("format") == "updream.material-export/v1")
+            require(isinstance(header, dict) and header.get("format") in (EXPORT_FORMAT,CATALOG_FORMAT))
             scope, revision, total = (header.get(k) for k in ("scope","revision","total"))
             require(scope in ("all","selected") and type(revision) is int and 0 <= revision < 2**63)
+            base=header.get('base_snapshot')
+            if header['format']==CATALOG_FORMAT and scope=='selected':
+                require(isinstance(base,str) and re.fullmatch('[a-f0-9]{64}',base),'reference_base_invalid')
+            else:
+                require(base is None,'reference_base_invalid')
             require(type(total) is int and 1 <= total <= limits.items and len(files) == total + 1)
             for _ in range(total):
                 row = parse(listing.readline(65536))
@@ -150,6 +159,8 @@ def inspect_stream(source, limits, on_verified):
                 require(kind in ("blueprint","character","squad","shared"))
                 require(isinstance(key,str) and re.fullmatch("[a-f0-9]{32}", key) and key not in seen)
                 require(type(version) is int and 0 < version < 2**63)
+                if header['format']==CATALOG_FORMAT:
+                    require(version<=revision)
                 require(type(size) is int and size == files[name].file_size)
                 require(isinstance(row.get("title"), str) and row["title"].strip())
                 seen.add(key)
@@ -171,7 +182,7 @@ def inspect_stream(source, limits, on_verified):
                 counts[kind] += 1
             require(not listing.read(1))
     missing = required - {key for kind,key in entities if kind == "character"}
-    return dict(scope=scope, revision=revision, counts=dict(counts), sha256=digest, unresolved_members=len(missing))
+    return dict(origin=header['format'],base_snapshot=base,scope=scope, revision=revision, counts=dict(counts), sha256=digest, unresolved_members=len(missing))
 
 
 def inspect_export(path: Path, *, limits=Limits(), on_verified=None):

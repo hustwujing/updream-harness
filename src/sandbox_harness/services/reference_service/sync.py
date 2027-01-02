@@ -15,9 +15,28 @@ import asyncpg
 
 from sandbox_harness.common.configuration.reference_switch import ReferenceSwitch
 from sandbox_harness.common.storage.objects import ObjectStore
+from . import originals
 from .details import describe_package, shared_entries, media_id
 from .packages import inspect_export, InvalidPackage, require
 from .repository import Catalog, migrate
+
+
+def thumbnail(objects,raw,entry,thumbnails):
+    key=entry["id"]
+    try:
+        with Image.open(io.BytesIO(raw),formats=['JPEG','PNG','WEBP']) as image:
+            if image.width*image.height>16_777_216:
+                return
+            image.thumbnail((384,384))
+            preview=ImageOps.exif_transpose(image).convert('RGB')
+            preview.info.clear()
+            output=io.BytesIO()
+            preview.save(output,format='JPEG',quality=80)
+    except (Image.DecompressionBombError,ValueError,OSError,SyntaxError):
+        return
+    if output.tell()<=256*1024:
+        thumbnails[key]=objects.put(output.getvalue())[0]
+        entry['preview']=True
 
 
 def previews(objects,path,item):
@@ -31,31 +50,20 @@ def previews(objects,path,item):
                 continue
             if member.file_size>16*1024**2 or len(thumbnails)>=12:
                 continue
-            try:
-                with Image.open(io.BytesIO(package.read(member)),formats=['JPEG','PNG','WEBP']) as image:
-                    if image.width*image.height>16_777_216:
-                        continue
-                    image.thumbnail((384,384))
-                    preview=ImageOps.exif_transpose(image).convert('RGB')
-                    preview.info.clear()
-                    output=io.BytesIO()
-                    preview.save(output,format='JPEG',quality=80)
-            except (Image.DecompressionBombError,ValueError,OSError,SyntaxError):
-                continue
-            if output.tell()<=256*1024:
-                thumbnails[key]=objects.put(output.getvalue())[0]
-                entry['preview']=True
+            thumbnail(objects,package.read(member),entry,thumbnails)
     return thumbnails
 
 
-def stage(archive, root):
+def stage(archive, root, *, permit=lambda:True):
     root = root.absolute()
     require(root.resolve() == root, "reference_storage_invalid")
     objects = ObjectStore(root)
     require(not root.stat().st_mode & 0o077, "reference_storage_invalid")
     items = []
+    pending=[]
 
     def store(path, item):
+        require(permit(),"reference_disabled")
         try:
             item['details'] = {}
             item['previews'] = {}
@@ -63,11 +71,15 @@ def stage(archive, root):
                 with path.open('rb') as source:
                     item['details'] = describe_package(source, item['kind'], item['sha256'])
                 item['previews']=previews(objects,path,item)
+            if item['kind']=='character':
+                pending.append((len(items),list(originals.references(path))))
             size = path.stat().st_size
             ref, _ = objects.put_file(path, digest=item["sha256"], size=size)
             # A full streamed read verifies the stored bytes before publication.
             for _ in objects.iter_bytes(ref, maximum=size):
                 pass
+        except InvalidPackage:
+            raise
         except (ValueError, OSError):
             raise InvalidPackage("reference_storage_corrupt") from None
         item['source_item_id']=item['item_id']
@@ -76,6 +88,7 @@ def stage(archive, root):
             items.extend(shared_entries(path,item))
 
     report = inspect_export(archive, on_verified=store)
+    report.update(originals.materialize(objects,items,pending,permit,thumbnail))
     return report, items
 
 
@@ -119,9 +132,10 @@ async def receive(db,inbox,root,*,permit):
         activated=0
         for revision,digest,path in pending[:32]:
             require(permit(),'reference_disabled')
-            report,items=await asyncio.to_thread(stage,path,root)
+            report,items=await asyncio.to_thread(stage,path,root,permit=permit)
             require(report['sha256']==digest and report['revision']==revision,'reference_delivery_mismatch')
-            activated+=int(await Catalog(db).activate(digest,revision,report['scope'],items,permit=permit))
+            activated+=int(await Catalog(db).activate(digest,revision,report['scope'],items,permit=permit,origin=report['origin'],
+                                                     base_snapshot=report['base_snapshot']))
         return {'busy':False,'activated':activated,'remaining':max(0,len(pending)-32)}
     finally:
         await db.execute('SELECT pg_advisory_unlock(67540412)')
@@ -141,7 +155,7 @@ async def execute(command, archive, version=None):
         root=Path(os.environ.get("SANDBOX_HARNESS_REFERENCE_OBJECT_ROOT",""))
         require(root.is_absolute() and archive is not None,"reference_storage_invalid")
     if command=="publish":
-        report,items=await asyncio.to_thread(stage,archive,root)
+        report,items=await asyncio.to_thread(stage,archive,root,permit=switch.enabled)
     db=await asyncpg.connect(dsn.replace("postgresql+asyncpg://","postgresql://"),timeout=5,command_timeout=30)
     try:
         if command=="migrate":
@@ -152,7 +166,8 @@ async def execute(command, archive, version=None):
         if command=='revoke':
             return {'changed':await Catalog(db).revoke(str(archive),version)}
         report["activated"]=await Catalog(db).activate(report["sha256"], report["revision"],
-                                                      report["scope"],items,permit=switch.enabled)
+                                                      report["scope"],items,permit=switch.enabled,origin=report["origin"],
+                                                      base_snapshot=report["base_snapshot"])
         return report
     finally:
         await db.close()
