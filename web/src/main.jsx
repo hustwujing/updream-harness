@@ -17,6 +17,7 @@ import MediaPreview from './MediaPreview';
 import MediaModelChoice from './MediaModelChoice';
 import ChatSkillPicker from './ChatSkillPicker';
 import {sourceGroups} from './research-sources';
+import {displayJobWaits} from './import-waits';
 import {modelHealthLabel,loadModelChoice,saveModelChoice} from './model-choice';
 import brandMark from './assets/brand/vela-mark.svg?no-inline';
 import codexIcon from './assets/harness/codex.png';
@@ -221,16 +222,49 @@ function Activity({items,active,endedAt,completed,docked=false}){
  </div></details>;
 }
 
+function waitDetail(wait,{capacity,queued,executing}=jobWaitCounts(wait)){
+ const progress=wait.progress||{};
+ const counts=[[progress.succeeded,'成功'],[progress.failed,'失败'],[progress.cancelled,'已取消'],
+  [progress.blocked,'受阻'],[progress.unknown,'待对账'],[progress.paused,'已暂停'],
+  [executing,'执行中'],[queued,'排队中'],[capacity,'等待执行环境']];
+ return counts.filter(([n])=>n>0).map(([n,label])=>`${n} ${label}`).join(' · ');
+}
+
+function importIssue({progress:p}){
+ return Boolean(p.failed||p.unknown||p.cancelled||p.blocked);
+}
+
+function ImportWait({wait,detail}){
+ const {state,progress:p,duration_ms:duration}=wait;
+ const issue=importIssue(wait);
+ const running=state==='RUNNING',paused=state==='PAUSED';
+ const label=running?'正在导入素材':paused?'素材导入已暂停':issue?'素材导入已结束':'素材导入完成';
+ return <details className={`import-wait${issue?' has-issue':''}`}>
+  <summary className={`job-wait-step ${state.toLowerCase()}`}>
+   {issue?<CircleAlert size={14}/>:running?<LoaderCircle className="job-wait-spinner" size={14}/>:
+    paused?<Pause size={14}/>:<CircleCheck size={14}/>}
+   <span className="import-wait-line">
+    <b>{label} · {p.terminal}/{p.total}</b>
+    {duration!=null&&<small>耗时 {formatDuration(duration<1000?duration:Math.round(duration/1000)*1000)}</small>}
+    <span className="import-toggle"><span>展开<span>详情</span></span><span>收起<span>详情</span></span><ChevronDown size={13}/></span>
+    {(issue||running||paused)&&<small className="import-counts">{detail}</small>}
+   </span>
+  </summary>
+  <ol>{wait.imports.map((item,index)=><li key={item.id} className={importIssue(item)?'has-issue':''}>
+   <span>{item.title||`素材 ${index+1}`}</span><span>{waitDetail(item)}</span>
+  </li>)}</ol>
+ </details>;
+}
+
 function JobWaitSteps({waits}){
  if(!waits.length)return null;
  return <div className="job-wait-steps" aria-label="子任务等待进度">{waits.map(wait=>{
   const running=wait.state==='RUNNING',paused=wait.state==='PAUSED';
   const progress=wait.progress||{terminal:0,total:0};
-  const {capacity,queued,executing}=jobWaitCounts(wait);
-  const counts=[[progress.succeeded,'成功'],[progress.failed,'失败'],[progress.cancelled,'已取消'],
-   [progress.blocked,'受阻'],[progress.unknown,'待对账'],[progress.paused,'已暂停'],
-   [executing,'执行中'],[queued,'排队中'],[capacity,'等待执行环境']];
-  const detail=counts.filter(([n])=>n>0).map(([n,label])=>`${n} ${label}`).join(' · ');
+  const counts=jobWaitCounts(wait);
+  const {capacity,queued,executing}=counts;
+  const detail=waitDetail(wait,counts);
+  if(wait.imports)return <ImportWait key={wait.id} wait={wait} detail={detail}/>;
   const title=paused?'子任务已暂停':!running?'全部子任务已返回':
    !executing&&queued&&!capacity?'子任务排队中':!executing&&capacity&&!queued?'等待可用执行环境':'正在等待全部子任务返回';
   return <div className={`job-wait-step ${running?'running':paused?'paused':'completed'}`} key={wait.id}>
@@ -1500,6 +1534,8 @@ function App(){
  const cancelJob=async job=>{if(activeTurn){await (job.lifecycle==='service'?stopBackgroundService:cancelBackgroundJob)(activeTurn.id,job.id);await refresh(thread)}};
  const latest=turns.at(-1);
  const currentTurn=activeTurn||latest;
+ const visibleWaits=useMemo(()=>displayJobWaits(jobWaits,jobGroupDrafts,thread?.id),
+  [jobWaits,jobGroupDrafts,thread?.id]);
  const workspace=useWorkspace(thread);
  const inspector=workspace.open;
  const needsMediaRefresh=(inspector&&workspace.view==='workspace')||
@@ -1549,10 +1585,10 @@ function App(){
   {modelControls}
  </ThreadSettings>}
  {thread&&latest&&!opening&&<ExecutionGraph triggerRef={graphButton} key={thread.id} thread={thread} items={items} active={workRunning||mediaJobs.some(job=>!terminalMediaStatuses.has(job.status))||siteJobs.some(job=>!terminalSiteStatuses.has(job.status))}/>}{thread&&<button className="icon-button" disabled={controlAction.busy||refreshState.blocking||threadControl?.state==='PAUSING'||threadControl?.state==='RESUMING'} onClick={togglePause} title={threadControl?.state==='PAUSED'?'继续任务':'暂停任务'}>{threadControl?.state==='PAUSED'?<Play size={15}/>:<Pause size={15}/>}</button>}<button className="icon-button account-button" onClick={()=>setAuthOpen(true)} title={session.authenticated?session.user.username:'登录'}><UserRound size={17}/></button>{thread&&<button className="icon-button focus-trigger" onClick={workspace.toggleFocus} title={workspace.focus?'退出专注':'专注阅读'}>{workspace.focus?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button>}
- <button className="icon-button" aria-controls="workspace" aria-expanded={inspector} onClick={()=>inspector&&workspace.view==='workspace'?workspace.close():openTab('workspace')} title="Workspace 与 Sandbox"><PanelRight size={18}/></button></div></header>{controlAction.error&&<div className="workspace-stale" role="alert"><span>{controlAction.error}</span></div>}{showWorkspaceWarning&&<div className="workspace-stale" role="alert"><span><b>数据连接不稳定</b><small>{workspaceRefreshError}{refreshState.lastSuccess?` · 上次更新 ${new Date(refreshState.lastSuccess).toLocaleTimeString()}`:''}</small></span><button onClick={retryWorkspace}><RotateCcw size={13}/>重试</button></div>}{showCatalogWarning&&<div className="workspace-stale catalog-stale" role="status"><span><b>模型目录使用缓存</b><small>{catalogRefresh.error}{catalogRefresh.lastSuccess?` · 上次成功 ${new Date(catalogRefresh.lastSuccess).toLocaleTimeString()}`:''}</small></span><button onClick={()=>void refreshCatalogNow()}><RotateCcw size={13}/>重试</button></div>}{showFailureTip&&<div className="turn-failure-tip" role="alert"><CircleAlert size={16}/><span><b>{failureHeading(latest?.error_phase)}</b><small>{failureText(failureMessage,failureAction)}{failureReference?`（排查编号：${failureReference}）`:''}</small></span><button type="button" aria-label="关闭失败提示" onClick={()=>{try{localStorage.setItem(turnFailureTipKey(latest.id),'1')}catch{}setDismissedFailureTurn(latest.id)}}><X size={15}/></button></div>}{!home&&<Transcript referenceThread={session?.reference_catalog&&!opening?thread?.id:null} jobGroupDrafts={jobGroupDrafts} draft={draft} dockedTurn={progressOpen?currentTurn?.id:null} clicked={thread?openedAt:null} hasOlder={hasOlder} loadOlder={loadOlder} loadingOlder={loadingOlder} key={thread?.id||"draft"} items={items} turns={turns} interactions={interactions} projectFiles={projectFiles} jobWaits={jobWaits} onInteraction={answerInteraction} onArtifact={setPreview}/>}<div className="conversation-controls">{home&&<div className="welcome"><Motion/></div>}<div className="control-stack">{thread&&modelWarning}{needsApproval&&<ApprovalToggle key={thread?.id} {...approvalCounts}/>}<JobGroupConfirmations drafts={jobGroupDrafts} onRefresh={()=>refresh(thread)}/><MediaConfirmations drafts={mediaDrafts} onRefresh={()=>refresh(thread)}/><SiteConfirmations drafts={siteDrafts} onRefresh={()=>refresh(thread)}/>{mediaRefresh.error&&<p className="interaction-error" role="alert">{mediaRefresh.error}</p>}<MediaProgress key={"media-"+thread?.id} jobs={mediaJobs} turnId={latest?.id} onRefresh={mediaRefresh.refresh}/><SiteProgress jobs={siteJobs} onRefresh={()=>refresh(thread)}/>{backgroundJobs.length>0&&<BackgroundJobs jobs={backgroundJobs} onCancel={cancelJob} threadId={thread?.id}/>}</div>{workspace.mobile&&statusChip}<DraftEditor key={draft.key} skills={availableSkills} setSkills={setAvailableSkills} draft={draft} referenceTurn={latest?.id} referenceThread={session?.reference_catalog&&!opening?thread?.id:null} attachmentPolicy={session?.attachment_limits} modelControls={modelControls} modelWarning={modelWarning} selectedModel={selectedModel} home={home} activeTurnId={activeTurn?.id} queueNext={shouldQueueNextTurn(activeTurn)} stopping={threadControl?.state==='PAUSING'} disabled={!!opening||refreshState.blocking||archiveMode||sandboxControlled||!catalog.length||threadControl?.state==='PAUSING'||threadControl?.state==='RESUMING'} running={workRunning} harnessLocked={Boolean(thread)} onSend={send} onStop={stop}/></div></main>{inspector&&<WorkspaceDivider key={workspace.mobile?"sheet":"panel"} mobile={workspace.mobile}/>}
+ <button className="icon-button" aria-controls="workspace" aria-expanded={inspector} onClick={()=>inspector&&workspace.view==='workspace'?workspace.close():openTab('workspace')} title="Workspace 与 Sandbox"><PanelRight size={18}/></button></div></header>{controlAction.error&&<div className="workspace-stale" role="alert"><span>{controlAction.error}</span></div>}{showWorkspaceWarning&&<div className="workspace-stale" role="alert"><span><b>数据连接不稳定</b><small>{workspaceRefreshError}{refreshState.lastSuccess?` · 上次更新 ${new Date(refreshState.lastSuccess).toLocaleTimeString()}`:''}</small></span><button onClick={retryWorkspace}><RotateCcw size={13}/>重试</button></div>}{showCatalogWarning&&<div className="workspace-stale catalog-stale" role="status"><span><b>模型目录使用缓存</b><small>{catalogRefresh.error}{catalogRefresh.lastSuccess?` · 上次成功 ${new Date(catalogRefresh.lastSuccess).toLocaleTimeString()}`:''}</small></span><button onClick={()=>void refreshCatalogNow()}><RotateCcw size={13}/>重试</button></div>}{showFailureTip&&<div className="turn-failure-tip" role="alert"><CircleAlert size={16}/><span><b>{failureHeading(latest?.error_phase)}</b><small>{failureText(failureMessage,failureAction)}{failureReference?`（排查编号：${failureReference}）`:''}</small></span><button type="button" aria-label="关闭失败提示" onClick={()=>{try{localStorage.setItem(turnFailureTipKey(latest.id),'1')}catch{}setDismissedFailureTurn(latest.id)}}><X size={15}/></button></div>}{!home&&<Transcript referenceThread={session?.reference_catalog&&!opening?thread?.id:null} jobGroupDrafts={jobGroupDrafts} draft={draft} dockedTurn={progressOpen?currentTurn?.id:null} clicked={thread?openedAt:null} hasOlder={hasOlder} loadOlder={loadOlder} loadingOlder={loadingOlder} key={thread?.id||"draft"} items={items} turns={turns} interactions={interactions} projectFiles={projectFiles} jobWaits={visibleWaits} onInteraction={answerInteraction} onArtifact={setPreview}/>}<div className="conversation-controls">{home&&<div className="welcome"><Motion/></div>}<div className="control-stack">{thread&&modelWarning}{needsApproval&&<ApprovalToggle key={thread?.id} {...approvalCounts}/>}<JobGroupConfirmations drafts={jobGroupDrafts} onRefresh={()=>refresh(thread)}/><MediaConfirmations drafts={mediaDrafts} onRefresh={()=>refresh(thread)}/><SiteConfirmations drafts={siteDrafts} onRefresh={()=>refresh(thread)}/>{mediaRefresh.error&&<p className="interaction-error" role="alert">{mediaRefresh.error}</p>}<MediaProgress key={"media-"+thread?.id} jobs={mediaJobs} turnId={latest?.id} onRefresh={mediaRefresh.refresh}/><SiteProgress jobs={siteJobs} onRefresh={()=>refresh(thread)}/>{backgroundJobs.length>0&&<BackgroundJobs jobs={backgroundJobs} onCancel={cancelJob} threadId={thread?.id}/>}</div>{workspace.mobile&&statusChip}<DraftEditor key={draft.key} skills={availableSkills} setSkills={setAvailableSkills} draft={draft} referenceTurn={latest?.id} referenceThread={session?.reference_catalog&&!opening?thread?.id:null} attachmentPolicy={session?.attachment_limits} modelControls={modelControls} modelWarning={modelWarning} selectedModel={selectedModel} home={home} activeTurnId={activeTurn?.id} queueNext={shouldQueueNextTurn(activeTurn)} stopping={threadControl?.state==='PAUSING'} disabled={!!opening||refreshState.blocking||archiveMode||sandboxControlled||!catalog.length||threadControl?.state==='PAUSING'||threadControl?.state==='RESUMING'} running={workRunning} harnessLocked={Boolean(thread)} onSend={send} onStop={stop}/></div></main>{inspector&&<WorkspaceDivider key={workspace.mobile?"sheet":"panel"} mobile={workspace.mobile}/>}
  {inspector&&workspace.mobile&&<button type="button" aria-label="关闭工作区遮罩" className="workspace-scrim" onClick={workspace.close}/>}
  <Inspector key={thread?.id||"draft"} open={inspector} onClose={workspace.close} view={opening?'progress':workspace.view} setView={openTab}
-  progress={progressOpen&&currentTurn&&!opening?<WorkspaceProgress key={currentTurn.id} turn={currentTurn} items={items} waits={jobWaits}
+  progress={progressOpen&&currentTurn&&!opening?<WorkspaceProgress key={currentTurn.id} turn={currentTurn} items={items} waits={visibleWaits}
     files={projectFiles} preparation={activeTurn} graphButton={graphButton} onFiles={()=>openTab('workspace')}/>:<div className="workspace-empty">
      <ActivityIcon size={22}/><b>{opening?'正在加载对话…':'暂无执行记录'}</b>
      {!opening&&<span>发送消息后，这里会显示执行进度和耗时。</span>}

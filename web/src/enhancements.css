@@ -635,3 +635,21 @@ main.thread-opening > :not(.topbar),main.thread-opening .top-actions {visibility
 
 /* A streaming paragraph continues on the same line until the next Markdown pass. */
 .markdown-copy > p:has(+ .stream-tail) { display:inline; margin-bottom:0 }
+
+.import-wait{min-width:0;container-type:inline-size}
+.import-wait summary{cursor:pointer;list-style:none}
+.import-wait summary::-webkit-details-marker{display:none}
+.import-wait-line,.import-toggle{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;min-width:0}
+.import-wait-line small{margin:0}
+.import-toggle{color:var(--teal);font-size:var(--caption);gap:3px;white-space:nowrap}
+.import-wait:not([open]) .import-toggle>span+span,.import-wait[open] .import-toggle>span:first-child{display:none}
+.import-wait[open] .import-toggle svg{transform:rotate(180deg)}
+.import-counts{flex-basis:100%}
+.import-wait ol{list-style:none;margin:3px 0 6px 25px;padding:0;font-size:var(--caption);color:var(--muted)}
+.import-wait li{display:flex;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;padding:4px 0;overflow-wrap:anywhere}
+.import-wait.has-issue summary>svg,.import-wait.has-issue .import-counts,.import-wait li.has-issue{color:#aa4027}
+
+@container (max-width:275px){
+ .import-wait-line{column-gap:6px}
+ .import-toggle span span{display:none}
+}
