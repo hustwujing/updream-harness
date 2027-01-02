@@ -93,3 +93,20 @@ def test_authenticated_audience_requires_account_at_admission(tmp_path):
     path.write_text("authenticated")
     switch.reference_enabled = False
     assert not switch.admit("member", account_owner="member")
+
+
+def test_everyone_includes_real_browser_guests_only(tmp_path):
+    flag = tmp_path / "enabled"
+    switch = ReferenceSwitch(reference_enabled=True, reference_switch_file=flag)
+    flag.write_text("everyone\n")
+    assert switch.admit("guest", account_owner="", browser_owner="guest")
+    assert switch.admit("member", account_owner="member")
+    assert not switch.admit("task", account_owner="")
+    assert not switch.admit("guest", account_owner="", browser_owner="someone-else")
+    assert not switch.admit("", account_owner="", browser_owner="")
+    assert switch.visible("guest", restricted=True)
+    flag.write_text("authenticated\n")
+    assert not switch.admit("guest", account_owner="", browser_owner="guest")
+    assert not switch.visible("guest", restricted=True)
+    flag.write_text("everyone\nextra")
+    assert not switch.enabled()

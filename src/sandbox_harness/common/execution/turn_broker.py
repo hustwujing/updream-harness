@@ -710,7 +710,7 @@ class Broker:
     @observed("turn.submit")
     async def submit(self, thread_id: str, value: TurnCreate, *, network_access: str = "restricted",
                      internal: bool = False, account_owner: str = "",
-                     reference_origin: TurnView | None = None) -> TurnView:
+                     browser_owner: str = "", reference_origin: TurnView | None = None) -> TurnView:
         if sum(item.size for item in value.attachments) > self.settings.max_attachment_bytes:
             raise ValueError("Attachments exceed the Turn byte limit")
         thread = await self.store.get_thread(thread_id)
@@ -727,10 +727,12 @@ class Broker:
                 and self.reference_switch.complete()
                 and reference_origin.runtime_code_bundle_digest == self.reference_switch.reference_code_digest
                 and reference_origin.runtime_bundle_digest == self.reference_switch.reference_content_digest):
-            account_owner = thread.owner_id
+            browser_owner = thread.owner_id
+            if reference_origin.network_access == "public":
+                account_owner = thread.owner_id
         code_digest, content_digest = self.reference_switch.select(thread.owner_id,
             self.settings.runtime_code_bundle_digest, self.settings.runtime_bundle_digest,
-            account_owner=account_owner)
+            account_owner=account_owner, browser_owner=browser_owner)
         turn, created, start_now = await self.store.create_turn(thread_id, value, resolved, thread.owner_id,
             traceparent=carrier().get("traceparent", ""), network_access=network_access, internal=internal,
             runtime_image_digest=self.pool.images[resolved.harness],
@@ -1855,7 +1857,8 @@ class Broker:
                     sandbox = await self._acquire_for_turn(thread,turn,workspace)
                     workspace=self._sandbox_workspace(sandbox,workspace)
                     optional_skills = self.reference_switch.grant(
-                        thread.owner_id, turn.runtime_code_bundle_digest, turn.runtime_bundle_digest)
+                        thread.owner_id, turn.runtime_code_bundle_digest, turn.runtime_bundle_digest,
+                        restricted=turn.network_access != "public")
                     token, claims = self.codec.issue(
                         thread_id=thread.id,
                         turn_id=turn.id,
@@ -1951,7 +1954,7 @@ class Broker:
                         sandbox,project_files,turn_id=turn.id,generation=generation)
                     await self._materialize_attachments(sandbox,turn.attachments,turn.id)
                     self.reference_switch.grant(thread.owner_id, turn.runtime_code_bundle_digest,
-                                                turn.runtime_bundle_digest)
+                                                turn.runtime_bundle_digest, restricted=turn.network_access != "public")
                     await self._environment_phase(turn.id,"starting_harness")
                     await self._state(turn.id, TurnState.RUNNING, sandbox_id=sandbox.id,
                         sandbox_handle_json=self._handle_json(sandbox))

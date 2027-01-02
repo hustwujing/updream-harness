@@ -932,7 +932,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
         if claims.scope!="turn":
             raise HTTPException(403,"reference_unavailable")
         owner=await activity_store.owner_id_for_thread(claims.thread_id)
-        if not references.visible(owner):
+        if not references.visible(owner, restricted=claims.network_access != "public"):
             raise HTTPException(404,"reference_unavailable")
         return JSONResponse({"sources":references.switch.search_sources()},headers={"Cache-Control":"no-store"})
 
@@ -944,7 +944,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
         if claims.scope!="turn" or 'bilibili' not in references.switch.search_sources():
             raise HTTPException(403,"reference_source_disabled")
         owner=await activity_store.owner_id_for_thread(claims.thread_id)
-        if not references.visible(owner):
+        if not references.visible(owner, restricted=claims.network_access != "public"):
             raise HTTPException(404,"reference_unavailable")
         try:
             data=await request.body()
@@ -971,7 +971,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
         if claims.scope!="turn":
             raise HTTPException(403,"reference_unavailable")
         owner=await activity_store.owner_id_for_thread(claims.thread_id)
-        if not references.visible(owner):
+        if not references.visible(owner, restricted=claims.network_access != "public"):
             raise HTTPException(404,"reference_unavailable")
         try:
             if research:
@@ -1000,7 +1000,7 @@ def create_gateway(settings: Settings | None = None) -> FastAPI:
         if claims.scope!="turn":
             raise HTTPException(403,"reference_unavailable")
         owner=await activity_store.owner_id_for_thread(claims.thread_id)
-        if not references.visible(owner):
+        if not references.visible(owner, restricted=claims.network_access != "public"):
             raise HTTPException(404,"reference_unavailable")
         try:
             value=(ReferenceSelection if resolve else ReferenceQuery).model_validate_json(await request.body())

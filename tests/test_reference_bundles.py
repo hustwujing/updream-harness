@@ -196,3 +196,24 @@ async def test_turn_switch_does_not_resume_optional_context(tmp_path,variants,mo
     finally:
         await broker.close()
         await store.close()
+
+
+def test_guest_grant_is_withdrawn_at_authenticated_boundary(variants, tmp_path):
+    from sandbox_harness.common.configuration.reference_switch import ReferenceSwitch
+
+    flag = tmp_path / 'gate'
+    code = variants[True, True]['sha256']
+    content = variants[False, True]['sha256']
+    normal = (variants[True, False]['sha256'], variants[False, False]['sha256'])
+    gate = ReferenceSwitch(reference_enabled=True, reference_switch_file=flag,
+                           reference_code_digest=code, reference_content_digest=content,
+                           reference_skill_digests=variants[False, True]['reference_skill_digests'])
+    flag.write_text('everyone')
+    assert gate.select('internal', *normal) == normal
+    assert gate.select('guest', *normal, browser_owner='guest') == (code, content)
+    assert set(gate.grant('guest', code, content, restricted=True)) == SKILLS
+    flag.write_text('authenticated')
+    assert gate.select('guest', *normal, browser_owner='guest') == normal
+    with pytest.raises(ValueError, match='reference_bundle_unavailable'):
+        gate.grant('guest', code, content, restricted=True)
+    assert set(gate.grant('member', code, content)) == SKILLS

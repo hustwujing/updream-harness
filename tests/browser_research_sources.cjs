@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const {createHash}=require('node:crypto');
 const {chromium}=require('playwright');
 
-async function test(browser,width){
+async function test(browser,width,authenticated){
  const page=await browser.newPage({viewport:{width,height:850}});
  page.setDefaultTimeout(8000);
  const a='a'.repeat(32),b='b'.repeat(32),group='c'.repeat(32),late='d'.repeat(32);
@@ -22,7 +22,7 @@ async function test(browser,width){
   if(u.origin!==new URL(process.env.TEST_BASE_URL).origin){external++;return route.abort()}
   if(!path.includes('/api/'))return route.continue();
   const json=value=>route.fulfill({status:200,json:value});
-  if(path.endsWith('/session'))return json({ready:true,authenticated:true,user:{id:'qa',username:'qa'},reference_catalog:enabled});
+  if(path.endsWith('/session'))return json({ready:true,authenticated,user:authenticated?{id:'qa',username:'qa'}:null,reference_catalog:enabled});
   if(path.endsWith('/user-skills'))return json({items:[]});
   if(path.endsWith('/catalog/harnesses'))return json([{id:'codex',label:'Codex',available:true,default_model:model.model,
     models:[{id:model.model,label:'GPT',available:true,reasoning:[{id:'standard',label:'标准'}]}]}]);
@@ -97,11 +97,11 @@ async function test(browser,width){
  enabled=false;await page.reload();await draft.waitFor();
  assert.equal(await cards.count(),0);
  assert.equal(submitted,0);assert.equal(external,0);assert.equal(failed,0);
- console.log('candidate cards passed',width);
+ console.log('candidate cards passed',width,authenticated);
  await page.close();
 }
 (async()=>{
  const browser=await chromium.launch({args:['--no-sandbox']});
- try{for(const width of [1280,390])await test(browser,width)}
+ try{for(const authenticated of [false,true])for(const width of [1280,390])await test(browser,width,authenticated)}
  finally{await browser.close()}
 })().catch(error=>{console.error(error);process.exitCode=1});

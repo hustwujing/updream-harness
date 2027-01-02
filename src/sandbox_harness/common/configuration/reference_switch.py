@@ -33,12 +33,12 @@ class ReferenceSwitch(BaseSettings):
     reference_skill_digests: dict[str,str] = Field(default_factory=dict,
         description="随检索内容包发布的系统 Skill 摘要集合，缺项不启用。")
 
-    def select(self, owner_id, code, content, *, account_owner=''):
+    def select(self, owner_id, code, content, *, account_owner='', browser_owner=''):
         """Freeze one complete pair at admission. The default pair stays clean."""
         if ((code and code == self.reference_code_digest) or
                 (content and content == self.reference_content_digest)):
             raise ValueError("reference_bundle_default_conflict")
-        if self.admit(owner_id, account_owner=account_owner):
+        if self.admit(owner_id, account_owner=account_owner, browser_owner=browser_owner):
             if not self.complete():
                 raise ValueError("reference_bundle_unavailable")
             return self.reference_code_digest, self.reference_content_digest
@@ -51,25 +51,28 @@ class ReferenceSwitch(BaseSettings):
                     "vela-shot-plan", "vela-screenwriting", "vela-cut-review"}
                 and all(re.fullmatch("[a-f0-9]{64}", d) for d in self.reference_skill_digests.values()))
 
-    def grant(self, owner_id, code, content):
+    def grant(self, owner_id, code, content, *, restricted=False):
         code_matches = bool(code and code == self.reference_code_digest)
         content_matches = bool(content and content == self.reference_content_digest)
         if not code_matches and not content_matches:
             return {}
-        if not (code_matches and content_matches and self.complete() and self.visible(owner_id)):
+        if not (code_matches and content_matches and self.complete() and self.visible(owner_id, restricted=restricted)):
             raise ValueError("reference_bundle_unavailable")
         return dict(self.reference_skill_digests)
 
-    def admit(self, owner_id: str, *, account_owner: str) -> bool:
+    def admit(self, owner_id: str, *, account_owner: str, browser_owner: str = "") -> bool:
         """New browser/Turn admission. Anonymous sessions also have an owner ID."""
         mode = self.audience()
+        if mode == "everyone":
+            return bool(owner_id and owner_id in (browser_owner, account_owner))
         if mode == "authenticated":
             return bool(owner_id and owner_id == account_owner)
         return bool(mode == "on" and owner_id and owner_id in self.reference_owners.split(","))
 
-    def visible(self, owner_id: str) -> bool:
+    def visible(self, owner_id: str, *, restricted=False) -> bool:
         """Recheck an already admitted owner on signed calls and frozen work."""
-        return self.admit(owner_id, account_owner=owner_id)
+        return self.admit(owner_id, browser_owner=owner_id,
+                          account_owner="" if restricted else owner_id)
 
     def search_sources(self) -> tuple[str,...]:
         if not self.reference_search_limit:
@@ -94,7 +97,7 @@ class ReferenceSwitch(BaseSettings):
     def enabled(self) -> bool:
         return self.audience() != "off"
 
-    def audience(self) -> Literal["off", "on", "authenticated"]:
+    def audience(self) -> Literal["off", "on", "authenticated", "everyone"]:
         path = self.reference_switch_file
         if not self.reference_enabled or path is None or not path.is_absolute():
             return "off"
@@ -108,6 +111,8 @@ class ReferenceSwitch(BaseSettings):
                         or info.st_uid not in (0, os.geteuid()) or info.st_mode & 0o022):
                     return "off"
                 value = os.read(fd, 32)
+                if value in (b"everyone", b"everyone\n"):
+                    return "everyone"
                 if value in (b"authenticated", b"authenticated\n"):
                     return "authenticated"
                 return "on" if value in (b"on", b"on\n") else "off"

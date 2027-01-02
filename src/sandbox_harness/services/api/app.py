@@ -1673,7 +1673,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
         try:
             network_access = "public" if request.state.account else "restricted"
             result = await broker.submit(thread_id, value, network_access=network_access,
-                account_owner=account_owner(request))
+                account_owner=account_owner(request), browser_owner=getattr(request.state, "owner_id", ""))
             request.state.log_context.update({"thread_id":thread_id,"turn_id":result.id})
             return result
         except KeyError:
@@ -2778,7 +2778,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
                     jobs=(job,), suppress_continuation=True))
             else:
                 await broker.submit(task_id, turn_value, network_access=network_access,
-                    account_owner=account_owner(request))
+                    account_owner=account_owner(request), browser_owner=getattr(request.state, "owner_id", ""))
             await store.mark_internal_task_projection(task_id,urgency=0,delay_milliseconds=0)
         except KeyError as exc:
             raise HTTPException(422, public_exception_code(exc, "task_operation_invalid")) from exc
@@ -2994,7 +2994,7 @@ def create_app(settings: Settings | None = None, *, task_projection_cache_overri
                 attachments=[] if source.runtime_execution_id else source.attachments,
                 idempotency_key=key, delivery_mode="queue"),
                 network_access=source.network_access, internal=bool(source.runtime_execution_id),
-                account_owner=account_owner(request))
+                account_owner=account_owner(request), browser_owner=getattr(request.state, "owner_id", ""))
         except RuntimeError as exc:
             raise HTTPException(409, public_exception_code(exc, "task_conflict")) from exc
         return {"accepted": True}

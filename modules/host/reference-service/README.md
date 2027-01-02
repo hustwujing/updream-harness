@@ -43,6 +43,9 @@ A single trailing newline is allowed.
   current session at each entry point, including confirmation. New Turns use
   that account identity. Guest sessions and signed task callers gain no grant.
   Authorized internal continuations use the original Turn's frozen bundle pair.
+- `everyone` also admits direct browser guests with a valid owner. It does not
+  bypass WJ sign-in or expand network access. Restricted Turns cannot reuse
+  this grant after narrowing to `authenticated`.
 - `off` stops new work. Unknown values fail closed. Use `on` to return to
   the pilot list. Never edit the operator file in place.
 

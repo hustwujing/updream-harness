@@ -108,7 +108,7 @@ async def test_gateway_reference_rechecks_after_grant(tmp_path,monkeypatch):
         await invoke()
     assert exc.value.status_code==404
     mock.assert_not_awaited()
-    monkeypatch.setattr(ReferenceClient,'visible',lambda self,owner: bool(owner))
+    monkeypatch.setattr(ReferenceClient,'visible',lambda self,owner,restricted=False: bool(owner))
     assert await invoke()=={'items':[]}
     assert mock.call_args.args[:2]==('owner','thread')
 
@@ -164,6 +164,10 @@ def test_authenticated_browser_access_requires_a_valid_session(tmp_path, monkeyp
     app = create_app(settings(tmp_path))
     with TestClient(app) as client:
         assert not client.get("/api/session").json().get("reference_catalog")
+        flag.write_text("everyone")
+        assert client.get("/api/session").json()["reference_catalog"]
+        assert not client.get("/api/session", headers={"x-updream-ingress":"wj"}).json().get("reference_catalog")
+        flag.write_text("authenticated")
         auth = client.post("/api/auth/register", json={
             "username": "rollout.account", "password": "fixture registration password"})
         assert auth.status_code == 200

@@ -213,10 +213,10 @@ class ReferenceClient:
         return cls(switch,caller,key)
 
     def admit(self, owner_id, *, account_owner):
-        return len(self.key.get_secret_value()) >= 32 and self.switch.admit(owner_id, account_owner=account_owner)
+        return len(self.key.get_secret_value()) >= 32 and self.switch.admit(owner_id, account_owner=account_owner, browser_owner=owner_id)
 
-    def visible(self,owner_id):
-        return len(self.key.get_secret_value())>=32 and self.switch.visible(owner_id)
+    def visible(self, owner_id, *, restricted=False):
+        return len(self.key.get_secret_value())>=32 and self.switch.visible(owner_id, restricted=restricted)
 
     async def search(self,owner_id,thread_id,query):
         return await self._read(owner_id,thread_id,query,PATH,CatalogPage)
